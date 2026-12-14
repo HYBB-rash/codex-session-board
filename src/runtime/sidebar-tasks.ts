@@ -8,7 +8,9 @@ export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
 export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
+const windowsStoreBuild = "26.1212.2500.0";
 const windowRpcBuilds = new Map([
+    ["/assets/348410.05d7693a3f.js", windowsStoreBuild],
     ["/assets/348410.ea3d945f39.js", "26.1209.41427"],
     ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
     ["/assets/348410.4632351aa0.js", "26.1209.22210"],
@@ -30,13 +32,19 @@ function rendererBuild() {
     return matches[0] ?? "legacy";
 }
 
+function sidebarBuild() {
+    const build = rendererBuild();
+    return build === windowsStoreBuild ? "legacy" : build;
+}
+
 export function usesWindowRpc() {
     const build = rendererBuild();
+    if (build === windowsStoreBuild) return window.__officialPlatform === "win32";
     return [...windowRpcBuilds.values()].includes(build);
 }
 
 export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
-    const build = rendererBuild();
+    const build = sidebarBuild();
     if (build === "legacy" || build === "ambiguous-renderer") return;
     const selector =
         '[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]';
@@ -221,7 +229,7 @@ export function taskSidebarSurface(
 
     function reconcile(suspended: boolean) {
         if (lifetime.signal.aborted || suspended || document.readyState === "loading") return;
-        binding ??= rendererBuild();
+        binding ??= sidebarBuild();
         const { scroll, state, candidates } =
             binding === "ambiguous-renderer"
                 ? { state: "ambiguous", candidates: 0, scroll: undefined }

@@ -19,30 +19,25 @@ declare global {
     }
 }
 
-type NativeHost = { hostId: string; status: string; client: object };
+type NativeClient = {
+    sendRequest(method: string, params: object, options: { timeoutMs: number }): Promise<unknown>;
+};
+type NativeHost = {
+    status: string;
+    hostId?: string;
+    client: { hostId?: string };
+};
 type NativeScope = {
     get(atom: unknown, key?: string | { hostId: string; threadId: string }): unknown;
 };
+type NativeBinding = { scope: NativeScope; abortController: AbortController };
 type NativeModules = {
-    (key: "iDH4"): { lv(): { scope: NativeScope; abortController: AbortController } | null };
-    (
-        key: "Dgwo",
-    ): {
-        V(
-            scope: NativeScope,
-            host: string,
-        ): {
-            sendRequest(
-                method: string,
-                params: object,
-                options: { timeoutMs: number },
-            ): Promise<unknown>;
-        };
-    };
+    (key: "iDH4"): { lv(): NativeBinding | null; l(): NativeBinding | null };
+    (key: "Dgwo"): { V(scope: NativeScope, host: string): NativeClient };
     (key: "Biv6"): { qX: unknown; ok: unknown };
     (key: "bFv1"): { P: unknown };
     (key: "PhR6"): { D: unknown };
-    (key: "l00C"): { VN: unknown };
+    (key: "l00C"): { VN: unknown; M: unknown };
 };
 
 export type WindowRead =
@@ -63,7 +58,7 @@ export async function windowRpc(
     }
     if (request === "release-user-stop") return release();
     if (!request && stopOwner) window.__codexEnhancerStopOwner = stopOwner;
-    async function load(): Promise<NativeModules> {
+    async function load() {
         const scripts = [
             ...document.querySelectorAll<HTMLScriptElement>("script[type=module][src]"),
         ].filter((script) => {
@@ -78,39 +73,51 @@ export async function windowRpc(
             location.origin !== "app://-"
         )
             throw new Error("无法确认 Codex 原生窗口");
-        return (await import(entry.src)).__webpack_require__;
+        const store = new URL(entry.src).pathname === "/assets/348410.05d7693a3f.js";
+        if (store && window.__officialPlatform !== "win32")
+            throw new Error("无法确认 Windows 官方窗口");
+        const modules: NativeModules = (await import(entry.src)).__webpack_require__;
+        const currentBinding = () => (store ? modules("iDH4").l() : modules("iDH4").lv());
+        const binding = currentBinding();
+        if (!binding || binding.abortController.signal.aborted)
+            throw new Error("Codex 窗口尚未连接");
+        const hostAtom = store ? modules("l00C").M : modules("l00C").VN;
+        if (!hostAtom) throw new Error("原生主机连接不可用");
+        return { modules, store, binding, hostAtom, currentBinding };
     }
-    const modules = await load();
-    const binding = modules("iDH4").lv();
-    if (!binding || binding.abortController.signal.aborted) throw new Error("Codex 窗口尚未连接");
+    const { modules, store, binding, hostAtom, currentBinding } = await load();
     const { scope } = binding;
-    const state = (id: string) => scope.get(modules("l00C").VN, id) as NativeHost;
+    const state = (id: string) => scope.get(hostAtom, id) as NativeHost;
+    function readyHost(id: string, host: NativeHost) {
+        if (host?.status !== "ready" || !host.client) return false;
+        if (!store) return host.hostId === id;
+        return id === "local" && host.hostId === undefined && host.client.hostId === id;
+    }
     function readyHosts() {
         const hosts = scope.get(modules("PhR6").D);
         if (!Array.isArray(hosts)) throw new Error("原生主机目录不可用");
         return hosts.filter((id): id is string => {
-            if (typeof id !== "string") return false;
-            const host = state(id);
-            return host.hostId === id && host.status === "ready" && !!host.client;
+            if (typeof id !== "string" || (store && id !== "local")) return false;
+            return readyHost(id, state(id));
         });
     }
     const ready = readyHosts();
     window.__codexEnhancerClients ??= new WeakMap<object, string>();
     const clients = window.__codexEnhancerClients;
     if (!request) {
-        if (stopOwner && stopOwner === window.__codexEnhancerStopOwner)
+        if (!store && stopOwner && stopOwner === window.__codexEnhancerStopOwner)
             bind?.(stopOwner, binding.abortController.signal, localStop);
         return ready.map((hostId: string) => {
-            const native = state(hostId).client;
+            const native = connectedHost(hostId, undefined).client;
             const client = clients.get(native) ?? crypto.randomUUID();
             clients.set(native, client);
             return { hostId, client };
         });
     }
     function connectedHost(id: string, client: string | undefined) {
+        if (!ready.includes(id)) throw new Error("原生主机未连接");
         const host = state(id);
-        if (!ready.includes(id) || host.hostId !== id || !host.client)
-            throw new Error("原生主机未连接");
+        if (!readyHost(id, host)) throw new Error("原生主机未连接");
         if (client !== undefined && clients.get(host.client) !== client)
             throw new Error("原生连接已更换");
         return host;
@@ -120,6 +127,7 @@ export async function windowRpc(
     if ("kind" in request)
         return request.kind === "archive" ? dispatchArchive(request) : observeStop(request);
     function dispatchArchive(request: Extract<WindowRead, { kind: "archive" }>) {
+        if (store) return { status: "rejected", message: "请在官方会话菜单中归档" };
         if (!archive || !request.client || !binding) throw new Error("客户端未提供原生归档能力");
         return archive(
             modules as NativeModules & Parameters<typeof archive>[0],
@@ -128,11 +136,12 @@ export async function windowRpc(
             () =>
                 state(hostId).client === host.client &&
                 state(hostId).status === "ready" &&
-                modules("iDH4").lv()?.scope === scope,
+                currentBinding()?.scope === scope,
             binding.abortController.signal,
         );
     }
     function observeStop(probe: WindowStopRead) {
+        if (store) return;
         const observation = window.__codexEnhancerLocalStop;
         if (
             !observation ||
@@ -144,15 +153,23 @@ export async function windowRpc(
         return observation.read(probe);
     }
     const { method, params, timeoutMs } = request;
-    const result = await modules("Dgwo")
-        .V(scope, hostId)
-        .sendRequest(method, params, { timeoutMs });
-    if (
-        binding.abortController.signal.aborted ||
-        state(hostId).client !== host.client ||
-        state(hostId).status !== "ready"
-    )
-        throw new Error("原生连接已更换");
+    const client = host.client;
+    function assertBound() {
+        const active = currentBinding();
+        if (
+            binding.abortController.signal.aborted ||
+            active?.scope !== scope ||
+            (store && active !== binding)
+        )
+            throw new Error("原生连接已更换");
+        const current = state(hostId);
+        if (!readyHost(hostId, current) || current.client !== client)
+            throw new Error("原生连接已更换");
+    }
+    const route = modules("Dgwo").V(scope, hostId);
+    assertBound();
+    const result = await route.sendRequest(method, params, { timeoutMs });
+    assertBound();
     return result;
 
     function localStop(threadId: string) {
