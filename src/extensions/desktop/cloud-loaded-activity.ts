@@ -14,7 +14,12 @@ import {
     type CloudPhaseConflict,
     isCloudHandoffStatus,
 } from "../cloud-directory.js";
-import { agreesWithDetail, boundCloudTurns, selectedPath } from "./cloud-bound-turns.js";
+import {
+    agreesWithDetail,
+    boundCloudTurns,
+    pendingOnSelectedMessage,
+    selectedPath,
+} from "./cloud-bound-turns.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -202,6 +207,11 @@ async function waitForAcknowledgement<Value>(
     }
 }
 
+function reconcileWait(cached: CloudActivity, loaded: LoadedCloudActivity) {
+    if (resolvedCloudWait(cached, loaded)) return loaded;
+    return pendingOnSelectedMessage(cached, loaded, cloudTerminalMessage(loaded.phase)) ?? null;
+}
+
 export function reconcileLoadedBranch(
     cached: CloudActivity | null | undefined,
     loaded: LoadedCloudActivity | null,
@@ -209,7 +219,7 @@ export function reconcileLoadedBranch(
     const phase = cached?.phase;
     if (!phase) return cached;
     if (!loaded) return null;
-    if (resolvedCloudWait(cached, loaded)) return loaded;
+    if (isCloudWait(cached)) return reconcileWait(cached, loaded);
     const current = loaded.phase;
     if (current.key === phase.key) return current.at === phase.at ? cached : null;
     if (phase.at === null || current.at < phase.at) return null;
