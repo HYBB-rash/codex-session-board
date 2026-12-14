@@ -66,7 +66,8 @@ function blocked(sample) {
     assert.equal(sample.state, "blocked");
     assert.equal(sample.execution, "blocked");
     assert.equal(sample.terminal, false);
-    assert.equal(sample.archive, true);
+    assert.equal(sample.archive, false);
+    assert.equal(sample.dispatch, false);
     assert.equal(sample.requests, 1);
 }
 async function correction(app, read, send, trace) {
@@ -111,7 +112,8 @@ async function inFlight(app, read, send, trace) {
     trace.during = await read(id);
     if (wait) blocked(trace.during);
     if (handoff) assert.equal(trace.during.handoff, first.input);
-    assert.equal(trace.during.dispatch, true);
+    assert.equal(trace.during.archive, mode === "control");
+    assert.equal(trace.during.dispatch, mode === "control");
 }
 
 async function complete(app, read, rebuild, send, trace) {
@@ -144,8 +146,8 @@ async function complete(app, read, rebuild, send, trace) {
 function grade({ mode, final, first, next, output }) {
     const expected = mode === "resume" || mode === "control";
     assert.equal(final.turn, first.input);
-    assert.equal(final.dispatch, true);
-    assert.equal(final.archive, true);
+    assert.equal(final.dispatch, expected);
+    assert.equal(final.archive, expected);
     if (expected) {
         assert.equal(final.execution, "review");
         assert(final.terminal && final.key.includes(next ?? output.id));

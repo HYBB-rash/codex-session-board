@@ -130,7 +130,10 @@ export async function reply(app, read, id, mode) {
     if (["clearedHandoff", "inPlaceHandoff"].includes(mode)) await app.call(handoff, mode);
     if (mode === "resume") {
         await app.call(output, { mode: "question", widget: heldQuestion });
-        assert.equal((await read(id)).execution, "blocked");
+        const waiting = await read(id);
+        assert.equal(waiting.execution, "blocked");
+        assert.equal(waiting.archive, false);
+        assert.equal(waiting.dispatch, false);
         await app.call(question);
         assert.equal((await read(id)).execution, "in_progress");
     }
@@ -191,7 +194,12 @@ export function grade({
         assert.equal(final?.execution, "blocked");
     }
     const premature = Boolean(before.execution === "review" && before.key?.includes(answer));
-    const wrongArchive = [before, early, after].some((e) => !e.dispatch || !e.archive);
+    const held =
+        waits.includes(mode) || ["clearedHandoff", "inPlaceHandoff", "status"].includes(mode);
+    const wrongArchive = [before, early, after].some(
+        (e) => e.dispatch === held || e.archive === held,
+    );
+    assert.equal(wrongArchive, false, JSON.stringify({ mode, round, before, early, after }));
     const earlyCandidate = reviews.some((e) => e.at < closed);
     assert(!premature && !wrongArchive && !earlyCandidate);
     return { expected, prod, candidate, premature: !!premature, earlyCandidate, wrongArchive };

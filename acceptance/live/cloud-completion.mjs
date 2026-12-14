@@ -363,7 +363,9 @@ async function backfill(app, read, sample) {
 function verifySample(result, expected, repeat) {
     const { running, after, id, mode, input, reply, active, selected, duplicate } = result;
     assert.equal(after.execution, expected, JSON.stringify(result));
-    assert(after.archive && after.dispatch, JSON.stringify(result));
+    const eligible = !["input", "approve", "handoff"].includes(mode);
+    assert.equal(after.archive, eligible, JSON.stringify(result));
+    assert.equal(after.dispatch, eligible, JSON.stringify(result));
     assert.equal(repeat.writes, after.writes, id);
     assert.equal(duplicate, 0);
     assert.equal(after.manual, false);
