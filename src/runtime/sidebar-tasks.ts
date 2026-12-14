@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
 import { labels, oldArchiveSection } from "../extensions/placement.js";
-import type { MountSidebarTaskView } from "../sidebar/contract.js";
+import { type MountSidebarTaskView, sidebarDetached } from "../sidebar/contract.js";
 import { sidebarInputBoundary } from "./interactions.js";
 
 export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
@@ -120,6 +120,7 @@ function pinHandle(container: HTMLElement) {
     }
     const observer = new ResizeObserver(place);
     function stop() {
+        container.dispatchEvent(new Event(sidebarDetached));
         observer.disconnect();
         sidebar?.removeEventListener("scroll", place, true);
     }

@@ -1,5 +1,7 @@
 /// <reference lib="dom" />
 
+export const sidebarDetached = "codex-enhancer:sidebar-detached";
+
 export interface SidebarTaskSurface {
     readonly container: HTMLElement;
     watchEnhancer(listener: (active: boolean) => void): () => void;

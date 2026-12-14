@@ -8,7 +8,7 @@
         color-mix(in srgb, currentColor 8%, transparent)
     );
     --task-radius: var(--radius-token-row, 10px);
-    --task-inset: 8px;
+    --task-inset: var(--padding-row-x, 8px);
     color: var(--color-token-text-primary, inherit);
     --bg: var(--color-token-bg-primary, Canvas);
     --ink: var(--color-token-text-primary, CanvasText);
@@ -31,7 +31,7 @@
 }
 
 .tasks {
-    margin: 4px 10px 8px;
+    margin: 4px var(--task-inset) 8px;
     font-size: var(--text-sm, 0.875rem);
     line-height: 1.4;
 }
@@ -74,12 +74,15 @@ details[open] > .task-disclosure::after {
 
 .task-list {
     margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-nav-row-gap, 1px);
 }
 
 .task-row {
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
-    padding-inline-end: 4px;
+    padding-inline-end: var(--task-inset);
     border-radius: var(--task-radius);
 }
 
@@ -87,18 +90,12 @@ details[open] > .task-disclosure::after {
     margin-inline: var(--task-inset);
 }
 
-.task-source {
-    flex: none;
-    font-size: var(--text-xs, 0.75rem);
-}
-
 .task-tools > button:hover,
-.tasks .task-disclosure:hover,
-.tasks .task-row:hover {
+.tasks .task-disclosure:hover {
     background: var(--task-hover);
 }
 
-.tasks .task-row:has(> [aria-current="page"]) {
+.tasks .task-row:is(:hover, :has(> :focus-visible, > [aria-current="page"])) {
     background: var(--color-background-secondary-ghost-hover, var(--task-hover));
 }
 
@@ -107,31 +104,28 @@ details[open] > .task-disclosure::after {
     outline-offset: -2px;
 }
 
-.task-title {
+.tasks .task-title {
+    justify-content: flex-start;
     min-width: 0;
     flex: 1;
-    min-height: 30px;
-    padding: 4px var(--task-inset);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    min-height: var(--height-token-row, 30px);
+    padding: 0 0 0 var(--task-inset);
+    font-size: var(--text-base, 14px);
+    line-height: calc(1em * 10 / 7);
     text-align: start;
 }
 
-.task-title-text,
-.task-project-name {
-    display: block;
+.task-title-text {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.task-count,
-.task-project-name {
+.task-count {
     color: var(--task-muted);
     font-size: var(--text-xs, 0.75rem);
-}
-
-.task-count {
     flex: 1;
     padding-inline: 6px;
     text-align: end;
@@ -152,30 +146,60 @@ details[open] > .task-disclosure::after {
     }
 }
 
-.task-remote {
-    position: relative;
-    flex: 0 0 11px;
-    height: 11px;
-    margin-inline-end: 3px;
-    border: 1px solid;
-    border-radius: 50%;
-    color: var(--color-token-text-link-foreground, LinkText);
+.tasks .task-row .task-action {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    color: var(--color-token-text-tertiary, var(--muted));
+    border-radius: 6px;
 }
 
-.task-remote::before,
-.task-remote::after {
-    content: "";
-    position: absolute;
-    inset: 0 25%;
-    border: solid currentColor;
-    border-width: 0 1px;
-    border-radius: 50%;
+.tasks .task-row .task-action:is(:hover, :focus-visible) {
+    background: var(--task-hover);
+    color: var(--ink);
 }
 
-.task-remote::after {
-    inset: 50% 0 auto;
-    border-width: 1px 0 0;
-    border-radius: 0;
+#task-details {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 12px 14px;
+    width: min(290px, 100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    box-shadow:
+        0 6px 20px #0001,
+        0 2px 6px #0001;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-sm, 13px);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    pointer-events: none;
+}
+
+#task-details strong {
+    font-size: var(--text-base, 14px);
+    font-weight: 550;
+}
+
+.task-meta {
+    color: var(--muted);
+    margin-block: 5px;
+}
+
+#task-details dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    margin: 0;
+}
+
+#task-details dd {
+    margin: 0;
 }
 
 .task-hint {

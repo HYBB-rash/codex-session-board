@@ -4,7 +4,7 @@
         <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
                    :selected="scope" :search="projectSearch" @choose="scope = $event" />
         <button id="board-expand" type="button" class="board-handle" aria-expanded="false" aria-label="展开会话看板" title="展开会话看板"
-                @click="expand($event.currentTarget as HTMLElement)">›</button>
+                @click="closeInfo(); expand($event.currentTarget as HTMLElement)">›</button>
     </div>
     <p v-if="!model" class="task-hint" role="status">{{ loading }}</p>
     <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
@@ -47,28 +47,26 @@
                         :aria-current="currentSession?.id === card.id ? 'page' : undefined"
                         :draggable="canStart(card)"
                         :disabled="!card.canOpen"
-                        :title="card.title"
                         @dragstart="startDrag(card, $event)"
                         @dragend="endDrag()"
                         @click="open(card)">
                         <span class="task-title-text">{{ card.title }}</span>
-                        <small v-if="showProjectNames" class="task-project-name">{{ projectName(card) }}</small>
                     </button>
-                    <span v-if="card.cloudSource" class="project-tag task-source">
-                        {{ cloudSourceLabels[card.cloudSource] }}
-                    </span>
-                    <span
-                        v-if="card.remote"
-                        class="task-remote"
-                        role="img"
-                        :title="card.hostLabel || '远程主机'"
-                        :aria-label="card.hostLabel || '远程主机'"></span>
+                    <button class="task-action task-info" type="button"
+                            :aria-label="`会话信息，${sessionName(card)}，${sessionOrigin(card)}`"
+                            @pointermove="info(card, $event)" @pointerleave="closeInfo"
+                            @focus="info(card, $event)" @blur="closeInfo" @click="info(card, $event)">
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
+                            <circle cx="8" cy="8" r="6"/><path d="M7.4 7.5H8v3m-.7 0h1.5M8 5.35v.1"/>
+                        </svg>
+                    </button>
                 </div>
                 <SideChatActivity v-if="card.sideChatActivity" :activity="card.sideChatActivity" />
                 <p v-if="card.presence === 'cachedUnknown'" class="task-hint">{{ cachedLabel(card) }}</p>
             </li>
         </ul>
     </details>
+    <div id="task-details" ref="tip" popover="manual" role="tooltip"><Info /></div>
 </div>
 <div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" confirm-before-close /></div>
 </template>
@@ -90,11 +88,12 @@ import {
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
-import { type BoardSession, canChooseSessionState, cloudSourceLabels, sessionVisitKey } from "../../session";
+import { type BoardSession, canChooseSessionState, sessionVisitKey } from "../../session";
 import { matchesSession, type SessionChanges } from "../../session-changes";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
+import { sessionName, sessionOrigin, useTaskInfo } from "./task-info";
 
 const { board, changes, active, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: TaskSidebarBoard;
@@ -119,24 +118,9 @@ const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
 const deferring = ref(false);
-const taskStates = computed(() => model.value?.states ?? labels);
+const taskStates = computed<Record<string, string>>(() => model.value?.states ?? labels);
 let stop: (() => void) | undefined;
 let opening = 0;
-
-watch(
-    showEnhancer,
-    (visible) => {
-        if (!visible) endDrag();
-        setEnhancerVisible(visible);
-        if (visible) {
-            loading.value = "正在读取会话…";
-            void board.refresh().catch(() => {
-                loading.value = "暂时无法读取会话，请在看板查看连接详情。";
-            });
-        }
-    },
-    { immediate: true, flush: "post" },
-);
 
 const projected = computed(() => {
     const snapshot = model.value;
@@ -175,21 +159,47 @@ const projectOptions = computed<Choice<SidebarScope>[]>(() => {
         options.push({ id: scope.value, name: "所选项目 · 资料暂不可读", disabled: true });
     return options;
 });
-const showProjectNames = computed(() =>
-    scope.value === "all" || (scope.value === "follow" && followedProject.value === undefined));
 const followLabel = computed(() => {
     const project = followedProject.value;
     if (project === undefined) return "跟随当前会话";
     return `跟随 · ${project === null ? "无项目" : projectNames.value.get(projectScope(project)) || "项目资料读取中"}`;
 });
 
-function projectName(card: BoardSession) {
-    if (card.projectId) return projectNames.value.get(projectScope(card.projectId)) || "项目资料读取中";
-    return confirmedSidebarProject(card) === null ? "无项目" : "项目待确认";
+const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef("tip"), (target) => {
+    const card = model.value?.sessions.find((row) => !row.archived && matchesSession(target, row));
+    if (!card) return;
+    const project = confirmedSidebarProject(card);
+    return {
+        card,
+        state: (card.state && taskStates.value[card.state]) || "未归列",
+        project: project === undefined ? "项目待确认" : project === null ? "无项目" :
+            card.cloudProject || projectNames.value.get(projectScope(project)) || "项目名称暂不可读",
+        blocked: card.archiveReason,
+    };
+});
+
+function info(card: BoardSession, event: Event) {
+    if (showEnhancer.value && !dragged.value && !deferring.value) showInfo(card, event);
 }
+
+watch(
+    showEnhancer,
+    (visible) => {
+        if (!visible) { closeInfo(); endDrag(); }
+        setEnhancerVisible(visible);
+        if (visible) {
+            loading.value = "正在读取会话…";
+            void board.refresh().catch(() => {
+                loading.value = "暂时无法读取会话，请在看板查看连接详情。";
+            });
+        }
+    },
+    { immediate: true, flush: "post" },
+);
 
 function rememberGroup(state: string, event: Event) {
     const group = event.currentTarget as HTMLDetailsElement;
+    if (!group.open) closeInfo();
     if (group.isConnected) openByStatus.value[state] = group.open;
 }
 
@@ -339,6 +349,7 @@ const editorPorts: EditorPorts = {
 onMounted(() => {
     stop = board.subscribe((snapshot) => {
         if (model.value && model.value.accountScope !== snapshot.accountScope) {
+            closeInfo();
             opening++;
             endDrag();
             deferring.value = false;
