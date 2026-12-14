@@ -177,3 +177,57 @@ for (const source of ["chat", "work"]) {
         assert.deepEqual(facts(again), running);
     });
 }
+
+for (const source of ["chat", "work"]) {
+    for (const route of ["board", "sidebar"]) {
+        for (const end of ["dated", "checking", "untimed"]) {
+            test(`${source} ${route} corrects ${end} on a late question with the original stream still bound`, async (t) => {
+                t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+                const { window, calls } = installation(t, source);
+                const view = window();
+                assert.deepEqual(facts(await view.read(live())), running);
+                const time = end === "dated" ? 21 : null;
+                view.present(live(reply({}, undefined, time)));
+                const success = frame([reply({}, undefined, time)]);
+                let done = await view.read(success);
+                if (time === null) {
+                    assert.match(done.card.cloudStatus, /正在核对/);
+                    assert.equal(done.card.canArchive, false);
+                    assert.equal(done.record.execution.terminal, false);
+                    if (end === "untimed") {
+                        t.mock.timers.tick(1400);
+                        done = await view.read(success);
+                        assert.deepEqual(facts(done), ["review", "review", "review", true, false]);
+                        assert.equal(done.record.execution.at, null);
+                    }
+                } else assert.deepEqual(facts(done), complete);
+                assert(view.observer.has(session));
+                const update = frame([reply(question, undefined, time)]);
+                const blocked = await view.read(update);
+                const repeated = await view.read(update);
+                await view.archive(route, done);
+                await view.archive(route, repeated);
+                t.mock.timers.tick(1500);
+                const replay = await view.read(success);
+                await view.archive(route, replay);
+                const dated = await view.read(frame([reply()]));
+                await view.archive(route, dated);
+                t.diagnostic(
+                    JSON.stringify({
+                        done: facts(done),
+                        blocked: facts(blocked),
+                        after: facts(replay),
+                        sent: calls.length,
+                    }),
+                );
+                assert.equal(calls.length, 0);
+                assert.deepEqual(facts(blocked), waiting);
+                assert.equal(blocked.record.version, done.record.version + 1);
+                for (const read of [repeated, replay, dated]) {
+                    assert.deepEqual(facts(read), waiting);
+                    assert.deepEqual(read.record, blocked.record);
+                }
+            });
+        }
+    }
+}
