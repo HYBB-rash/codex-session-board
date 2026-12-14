@@ -261,7 +261,8 @@ function ownsHost(launch: OfficialLaunch, port?: number, connected = false, clie
     if (process.platform === "win32") return windowsHostOwner(launch, port, connected, clientPort);
     if (process.platform === "darwin") {
         if (!ownsMacLaunch(launch)) return false;
-        return port === undefined || macSocketOwner(launch.pid, port, connected, clientPort);
+        if (port === undefined) return true;
+        return macSocketOwner(launch.pid, port, connected, clientPort) && ownsMacLaunch(launch);
     }
     if (process.platform !== "linux" || !ownsLinuxLaunch(launch)) return false;
     if (port === undefined) return true;

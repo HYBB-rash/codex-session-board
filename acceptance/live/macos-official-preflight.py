@@ -42,7 +42,7 @@ int main(void) {
 NODE_PROBE = r'''
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
-const { locateMac } = require('./dist/installer/official/mac-host.js');
+const { locateMac, macProfileOwned } = require('./dist/installer/official/mac-host.js');
 const { macCreated, macHasDesktop, mappedExecutable, requireMacNetworkEvidence } = require('./dist/installer/official/mac-process.js');
 const { macNetworkSample } = require('./dist/installer/official/mac-network.js');
 const host = locateMac();
@@ -55,7 +55,8 @@ const current = processRows.filter(row=>row.endsWith(' '+host.binary)).map(row=>
     const command = query('/bin/ps','-ww','-p',String(pid),'-o','command=');
     const mapping = query('/usr/sbin/lsof','-nP','-a','-p',String(pid),'-d','txt','-Ffin');
     const inode = fs.statSync(host.binary,{bigint:true}).ino.toString();
-    return { mapped:mappedExecutable(mapping,host.binary,inode), hasDebug:/--remote-debugging/.test(command),
+    return { mapped:mappedExecutable(mapping,host.binary,inode), profileLock:macProfileOwned(host.dataDir,pid),
+        portFilePresent:fs.existsSync(require('node:path').join(host.dataDir,'DevToolsActivePort')), hasDebug:/--remote-debugging/.test(command),
         profileOverride:/--(user-data-dir|profile-directory)/.test(command), sandboxDisabled:/--no-sandbox/.test(command),
         recognizedAsEnhanced:!!macCreated(pid,host.binary) };
 });

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { macArm64, ownsMacLaunch } from "./mac-host.js";
+import { macArm64, macProfileOwned, ownsMacLaunch } from "./mac-host.js";
 
 test("a signed macOS candidate must contain an ARM64 slice", () => {
     const thin = Buffer.alloc(32);
@@ -34,4 +37,23 @@ test("an old macOS PID-only receipt cannot authorize discovery", () => {
             startedAt: new Date().toISOString(),
         }),
     );
+});
+
+test("Mac profile ownership requires a local lock symlink from the exact current process", {
+    skip: !process.getuid?.(),
+}, (t) => {
+    const root = mkdtempSync(join(tmpdir(), "mac-profile-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const lock = join(root, "SingletonLock");
+    const target = `${hostname()}-${process.pid}`;
+    assert.equal(macProfileOwned(root, process.pid), false);
+    writeFileSync(lock, target);
+    assert.equal(macProfileOwned(root, process.pid), false);
+    unlinkSync(lock);
+    symlinkSync(target, lock);
+    assert.ok(macProfileOwned(root, process.pid));
+    assert.equal(macProfileOwned(root, process.pid + 1), false);
+    unlinkSync(lock);
+    symlinkSync(`wrong-${target}`, lock);
+    assert.equal(macProfileOwned(root, process.pid), false);
 });

@@ -1,5 +1,5 @@
-import { existsSync, readSync } from "node:fs";
-import { userInfo } from "node:os";
+import { existsSync, lstatSync, readlinkSync, readSync } from "node:fs";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { locateApp } from "../detect.js";
 import { sha256File } from "../file-hash.js";
@@ -88,11 +88,23 @@ export function locateMac() {
     return { appDir, binary, dataDir: macDataDir(), build: macBuild(appDir, binary) };
 }
 
+export function macProfileOwned(dataDir: string, pid: number) {
+    const lock = join(dataDir, "SingletonLock");
+    const stamp = lstatSync(lock, { bigint: true, throwIfNoEntry: false });
+    const uid = process.getuid?.();
+    if (!uid || !stamp?.isSymbolicLink() || stamp.uid !== BigInt(uid) || stamp.nlink !== 1n)
+        return false;
+    if (readlinkSync(lock) !== `${hostname()}-${pid}`) return false;
+    const after = lstatSync(lock, { bigint: true, throwIfNoEntry: false });
+    return stamp.dev === after?.dev && stamp.ino === after.ino && stamp.ctimeNs === after.ctimeNs;
+}
+
 export function ownsMacLaunch(launch: OfficialLaunch) {
     return Boolean(
         launch.created &&
             launch.build &&
             launch.dataDir === macDataDir() &&
+            macProfileOwned(launch.dataDir, launch.pid) &&
             launch.build === macBuild(launch.appDir, launch.binary) &&
             macCreated(launch.pid, launch.binary) === launch.created &&
             !macHasDesktop(launch.pid),

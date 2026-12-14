@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { statSync } from "node:fs";
 import { createServer } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
-import { defaultDebugArguments } from "./host-integrity.js";
+import { debugArguments } from "./host-integrity.js";
 import { macNetworkSample, matchMacNetwork } from "./mac-network.js";
 
 function query(file: string, args: string[]) {
@@ -21,12 +21,7 @@ export function macProcessStart(row: string, binary: string, pid: number, uid: n
         row.trim(),
     );
     if (!parsed || Number(parsed[1]) !== uid || Number(parsed[2]) !== pid) return null;
-    const command = parsed[4];
-    if (
-        !command?.startsWith(`${binary} `) ||
-        !defaultDebugArguments(command.slice(binary.length).trim().split(/\s+/))
-    )
-        return null;
+    if (parsed[4] !== `${binary} ${debugArguments.join(" ")}`) return null;
     return parsed[3] ?? null;
 }
 

@@ -23,6 +23,7 @@ test("macOS requires the correct process group, user, profile, mapped file and b
     assert.equal(macProcessStart(command, binary, 221, 501), null);
     assert.equal(macProcessStart(command, binary, 220, 502), null);
     assert.equal(macProcessStart(`${command} --no-sandbox`, binary, 220, 501), null);
+    assert.equal(macProcessStart(`${command} --other`, binary, 220, 501), null);
     assert.equal(macProcessStart("", binary, 220, 501), null);
     const listing = `p220\nftxt\ni5\nn${binary}\nftxt\ni6\nn/other`;
     assert.ok(mappedExecutable(listing, binary, "5"));
