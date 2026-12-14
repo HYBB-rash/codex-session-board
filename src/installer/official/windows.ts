@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
+import { release } from "node:os";
 import * as path from "node:path";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { defaultDebugArguments, officialEnvironment } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
-import { registrationProbe, type WindowsRegistration, windowsBuild } from "./windows-host.js";
-
-interface WindowsInstallation {
-    appDir: string;
-    binary: string;
-    alias: string;
-}
+import { activatePackage } from "./windows-activation.js";
+import {
+    registrationProbe,
+    type WindowsRegistration,
+    windowsBuild,
+    windowsPackage,
+} from "./windows-host.js";
 
 interface WindowsInstance {
     pid: number;
@@ -72,21 +73,18 @@ ${script}`;
     return JSON.parse(output) as Result;
 }
 
-export function locateWindows(): WindowsInstallation {
-    const installation = windowsPowerShell<WindowsInstallation | null>(`
-$package = Get-AppxPackage -Name OpenAI.Codex | Where-Object {
-    $_.PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' -and $_.Architecture -eq 'X64'
-} | Select-Object -First 1
-$alias = Join-Path $env:LOCALAPPDATA 'Microsoft\\WindowsApps\\chatgpt-desktop.exe'
-if (!$package -or !(Test-Path -LiteralPath $alias)) { 'null'; exit }
-@{
-    appDir = $package.InstallLocation
-    binary = Join-Path $package.InstallLocation 'app\\ChatGPT.exe'
-    alias = $alias
-} | ConvertTo-Json -Compress`);
-    if (!installation)
-        throw new Error("请安装 Windows x64 版官方 Codex，并启用 chatgpt-desktop.exe 应用执行别名");
-    return installation;
+export function locateWindows() {
+    if (
+        process.platform !== "win32" ||
+        process.arch !== "x64" ||
+        !(Number(release().split(".")[2]) >= 22000)
+    )
+        throw new Error("请使用 Windows 11 x64 正式版。");
+    const registration = windowsPowerShell<WindowsRegistration | null>(`${registrationProbe}
+$os = Get-CimInstance Win32_OperatingSystem
+if (!$registration -or $os.ProductType -ne 1 -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { 'null'; exit }
+$registration | ConvertTo-Json -Compress`);
+    return windowsBuild(registration);
 }
 
 const desktopProcesses = `
@@ -209,21 +207,25 @@ export function windowsDebugInstance(
         : null;
 }
 
-export function startWindows(alias: string): number {
-    const pid = windowsPowerShell<number | null>(`
+export function startWindows(installation: ReturnType<typeof locateWindows>) {
+    const child = windowsPowerShell<{ pid: number; created: string } | null>(`
 $mutex = [Threading.Mutex]::new($false, 'Local\\CodexEnhancer.AppLaunch')
 try {
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (!$locked) { 'null'; exit }
     ${desktopProcesses}
     if ($processes.Count) { 'null'; exit }
-    $child = Start-Process -FilePath ${powershellString(alias)} -WorkingDirectory $env:USERPROFILE -ArgumentList '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1' -PassThru
-    $child.Id
+    ${registrationProbe}
+    if (!$registration -or $registration.name -ne '${windowsPackage}' -or $registration.status -ne 'Ok' -or
+        $registration.appDir -ne ${powershellString(installation.appDir)} -or $registration.signature -ne 'Store' -or
+        $registration.development) { 'null'; exit }
+    ${activatePackage}
 } finally {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }`);
-    if (pid === null) throw new Error(windowsRunningMessage);
-    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("无法确认官方 Codex 启动进程");
-    return pid;
+    if (!child) throw new Error(windowsRunningMessage);
+    if (!Number.isSafeInteger(child.pid) || child.pid <= 0 || !/^\d+$/.test(child.created))
+        throw new Error("无法确认官方 Codex 启动进程");
+    return child;
 }
