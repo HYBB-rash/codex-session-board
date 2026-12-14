@@ -1,10 +1,15 @@
 import { object } from "../../object.js";
 import type { CatalogMemory, QueryClient } from "./cloud-client-catalog.js";
 
+import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
+
+type Branches = ReturnType<typeof loadedBranchSignals>;
 const slot = Symbol.for("codex-enhancer:passive-client");
 interface Listener {
     cache: ReturnType<QueryClient["getQueryCache"]>;
     memory: CatalogMemory;
+    branches: Branches | undefined;
+    current(): boolean;
     key: string;
     watch: string;
     queries(): unknown[];
@@ -64,7 +69,7 @@ export function watchClientCache(
     client: QueryClient | undefined,
     key: string,
     watch?: string,
-    branches?: (notify: () => void) => (() => void) | undefined,
+    branches?: Branches,
 ) {
     const cache = client?.getQueryCache();
     if (!cache) return;
@@ -84,7 +89,7 @@ export function watchClientCache(
                   if (acceptsEvent(event)) queue.notify();
               })
             : undefined;
-    const stopBranches = branches?.(queue.notify);
+    const stopBranches = branches?.watch(queue.notify);
     function owned(query: unknown) {
         if (!relevant(query)) return false;
         const data = object<"data">(object<"state">(query)?.state)?.data;
@@ -97,18 +102,21 @@ export function watchClientCache(
         key,
         watch,
         memory: {},
+        branches,
+        current: () => state.current === listener,
         queries: () => cache.getAll().filter(owned),
         stop() {
             if (events.signal.aborted) return;
             events.abort();
             queue.cancel();
             stopBranches?.();
+            branches?.bound.clear();
             if (typeof detach === "function") detach();
             if (state.current === listener) delete state.current;
         },
     };
     state.current = listener;
-    for (const name of ["pagehide", `${watch}:stop`])
+    for (const name of ["offline", "pagehide", `${watch}:stop`])
         target.addEventListener(name, listener.stop, { signal: events.signal });
     return listener;
 }

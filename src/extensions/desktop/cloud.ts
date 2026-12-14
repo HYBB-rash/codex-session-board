@@ -183,6 +183,17 @@ export async function cloudWorld(
         )
     )
         throw new Error("此操作请使用客户端原生菜单");
+    const observe = (
+        data: Awaited<ReturnType<typeof readClientData>>,
+        observer: ReturnType<typeof watchClientCache>,
+    ) => {
+        if (data.directory.coverage !== "local") return observer?.branches?.bound.clear();
+        if (observer && !observer.current()) throw new Error(waitingForClient);
+        const page = visible?.();
+        const signals = observer?.branches ?? branches;
+        if (signals) data.observeBackground(signals, page?.id);
+        data.observeVisible(page, signals);
+    };
     const load = async () => {
         const observer =
             typeof window !== "undefined" &&
@@ -191,7 +202,7 @@ export async function cloudWorld(
                 scope.queryClient,
                 accountKey(command),
                 command.action === "client-directory" ? command.watch : undefined,
-                branches?.watch,
+                branches,
             );
         const client = observer
             ? { getQueryCache: () => ({ getAll: observer.queries }) }
@@ -204,10 +215,7 @@ export async function cloudWorld(
             online,
             observer ? observer.memory : undefined,
         );
-        if (data.directory.coverage === "local") {
-            if (branches) data.observeBackground(branches.check);
-            data.observeVisible(visible?.());
-        }
+        observe(data, observer || undefined);
         current();
         return data;
     };

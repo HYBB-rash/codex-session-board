@@ -1,0 +1,203 @@
+import { object } from "../../object.js";
+import {
+    type CloudActivity,
+    cloudTerminalMessage,
+    isLoadedCloudActivity,
+} from "../cloud-activity.js";
+import type { CloudConversation } from "../cloud-directory.js";
+import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
+import { writableCloudOrigin } from "./cloud-mutation.js";
+import { isUuid, type ThreadId } from "./identity.js";
+import type { DesktopScope } from "./world.js";
+
+type Reader = Pick<DesktopScope, "get">;
+type Access = (name: keyof LoadedConversationAtoms) => unknown;
+interface Binding {
+    turnId: string;
+    promptAt: number;
+    parent: unknown;
+    origin: string | null;
+    projectId: string | null;
+    expires: number;
+    terminal?: string;
+}
+
+function selectedPath(mapping: unknown, node: unknown, turn: string) {
+    const tree = object(mapping);
+    let id = node;
+    let child: string | undefined;
+    for (let depth = 0; tree && depth < 500 && typeof id === "string"; depth++) {
+        const entry = object<"id" | "message" | "parent" | "children">(tree[id]);
+        const message = object<"id" | "create_time">(entry?.message);
+        if (entry?.id !== id || message?.id !== id || !Array.isArray(entry.children)) return;
+        if (entry.children.length !== (child ? 1 : 0) || entry.children[0] !== child) return;
+        if (id === turn) return { parent: entry.parent, at: message.create_time };
+        child = id;
+        id = entry.parent;
+    }
+    return undefined;
+}
+
+function acceptedInput(get: Access, turnId: string) {
+    const ack = object<"isOptimistic" | "omittedErrorChildCount">(object(get("Dm"))?.[turnId]);
+    return ack?.isOptimistic === false && !ack.omittedErrorChildCount && get("iU") === null;
+}
+
+function bind(get: Access, id: ThreadId, activity: CloudActivity) {
+    const { turnId, promptAt } = activity;
+    const origin = get("uh");
+    const projectId = get("zn");
+    if (
+        !isUuid(turnId) ||
+        !promptAt ||
+        !isLoadedCloudActivity(activity, { turnId, terminal: false })
+    )
+        return;
+    if (get("jS") !== id || get("fl") !== true || !acceptedInput(get, turnId)) return;
+    if (
+        (origin !== null && origin !== "tpp") ||
+        (projectId !== null && typeof projectId !== "string")
+    )
+        return;
+    const input = selectedPath(get("Jv"), get("Od"), turnId);
+    if (!input || input.at !== promptAt) return;
+    return {
+        turnId,
+        promptAt,
+        parent: input.parent,
+        origin,
+        projectId,
+        expires: Date.now() + 1800000,
+    };
+}
+
+function eligible(row: CloudConversation, bound: Binding, get: Access) {
+    return (
+        !row.archived &&
+        !row.storedOnly &&
+        writableCloudOrigin(row.origin) &&
+        row.origin === bound.origin &&
+        row.projectId === bound.projectId &&
+        get("fl") === true &&
+        get("jS") === row.id &&
+        get("uh") === row.origin &&
+        get("zn") === row.projectId &&
+        Date.now() < bound.expires
+    );
+}
+
+function agreesWithDetail(cached: CloudActivity | null | undefined, current: CloudActivity) {
+    if (!cached?.turnId) return true;
+    const message = cloudTerminalMessage(cached.phase ?? undefined) ?? cached.pendingReply;
+    if (cached.turnId !== current.turnId)
+        return (
+            current.ancestors?.includes(cached.turnId) &&
+            (!message || current.ancestors.includes(message)) &&
+            (cached.phase?.at ?? 0) <= (current.promptAt ?? 0)
+        );
+    if (cached.promptAt !== undefined && cached.promptAt !== current.promptAt) return false;
+    return (
+        !message ||
+        message === (cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply)
+    );
+}
+
+function missingActivity(row: CloudConversation, get: Access) {
+    row.activity = null;
+    if (get("iU") != null) row.phaseConflict = "optimistic";
+    else if (get("xG") || row.running) row.phaseConflict = "active";
+}
+
+function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
+    const input = selectedPath(get("Jv"), get("Od"), bound.turnId);
+    if (
+        !input ||
+        input.parent !== bound.parent ||
+        input.at !== bound.promptAt ||
+        current.turnId !== bound.turnId
+    )
+        return;
+    if (!agreesWithDetail(row.activity, current)) return;
+    const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
+    if (bound.terminal && bound.terminal !== message) return;
+    if (message) {
+        if (row.running || get("xG") !== false || get("H") !== false || get("Od") !== message)
+            return;
+        bound.terminal = message;
+    }
+    return current;
+}
+
+function branchSnapshot(scope: Reader, tree: LoadedConversationAtoms["Jv"]): Reader {
+    let mapping: unknown;
+    return {
+        get<T>(atom: { value: T }, key?: string) {
+            if (atom !== tree) return scope.get(atom, key);
+            mapping ??= scope.get(atom, key);
+            return mapping as T;
+        },
+    };
+}
+
+export function boundCloudTurns(
+    scope: Reader,
+    atoms: LoadedConversationAtoms,
+    read: (id: ThreadId, reader: Reader) => CloudActivity | null,
+) {
+    const turns = new Map<ThreadId, Binding>();
+    const access =
+        (id: ThreadId, reader = scope): Access =>
+        (name) => {
+            const atom = atoms[name];
+            return atom && reader.get(atom, id);
+        };
+    function capture(id: ThreadId, activity: CloudActivity | null) {
+        if (!activity || activity.phase?.state !== "in_progress") return;
+        const previous = turns.get(id);
+        if (previous?.turnId === activity.turnId) return;
+        turns.delete(id);
+        const binding = bind(access(id), id, activity);
+        if (binding && turns.size < 16) turns.set(id, binding);
+    }
+    function inspect(
+        row: CloudConversation,
+        bound: Binding,
+        get: Access,
+        activity: CloudActivity | null,
+    ) {
+        if (!activity || get("iU") !== null) {
+            missingActivity(row, get);
+            if (row.phaseConflict) turns.delete(row.id);
+            return;
+        }
+        const checked = checkTurn(get, bound, activity, row);
+        if (!checked) {
+            row.activity = null;
+            row.phaseConflict = row.running || get("xG") ? "active" : "branch";
+            turns.delete(row.id);
+            return;
+        }
+        row.activity = checked;
+        row.running = checked.phase?.terminal === false;
+    }
+    return {
+        capture,
+        clear: () => turns.clear(),
+        check(row: CloudConversation, visible?: CloudActivity) {
+            if (visible) capture(row.id, visible);
+            const bound = turns.get(row.id);
+            if (!bound) return false;
+            const reader = branchSnapshot(scope, atoms.Jv);
+            const get = access(row.id, reader);
+            if (!eligible(row, bound, get)) {
+                turns.delete(row.id);
+                return false;
+            }
+            inspect(row, bound, get, visible ?? read(row.id, reader));
+            return true;
+        },
+        retain(available: (id: ThreadId) => boolean) {
+            for (const id of turns.keys()) if (!available(id)) turns.delete(id);
+        },
+    };
+}

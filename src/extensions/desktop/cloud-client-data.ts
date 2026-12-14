@@ -202,6 +202,29 @@ function currentSummary(local?: CloudConversation, saved?: CloudConversation) {
         : local;
 }
 
+type Branches = ReturnType<typeof loadedBranchSignals>;
+interface VisibleTurn {
+    id: ThreadId;
+    activity: CloudActivity | null;
+    conflict?: CloudPhaseConflict | undefined;
+}
+function checkBackground(row: CloudConversation, { bound, check }: Branches) {
+    if (bound.check(row) || !row.activity?.phase) return;
+    const result = check(row.id, row.activity);
+    row.activity = result.activity;
+    if (result.conflict) row.phaseConflict = result.conflict;
+    if (row.activity?.phase) row.running = !row.activity.phase.terminal;
+}
+
+function applyVisible(row: CloudConversation, visible: VisibleTurn) {
+    const phase = visible.activity?.phase;
+    const stale =
+        phase?.terminal && (row.running || (row.activity?.phase?.at ?? 0) > (phase.at ?? 0));
+    row.activity = stale ? null : visible.activity;
+    if (visible.conflict) row.phaseConflict = visible.conflict;
+    if (row.activity?.phase) row.running = !row.activity.phase.terminal;
+}
+
 function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unknown>) {
     const rows = new Map(directory.conversations.map((row) => [row.id, row]));
     const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
@@ -223,34 +246,21 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
     return {
         directory,
         read,
-        observeBackground(check: ReturnType<typeof loadedBranchSignals>["check"]) {
+        observeBackground(branches: Branches, visible?: ThreadId) {
+            branches.bound.retain(
+                (id) => rows.has(id) && !unavailable.has(id) && !rows.get(id)?.archived,
+            );
             for (const row of rows.values()) {
-                if (!row.activity?.phase || row.archived || unavailable.has(row.id)) continue;
-                const result = check(row.id, row.activity);
-                row.activity = result.activity;
-                if (result.conflict) row.phaseConflict = result.conflict;
-                if (row.activity?.phase) row.running = !row.activity.phase.terminal;
+                if (row.archived || unavailable.has(row.id) || row.id === visible) continue;
+                checkBackground(row, branches);
             }
         },
-        observeVisible(
-            visible:
-                | {
-                      id: ThreadId;
-                      activity: CloudActivity | null;
-                      conflict?: CloudPhaseConflict | undefined;
-                  }
-                | undefined,
-        ) {
+        observeVisible(visible: VisibleTurn | undefined, branches?: Branches) {
             if (!visible) return;
             const row = rows.get(visible.id);
             if (!row || row.archived || unavailable.has(visible.id)) return;
-            const phase = visible.activity?.phase;
-            const stale =
-                phase?.terminal &&
-                (row.running || (row.activity?.phase?.at ?? 0) > (phase.at ?? 0));
-            row.activity = stale ? null : visible.activity;
-            if (visible.conflict) row.phaseConflict = visible.conflict;
-            if (row.activity?.phase) row.running = !row.activity.phase.terminal;
+            if (visible.activity && branches?.bound.check(row, visible.activity)) return;
+            applyVisible(row, visible);
         },
         transcript(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {
             const row = read(id, expectedOrigin);

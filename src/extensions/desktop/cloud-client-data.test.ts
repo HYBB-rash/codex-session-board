@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readClientData } from "./cloud-client-data.js";
+import { loadedBranchSignals, readCurrentCloudActivity } from "./cloud-loaded-activity.js";
 import { isThreadId } from "./identity.js";
 
 const account = { accountId: "account", userId: "user" };
@@ -388,4 +389,79 @@ test("an older opposite-origin local row still vetoes a newer stored archive for
     assert.throws(() => local.read(id, null, saved), /来源已变更/);
     const verified = local.read(id, "tpp", { ...saved, origin: "tpp" });
     assert.equal(verified.archived, true);
+});
+
+function runningBranch() {
+    const turnId = crypto.randomUUID();
+    const input = {
+        id: turnId,
+        parent: null,
+        children: [] as string[],
+        message: { id: turnId, author: { role: "user" }, create_time: 21 },
+    };
+    const reply = {
+        ...detail.mapping.reply,
+        id: "reply",
+        parent: turnId,
+        children: [] as string[],
+        message: { ...detail.mapping.reply.message, update_time: 27 },
+    };
+    const atoms = {
+        jS: { value: id },
+        fl: { value: true },
+        Od: { value: String(turnId) },
+        H: { value: true },
+        xG: { value: true },
+        uh: { value: row.conversationOrigin },
+        zn: { value: row.projectId },
+        iU: { value: null as string | null },
+        Dm: { value: { [turnId]: { isOptimistic: false } } },
+        Jv: { value: { [turnId]: input, reply } },
+    };
+    let reads = 0;
+    const scope = {
+        set: undefined,
+        get<T>(atom: { value: T }) {
+            if (atom === atoms.Jv) reads++;
+            return atom.value;
+        },
+    };
+    return {
+        atoms,
+        scope,
+        turnId,
+        reads: () => reads,
+        finish() {
+            input.children.push("reply");
+            atoms.Od.value = "reply";
+            atoms.H.value = atoms.xG.value = false;
+        },
+    };
+}
+
+test("only a bound acknowledged Work turn can cross a missing or stale detail after leaving the page", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    assert(isThreadId(id));
+    const { atoms, scope, turnId, reads, finish } = runningBranch();
+    const signals = loadedBranchSignals(scope, atoms);
+    const start = await fixture([]);
+    start.observeBackground(signals);
+    assert.equal(reads(), 0);
+    start.observeVisible({ id, activity: readCurrentCloudActivity(scope, atoms, id) }, signals);
+    assert.equal(start.read(id).activity?.phase?.state, "in_progress");
+    finish();
+    t.mock.timers.tick(280000);
+    for (const queries of [[query(key, { ...detail, update_time: 17 })], [], []]) {
+        const current = await fixture(queries);
+        const count = reads();
+        current.observeBackground(signals);
+        assert.equal(reads(), count + 1);
+        assert.equal(current.read(id).activity?.turnId, turnId);
+        assert.equal(current.read(id).activity?.phase?.state, "review");
+        assert.equal(current.read(id).activity?.phase?.at, 27);
+    }
+    t.mock.timers.tick(1800000);
+    const expired = await fixture([]);
+    expired.observeBackground(signals);
+    assert.equal(expired.read(id).activity, undefined);
 });

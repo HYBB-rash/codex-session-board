@@ -801,7 +801,7 @@ export function isNativeDesktopWindow(): boolean {
 }
 
 function cloudActivityAtoms(modules: DesktopModules): LoadedConversationAtoms {
-    return exported(
+    const branch: LoadedConversationAtoms = exported(
         modules,
         [
             "jS:()=>",
@@ -816,6 +816,12 @@ function cloudActivityAtoms(modules: DesktopModules): LoadedConversationAtoms {
         ],
         false,
     );
+    const messages: LoadedConversationAtoms = exported(
+        modules,
+        ["Dm:", "MS:", "QJ:", "Zv:", "wb:", "f4:", "s6:"],
+        false,
+    );
+    return Object.assign({}, branch, { Dm: messages.Dm, MS: messages.MS });
 }
 
 function visibleCloudConversation(
@@ -867,10 +873,9 @@ async function visibleCloudActivity(
     }
 }
 
-function currentClientTurn(modules: DesktopModules, scope: DesktopScope) {
+function currentClientTurn(native: LoadedConversationAtoms, scope: DesktopScope) {
     const id = cloudThreadOnRoute(desktopRouter().state?.location?.pathname);
     if (!id) return;
-    const native = cloudActivityAtoms(modules);
     const visible = visibleCloudConversation(scope, native, id);
     const activity = visible
         ? readCurrentCloudActivity(scope, native, id, visible.thread.draftId)
@@ -970,6 +975,7 @@ async function desktopCloudCommand(
             current();
             return null;
         }
+        const activityAtoms = cloudActivityAtoms(modules);
         return await cloudWorld(
             command,
             scope,
@@ -984,8 +990,8 @@ async function desktopCloudCommand(
                 ),
             nativeServices(modules).appServices?.localThreadCatalog,
             () => navigator.onLine,
-            () => currentClientTurn(modules, scope),
-            loadedBranchSignals(scope, cloudActivityAtoms(modules)),
+            () => currentClientTurn(activityAtoms, scope),
+            loadedBranchSignals(scope, activityAtoms),
         );
     } finally {
         lifetime.abort();

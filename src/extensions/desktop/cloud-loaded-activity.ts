@@ -8,6 +8,7 @@ import {
     type LoadedCloudActivity,
 } from "../cloud-activity.js";
 import type { CloudPhaseConflict } from "../cloud-directory.js";
+import { boundCloudTurns } from "./cloud-bound-turns.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -24,6 +25,10 @@ export interface LoadedConversationAtoms {
     Od?: Atom;
     H?: Atom;
     iU?: Atom;
+    uh?: Atom;
+    zn?: Atom;
+    Dm?: Atom;
+    MS?: Atom;
 }
 
 type Reader = Pick<DesktopScope, "get">;
@@ -62,14 +67,14 @@ function readLoadedBranch(
     const running = scope.get(H, key);
     if (typeof running !== "boolean" || hint?.terminal === running) return null;
     const optimistic = scope.get(iU, key);
-    if (optimistic != null && (!hint || optimistic === hint.turnId)) return null;
+    if (optimistic != null) return null;
     const activity = cloudActivity(
         { mapping: scope.get(Jv, key), current_node: scope.get(Od, key) },
         running,
         firstTurnOnly,
     );
     const turnId = activity?.turnId;
-    if (!isUuid(turnId) || optimistic === turnId) return null;
+    if (!isUuid(turnId)) return null;
     const expected = hint ?? { turnId, terminal: !running };
     return isLoadedCloudActivity(activity, expected) ? activity : null;
 }
@@ -215,6 +220,9 @@ export function loadedConflict(
 
 export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversationAtoms) {
     const { mD, jS, H, Od, iU, fl, xG } = atoms;
+    const bound = boundCloudTurns(scope, atoms, (id, reader) =>
+        readCurrentCloudActivity(reader, atoms, id),
+    );
     function ids(reader: Reader) {
         const list = mD && reader.get(mD);
         if (!Array.isArray(list) || !jS) return [];
@@ -227,6 +235,7 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
         return [...known];
     }
     return {
+        bound,
         watch(notify: () => void) {
             let ready = false;
             return scope.watch?.((reader) => {
