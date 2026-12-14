@@ -269,10 +269,7 @@ function boardReader(app, owner, options = {}) {
             crypto.randomUUID(),
         );
         if (card.canArchive) await request;
-        else
-            await assert.rejects(request, {
-                message: `${card.archiveReason}。状态更新后请重新确认归档轮次`,
-            });
+        else await assert.rejects(request, /会话已变更/);
         assert.equal(dispatches - before, Number(card.canArchive));
         return dispatches > before;
     }
@@ -366,9 +363,8 @@ async function backfill(app, read, sample) {
 function verifySample(result, expected, repeat) {
     const { running, after, id, mode, input, reply, active, selected, duplicate } = result;
     assert.equal(after.execution, expected, JSON.stringify(result));
-    const eligible = !["input", "approve", "handoff"].includes(mode);
-    assert.equal(after.archive, eligible, JSON.stringify(result));
-    assert.equal(after.dispatch, eligible, JSON.stringify(result));
+    assert.equal(after.archive, true, JSON.stringify(result));
+    assert.equal(after.dispatch, true, JSON.stringify(result));
     assert.equal(repeat.writes, after.writes, id);
     assert.equal(duplicate, 0);
     assert.equal(after.manual, false);

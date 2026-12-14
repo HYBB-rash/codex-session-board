@@ -88,7 +88,6 @@ import {
     cloudReadRateLimitMessage,
     createCloudReadCooldown,
 } from "../cloud-read-cooldown.js";
-import { cloudArchiveBlock } from "./cloud-blockers.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
@@ -178,7 +177,6 @@ function projectTitle(row: CloudConversation, change?: CloudChange) {
 
 function cloudWriteActions(
     row: CloudConversation,
-    record: CardRecord,
     writes: boolean,
     pending?: CloudChange,
     retryable = false,
@@ -189,10 +187,7 @@ function cloudWriteActions(
     const canWrite = !accessError;
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
     return {
-        archiveBlock:
-            accessError ??
-            cloudArchiveBlock(row, record) ??
-            (!archive ? "等待客户端确认上次操作" : undefined),
+        archiveBlock: accessError ?? (!archive ? "等待客户端确认上次操作" : undefined),
         canRestore: archive && row.archived,
         canRename:
             writes &&
@@ -207,14 +202,11 @@ function activeCloudActions(
     row: CloudConversation,
     generation: string,
     id: string,
-    record: CardRecord,
+    version: number,
 ) {
-    const { version } = record;
     if (row.archived || !writableCloudOrigin(row.origin)) return {};
     return {
-        ...(!cloudArchiveBlock(row, record) && {
-            cloudArchiveTurn: cloudArchiveSelection(row, version),
-        }),
+        cloudArchiveTurn: cloudArchiveSelection(row, version),
         sessionLink: { url: cloudSessionLinkUrl(row.id) },
         priorityRevision: { editScope: generation, recordKey: id, version },
     };
@@ -345,7 +337,7 @@ function projectCard(
             row.archiveConfirmedAt !== undefined && {
                 archiveConfirmedAt: row.archiveConfirmedAt,
             }),
-        ...clientActions(row, client, cloudWriteActions(row, record, writes, pending, retryable)),
+        ...clientActions(row, client, cloudWriteActions(row, writes, pending, retryable)),
         cloudManaged: true,
         cloudStatus,
         ...(phase && { cloudExecution: phase.state }),
@@ -353,7 +345,7 @@ function projectCard(
         lifecycleManaged: true,
         readOnly: row.archived || !writableCloudOrigin(row.origin),
         priority: record.priority ?? undefined,
-        ...activeCloudActions(row, generation, id, record),
+        ...activeCloudActions(row, generation, id, version),
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
@@ -1227,10 +1219,12 @@ export function createCloudBoard(
             !matchesClientRecord(row, record.version ? record : undefined)
         )
             throw new Error("会话已变更，请重新核对");
-        if (change.kind !== "archive" || !change.archived) return;
-        const blocked = cloudArchiveBlock(row, record);
-        if (blocked) throw new Error(`${blocked}。状态更新后请重新确认归档轮次`);
-        if (!change.turn || !sameJsonValue(cloudArchiveSelection(row, record.version), change.turn))
+        if (
+            change.kind === "archive" &&
+            change.archived &&
+            (!change.turn ||
+                !sameJsonValue(cloudArchiveSelection(row, record.version), change.turn))
+        )
             throw new Error("会话已变更，请重新确认归档目标");
     }
 

@@ -4,16 +4,6 @@ import { isUuid, type ThreadId } from "../../../extensions/desktop/identity.js";
 import { validCloudActivity } from "../../../extensions/lifecycle.js";
 import { object } from "../../../object.js";
 
-export function cloudArchiveBlock(row: CloudConversation | undefined, record?: unknown) {
-    const saved = object<"cloudHandoffTurn" | "execution">(record);
-    if (saved?.cloudHandoffTurn || row?.activity?.handoff || row?.phaseConflict === "handoff")
-        return "后台任务尚未确认结束，暂不能归档";
-    const phase = object<"state" | "terminal">(saved?.execution);
-    if (isCloudWait(row?.activity) || (phase?.state === "blocked" && phase.terminal === false))
-        return "会话仍在等待回复或批准，暂不能归档";
-    return;
-}
-
 export function checkedBlocker(row: CloudConversation | undefined, result: unknown) {
     const value = object<"id" | "projectId" | "origin" | "activity">(result);
     if (

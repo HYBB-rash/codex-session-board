@@ -287,12 +287,7 @@ export function installation(t, source, nativeReply, stages = {}) {
             try {
                 return await submit("/api/archive", body);
             } catch (error) {
-                if (error.message.endsWith("状态更新后请重新确认归档轮次"))
-                    assert.equal(
-                        error.message,
-                        `${card.archiveReason}。状态更新后请重新确认归档轮次`,
-                    );
-                else assert.match(error.message, /无法核对最新归档轮次|会话已变更|确认已失效/);
+                assert.match(error.message, /无法核对最新归档轮次|会话已变更|确认已失效/);
                 return { item: { status: "rejected", message: error.message } };
             }
         }
@@ -332,8 +327,7 @@ export function facts({ card, record }) {
     ];
 }
 export const running = ["in_progress", "in_progress", "in_progress", false, true];
-export const transferred = ["in_progress", "in_progress", "in_progress", false, false];
-export const waiting = ["blocked", "blocked", "blocked", false, false];
+export const waiting = ["blocked", "blocked", "blocked", false, true];
 export const complete = ["review", "review", "review", true, true];
 
 const form = {

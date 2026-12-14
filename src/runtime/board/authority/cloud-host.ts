@@ -23,7 +23,7 @@ import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
 import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
-import { blockerReads, checkedBlocker, cloudArchiveBlock } from "./cloud-blockers.js";
+import { blockerReads, checkedBlocker } from "./cloud-blockers.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
 import { createCloudRecordEvidence } from "./cloud-record-evidence.js";
@@ -290,7 +290,7 @@ export function createCloudHost(
         );
         if (record?.cloudRecordInvalid || version !== (record?.version ?? 0))
             return "会话已变更，请刷新后重新确认归档";
-        return cloudArchiveBlock(undefined, record);
+        return;
     }
     async function desktop(command: unknown, execute: Execute, sender?: object) {
         if (sender && object<"kind">(command)?.kind === "context") {
