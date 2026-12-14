@@ -179,5 +179,123 @@
                 "scope4.jsonl": "de1bdaa90cd78782d8340564951fb545137c9a50e08111f65b841a4e81b81c3b"
             }
         }
+    },
+    "nextCandidate": {
+        "baseBuildFailure": {
+            "commit": "c2d52a0e34f27b8abe91e275d081f5cc93a611cf",
+            "version": "1.1.39",
+            "stage": "npm test",
+            "passed": 1250,
+            "skipped": 12,
+            "failed": 1,
+            "test": "src/extensions/preview.test.ts",
+            "reason": "The connection now rejects an empty page with a cursor before preview validation. Test both malformed inputs separately.",
+            "logSha256": "78122a7373a57899494baaba6b9a7f33352729e4fb583f54c8158e4793a8a450"
+        },
+        "version": "1.1.40",
+        "commit": "afc8036d3b71deea3c51cb346bb374a15319aef0",
+        "manifestSha256": "4bc86794e241569b33b7cb1d3aa67dbb48873346fb3cf46d2772cf6ba7cac87a",
+        "builtAt": "2026-12-14T21:11:09.198234+00:00",
+        "sourceSha256": "96145996ce985630f0e66be0f03ed2b8da9b5ce878da2971760aa4db1024e42b",
+        "runtimeSha256": "aa200693ee39121a16725707e160b214f107a06c3c571df57efbb58fc5e3d684",
+        "runtimeFiles": 348,
+        "buildLogSha256": "63af8127cb0a7a6ac50347e3b6bafc23d0d9350d57ee90802a39807967e69ad0",
+        "gateSha256": "364a58eb8bd6cdfb3de040d8887d6fb08a329fcf74403b6790ce1464847cf192",
+        "npmTest": {
+            "passed": 1251,
+            "skipped": 12,
+            "failed": 0
+        },
+        "publicTestsPassed": 91,
+        "gateTestsPassed": 29,
+        "checks": {
+            "automated": {
+                "pass": 187
+            },
+            "field": {
+                "pending": 33
+            },
+            "installation": {
+                "pending": 24
+            }
+        },
+        "releaseReady": false,
+        "macos": {
+            "archiveSha256": "e452d56ce914ae76fedbbbe0a8ee01c53296f73ea12dc45b65b9c50e96f88349",
+            "observedAt": "2026-12-14T21:11:41.226Z",
+            "os": "27.2.1",
+            "osBuild": "26B131",
+            "model": "MacBookPro17,1",
+            "arch": "arm64",
+            "vm": false,
+            "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+            "node": "v24.21.0",
+            "verifyBuildMs": 1360.7,
+            "networkPreflight": [
+                {
+                    "elapsedMs": 84,
+                    "timerMs": 84
+                },
+                {
+                    "elapsedMs": 63,
+                    "timerMs": 63
+                },
+                {
+                    "elapsedMs": 63,
+                    "timerMs": 63
+                }
+            ],
+            "nettopSyncMs": 13,
+            "existingLauncherUnchanged": true,
+            "entryCreatedMs": 1936,
+            "entrySha256": "87f2cfc1cecdab61b7b9437ee2136ab1187b29868a34aaf96cec67aafa3ba212",
+            "entryVerified": true,
+            "screenLocked": true,
+            "stockCheckedAt": "2026-12-14T21:11:50.592706+00:00",
+            "cliChatGptLogin": true,
+            "original": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "idleCheckedAt": "2026-12-14T21:12:53.439Z",
+            "idleCheckPassed": false,
+            "localConsentFile": false,
+            "withoutConsentStoppedAt": "local-consent",
+            "enhancedLaunch": "not-run"
+        },
+        "windowsMedia": {
+            "count": 348,
+            "commit": "afc8036d3b71deea3c51cb346bb374a15319aef0",
+            "version": "1.1.40",
+            "runtime": "aa200693ee39121a16725707e160b214f107a06c3c571df57efbb58fc5e3d684",
+            "observedAt": "2026-12-15T05:12:14.924366+08:00",
+            "mediumSha256": "bff1476b639fc6cba3d368844abf628f0f4233f5edb0badb3148df54120426f5",
+            "readback": 352,
+            "archiveSha256": "bc008c2338ffc555866cfe1f28efff27540c28a8a4b46769a0d1f9ab396c448e",
+            "manifestSha256": "4bc86794e241569b33b7cb1d3aa67dbb48873346fb3cf46d2772cf6ba7cac87a",
+            "nodeSha256": "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25",
+            "scriptSha256": "05af5815e41d94eabe46955dd1e68c00cd4534ebdb0c17b8d105cfc59530cfcb",
+            "scope": "host-only",
+            "executedInWindows": false
+        },
+        "windowsGuestRetestedWithNewBuild": false,
+        "evidence": {
+            "directory": "continuation/1.1.40/observations",
+            "files": 19,
+            "indexSha256": "c26128e4288a2e801a18e0f834784422cb82bd1dfeae561af0a9283d70f2c256",
+            "receipts": {
+                "candidate-next.log": "60f83f127191b72ab4df33196a353faef8dee5ada3d2a3e60bcbd5f1218c36da",
+                "candidate.log": "78122a7373a57899494baaba6b9a7f33352729e4fb583f54c8158e4793a8a450",
+                "current.json": "07594adac452af63edd21dc8f9890c343eacc0ad0acdd3b6ac08bbe5f7f743e0",
+                "inspect.log": "8104232cff8ff01400f95007bd708e94c5b8101486f4921da661f3cfcc05160e",
+                "medium.json": "7ed2df5719d18f04c3ede2ccec2dbf74d7c9099bed6aa3225889079be67b0688",
+                "no-consent.json": "b206b9c2803adef6a4be31bb8082577c322a379b8ed624d1d641577fe83869f3",
+                "ready.json": "f734c4771fb582609e43120347be3e8776c431570777beeb93dd3e3c1c2953c0",
+                "stage.jsonl": "9ea264f13a3c73482ae945b352924d11a8de30c555a463dd6e1c9050e5c1514b"
+            }
+        }
     }
 }
