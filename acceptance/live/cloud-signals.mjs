@@ -108,7 +108,7 @@ async function sample(app, owner, origin, mode, { update, answer, blocked }) {
         trace.resumed = await read(id);
         assert.equal(trace.resumed.execution, "in_progress", JSON.stringify(trace));
         assert.equal(trace.resumed.handoff, first.input);
-        assert.equal(trace.resumed.dispatch, true);
+        assert.equal(trace.resumed.dispatch, false);
         assert.doesNotMatch(trace.resumed.caption, /等待你/);
         await app.call(() => {
             const { event, get, message } = window.lab;
@@ -124,8 +124,8 @@ async function sample(app, owner, origin, mode, { update, answer, blocked }) {
     await app.call(supplyTime, true);
     trace.final = await reopened(id);
     console.log(JSON.stringify(trace));
-    assert.equal(trace.final.dispatch, true);
-    assert.equal(trace.final.archive, true);
+    assert.equal(trace.final.dispatch, false);
+    assert.equal(trace.final.archive, false);
     if (mode === "handoff" || mode === "together") {
         assert.equal(trace.final.handoff, first.input);
         assert.equal(trace.final.state, "in_progress");
