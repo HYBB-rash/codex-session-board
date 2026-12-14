@@ -35,6 +35,8 @@ $dir = [IO.DirectoryInfo]::new($request.directory)
 if ($request.mode -eq 'open') {
     Assert-Private $cwd
     if ($dir.Parent.FullName -cne $cwd.FullName) { throw 'parent' }
+    $old = $dir.Name.Replace('-v2-', '-v1-')
+    if ($cwd.GetFileSystemInfos($old).Length -ne 0) { throw 'legacy ledger requires independent recovery' }
     if (!$dir.Exists) {
         $acl = [Security.AccessControl.DirectorySecurity]::new()
         $acl.SetOwner($sid)
@@ -239,7 +241,7 @@ export async function openWindowsLedger(location: Location) {
         !/^[a-z]:\\/i.test(home) ||
         dataHomePath(home) !== home ||
         !directory.startsWith(`${home}\\`) ||
-        !/^enhancer-(?:tasks|priorities)-v1-[a-f0-9]{64}$/.test(directory.slice(home.length + 1))
+        !/^enhancer-(?:tasks|priorities)-v2-[a-f0-9]{64}$/.test(directory.slice(home.length + 1))
     )
         throw new Error("Windows 账本需要可核验的本机固定磁盘");
     const target = { ...location, owner: { accountId: owner.accountId, userId: owner.userId } };

@@ -532,7 +532,7 @@ test("local and SSH share one writable card only when both can read the same led
         .update(JSON.stringify(["account", "user"]))
         .digest("hex");
     for (const path of ["one", "other"]) {
-        const ledger = join(directory, path, `enhancer-tasks-v1-${scope}`);
+        const ledger = join(directory, path, `enhancer-tasks-v2-${scope}`);
         await mkdir(ledger, { recursive: true });
         await writeFile(join(ledger, "identity"), crypto.randomUUID());
     }
@@ -569,7 +569,7 @@ test("local and SSH share one writable card only when both can read the same led
     assert.equal(sshOnlyEdit.session.note, "SSH directory only");
     for (const path of ["one", "other"]) {
         assert(
-            !(await readdir(join(directory, path, `enhancer-tasks-v1-${scope}`))).some((name) =>
+            !(await readdir(join(directory, path, `enhancer-tasks-v2-${scope}`))).some((name) =>
                 name.startsWith(".route-"),
             ),
         );
@@ -669,7 +669,7 @@ test("an SSH edit can be replayed through a verified local owner without publish
     await assert.rejects(service.update({ ...edit, note: "substitute" }), /更新/);
     await assert.rejects(service.update({ ...edit, version: 1 }), /不能通过其他路由/);
     assert.equal(operations.length, 2);
-    const ledger = join(directory, "one", `enhancer-tasks-v1-${card.accountScope}`);
+    const ledger = join(directory, "one", `enhancer-tasks-v2-${card.accountScope}`);
     assert.deepEqual((await readdir(ledger)).sort(), [`${first}.1.json`, "identity"]);
 });
 
@@ -697,7 +697,7 @@ async function sshWindow(context: TestContext, shared: boolean) {
             intent: "save-note",
             note: "confirmed",
         });
-    const directory = join(root, "one", `enhancer-tasks-v1-${card.accountScope}`);
+    const directory = join(root, "one", `enhancer-tasks-v2-${card.accountScope}`);
     return { native, service, desktop, directory, id, save };
 }
 
@@ -1172,7 +1172,7 @@ test("a copied SSH marker pauses management before observation and cannot contam
               ];
     await service.refresh();
     const scope = service.snapshot().accountScope;
-    const ledger = `enhancer-tasks-v1-${scope}`;
+    const ledger = `enhancer-tasks-v2-${scope}`;
     const copy = join(directory, "other", ledger);
     await mkdir(copy, { recursive: true });
     await writeFile(
@@ -1349,7 +1349,7 @@ test("host writes stop when the ledger identity changes on a live route", async 
     assert(card && !card.readOnly);
     const { id, version, inputVersion, sectionVersion, accountScope } = card;
     const edit = { id, version, inputVersion, sectionVersion, intent: "save-note" as const };
-    const ledger = join(directory, "one", `enhancer-tasks-v1-${accountScope}`);
+    const ledger = join(directory, "one", `enhancer-tasks-v2-${accountScope}`);
     await writeFile(join(ledger, "identity"), crypto.randomUUID());
     await assert.rejects(service.update({ ...edit, note: "stale authority" }), /账本归属已变更/);
     assert.deepEqual(await readdir(ledger), ["identity"]);
@@ -1412,7 +1412,7 @@ test("a missing confirmed host revision blocks stale writes until readback recov
     const [card] = service.snapshot().sessions;
     assert(card);
     const { session } = await service.update({ ...edit(card), note: "committed" });
-    const ledger = join(directory, "one", `enhancer-tasks-v1-${card.accountScope}`);
+    const ledger = join(directory, "one", `enhancer-tasks-v2-${card.accountScope}`);
     const current = join(ledger, `${first}.${session.version}.json`);
     const original = await readFile(current);
     await unlink(current);
@@ -5489,7 +5489,7 @@ for (const host of [localHostId, remoteName]) {
             );
             assert.equal(writes, 0);
         }
-        const store = (await readdir(home)).find((name) => name.startsWith("enhancer-tasks-v1-"));
+        const store = (await readdir(home)).find((name) => name.startsWith("enhancer-tasks-v2-"));
         assert(store);
         const versions = async () =>
             (await readdir(join(home, store)))
@@ -5665,7 +5665,7 @@ for (const [host, version, inputVersion, tail, manual] of [
         const scope = createHash("sha256")
             .update(JSON.stringify(["account", "user"]))
             .digest("hex");
-        const store = join(home, `enhancer-tasks-v1-${scope}`);
+        const store = join(home, `enhancer-tasks-v2-${scope}`);
         await mkdir(store);
         await writeFile(join(store, "identity"), crypto.randomUUID());
         const path = (n: number) => join(store, `${first}.${n}.json`);
@@ -5968,7 +5968,7 @@ test("ordinary session priorities and lifecycle survive removal of the entire re
         assert(row);
         return row;
     };
-    const priorities = join(home, `enhancer-priorities-v1-${scope}`);
+    const priorities = join(home, `enhancer-priorities-v2-${scope}`);
     assert.equal(card().priorityRevision?.recordKey, `session.${second}`);
     const guard = join(priorities, "migration-v1.json");
     const marker = {
@@ -6259,7 +6259,7 @@ test("an execution receipt copied to a different thread, ledger or account canno
     const target = await store.target(desktop.capture(localHostId), scope, identity);
     const saved = await store.read(target, first, 1);
     assert.equal(saved.execution?.termination, "completed");
-    const file = join(home, `enhancer-tasks-v1-${scope}`, `${first}.1.json`);
+    const file = join(home, `enhancer-tasks-v2-${scope}`, `${first}.1.json`);
     const raw = await readFile(file, "utf8");
     await writeFile(join(dirname(file), `${second}.1.json`), raw);
     await assert.rejects(store.read(target, second, 1), /执行证据/);

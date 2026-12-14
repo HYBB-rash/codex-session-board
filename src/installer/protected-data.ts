@@ -27,7 +27,7 @@ export function assertRemovalSafe(directory: string) {
     for (const item of readdirSync(directory, { withFileTypes: true })) {
         const { name } = item;
         if (
-            /^enhancer-(?:todos|tasks|priorities)-v1-/.test(name) ||
+            /^enhancer-(?:todos|tasks|priorities)-v[12]-/.test(name) ||
             name === "worktrees" ||
             name === "todo-cache.json" ||
             name === "migration-v1.json" ||

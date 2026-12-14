@@ -62,7 +62,7 @@ export function createPriorities(
     desktop: DesktopConnection,
     proof: (stage: string, detail: Record<string, unknown>) => void,
 ) {
-    const journal = createHostStore(desktop, "enhancer-priorities-v1", decode);
+    const journal = createHostStore(desktop, "enhancer-priorities-v2", decode);
     const targetFor = cacheHostTarget(journal.open);
     const hosts = new Map<HostId, HostPriorities>();
     let online = new Set<HostId>();

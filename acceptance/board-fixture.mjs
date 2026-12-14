@@ -111,7 +111,7 @@ function taskFiles(method, { path, command, cwd, dataBase64 }, directory) {
 
 function taskJournal(directory) {
     const folders = readdirSync(directory).filter((entry) =>
-        entry.startsWith("enhancer-tasks-v1-"),
+        entry.startsWith("enhancer-tasks-v2-"),
     );
     return folders.flatMap((folder) => {
         const journal = join(directory, folder);

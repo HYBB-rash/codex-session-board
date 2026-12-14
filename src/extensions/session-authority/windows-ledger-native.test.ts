@@ -36,7 +36,7 @@ async function prepare(t: TestContext) {
     return join(root, "home");
 }
 
-async function controller(home: string, namespace = "enhancer-tasks-v1") {
+async function controller(home: string, namespace = "enhancer-tasks-v2") {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId] }),
         async sidebar() {
@@ -77,11 +77,11 @@ test("native Windows NTFS and PowerShell preserve exactly one competing revision
     skip,
 }, async (t) => {
     const home = await prepare(t);
-    for (const namespace of ["enhancer-tasks-v1", "enhancer-priorities-v1"]) {
+    for (const namespace of ["enhancer-tasks-v2", "enhancer-priorities-v2"]) {
         const left = await controller(home, namespace);
         const right = await controller(home, namespace);
         assert.equal(left.target.id, right.target.id);
-        const key = (namespace === "enhancer-tasks-v1" ? "" : "session.") + crypto.randomUUID();
+        const key = (namespace === "enhancer-tasks-v2" ? "" : "session.") + crypto.randomUUID();
         const writes = [left, right].map(({ store, target }, index) =>
             store.revision(target, key, 1, `内容 ${index}`),
         );

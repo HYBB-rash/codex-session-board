@@ -33,7 +33,7 @@ const revision = (version) => `${thread.id}.${version}.json`;
 async function prepare(context) {
     const home = await mkdtemp(join(tmpdir(), "enhancer-host-commit-"));
     context.after(() => rm(home, { recursive: true, force: true }));
-    const directory = join(home, `enhancer-tasks-v1-${scope}`);
+    const directory = join(home, `enhancer-tasks-v2-${scope}`);
     await mkdir(directory);
     await writeFile(join(directory, "identity"), crypto.randomUUID());
     const legacy = JSON.stringify({
