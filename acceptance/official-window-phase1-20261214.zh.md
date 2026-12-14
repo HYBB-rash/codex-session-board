@@ -2,6 +2,8 @@
 
 2026-12-14。冻结基线 `f144a4e85dd98b096225b8a403628085539c1999`，产品实现检查点 `f49644b0`，版本 `1.0.74`。唯一接入路径为独立入口启动官方 Codex、核实回环连接并将运行时装入官方窗口。**当前不放行商业发行或旧用户数据切换。** 本轮没有更改官方应用、用户登录或系统安全策略。所有现场记录省略会话内容、令牌、个人路径、套接字地址和原始身份字段。
 
+最后的工程候选为 `1.0.76`。首次完整门槛运行发现 [App 归档的两项时间戳测试](../src/extensions/desktop/cloud-mutation.test.ts)共用同一条拒绝文案作为用例名，导致断言汇总中断。`76915062` 区分较早和较晚两个场景，`774fb27d` 让[离线构建](../scripts/board-candidate.py)先跑完整自动门槛再交付候选。这两批仅调整测试、工程构建和版本。分平台的现场观察保留原检查点，不能签收新版归档。
+
 |工作项|结论|证据与关键缺口|
 |---|---|---|
 |P0 冻结|可复现的代码和数据样本已固定，实物有缺口|[基线、文件分类与失败索引](official-window-baseline-20261214.zh.md)。两份旧清单及 689 项分类，历史 Windows 包缺失。七个反例重放与四个布局测试通过。三台机的原装升级对尚不齐备。|
@@ -40,7 +42,7 @@ xvfb-run -a node acceptance/live/official-window-cdp.mjs
 ```
 
 - `npm test` 共 1,050 项，1,041 通过、0 失败、9 跳过。跳过包括 Mac 历史副本签名、Mac 入口及链接保护、Mac TCP、Windows 快捷方式、Windows 监听及连接和两项 NTFS 原生验收。官方窗口子集 106 项，100 通过、6 跳过。Mac 单独运行结果见分报告。编译器及 lint 有非阻塞警告。
-- [候选清单](candidate-map.json)映射 22 个操作、7 个命令和 13 个目标，41 个条目仍有现场断言。发布门槛测试 26 项通过。候选清单完整性、现场证据完整性与放行是三个不同结论。
+- [候选清单](candidate-map.json)映射 22 个操作、7 个命令和 13 个目标，41 个条目仍有现场断言。发布门槛测试由 26 项增至 28 项，全部通过。候选清单完整性、现场证据完整性与放行是三个不同结论。三平台工程归档和自动检查报告按[离线复现步骤](release-gate.md)生成。
 - [启动反例](../src/installer/official/mac-launch.test.ts)、[无侧栏及目标替换](../src/installer/official/launch.test.ts)、[Windows 路径](../src/extensions/desktop/host-path.test.ts)、[必需文件与降版](../src/installer/release/store.test.ts)、[非空旧数据](../src/installer/official/linux.test.ts)、[心跳](../src/installer/official/shim.test.ts)、[端口记录](../src/installer/official/debug-discovery.test.ts)、[进程与连接换主](../src/installer/official/verified-port.test.ts)分别对应 P0。另有[不接续旧账本](../src/extensions/session-authority/generation.test.ts)和[跨进程锁](../src/installer/official/control.test.ts)。
 
 ## 共同现场序列

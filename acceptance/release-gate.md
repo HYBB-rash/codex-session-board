@@ -6,6 +6,15 @@
 
 每份归档旁边保留同名 `.sha256` 文件。交付断言核对三份归档的离线资源、测试、迁移说明、数据与缓存排除、内部运行文件清单和外部 SHA-256。报告按平台在 `archives` 的 `deliveryChecks` 列出内容或校验缺口。
 
+在干净的已提交工作树中，可从 Git 快照重建全部工程归档。以下命令需要本机已有 npm 缓存。输出目录下不能有同版本候选。再次复验可指定另一个新的 `--output` 目录。
+
+```bash
+version=$(node -p 'require("./package.json").version')
+python3 -B scripts/board-candidate.py build --ref HEAD --version "$version" --offline
+```
+
+`state/acceptance/candidates/<版本>/candidate.json` 记录提交、归档、构建日志和 `release-gate.json` 的摘要。构建过程不提交现场证据。仅在自动断言和三份归档通过、现场项目全部待验、门槛退出码为 2 时生成工程候选。`releaseReady` 仍为 `false`。缺少自动结果、断言重名、跳过所需测试或出现交付问题均中止构建。现场通过后需另存带独立证据的新报告。
+
 ```bash
 npm run build
 python3 -B acceptance/release_gate.py --identify \
