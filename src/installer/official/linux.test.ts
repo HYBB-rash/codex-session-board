@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
     cpSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -122,6 +123,7 @@ test("the installed Linux Enhancer leaves display and input method selection to 
     const { install, launcher, commands } = linuxRpmFixture(context);
     const { path } = install();
     const entry = readFileSync(path, "utf8");
+    assert.equal(existsSync(join(path, "..", "chatgpt.desktop")), false);
     assert.match(entry, /^Exec="[^"]+" "[^"]+\/codex-enhancer\.js" official desktop start$/m);
     writeFileSync(path, entry.replace("desktop start", "desktop start --enable-wayland-ime"));
     install();
@@ -160,7 +162,7 @@ test("old board data publishes as a unit and retains destination edits on retry"
     migrateLinuxBoard(state, old);
     assert.deepEqual(readdirSync(target).sort(), ["config.json", "ledger.json"]);
     writeFileSync(join(target, "config.json"), '{"port":12345}');
-    migrateLinuxBoard(state, old);
+    assert.throws(() => migrateLinuxBoard(state, old), /目标非空/);
     assert.equal(readFileSync(join(target, "config.json"), "utf8"), '{"port":12345}');
     assert.equal(readFileSync(join(source, "config.json"), "utf8"), "{}");
 });

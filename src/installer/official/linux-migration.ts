@@ -42,8 +42,9 @@ function copySnapshot(from: string, to: string) {
 export function migrateLinuxBoard(state: string, old = inPlaceUserDirectory()): void {
     const source = join(old, "session-board");
     const target = join(state, "session-board");
-    if (directory(target) && readdirSync(target).length > 0) return;
     if (!directory(source)) return;
+    if (directory(target) && readdirSync(target).length > 0)
+        throw new Error("迁移目标非空，请用独立恢复工具核对两份数据。");
     withTemporaryDirectorySync(join(state, ".migrating-"), (staging) => {
         const staged = join(staging, "session-board");
         mkdirSync(staged, { mode: 0o700 });

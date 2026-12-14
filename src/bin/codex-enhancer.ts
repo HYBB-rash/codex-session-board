@@ -1,92 +1,15 @@
 #!/usr/bin/env node
 
-import { execFileSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { desktopWorldSource } from "../extensions/desktop/world-source.js";
 import { detect, findSystemApp, formatDetection } from "../installer/detect.js";
-import { install } from "../installer/install.js";
-import { launchAndConfirm } from "../installer/launch.js";
-import {
-    launchOfficial,
-    officialStatus,
-    stopOfficial,
-    validateWindowsOptions,
-} from "../installer/official/launch.js";
-import { outputDir, stateDir } from "../installer/paths.js";
+import { launchOfficial, officialStatus } from "../installer/official/launch.js";
+import { stateDir } from "../installer/paths.js";
 import { releasePlatform, releasePlatforms } from "../installer/release/manifest.js";
 import { packageRelease } from "../installer/release/package.js";
-import { activeRelease, selectRelease } from "../installer/release/store.js";
-import { restore } from "../installer/restore.js";
-import { formatStatus, status } from "../installer/status.js";
 import { reportCliFailure } from "./report-cli-failure.js";
 
 const command = process.argv[2];
-
-type InPlaceInstaller = typeof import("../installer/in-place/index.js");
-type InPlaceRoute = [
-    argumentCount: 3 | 4 | 5,
-    run: (installer: InPlaceInstaller, candidate?: string) => unknown,
-];
-
-function switchInPlaceRelease(installer: InPlaceInstaller, candidate?: string) {
-    return `看板版本 ${installer.adjustInPlaceRelease(candidate)}。请从原图标重启 Codex。`;
-}
-
-const inPlaceRoutes = new Map<string, InPlaceRoute>([
-    ["in-place-check", [3, (installer) => installer.runInPlaceCheck()]],
-    ["purge-in-place-data", [3, (installer) => ({ removed: installer.purgeInPlaceData() })]],
-    ["install", [4, (installer) => installer.installInPlace(dirname(outputDir))]],
-    ["uninstall", [4, (installer) => installer.uninstallInPlace()]],
-    ["status", [4, (installer) => installer.inPlaceStatus()]],
-    ["update", [5, switchInPlaceRelease]],
-    ["rollback", [4, switchInPlaceRelease]],
-]);
-
-async function runInPlace([argumentCount, run]: InPlaceRoute): Promise<void> {
-    const installer = await import("../installer/in-place/index.js");
-    const candidate = process.argv[4];
-    if (process.argv.length !== argumentCount) throw new Error("原地安装命令参数无效");
-    if (argumentCount === 5 && !candidate) throw new Error("请提供已解压的新版看板目录");
-    const result = await run(installer, candidate);
-    console.log(typeof result === "string" ? result : JSON.stringify(result));
-}
-
-function officialFlags(rest: readonly string[]): Map<string, string> {
-    const values = new Map<string, string>();
-    for (let index = 0; index < rest.length; index += 2) {
-        const key = rest[index];
-        const value = rest[index + 1];
-        if (!key?.startsWith("--") || value === undefined)
-            throw new Error("官方 Codex 启动参数必须成对出现");
-        if (!["--app", "--data-dir", "--profile"].includes(key))
-            throw new Error(`未知的官方 Codex 启动参数：${key}`);
-        values.set(key, value);
-    }
-    return values;
-}
-
-function officialLaunchOptions(rest: readonly string[]) {
-    const values = officialFlags(rest);
-    const absolute = (key: string) => {
-        const value = values.get(key);
-        return value ? resolve(value) : undefined;
-    };
-    const profile = absolute("--profile");
-    const app = absolute("--app");
-    const dataDir = absolute("--data-dir") ?? profile;
-    return {
-        launch: {
-            ...(app ? { appDir: app } : {}),
-            ...(dataDir ? { dataDir } : {}),
-            ...(profile ? { extraArgs: [`--user-data-dir=${profile}`] } : {}),
-        },
-        argv: [
-            ...(app ? ["--app", app] : []),
-            ...(dataDir ? ["--data-dir", dataDir] : []),
-            ...(profile ? ["--profile", profile] : []),
-        ],
-    };
-}
 
 async function officialCheck(): Promise<object> {
     const { evaluate, sidebarContext, withOfficialAttachment } = await import(
@@ -141,24 +64,16 @@ async function officialCloudProbe(args: readonly string[]): Promise<object> {
 }
 
 function launcherOptions(rest: readonly string[]) {
-    const index = rest.indexOf("--destination");
-    const remaining = index < 0 ? rest : [...rest.slice(0, index), ...rest.slice(index + 2)];
-    const options = officialLaunchOptions(remaining);
-    if (process.platform === "win32") validateWindowsOptions(options.launch);
-    if (index < 0) return { startArgs: options.argv };
-    const destination = rest[index + 1];
-    if (!destination) throw new Error("--destination 需要一个应用路径");
-    return { destination, startArgs: options.argv };
+    if (!rest.length) return {};
+    if (process.platform === "win32" && rest.length === 2 && rest[0] === "--destination" && rest[1])
+        return { destination: rest[1] };
+    throw new Error("请使用官方应用及默认资料目录");
 }
 
 const officialBoard = () => import("../installer/official/board.js");
-const startOfficialApp = (args: readonly string[]) =>
-    launchOfficial(officialLaunchOptions(args).launch);
 const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
-    launch: startOfficialApp,
-    async start(args) {
-        const launch = await startOfficialApp(args);
-        if (process.platform === "darwin") execFileSync("/usr/bin/open", ["-a", launch.appDir]);
+    async start() {
+        const launch = await launchOfficial({});
         const { startOfficialBoard } = await officialBoard();
         return { launch, service: await startOfficialBoard(launch.pid) };
     },
@@ -173,7 +88,10 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
     },
     async stop() {
         const board = await (await officialBoard()).stopOfficialBoard();
-        return { stopped: { board, app: await stopOfficial() } };
+        return {
+            stopped: { board, app: false },
+            notice: "如需关闭调试端口，请从官方窗口完全退出应用。",
+        };
     },
     check: officialCheck,
     probe: officialCloudProbe,
@@ -182,7 +100,8 @@ const officialUsage = Object.keys(officialRoutes).join("|");
 
 function dispatchOfficial(action: string, args: readonly string[]) {
     const run = Object.hasOwn(officialRoutes, action) && officialRoutes[action];
-    if (!run) throw new Error(`用法：codex-enhancer official ${officialUsage}`);
+    if (!run || (args.length && action !== "install-launcher"))
+        throw new Error(`用法：codex-enhancer official ${officialUsage}`);
     return run(args);
 }
 
@@ -190,7 +109,7 @@ async function runOfficial(args: readonly string[]): Promise<void> {
     const [action = "status", ...rest] = args;
     if (process.platform === "linux" && action === "desktop") {
         const [mode, ...links] = rest;
-        if (mode !== "start" && mode !== "open-original") throw new Error("无效的桌面入口");
+        if (mode !== "start" || links.length) throw new Error("无效的桌面入口");
         const { runLinuxDesktopEntry } = await import("../installer/official/linux-command.js");
         return runLinuxDesktopEntry(mode, links);
     }
@@ -228,51 +147,23 @@ async function runMigration(command: "task-migration" | "archive-migration") {
     console.log(JSON.stringify(result, null, 2));
 }
 
-function switchCopyRelease(candidate?: string) {
-    const release = selectRelease(candidate || null);
-    console.log(`board release: ${release.version}`);
-    console.log("Restart the Enhancer copy to load this release.");
-}
-
 const commands: Record<string, () => void | Promise<void>> = {
-    detect: () => console.log(formatDetection(detect(findSystemApp().appDir))),
-    async install() {
-        const options = process.argv.slice(3);
-        if (options.length === 0) return runOfficial(["install-launcher"]);
-        if (options.length !== 1 || options[0] !== "--copy")
-            throw new Error("用法：codex-enhancer install [--copy | --in-place]");
-        const result = install();
-        console.log(`action: ${result.action}`);
-        console.log(`test copy: ${result.state.target.path}`);
-        console.log(`codex version: ${result.state.app.codexVersion}`);
-        console.log(`runtime: ${result.state.app.runtimeType}`);
-        console.log(`entry: ${result.state.app.entry}`);
-        console.log(`original sha256: ${result.state.files.archive.originalSha256}`);
-        console.log(`patched sha256: ${result.state.files.archive.patchedSha256}`);
+    async detect() {
+        if (process.platform === "win32") {
+            const { locateWindows } = await import("../installer/official/windows.js");
+            console.log(JSON.stringify(locateWindows()));
+            return;
+        }
+        console.log(formatDetection(detect(findSystemApp().appDir)));
     },
-    uninstall() {
-        const result = restore();
-        console.log("action: removed");
-        console.log(`archive sha256: ${result.archiveHash}`);
-    },
-    status() {
-        console.log(formatStatus(status()));
-        const release = activeRelease();
-        if (release) console.log(`board release: ${release.version}`);
-    },
-    async launch() {
-        const pid = await launchAndConfirm(process.argv.slice(3));
-        console.log(`pid: ${pid}`);
-    },
+    install: () => runOfficial(["install-launcher", ...process.argv.slice(3)]),
+    start: () => runOfficial(["start", ...process.argv.slice(3)]),
+    launch: () => runOfficial(["start", ...process.argv.slice(3)]),
+    status: () => runOfficial(["status", ...process.argv.slice(3)]),
+    stop: () => runOfficial(["stop", ...process.argv.slice(3)]),
     official: () => runOfficial(process.argv.slice(3)),
     "task-migration": () => runMigration("task-migration"),
     "archive-migration": () => runMigration("archive-migration"),
-    update() {
-        const candidate = process.argv[3];
-        if (!candidate) throw new Error("provide an extracted board package directory");
-        switchCopyRelease(candidate);
-    },
-    rollback: () => switchCopyRelease(),
     package() {
         const [version, directory, target] = process.argv.slice(3);
         if (!version || !directory) throw new Error("provide a version and output directory");
@@ -285,11 +176,20 @@ const commands: Record<string, () => void | Promise<void>> = {
 };
 
 async function main() {
-    const route = command && inPlaceRoutes.get(command);
-    if (route && (route[0] === 3 || process.argv[3] === "--in-place")) return runInPlace(route);
+    if (
+        process.argv
+            .slice(2)
+            .some((arg) =>
+                ["--copy", "--in-place", "in-place-check", "purge-in-place-data"].includes(arg),
+            ) ||
+        ["uninstall", "update", "rollback"].includes(command ?? "")
+    )
+        throw new Error(
+            "旧安装命令已停用。请保留数据并使用独立恢复工具核对旧安装。Linux 增强入口使用 official 子命令。",
+        );
     if (command && Object.hasOwn(commands, command)) return commands[command]?.();
     console.log(
-        `Usage: codex-enhancer detect|install [--copy | --in-place]|uninstall [--in-place]|purge-in-place-data|status [--in-place]|launch|official <${officialUsage}>|update [--in-place] <directory>|rollback [--in-place]|package <version> <output> [platform]`,
+        `Usage: codex-enhancer detect|install|start|status|stop|official <${officialUsage}>|package <version> <output> [platform]`,
     );
     console.log(
         "       codex-enhancer archive-migration preview | archive-migration apply|rollback <token>",

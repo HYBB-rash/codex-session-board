@@ -10,8 +10,7 @@ import { assertRemovalSafe } from "../protected-data.js";
 import { verifyRelease } from "../release/manifest.js";
 import { selectRelease } from "../release/store.js";
 import { publishFile, withTemporaryDirectorySync } from "../system-files.js";
-import { linuxEnhancedId, linuxStockId } from "./linux-launch.js";
-import { migrateLinuxBoard } from "./linux-migration.js";
+import { linuxEnhancedId } from "./linux-launch.js";
 import { linuxDesktopProcesses } from "./linux-process.js";
 
 const { XDG_DATA_HOME: xdg } = process.env;
@@ -67,19 +66,15 @@ function requireEnhancedExit() {
 export function installLinuxLauncher(candidate: string) {
     requireEnhancedExit();
     const state = join(linuxOfficialRoot, "state");
-    const stock = join(applications, `${linuxStockId}.desktop`);
     const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
     assertOwned(enhanced);
     if (inPlaceStatus().kind !== "not-installed")
-        throw new Error("请完全退出 Codex，用现有 CLI 执行 uninstall --in-place 后重试。");
+        throw new Error("旧安装状态待核对，请使用独立恢复工具。");
     requireCompatibleRpm();
     verifyRelease(candidate, "linux-official");
-    const stockFile = readFileSync(`/usr/share/applications/${linuxStockId}.desktop`, "utf8");
     const cli = join(linuxOfficialRoot, "dist", "bin", "codex-enhancer.js");
     const command = `${desktopArgument(process.execPath)} ${desktopArgument(cli)} official desktop`;
-    const original = stockEntry(stockFile, `${command} open-original`);
     mkdirSync(state, { recursive: true, mode: 0o700 });
-    migrateLinuxBoard(state);
     const dist = join(linuxOfficialRoot, "dist");
     if (join(candidate, "dist") !== dist) {
         assertRemovalSafe(dist);
@@ -93,13 +88,11 @@ export function installLinuxLauncher(candidate: string) {
     }
     mkdirSync(applications, { recursive: true });
     selectRelease(candidate, join(state, "releases"));
-    if (canManageEntry(stock)) replace(stock, original);
     replace(
         enhanced,
         `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=applications-development\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`,
     );
-    removeLegacyEntry(applications);
-    return { path: enhanced, stock };
+    return { path: enhanced };
 }
 
 export function removeLegacyEntry(directory: string) {
@@ -111,11 +104,8 @@ export function uninstallLinuxLauncher(): void {
     requireEnhancedExit();
     assertRemovalSafe(join(linuxOfficialRoot, "dist"));
     assertRemovalSafe(join(linuxOfficialRoot, "state", "releases"));
-    const entries = [linuxEnhancedId, linuxStockId].map((id) =>
-        join(applications, `${id}.desktop`),
-    );
+    const entries = [linuxEnhancedId].map((id) => join(applications, `${id}.desktop`));
     for (const file of entries) if (canManageEntry(file)) rmSync(file, { force: true });
-    removeLegacyEntry(applications);
     rmSync(join(linuxOfficialRoot, "dist"), { recursive: true, force: true });
     rmSync(join(linuxOfficialRoot, "state", "releases"), { recursive: true, force: true });
 }

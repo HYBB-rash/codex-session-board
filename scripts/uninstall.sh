@@ -1,5 +1,3 @@
-#!/usr/bin/bash
-set -euo pipefail
-root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-npm --prefix "$root" run build --silent
-exec node "$root/dist/bin/codex-enhancer.js" uninstall
+#!/usr/bin/env bash
+printf '%s\n' '旧安装入口已停用。请保留旧数据，使用独立恢复工具盘点。' >&2
+exit 2
