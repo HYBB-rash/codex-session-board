@@ -26,9 +26,11 @@
 
 同一键在不同刷新中也可能出现相斥来源。窗口核对上次目录和已受理的首发，新管理写入随原版本保存来源，重启后可在[账本](../../src/extensions/records.ts)中核对。目录发现只更新摘要。缺来源的旧记录保留在原处，按身份冲突隔离。相同 ID、标题或当前来源无法证明旧记录的来源。
 
-有些查询键不含工作区。活动身份来自经核实的当前工作区目录。使用缓存详情时，还需本机目录核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后只剩旧详情时，保留已确认的较新记录，等待重新核对。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
+有些查询键不含工作区。活动身份来自经核实的当前工作区目录。使用缓存详情时，还需本机目录核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后，已核实的在途输入仍可在[本次访问的绑定](../../src/extensions/desktop/cloud-bound-turns.ts)内定向核对。旧详情不能授权。缺少绑定时保留账本，等待有效读回。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
-活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。已确认的终态与原生活动冲突时，账本记下资格失效。重放同一终态不能重新授权，新阶段按[顺序规则](../../src/extensions/lifecycle.ts)核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md) · [覆盖率与限制](../../acceptance/cloud-management.zh.md)
+消息送达、请求完成和整轮终止可能发生在不同时间。缺少官方结束时间时，必须在输入已受理且仍在执行时建立[请求关联](../../src/extensions/desktop/cloud-stream.ts)，核对同一请求的结束回执与选中终态，排除等待、移交和冲突，再复读确认。这个判断只能支持待审阅。归档仍需重新核实有时间的终态。同键补时保留人工决定。换代后不可从残留回执重新建立关联。[隔离验证和登录限制](../../acceptance/chat-work-completion-fix-20261214.zh.md)
+
+活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。临时缺读暂停当前资格。已确认的终态与原生活动冲突时，账本记下失效及原因。重放同一终态不能重新授权，新阶段按[顺序规则](../../src/extensions/lifecycle.ts)核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md) · [覆盖率与限制](../../acceptance/cloud-management.zh.md)
 
 用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。原生动作本身可以联网。归档要再核对终态轮次，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
 
