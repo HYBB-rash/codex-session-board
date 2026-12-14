@@ -68,6 +68,7 @@ export interface BoardSession
     presence?: string;
     cloudProject?: string;
     cloudManaged?: true;
+    cloudStatus?: string | undefined;
     cloudExecution?: "in_progress" | "review" | "blocked";
     cloudArchiveTurn?: CloudArchiveTurn;
     confirmedCloudTitle?: string;

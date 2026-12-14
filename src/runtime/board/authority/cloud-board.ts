@@ -264,6 +264,29 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
     return;
 }
 
+function executionCaption(
+    row: CloudConversation,
+    record: CardRecord,
+    phase: ReturnType<typeof currentExecution>,
+) {
+    if (row.archived) return;
+    if (phase?.state === "in_progress") return "正在生成回复";
+    if (phase?.state === "review") return "本轮已结束";
+    if (phase?.state === "blocked") return phase.reason;
+    if (record.cloudPhaseInvalidated || row.phaseConflict) return "执行记录不一致，暂不能归档";
+    const activity = row.activity;
+    if (
+        activity?.pendingReply &&
+        !row.running &&
+        (!record.inputKey || record.inputKey === activity.turnId)
+    )
+        return activity.checkingReply
+            ? "已收到回复，正在核对执行状态"
+            : "已收到回复，尚未确认本轮结束";
+    if (row.detailBehind && !activity) return "客户端尚未加载最新一轮";
+    return undefined;
+}
+
 function projectCard(
     { owner: { accountScope: scope }, generation, client }: Visit,
     row: CloudConversation,
@@ -281,6 +304,7 @@ function projectCard(
     const state = cloudManagementState(record);
     const phase = currentExecution(row, record);
     const reason = phase?.reason;
+    const cloudStatus = executionCaption(row, record, phase);
     return {
         id,
         ...projectTitle(row, retryable ? undefined : pending),
@@ -301,6 +325,7 @@ function projectCard(
             Boolean(phase),
         ),
         cloudManaged: true,
+        cloudStatus,
         ...(phase && { cloudExecution: phase.state }),
         canDefer: !row.archived && writableCloudOrigin(row.origin),
         lifecycleManaged: true,

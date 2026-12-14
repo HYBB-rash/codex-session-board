@@ -655,3 +655,36 @@ for (const origin of [null, "tpp"])
         assert.equal(scans(), 4);
         assert.deepEqual(await view(), ["review", "review", 2, false, true, true, 2]);
     });
+
+test("cloud captions require explicit facts and never give a pending reply execution or archive authority", async () => {
+    const { rows, snapshot, records } = fixture();
+    const turnId = crypto.randomUUID();
+    const pending = { turnId, pendingReply: "final", phase: null, replyAt: null };
+    const states: [Partial<CloudConversation>, string | undefined][] = [
+        [{}, undefined],
+        [{ activity: null }, undefined],
+        [{ detailBehind: true }, "客户端尚未加载最新一轮"],
+        [{ activity: pending }, "已收到回复，尚未确认本轮结束"],
+        [{ activity: { ...pending, checkingReply: true } }, "已收到回复，正在核对执行状态"],
+        [{ phaseConflict: "branch" }, "执行记录不一致，暂不能归档"],
+    ];
+    for (const [data, caption] of states) {
+        rows({ ...summary, ...data });
+        const [card] = (await snapshot()).sessions;
+        assert(card);
+        assert.deepEqual(
+            [
+                card.cloudStatus,
+                card.cloudExecution,
+                card.canArchive,
+                card.manual,
+                card.version,
+                records[card.id],
+            ],
+            [caption, undefined, false, false, 0, undefined],
+        );
+    }
+    rows(complete);
+    const [ended] = (await snapshot()).sessions;
+    assert.equal(ended?.cloudStatus, "本轮已结束");
+});

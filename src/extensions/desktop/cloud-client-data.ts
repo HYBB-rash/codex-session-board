@@ -105,6 +105,17 @@ function clientQueries(
     return { details, projects };
 }
 
+function olderDetail(row: CloudConversation, value: unknown, updatedAt: number | null) {
+    const detail = object<"gizmo_id" | "conversation_origin">(value);
+    return (
+        row.updatedAt &&
+        updatedAt &&
+        updatedAt < row.updatedAt &&
+        (detail?.gizmo_id ?? null) === row.projectId &&
+        detail?.conversation_origin === row.origin
+    );
+}
+
 function matchingDetail(row: CloudConversation, value: unknown, account: DesktopAccount) {
     const raw = object<
         "conversation_id" | "is_temporary_chat" | "workspace_id" | "is_archived" | "update_time"
@@ -115,10 +126,14 @@ function matchingDetail(row: CloudConversation, value: unknown, account: Desktop
         raw.is_temporary_chat ||
         raw.is_archived !== row.archived ||
         (raw.workspace_id != null && raw.workspace_id !== account.accountId) ||
-        !row.updatedAt ||
-        !sameCloudTime(row.updatedAt, cloudTime(raw.update_time))
+        !row.updatedAt
     )
         return;
+    const at = cloudTime(raw.update_time);
+    if (!sameCloudTime(row.updatedAt, at)) {
+        if (olderDetail(row, raw, at)) row.detailBehind = true;
+        return;
+    }
     const detail = parseConversation(raw, true);
     if (!detail) return;
     if (

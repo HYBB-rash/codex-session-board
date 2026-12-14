@@ -535,6 +535,36 @@ async function checkCloudPlacement({ find, drag, title }, { calls, current }) {
             "placement authorized archive",
         );
     }
+    const text = () => find("article.card").textContent;
+    requireInBrowser(text().includes("执行状态未确认"), "missing conservative fallback");
+    for (const [execution, caption] of [
+        ["in_progress", "正在生成回复"],
+        [undefined, "已收到回复，正在核对执行状态"],
+        [undefined, "已收到回复，尚未确认本轮结束"],
+        ["review", "本轮已结束"],
+        ["blocked", "等待你回复"],
+        ["blocked", "等待你批准"],
+        [undefined, "客户端尚未加载最新一轮"],
+        [undefined, "执行记录不一致，暂不能归档"],
+    ]) {
+        Object.assign(current(), {
+            cloudExecution: execution,
+            cloudStatus: caption,
+            manual: true,
+            reason: "unrelated",
+        });
+        find("#refresh").click();
+        await until(() => text().includes(caption), `missing ${caption}`);
+        requireInBrowser(
+            !text().includes("执行状态未确认") && !text().includes("unrelated"),
+            "conflicting caption",
+        );
+        requireInBrowser(
+            find("#column-review article.card") &&
+                !find('article.card button[data-action="archive"]:enabled'),
+            "status changed manual placement or archive",
+        );
+    }
 }
 
 async function checkDeferral({ find, drag, child, title }, { calls, current }) {
