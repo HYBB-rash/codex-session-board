@@ -1,8 +1,7 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
     closeSync,
     constants,
-    existsSync,
     fstatSync,
     lstatSync,
     mkdirSync,
@@ -11,17 +10,16 @@ import {
     realpathSync,
     rmSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { userInfo } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { findSystemApp, matchingMacPids } from "../detect.js";
-import { bundlePlist } from "../mac/plist.js";
 import { logs, stateDir } from "../paths.js";
 import { atomicWrite, withFileDescriptor } from "../system-files.js";
+import { debugArguments, officialEnvironment } from "./host-integrity.js";
 import { linuxDataDir } from "./linux-host.js";
 import { linuxConnectionOwner, linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
-import { macDataDir, ownsMacLaunch } from "./mac-host.js";
-import { macSocketOwner } from "./mac-process.js";
+import { locateMac, macDataDir, ownsMacLaunch } from "./mac-host.js";
+import { macCreated, macHasDesktop, macSocketOwner } from "./mac-process.js";
 import { locateWindows, startWindows, windowsHostOwner, windowsRunningMessage } from "./windows.js";
 
 export interface OfficialLaunch {
@@ -221,16 +219,6 @@ export async function findCodexPage(port: number | null) {
     return (await findCodexPages(port))[0] ?? null;
 }
 
-export function bundleBinary(appDir: string): string {
-    const plistPath = bundlePlist(appDir);
-    const executable = existsSync(plistPath)
-        ? /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(
-              readFileSync(plistPath, "utf8"),
-          )?.[1]
-        : undefined;
-    return path.join(appDir, "Contents", "MacOS", executable ?? path.basename(appDir, ".app"));
-}
-
 interface LaunchOptions {
     appDir?: string;
     dataDir?: string;
@@ -325,55 +313,51 @@ async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     return launch;
 }
 
-function locateLaunch(options: LaunchOptions): { appDir: string; binary: string; dataDir: string } {
-    const system = options.appDir ? null : findSystemApp();
-    const locatedApp = options.appDir ?? system?.appDir;
-    if (!locatedApp) throw new Error("找不到官方 Codex 应用");
-    const appDir = path.resolve(locatedApp);
-    const binary = path.resolve(bundleBinary(appDir));
-    if (!existsSync(binary)) throw new Error(`官方 Codex 启动文件不存在：${binary}`);
-    const dataDir = path.resolve(options.dataDir ?? defaultDataDir());
-    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    return { appDir, binary, dataDir };
-}
-
-async function reusableLaunch(
-    appDir: string,
-    binary: string,
-    dataDir: string,
-): Promise<OfficialLaunch | null> {
-    const previous = readLaunch();
-    if (
-        previous &&
-        isRunning(previous.pid) &&
-        path.resolve(previous.appDir) === appDir &&
-        path.resolve(previous.dataDir) === dataDir &&
-        (await findCodexPage(readPort(previous.dataDir)))
-    )
-        return previous;
-    const processes = execFileSync("/bin/ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
-    if (matchingMacPids(processes, (program) => program === binary).length > 0)
-        throw new Error("Codex 已在运行但没有调试端口，请先完全退出 Codex 再启动");
-    return null;
-}
-
-function startCodex(binary: string, extraArgs: readonly string[]): number {
+function startMac(binary: string) {
+    if (macHasDesktop())
+        throw new Error("Codex 已在运行但无法核实启动来源，请先完全退出 Codex 再启动。");
+    const home = userInfo().homedir;
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const logFd = openSync(logPath, "a", 0o600);
-    const child = spawn(
-        binary,
-        ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", ...extraArgs],
-        {
-            cwd: homedir(),
-            env: process.env,
+    try {
+        const child = spawn(binary, debugArguments, {
+            cwd: home,
+            env: { ...officialEnvironment(), HOME: home },
             detached: true,
             stdio: ["ignore", logFd, logFd],
-        },
-    );
-    child.unref();
-    closeSync(logFd);
-    if (child.pid === undefined) throw new Error("无法启动 Codex");
-    return child.pid;
+        });
+        child.unref();
+        return child;
+    } finally {
+        closeSync(logFd);
+    }
+}
+
+async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
+    const host = locateMac();
+    const previous = readLaunch();
+    if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
+    const startedAt = new Date().toISOString();
+    const child = startMac(host.binary);
+    let error: Error | undefined;
+    child.once("error", (failure) => {
+        error = failure;
+    });
+    const { pid } = child;
+    if (!pid) throw new Error("无法启动 Codex");
+    let created: string | null = null;
+    const ready = await pollOfficial(options.timeoutMs ?? 25000, async () => {
+        if (error) throw error;
+        if (child.exitCode !== null || child.signalCode !== null || !isRunning(pid)) return null;
+        created ??= optionalRead(() => macCreated(pid, host.binary));
+        if (!created) return;
+        const launch = { ...host, pid, created, startedAt };
+        if (!(await ownedWindow(launch, officialPort(launch)))) return;
+        return launch;
+    });
+    if (!ready) throw new Error(`无法核实本次启动的官方 Codex 与调试端口，请查看日志：${logPath}`);
+    writeLaunch(ready);
+    return ready;
 }
 
 export async function launchOfficial(options: LaunchOptions): Promise<OfficialLaunch> {
@@ -386,20 +370,8 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
         return launch;
     }
     if (process.platform === "win32") return windowsLaunch(options);
-    const { appDir, binary, dataDir } = locateLaunch(options);
-    const previous = await reusableLaunch(appDir, binary, dataDir);
-    if (previous) return previous;
-    const pid = startCodex(binary, options.extraArgs ?? []);
-    const ready = await pollOfficial(options.timeoutMs ?? 25000, async () => {
-        if (await findCodexPage(readPort(dataDir))) return true;
-        return isRunning(pid) ? undefined : false;
-    });
-    if (!ready) {
-        throw new Error(`Codex 未在限定时间内提供看板入口，请查看日志：${logPath}`);
-    }
-    const launch = { appDir, binary, pid, dataDir, startedAt: new Date().toISOString() };
-    writeLaunch(launch);
-    return launch;
+    if (process.platform === "darwin") return macLaunch(options);
+    throw new Error("当前系统不支持 Codex 增强版启动器。");
 }
 
 export async function probeOfficial(expectedPid?: number, receiptDirectory?: string) {
