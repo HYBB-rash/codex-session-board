@@ -1,12 +1,4 @@
-import {
-    computed,
-    nextTick,
-    onBeforeUnmount,
-    onMounted,
-    onUpdated,
-    type Ref,
-    shallowRef,
-} from "vue";
+import { computed, nextTick, onBeforeUnmount, onUpdated, type Ref, shallowRef } from "vue";
 import { sidebarDetached } from "../../../sidebar/contract";
 import { type BoardSession, cloudSourceLabels, sessionDate } from "../../session";
 import { validTime } from "../../sorting";
@@ -91,8 +83,10 @@ export function useTaskInfo(
     let anchor: HTMLElement | undefined;
     const target = shallowRef<BoardSession>();
     const details = computed(() => target.value && lookup(target.value));
-    const events = new AbortController();
+    let events: AbortController | undefined;
     function close() {
+        events?.abort();
+        events = undefined;
         window.clearTimeout(timer);
         anchor?.removeAttribute("aria-describedby");
         anchor = undefined;
@@ -119,6 +113,8 @@ export function useTaskInfo(
         if (event.type === "focus" && !button.matches(":focus-visible")) return;
         close();
         anchor = button;
+        events = new AbortController();
+        listen(events.signal);
         const open = () => {
             target.value = card;
             void nextTick(show);
@@ -137,8 +133,8 @@ export function useTaskInfo(
             tip.value?.scrollBy(0, (event.key === "PageUp" ? -1 : 1) * tip.value.clientHeight);
         }
     }
-    onMounted(() => {
-        const options = { capture: true, signal: events.signal };
+    function listen(signal: AbortSignal) {
+        const options = { capture: true, signal };
         window.addEventListener(
             "scroll",
             (event) => {
@@ -149,19 +145,16 @@ export function useTaskInfo(
         const root = tip.value?.getRootNode();
         if (root instanceof ShadowRoot) root.host.addEventListener(sidebarDetached, close, options);
         window.addEventListener("resize", close, options);
-        window.addEventListener("blur", close, { signal: events.signal });
+        window.addEventListener("blur", close, { signal });
         window.addEventListener("keydown", key, options);
         window.addEventListener("dragstart", close, options);
         window.addEventListener("pointerdown", close, options);
-    });
+    }
     onUpdated(() => {
         if (anchor && !anchor.isConnected) close();
         else if (target.value) show();
     });
-    onBeforeUnmount(() => {
-        events.abort();
-        close();
-    });
+    onBeforeUnmount(close);
     const Info = () => details.value && <TaskFacts {...details.value} />;
     return { Info, request, close };
 }
