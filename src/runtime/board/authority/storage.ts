@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { ArchiveSettlement } from "../../../extensions/archive.js";
 import { accountKey, cloudThreadId, isUuid } from "../../../extensions/desktop/identity.js";
 import { boardDesktopAccount } from "../../../extensions/desktop/main.js";
+import { createIndexGate } from "../../../extensions/history-index.js";
 import type { BoardLedger, LedgerWrite } from "../../../extensions/ledger.js";
 import type { ProjectJournal } from "../../../extensions/project-management-types.js";
 import {
@@ -213,6 +214,7 @@ export function boardStorageChannels(
     }
 
     const channels = {
+        "history-index": byAccount(createIndexGate()),
         "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
         "board-ledger": byAccount(ledger),
         "board-ledger-settlement": byAccount(settleLedger),

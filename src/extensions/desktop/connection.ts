@@ -58,6 +58,7 @@ export type SideChatLinks =
     | { kind: "unavailable"; reason: string };
 
 export interface Thread {
+    historyMode?: "legacy" | "paginated";
     sessionId?: string;
     forkedFromId?: string | null;
     path?: string | null;
@@ -237,6 +238,7 @@ type NativeMethod =
     | keyof ThreadWriteFields
     | "project/read"
     | "thread/read"
+    | "thread/realtime/list"
     | "fs/readDirectory"
     | "fs/getMetadata"
     | "fs/readFile"
