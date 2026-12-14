@@ -154,3 +154,64 @@ for (const source of ["chat", "work"]) {
         assert.deepEqual(facts(await view.read(done, true)), complete);
     });
 }
+
+for (const source of ["chat", "work"]) {
+    for (const scene of ["same", "changed attempt", "wrong receipt", "other output"]) {
+        test(`${source} after request close only the verified output can correct review (${scene})`, async (t) => {
+            const { window } = installation(t, source, undefined, { reactive: true });
+            const reader = window();
+            await reader.read(live(output()));
+            const terminal = await reader.read(done);
+            assert.deepEqual(facts(terminal), complete);
+            const id = scene === "other output" ? crypto.randomUUID() : next;
+            const changed = frame([reply({ trigger_async_ux: true }, id, 26)]);
+            if (scene === "changed attempt") changed.R1 = crypto.randomUUID();
+            if (scene === "wrong receipt") changed.i4.requestId = crypto.randomUUID();
+            reader.present(changed);
+            reader.present(done);
+            await reader.committed();
+            const final = await window().read(done, true);
+            assert.deepEqual(facts(final), scene === "same" ? held : complete);
+            assert.equal(final.record.cloudHandoffTurn, scene === "same" ? turn : undefined);
+        });
+    }
+    test(`${source} a late handoff on a different reply cannot overturn a verified success`, async (t) => {
+        const { window } = installation(t, source);
+        const a = window();
+        await a.read(live());
+        await a.read(live(output()));
+        const success = frame([reply({}, crypto.randomUUID(), 26)]);
+        const v = await a.peer().read(success, true);
+        a.present(live(output(true)));
+        await a.committed();
+        assert.deepEqual(await a.saved(), v.record);
+    });
+    test(`${source} a fork visible at first read cannot persist a handoff`, async (t) => {
+        const { window } = installation(t, source);
+        const reader = window();
+        await reader.read(live());
+        const fork = live(output(true));
+        const old = crypto.randomUUID();
+        fork.Jv[turn].children.unshift(old);
+        fork.Jv[old] = { id: old, parent: turn, children: [], message: reply({}, old, 16) };
+        const attempt = await reader.peer().read(fork);
+        assert.equal(attempt.record.cloudHandoffTurn, undefined);
+        assert.deepEqual(facts(await window().read(done, true)), complete);
+    });
+}
+
+for (const source of ["chat", "work"]) {
+    test(`${source} an already subscribed peer sees the first partial output before its next snapshot`, async (t) => {
+        const { window } = installation(t, source, undefined, { reactive: true });
+        const first = window(),
+            peer = first.peer();
+        await peer.read(frame());
+        await first.read(live());
+        peer.present(live(output()));
+        peer.present(live(output(true)));
+        peer.present(live(output()));
+        await peer.committed();
+        assert.equal((await first.saved()).cloudHandoffTurn, turn);
+        assert.deepEqual(facts(await window().read(done, true)), held);
+    });
+}
