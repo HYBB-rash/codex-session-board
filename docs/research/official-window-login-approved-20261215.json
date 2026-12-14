@@ -371,6 +371,55 @@
                 "guestMinusRecorderSeconds": [-1.413, -1.33],
                 "experimentCount": 5
             }
+        },
+        "afterUpgrade": {
+            "commit": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
+            "version": "1.1.58",
+            "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+            "shortcutSha256": "592a8ab439bb2b40544d102acdaebd5870cc353c92856556d0a16faf6a017f0c",
+            "nativeNtfs": {
+                "observedAt": "2026-12-15T07:00:04.573+08:00",
+                "tests": 4,
+                "pass": 4,
+                "fail": 0,
+                "skipped": 0,
+                "ms": 49563
+            },
+            "firstVisit": {
+                "statusReportedMounted": true,
+                "observerError": "ReferenceError before comparing fresh receipts. Verified again on next visit.",
+                "restoredAt": "2026-12-15T07:02:52.084+08:00"
+            },
+            "pairedDocumentAt": "2026-12-15T07:05:30.814+08:00",
+            "renderer": "/assets/348410.05d7693a3f.js",
+            "optionalWindowRpcProbe": false,
+            "nativeDesktopBridge": true,
+            "duplicateKeptHostAndController": true,
+            "twoScopedLedgersContinuous": true,
+            "healthAt": "2026-12-15T07:06:25.365+08:00",
+            "defaultLocalChooserConfirmed": true,
+            "afterChooser": {
+                "firstAt": "2026-12-15T07:06:49.965+08:00",
+                "lastAt": "2026-12-15T07:07:23.852+08:00",
+                "emptyEditorWithoutNewOverlayCount": 5,
+                "inputSent": false,
+                "scope": "No new draft binding proven. No thread or message from this attempt."
+            },
+            "stopAcknowledged": true,
+            "bridgeAndSidebarRemoved": true,
+            "nativeRetained": true,
+            "consentRevoked": true,
+            "noPortAfterQuit": true,
+            "reopenedAt": "2026-12-15T07:08:03.825+08:00",
+            "evidence": {
+                "directory": "approved/windows-1.1.58",
+                "files": 13,
+                "indexSha256": "565a9670eea70d48a1e2d6e67086af1f133ac32bff3de1d994cb506dd4071881",
+                "firstAt": "2026-12-15T06:58:13.951+08:00",
+                "lastAt": "2026-12-15T07:08:03.825+08:00",
+                "guestMinusRecorderSeconds": [-1.413, -1.329],
+                "experimentCount": 5
+            }
         }
     },
     "localValidation": {
