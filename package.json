@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "1.0.12",
+    "version": "1.0.13",
     "private": true,
     "description": "Proof of concept that loads an external runtime into a test copy of Codex Desktop and mounts an extension page in the official window.",
     "bin": {

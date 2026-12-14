@@ -451,6 +451,22 @@
             "file": "src/extensions/desktop/cloud-mutation.test.ts",
             "test": "a current summary timestamp cannot authorize a conflicted or undated reply even without a turn argument"
         },
+        "cloud-resolved-request": {
+            "file": "src/extensions/desktop/cloud-requests.test.ts",
+            "test": "a stale wait can be superseded only by its matching response and subsequent output on the same turn"
+        },
+        "cloud-manual-order": {
+            "file": "src/extensions/cloud-management.test.ts",
+            "test": "only a verified later prompt orders an undated or late first result after a manual choice"
+        },
+        "cloud-archive-message": {
+            "file": "src/extensions/desktop/cloud-mutation.test.ts",
+            "test": "archive readback refuses new input and regenerated replies at the same directory timestamp"
+        },
+        "cloud-reply-conflict": {
+            "file": "src/extensions/desktop/cloud-stream.test.ts",
+            "test": "a contradictory intermediate read restarts verification of the same untimed message"
+        },
         "terminal-time-readback": {
             "file": "src/extensions/cloud-management.test.ts",
             "test": "a late timestamp completes only the same verified terminal message without moving a manual choice"
@@ -781,12 +797,16 @@
                 "bound-cloud-turn",
                 "undated-cloud-reply",
                 "cloud-archive-evidence",
+                "cloud-resolved-request",
+                "cloud-manual-order",
+                "cloud-archive-message",
+                "cloud-reply-conflict",
                 "identity-switch",
                 "workspace-reentry",
                 "origin-reuse",
                 "sync-edit"
             ],
-            "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。补验两轮发送、离页、长轮、重新连接、异步移交、等待和同一消息补时，核对请求绑定与归档复验。"
+            "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。分别补验短答、连续两轮、切页漏通知、重新生成、长轮与重连。核实尝试和请求归属、选中消息、独立任务结果、同键补时和归档前消息复验。验证 Work 缺字段、等待及异步移交后的恢复。"
         }
     }
 }
