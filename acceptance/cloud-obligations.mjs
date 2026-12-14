@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { cloudWorld } from "../dist/extensions/desktop/cloud.js";
 import {
     loadedBranchSignals,
@@ -124,7 +125,35 @@ function environment(t, folder = mkdtempSync(join(tmpdir(), "cloud-requests-")))
         },
     };
 }
-function client(source, tx, feedback, nativeReply, session) {
+function watchAtoms(atoms, scope, reactive) {
+    const tracked = new Set();
+    let update;
+    if (reactive) {
+        scope.watch = (listener) => {
+            update = () => {
+                tracked.clear();
+                listener({
+                    get(atom) {
+                        tracked.add(atom);
+                        return atom.value;
+                    },
+                });
+            };
+            update();
+            return () => tracked.clear();
+        };
+    }
+    return (value) => {
+        let changed = false;
+        for (const [name, v] of Object.entries(value)) {
+            const atom = atoms[name];
+            if (tracked.has(atom) && !isDeepStrictEqual(atom.value, v)) changed = true;
+            atom.value = v;
+        }
+        return changed ? update : undefined;
+    };
+}
+function client(source, tx, feedback, nativeReply, session, reactive) {
     const origin = source === "work" ? "tpp" : null;
     const key = {
         jS: session,
@@ -147,6 +176,7 @@ function client(source, tx, feedback, nativeReply, session) {
         get: (atom) => atom.value,
         queryClient: { getQueryCache: () => cache },
     };
+    const publish = watchAtoms(atoms, scope, reactive);
     const branches = loadedBranchSignals(scope, atoms, nativeReply);
     const catalog = {
         readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
@@ -174,7 +204,7 @@ function client(source, tx, feedback, nativeReply, session) {
             detail = undefined;
             return;
         }
-        for (const [name, v] of Object.entries(value)) atoms[name].value = v;
+        const changed = publish(value);
         const snapshot = cached === true ? value : cached;
         const data = {
             conversation_id: session,
@@ -190,7 +220,8 @@ function client(source, tx, feedback, nativeReply, session) {
                   state: { status: "success", fetchStatus: "idle", isInvalidated: false, data },
               }
             : undefined;
-        branches.bound.signal(session, scope, true);
+        if (!reactive) branches.bound.signal(session, scope, true);
+        else changed?.();
     }
     function run(command) {
         const visible = () =>
@@ -234,6 +265,7 @@ export function installation(t, source, nativeReply, stages = {}) {
             feedback,
             nativeReply,
             stages.session ?? session,
+            stages.reactive,
         );
         const desktop = {
             context: async () => account,
