@@ -1,8 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
-import { officialBinary } from "../official-rpm.js";
+import { officialApp, officialBinary } from "../official-rpm.js";
 import { allowErrno } from "../system-files.js";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
+
+import { defaultDebugArguments } from "./host-integrity.js";
+import type { OfficialLaunch } from "./launch.js";
+import {
+    instanceLock,
+    linuxBuild,
+    linuxCreated,
+    linuxDataDir,
+    linuxEnhancedId,
+} from "./linux-host.js";
 
 export function linuxProcess(pid: number) {
     const directory = `/proc/${pid}`;
@@ -40,21 +50,35 @@ export function linuxDesktopProcesses(binary: string) {
     });
 }
 
-export function ownsLinuxLaunch(launch: {
-    pid: number;
-    binary: string;
-    created?: string;
-    group?: number;
-}): boolean {
-    if (launch.binary !== officialBinary) return false;
-    const running = linuxProcess(launch.pid);
-    return Boolean(
-        launch.created &&
-            launch.group &&
-            running?.created === launch.created &&
-            running.binary === launch.binary &&
-            running.group === launch.group,
-    );
+export function ownsLinuxLaunch(launch: OfficialLaunch): boolean {
+    try {
+        if (
+            launch.binary !== officialBinary ||
+            launch.appDir !== officialApp ||
+            launch.dataDir !== linuxDataDir() ||
+            launch.group !== launch.pid ||
+            !launch.created ||
+            !launch.build ||
+            launch.build !== linuxBuild()
+        )
+            return false;
+        const running = linuxProcess(launch.pid);
+        if (
+            !running ||
+            running.binary !== officialBinary ||
+            running.group !== launch.pid ||
+            launch.created !== linuxCreated(running.created) ||
+            !running.args.includes(`--class=${linuxEnhancedId}`) ||
+            !defaultDebugArguments(running.args) ||
+            !instanceLock(launch.dataDir, launch.pid)
+        )
+            return false;
+        const mapped = statSync(`/proc/${launch.pid}/exe`, { bigint: true });
+        const installed = statSync(officialBinary, { bigint: true });
+        return mapped.dev === installed.dev && mapped.ino === installed.ino;
+    } catch {
+        return false;
+    }
 }
 
 export function linuxLoopbackOwner(

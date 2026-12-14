@@ -30,6 +30,7 @@ export interface OfficialLaunch {
     dataDir: string;
     startedAt: string;
     created?: string;
+    build?: string;
     group?: number;
 }
 
@@ -110,10 +111,11 @@ export function readPort(dataDir: string): number | null {
 
 const launchReceipt = officialReceipt<OfficialLaunch>(
     "launch.json",
-    ({ appDir, binary, dataDir, created, group }) =>
+    ({ appDir, binary, dataDir, created, build, group }) =>
         [appDir, binary, dataDir].every((value) => typeof value === "string") &&
         (group === undefined ||
             (typeof group === "number" && Number.isSafeInteger(group) && group > 0)) &&
+        (build === undefined || typeof build === "string") &&
         (created === undefined || typeof created === "string"),
 );
 export const { parse: parseLaunch, read: readLaunch } = launchReceipt;

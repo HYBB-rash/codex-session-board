@@ -1,41 +1,41 @@
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readlinkSync } from "node:fs";
+import { closeSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
-import { requireCompatibleRpm } from "../in-place/target.js";
+import { join } from "node:path";
 import {
     officialBinary as binary,
     officialLauncher as launcher,
     officialApp,
 } from "../official-rpm.js";
 import { logs } from "../paths.js";
-import { allowErrno } from "../system-files.js";
+import { debugArguments, officialEnvironment } from "./host-integrity.js";
+import { findCodexPage, type OfficialLaunch, officialPort, pollOfficial } from "./launch.js";
 import {
-    findCodexPage,
-    type OfficialLaunch,
-    officialPort,
-    pollOfficial,
-    stopProcess,
-} from "./launch.js";
-import { linuxDesktopProcesses, ownsLinuxLaunch } from "./linux-process.js";
+    instanceLock,
+    linuxBuild,
+    linuxCreated,
+    linuxDataDir,
+    linuxEnhancedId,
+} from "./linux-host.js";
+import { linuxDesktopProcesses } from "./linux-process.js";
 
-export const linuxEnhancedId = "codex-enhancer";
+export { linuxDataDir, linuxEnhancedId };
 export const linuxStockId = "chatgpt";
 const requiresExit = "请先完全退出当前 Codex，再从所需的入口打开。";
-
-export function linuxDataDir(): string {
-    const { XDG_CONFIG_HOME: config } = process.env;
-    return join(config && isAbsolute(config) ? config : join(homedir(), ".config"), "Codex");
-}
 
 function startLinux(args: readonly string[], enhanced: boolean) {
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const log = openSync(join(logs, "official.log"), "a", 0o600);
     const desktop = `${enhanced ? linuxEnhancedId : linuxStockId}.desktop`;
+    const { PATH: systemPath } = process.env;
     try {
         const child = spawn(launcher, args, {
             cwd: homedir(),
-            env: { ...process.env, CHROME_DESKTOP: desktop },
+            env: {
+                ...officialEnvironment(),
+                PATH: ["/usr/bin", "/bin", systemPath].filter(Boolean).join(":"),
+                CHROME_DESKTOP: desktop,
+            },
             detached: true,
             stdio: ["ignore", log, log],
         });
@@ -46,14 +46,6 @@ function startLinux(args: readonly string[], enhanced: boolean) {
     }
 }
 
-function instanceLock(dataDir: string, pid: number): boolean {
-    return (
-        allowErrno(() => readlinkSync(join(dataDir, "SingletonLock")), "ENOENT")?.value?.endsWith(
-            `-${pid}`,
-        ) === true
-    );
-}
-
 export async function launchLinux(
     enhanced: boolean,
     previous: OfficialLaunch | null,
@@ -62,8 +54,14 @@ export async function launchLinux(
     const [running, ...others] = linuxDesktopProcesses(binary);
     const dataDir = linuxDataDir();
     if (!running) {
-        if (enhanced) requireCompatibleRpm();
-        return waitForInstance(startLinux(launchArgs(enhanced, urls), enhanced), dataDir, enhanced);
+        const build = enhanced ? linuxBuild() : undefined;
+        const startedAt = new Date().toISOString();
+        return waitForInstance(
+            startLinux(launchArgs(enhanced, urls), enhanced),
+            dataDir,
+            startedAt,
+            build,
+        );
     }
     if (others.length || !instanceLock(dataDir, running.pid)) throw new Error(requiresExit);
     if (enhanced) return reuseEnhanced(previous, running.pid);
@@ -80,8 +78,13 @@ export async function launchLinux(
 }
 
 async function reuseEnhanced(previous: OfficialLaunch | null, pid: number) {
-    if (previous?.pid === pid && (await findCodexPage(officialPort(previous)))) return previous;
+    if (previous?.pid === pid && (await ownedPage(previous))) return previous;
     throw new Error(requiresExit);
+}
+
+async function ownedPage(launch: OfficialLaunch) {
+    const port = officialPort(launch);
+    return port !== null && (await findCodexPage(port)) && officialPort(launch) === port;
 }
 
 export async function focusLinux(pid: number) {
@@ -93,12 +96,7 @@ export async function focusLinux(pid: number) {
 }
 
 function launchArgs(enhanced: boolean, urls: readonly string[]): readonly string[] {
-    if (enhanced)
-        return [
-            `--class=${linuxEnhancedId}`,
-            "--remote-debugging-port=0",
-            "--remote-debugging-address=127.0.0.1",
-        ];
+    if (enhanced) return [`--class=${linuxEnhancedId}`, ...debugArguments];
     return urls;
 }
 
@@ -122,42 +120,42 @@ function forwardToInstance(child: ReturnType<typeof startLinux>): Promise<void> 
     });
 }
 
+function launchedDesktop(child: ReturnType<typeof startLinux>) {
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(requiresExit);
+    const [running, ...others] = linuxDesktopProcesses(binary);
+    if (!running) return;
+    if (others.length || running.pid !== child.pid || running.group !== child.pid)
+        throw new Error(requiresExit);
+    return running;
+}
+
 async function waitForInstance(
     child: ReturnType<typeof startLinux>,
     dataDir: string,
-    enhanced: boolean,
+    startedAt: string,
+    build: string | undefined,
 ) {
     let error: Error | undefined;
     child.once("error", (failure) => {
         error = failure;
     });
-    let owned: OfficialLaunch | undefined;
-    try {
-        const launch = await pollOfficial(20000, async () => {
-            if (error) throw error;
-            if (child.exitCode !== null || child.signalCode !== null) throw new Error(requiresExit);
-            const running = linuxDesktopProcesses(binary).find((item) => item.group === child.pid);
-            if (!running) return;
-            owned = {
-                appDir: officialApp,
-                binary,
-                dataDir,
-                pid: running.pid,
-                created: running.created,
-                group: running.group,
-                startedAt: new Date().toISOString(),
-            };
-            if (!instanceLock(dataDir, running.pid)) return;
-            if (enhanced && !(await findCodexPage(officialPort(owned)))) return;
-            return owned;
-        });
-        if (launch) return launch;
-        throw new Error(`Codex 未能完成启动，请查看 ${join(logs, "official.log")}。`);
-    } catch (failure) {
-        if (enhanced && owned) {
-            const launch = owned;
-            await stopProcess(launch.pid, () => ownsLinuxLaunch(launch));
-        }
-        throw failure;
-    }
+    const launch = await pollOfficial(20000, async () => {
+        if (error) throw error;
+        const running = launchedDesktop(child);
+        if (!running || !instanceLock(dataDir, running.pid)) return;
+        const owned: OfficialLaunch = {
+            appDir: officialApp,
+            binary,
+            dataDir,
+            pid: running.pid,
+            created: linuxCreated(running.created),
+            group: running.group,
+            startedAt,
+            ...(build ? { build } : {}),
+        };
+        if (build && !(await ownedPage(owned))) return;
+        return owned;
+    });
+    if (launch) return launch;
+    throw new Error(`Codex 未能完成启动，请查看 ${join(logs, "official.log")}。`);
 }
