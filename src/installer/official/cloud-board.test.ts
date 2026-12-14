@@ -203,15 +203,11 @@ test("the official session record requires the native account for both request s
 
 for (const [channel, initial, replacement] of [
     ["task-cache", [{ id: boardId }], []],
-    ...(process.platform === "linux"
-        ? [
-              [
-                  "board-project-journal",
-                  { revision: 1, bindings: [], intents: [] },
-                  { revision: 2, bindings: [], intents: [] },
-              ],
-          ]
-        : []),
+    [
+        "board-project-journal",
+        { revision: 1, bindings: [], intents: [] },
+        { revision: 2, bindings: [], intents: [] },
+    ],
 ] as const) {
     test(`the official ${channel} belongs to the current Codex account`, async (t) => {
         const directory = mkdtempSync(join(tmpdir(), "official-codex-storage-owner-"));

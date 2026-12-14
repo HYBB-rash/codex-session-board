@@ -51,6 +51,7 @@ function replacesDocument(
             return true;
         case "Page.frameNavigated":
             return !event.frame?.parentId || event.frame.id === frame.id;
+        case "Page.navigatedWithinDocument":
         case "Page.frameDetached":
         case "Page.frameStartedLoading":
         case "Page.frameRequestedNavigation":

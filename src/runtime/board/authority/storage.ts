@@ -111,7 +111,6 @@ export function boardStorageChannels(
     cloudRecordsChanged?: () => void,
 ) {
     initializeBoardStorage(directory);
-    const projectStorage = surface === "desktop" || process.platform === "linux";
     const records = createBoardRecords(path.join(directory, "records.json"));
     const cloudRecords = createBoardRecords(path.join(directory, "cloud-records.json"), true);
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
@@ -219,9 +218,7 @@ export function boardStorageChannels(
         "board-ledger-settlement": byAccount(settleLedger),
         "board-config": byAccount(config),
         "board-records": record,
-        ...(projectStorage && {
-            "board-project-journal": byAccount(projectJournal),
-        }),
+        "board-project-journal": byAccount(projectJournal),
         "cloud-board-records": cloudRecord,
     };
     return new Map(Object.entries(channels).map(([name, run]) => [`codex-enhancer:${name}`, run]));

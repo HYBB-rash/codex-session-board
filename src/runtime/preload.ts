@@ -696,6 +696,7 @@ function startSessionServices(
 }
 
 export interface DesktopRuntime {
+    sidebarMounted(): boolean;
     mountUi(): void;
     unmountUi(): void;
     stop(): void;
@@ -713,6 +714,7 @@ export function start(
     let services: UiHostOptions | undefined;
     let ui: UiHost | undefined;
     const host: DesktopRuntime = {
+        sidebarMounted: () => !signal.aborted && ui?.sidebarMounted() === true,
         mountUi() {
             if (!services || signal.aborted || ui) return;
             const mounted = startUiHost(services, signal);

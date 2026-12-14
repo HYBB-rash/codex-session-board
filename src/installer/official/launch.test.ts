@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 import extension from "../../extensions/extension.js";
 import { createSidebarRegistry } from "../../runtime/registry.js";
 import { connect } from "./attach.js";
+import { readMountedSidebar } from "./board.js";
 import { codexPage, parseLaunch, parsePort } from "./launch.js";
 
 const load = createRequire(__filename);
@@ -584,4 +585,39 @@ test("the controller accepts only its own stop request and never signals a recei
     assert.ok(kill.mock.calls.every(({ arguments: args }) => args[1] === 0));
     assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
     assert.ok(!fs.existsSync(board) && fs.existsSync(app.receipt));
+});
+
+test("a ready page or a product-mode marker cannot stand in for the mounted sidebar", async () => {
+    const host = { sidebarMounted: () => false };
+    const binding = () => {};
+    const window = {
+        bridge: binding,
+        __officialBridgeSend: binding,
+        __officialBridgeInstalled: true,
+        __officialBridgeHost: host,
+        __codexEnhancerHost: host,
+    };
+    const document = { readyState: "complete", querySelector: () => ({ isConnected: true }) };
+    const read = () =>
+        readMountedSidebar(
+            {
+                call: async (method, params) => {
+                    assert.equal(method, "Runtime.evaluate");
+                    const { expression } = params as { expression: string };
+                    return {
+                        result: {
+                            result: { value: runInNewContext(expression, { window, document }) },
+                        },
+                    };
+                },
+                onEvent: () => () => {},
+                close: () => {},
+            },
+            "bridge",
+        );
+    assert.equal(await read(), false);
+    host.sidebarMounted = () => true;
+    assert.equal(await read(), true);
+    window.__officialBridgeSend = () => {};
+    assert.equal(await read(), false);
 });

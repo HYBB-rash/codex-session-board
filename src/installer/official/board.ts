@@ -72,6 +72,8 @@ type OfficialPage = { connection: CdpConnection; binding: string; watches?: Wind
 type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
 
 const item = boardSidebarItem();
+const mountedHost =
+    "window.__officialBridgeInstalled === true && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && window.__officialBridgeHost.sidebarMounted?.() === true";
 
 const logPath = path.join(logs, "official-board.log");
 export const logBoard = processLog(logPath);
@@ -210,7 +212,7 @@ function receive(
     if (request.method === "send") {
         switch (request.channel) {
             case "codex-enhancer:proof":
-                logBoard("proof", { value: request.args[0] });
+                logBoard("proof", { received: true });
                 break;
             case "codex-enhancer:board-authority":
                 relay?.publish(page, request.args[0]);
@@ -227,6 +229,11 @@ function receive(
         (result) => bridgeReply(connection, binding, request.id, true, result),
         (error: unknown) => bridgeReply(connection, binding, request.id, false, errorText(error)),
     );
+}
+
+export function readMountedSidebar(connection: CdpConnection, binding?: string) {
+    const owner = binding ? ownsBridge(binding) : "true";
+    return evaluate<boolean>(connection, `Boolean(${owner} && ${mountedHost})`, 4000);
 }
 
 async function inject(
@@ -263,6 +270,7 @@ async function inject(
         })()`,
         20000,
     );
+    signal.throwIfAborted();
     const preload = readFileSync(path.join(outputDir, "runtime", "preload.js"), "utf8");
     await evaluate(
         connection,
@@ -275,16 +283,19 @@ async function inject(
         })()`,
         30000,
     );
-    const entry = `document.querySelector('[data-codex-enhancer-item="session-board"], [data-codex-enhancer-product-mode]')`;
-    const mounted = `Boolean(${ownsBridge(binding)} && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && ${entry}?.isConnected)`;
-    const ready = await pollOfficial(
-        10000,
-        async () => (await evaluate<boolean>(connection, mounted, 5000)) || undefined,
-    );
+    const ready = await pollOfficial(10000, async () => {
+        signal.throwIfAborted();
+        return (await readMountedSidebar(connection, binding)) === true || undefined;
+    });
     if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
-function monitorBridge(page: OfficialPage, signal: AbortSignal, current: () => boolean) {
+function monitorBridge(
+    page: OfficialPage,
+    signal: AbortSignal,
+    current: () => boolean,
+    owner: { accountId: string; userId: string },
+) {
     const { connection, binding } = page;
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -297,6 +308,13 @@ function monitorBridge(page: OfficialPage, signal: AbortSignal, current: () => b
             while (!ended.aborted) {
                 await delay(3000, undefined, { signal: ended });
                 if (!current()) break;
+                const now = await sidebarContext(connection);
+                if (
+                    now.accountId !== owner.accountId ||
+                    now.userId !== owner.userId ||
+                    ended.aborted
+                )
+                    break;
                 const renewed = await evaluate<boolean>(
                     connection,
                     `${ownsBridge(binding)} && window.__officialBridgePulse?.()`,
@@ -308,7 +326,6 @@ function monitorBridge(page: OfficialPage, signal: AbortSignal, current: () => b
             return;
         } finally {
             off();
-            if (!ended.aborted) connection.close();
             stop();
         }
     })();
@@ -342,7 +359,7 @@ async function attachOnce(
         const owner = await sidebarContext(attached.connection);
         if (!owner.accountId || !owner.userId) throw new Error("请先在官方窗口中完成登录");
         signal.throwIfAborted();
-        const lease = monitorBridge(page, signal, attached.current);
+        const lease = monitorBridge(page, signal, attached.current, owner);
         try {
             await inject(page, channels, relay, lease.ended);
             const actual = await sidebarContext(attached.connection);
@@ -580,12 +597,7 @@ export async function boardStatus() {
     for (const { id } of probe?.pages ?? []) {
         const injected = await withOfficialAttachment(
             service.appPid,
-            ({ connection }) =>
-                evaluate<boolean>(
-                    connection,
-                    `Boolean(window.__officialBridgeInstalled && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && document.querySelector('[data-codex-enhancer-item="session-board"], [data-codex-enhancer-product-mode]')?.isConnected)`,
-                    4000,
-                ),
+            ({ connection }) => readMountedSidebar(connection),
             id,
         ).catch(() => false);
         if (injected) return { service, running, injected };

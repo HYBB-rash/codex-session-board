@@ -49,7 +49,7 @@ function pulse() {
 const scope = window as unknown as {
     process?: { env: Record<string, string | undefined>; platform: string; versions: object };
 };
-scope.process ??= {
+const fallbackProcess = {
     env: { NODE_ENV: "production" },
     platform: window.__officialPlatform ?? "unknown",
     versions: {},
@@ -104,6 +104,9 @@ function stop(): void {
     retiring = true;
     clearTimeout(timer);
     window.removeEventListener("pagehide", stop);
+    window.removeEventListener("popstate", stop);
+    window.removeEventListener("hashchange", stop);
+    window.navigation?.removeEventListener("currententrychange", stop);
     const host = window.__officialBridgeHost;
     delete window.__officialBridgeHost;
     try {
@@ -118,6 +121,7 @@ function stop(): void {
             delete window.__officialBridgePulse;
             delete window.__officialBootstrap;
             delete window.__officialPlatform;
+            if (scope.process === fallbackProcess) delete scope.process;
             if (window.__officialBridgeSend === binding) delete window.__officialBridgeSend;
             delete window.__officialBridgeReceive;
             delete window.__officialRequire;
@@ -127,6 +131,7 @@ function stop(): void {
 
 function install(): void {
     window.__officialBridgeStop?.();
+    scope.process ??= fallbackProcess;
     window.__officialBridgeStop = stop;
     if (binding) window.__officialBridgeSend = binding;
     window.__officialBridgePulse = pulse;
@@ -150,6 +155,9 @@ function install(): void {
         throw new Error(`官方窗口不支持模块 ${name}`);
     };
     window.addEventListener("pagehide", stop, { once: true });
+    window.addEventListener("popstate", stop, { once: true });
+    window.addEventListener("hashchange", stop, { once: true });
+    window.navigation?.addEventListener("currententrychange", stop, { once: true });
 }
 
 install();

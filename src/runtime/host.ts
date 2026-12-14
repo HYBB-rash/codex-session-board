@@ -33,6 +33,7 @@ import {
 } from "./sidebar-tasks.js";
 
 export interface UiHost {
+    sidebarMounted(): boolean;
     canSwitchMode(): boolean;
     stop(): void;
 }
@@ -1462,5 +1463,20 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
         stopWatching();
         throw error;
     }
-    return { stop: stopWatching, canSwitchMode: () => allowed(host, "switch-mode") };
+    return {
+        stop: stopWatching,
+        canSwitchMode: () => allowed(host, "switch-mode"),
+        sidebarMounted() {
+            if (signal.aborted || !host.items.some((item) => item.id === "session-board"))
+                return false;
+            const container = host.tasks?.container;
+            if (!container?.isConnected || !container.shadowRoot?.querySelector("[data-v-app]"))
+                return false;
+            if (document.querySelector(`[${ITEM}="session-board"]`)?.isConnected) return true;
+            return Boolean(
+                container.getAttribute(productModeAttribute) &&
+                    nativeModeControl(!!host.page?.drawer)?.isConnected,
+            );
+        },
+    };
 }

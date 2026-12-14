@@ -69,6 +69,7 @@ test("only the main world receives bindings, and a document change invalidates i
     for (const [method, event] of [
         ["Page.frameNavigated", { frame: { id: "replacement" } }],
         ["Page.frameDetached", { frameId: "main" }],
+        ["Page.navigatedWithinDocument", { frameId: "main" }],
         ["Runtime.executionContextDestroyed", { executionContextId: 7 }],
         ["Runtime.executionContextsCleared", {}],
         ["Inspector.detached", {}],
