@@ -1220,6 +1220,7 @@ const modules = [
     "../navigation/interaction.js",
     "../extensions/desktop/mode-commands.js",
     "./interactions.js",
+    "../sidebar/contract.js",
     "./sidebar-tasks.js",
 ];
 const sources = Object.fromEntries(
