@@ -1,6 +1,11 @@
 import { object, sameJsonValue } from "../object.js";
 import { emptyRecord, isExecutionPhase, type Phase, phaseIsFromTurn } from "./activity.js";
-import { type CloudActivity, cloudTerminalMessage, cloudTime } from "./cloud-activity.js";
+import {
+    type CloudActivity,
+    cloudTerminalMessage,
+    cloudTime,
+    isLoadedCloudActivity,
+} from "./cloud-activity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 import { type CloudState, isCloudState, type SessionIntent } from "./session-intent.js";
@@ -389,6 +394,28 @@ function hasDatedChoice(record: CardRecord) {
     );
 }
 
+function completeTerminalTime(before: CardRecord, activity: CloudActivity) {
+    const saved = before.execution;
+    if (!saved?.terminal || saved.at !== null || before.cloudPhaseInvalidated) return;
+    if (
+        before.phaseKey !== saved.key ||
+        before.inputKey !== saved.turnId ||
+        !cloudTerminalMessage(saved) ||
+        !isLoadedCloudActivity(activity, saved) ||
+        activity.phase.key !== saved.key ||
+        activity.phase.state !== saved.state ||
+        activity.phase.at < latestCloudPhaseAt(before)
+    )
+        return;
+    const { at } = activity.phase;
+    return {
+        ...before,
+        execution: { ...saved, at },
+        cloudPhaseAt: at,
+        version: before.version + 1,
+    };
+}
+
 export function observeCloudRecord(
     saved: CardRecord | undefined,
     activity: CloudActivity,
@@ -404,6 +431,8 @@ export function observeCloudRecord(
         (phase && staleCloudExecution(phase, before.execution))
     )
         return;
+    const dated = completeTerminalTime(before, activity);
+    if (dated) return dated;
     const placement = cloudPlacement(
         hasDatedChoice(before) ? { ...before, manual: false } : before,
         activity,

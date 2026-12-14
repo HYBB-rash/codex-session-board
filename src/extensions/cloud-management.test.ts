@@ -83,3 +83,31 @@ test("legacy deferral must not be cleared by an earlier phase reloaded after upg
     assert.equal(next.priority, "high");
     assert.equal(next.note, "old");
 });
+
+test("a late timestamp completes only the same verified terminal message without moving a manual choice", () => {
+    function reply(at: number | null, message = "answer"): CloudActivity {
+        const result = activity("turn", at, true);
+        assert.ok(result.phase);
+        result.phase.key = JSON.stringify(["turn", "review", ["message", message]]);
+        result.replyAt = at;
+        return result;
+    }
+    const original = observe(observe(emptyRecord, activity("turn", 50)), reply(null));
+    assert.equal(original.execution?.at, null);
+    for (const before of [original, choose(original, "deferred")]) {
+        const dated = observe(before, reply(150));
+        assert.deepEqual(dated, {
+            ...before,
+            execution: { ...before.execution, at: 150 },
+            cloudPhaseAt: 150,
+            version: before.version + 1,
+        });
+        assert.equal(observe(dated, reply(150)), dated);
+        assert.equal(observe(dated, reply(150.001)), dated);
+        assert.equal(observe(before, reply(40)), before);
+        assert.equal(observe(before, reply(150, "other")), before);
+        assert.equal(observe(before, { ...reply(150), replyAt: 149 }), before);
+        const invalidated = { ...before, cloudPhaseInvalidated: true as const };
+        assert.equal(observe(invalidated, reply(150)), invalidated);
+    }
+});

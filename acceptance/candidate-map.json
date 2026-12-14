@@ -439,6 +439,10 @@
             "file": "src/migration/retirement-evidence.test.ts",
             "test": "wrong route, storage, account and stale approval cannot attest a dispatch"
         },
+        "terminal-time-readback": {
+            "file": "src/extensions/cloud-management.test.ts",
+            "test": "a late timestamp completes only the same verified terminal message without moving a manual choice"
+        },
         "installation-ledger": {
             "file": "src/runtime/board/authority/cloud-ledger.test.ts",
             "test": "concurrent manual saves arbitrate per installation, user, workspace and session across restarts"
@@ -761,6 +765,7 @@
                 "history-page",
                 "history-access",
                 "installation-ledger",
+                "terminal-time-readback",
                 "identity-switch",
                 "workspace-reentry",
                 "origin-reuse",
