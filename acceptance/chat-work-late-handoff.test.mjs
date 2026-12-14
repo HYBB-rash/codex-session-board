@@ -217,20 +217,31 @@ for (const source of ["chat", "work"]) {
 }
 
 for (const source of ["chat", "work"]) {
-    for (const change of ["same", "fork", "attempt", "input time"]) {
-        test(`${source} cached detail cannot bypass the background attempt check (${change})`, async (t) => {
-            const { window } = installation(t, source, undefined, { reactive: true });
-            const first = window();
-            await first.read(live());
-            const peer = first.peer();
-            await peer.read(live(output()), true);
-            const changed = structuredClone(live(output(true)));
-            if (change === "attempt") changed.R1 = crypto.randomUUID();
-            if (change === "input time") changed.Jv[turn].message.create_time++;
-            if (change === "fork") changed.Jv[turn].children.push(crypto.randomUUID());
-            await peer.read(changed, true);
-            const result = await window().read(done, true);
-            assert.deepEqual(facts(result), change === "same" ? held : complete);
-        });
+    for (const stage of ["active", "closed"]) {
+        const common = ["same", "fork", "attempt", "input time"];
+        const scenarios =
+            stage === "active" ? common : [...common, "wrong receipt", "other output"];
+        for (const change of scenarios) {
+            test(`${source} cached ${stage} detail cannot bypass the background attempt check (${change})`, async (t) => {
+                const { window } = installation(t, source, undefined, { reactive: true });
+                const first = window();
+                await first.read(live());
+                const peer = first.peer();
+                await peer.read(live(output()), true);
+                const id = change === "other output" ? crypto.randomUUID() : next;
+                const value =
+                    stage === "active"
+                        ? live(output(true))
+                        : frame([reply({ trigger_async_ux: true }, id, 26)]);
+                const changed = structuredClone(value);
+                if (change === "attempt") changed.R1 = crypto.randomUUID();
+                if (change === "wrong receipt") changed.i4.requestId = crypto.randomUUID();
+                if (change === "input time") changed.Jv[turn].message.create_time++;
+                if (change === "fork") changed.Jv[turn].children.push(crypto.randomUUID());
+                await peer.read(changed, true);
+                const result = await window().read(done, true);
+                assert.deepEqual(facts(result), change === "same" ? held : complete);
+            });
+        }
     }
 }

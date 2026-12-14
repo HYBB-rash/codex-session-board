@@ -442,12 +442,12 @@ function withoutHandoff(activity: CloudActivity) {
     return rest;
 }
 
-function rejectUnboundHandoff(
+function rejectUnverifiedHandoff(
     row: CloudConversation,
     visible: CloudActivity | null | undefined,
     get: Access,
 ) {
-    if (get("H") !== true || !(visible?.handoff || row.activity?.handoff)) return false;
+    if (!visible?.handoff && !row.activity?.handoff) return false;
     if (visible && isCloudWait(visible)) {
         row.activity = withoutHandoff(visible);
         row.running = true;
@@ -522,7 +522,9 @@ export function boundCloudTurns(
         const id = row.id;
         if (visible) capture(id, visible, get);
         else if (inherited.has(id) || row.activity?.handoff) watchInFlight(id, reader, get);
-        return turns.get(id);
+        const bound = turns.get(id);
+        if (bound && visible) delete bound.backgroundOnly;
+        return bound;
     }
     function matchesRow(row: CloudConversation, get: Access) {
         return (
@@ -691,18 +693,17 @@ export function boundCloudTurns(
             const reader = branchSnapshot(scope, atoms.Jv);
             const get = access(row.id, reader);
             const bound = currentBinding(row, visible, reader, get);
-            if (!bound) return rejectUnboundHandoff(row, visible, get);
+            if (!bound) return get("H") === true && rejectUnverifiedHandoff(row, visible, get);
             if (!eligible(row, bound, get)) {
                 if (keepHandoff(row, bound)) return true;
                 turns.delete(row.id);
                 return false;
             }
-            if (visible) delete bound.backgroundOnly;
             const activity = visible === undefined ? read(row.id, reader) : visible;
             observeOutput(row.id, reader, bound, activity);
             if (visible === null || bound.backgroundOnly) {
                 resetUnverifiedRead(bound);
-                return keepHandoff(row, bound) || rejectUnboundHandoff(row, activity, get);
+                return keepHandoff(row, bound) || rejectUnverifiedHandoff(row, activity, get);
             }
             inspect(row, bound, get, activity);
             resetUnverifiedRead(bound, row.activity);
