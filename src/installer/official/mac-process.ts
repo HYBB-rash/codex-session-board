@@ -50,7 +50,10 @@ export function macCreated(pid: number, binary: string) {
 
 export function macHasDesktop(exceptPid?: number) {
     const listing = query("/bin/ps", ["-axww", "-o", "pid=,comm="]);
-    return listing.split("\n").some((row) => {
+    const rows = listing.split("\n");
+    if (!rows.some((row) => row.trimStart().startsWith(`${process.pid} `)))
+        throw new Error("无法核实 macOS 进程列表。");
+    return rows.some((row) => {
         const [, pid, command] = /^\s*(\d+)\s+(.+)$/.exec(row) ?? [];
         return (
             command &&

@@ -15,7 +15,12 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { logs, stateDir } from "../paths.js";
 import { atomicWrite, withFileDescriptor } from "../system-files.js";
-import { debugArguments, officialEnvironment } from "./host-integrity.js";
+import {
+    checkDebugProfile,
+    debugArguments,
+    discloseLocalDebug,
+    officialEnvironment,
+} from "./host-integrity.js";
 import { linuxDataDir } from "./linux-host.js";
 import { linuxConnectionOwner, linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
 import { locateMac, macDataDir, ownsMacLaunch } from "./mac-host.js";
@@ -295,11 +300,13 @@ async function ownedWindow(launch: OfficialLaunch, port: number | null): Promise
 
 async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     const installation = locateWindows();
+    checkDebugProfile(installation.dataDir);
     const { appDir, binary, dataDir, build } = installation;
     if (dataDir !== defaultDataDir()) throw new Error("当前用户的 Windows 配置目录与系统不一致。");
     const previous = readLaunch();
     if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
     const startedAt = new Date().toISOString();
+    discloseLocalDebug();
     const { pid, created } = startWindows(installation);
     const launch = { appDir, binary, dataDir, build, startedAt, pid, created };
     const ready = await pollOfficial(options.timeoutMs ?? 30000, async () => {
@@ -316,6 +323,7 @@ async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
 function startMac(binary: string) {
     if (macHasDesktop())
         throw new Error("Codex 已在运行但无法核实启动来源，请先完全退出 Codex 再启动。");
+    discloseLocalDebug();
     const home = userInfo().homedir;
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const logFd = openSync(logPath, "a", 0o600);
@@ -335,6 +343,7 @@ function startMac(binary: string) {
 
 async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     const host = locateMac();
+    checkDebugProfile(host.dataDir);
     const previous = readLaunch();
     if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
     const startedAt = new Date().toISOString();
@@ -397,8 +406,9 @@ export async function stopOfficial(): Promise<boolean> {
     return false;
 }
 
-export async function stopProcess(pid: number, ownsProcess = () => isRunning(pid)): Promise<void> {
-    if (!ownsProcess()) return;
+export async function stopProcess(pid: number, ownsProcess: () => boolean): Promise<void> {
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === readLaunch()?.pid || !ownsProcess())
+        return;
     process.kill(pid, "SIGTERM");
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline && isRunning(pid)) await delay(200);

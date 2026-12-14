@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    mkdtempSync,
+    realpathSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
     buildVerifier,
+    checkDebugProfile,
     debugArguments,
     defaultDebugArguments,
     officialEnvironment,
@@ -70,4 +79,18 @@ test("the host keeps the display environment without profile, loader or sandbox 
         "--remote-allow-origins=*",
     ])
         assert.ok(!defaultDebugArguments([...debugArguments, flag]));
+});
+
+test("an official profile may be new but cannot be redirected or writable by other users", {
+    skip: process.platform === "win32",
+}, (t) => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "enhancer-profile-")));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const profile = join(root, "Codex");
+    assert.doesNotThrow(() => checkDebugProfile(profile));
+    symlinkSync(root, profile);
+    assert.throws(() => checkDebugProfile(profile), /资料目录/);
+    assert.throws(() => checkDebugProfile(join(profile, "subdir")), /资料目录/);
+    chmodSync(root, 0o777);
+    assert.throws(() => checkDebugProfile(root), /资料目录/);
 });
