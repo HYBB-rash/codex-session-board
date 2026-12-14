@@ -150,6 +150,15 @@ def verify(root, pin, kind='backup'):
     return record
 
 
+def check_windows_length(folder, members):
+    def units(path):
+        return len(str(path).encode('utf-16-le')) // 2
+
+    for item in members:
+        output = folder / 'isolated' / item['name']
+        require(units(output) < 260 and units(output.parent) < 248, 'shorter-private-output-required')
+
+
 def publish(target, report, kind, source, recheck, backup_pin=None):
     if present(target):
         file = target / 'manifest.json'
@@ -159,7 +168,11 @@ def publish(target, report, kind, source, recheck, backup_pin=None):
         require(prior['inventory'] == report and prior['fromBackup'] == backup_pin, 'different-existing-snapshot')
         recheck()
         return pin
-    staging = target.parent / ('.enhancer-recovery-' + str(uuid.uuid4()))
+    suffix = uuid.uuid4().hex[:16] if os.name == 'nt' else str(uuid.uuid4())
+    staging = target.parent / ('.enhancer-recovery-' + suffix)
+    if os.name == 'nt':
+        for folder in (staging, target):
+            check_windows_length(folder, report['members'])
     staging.mkdir(mode=0o700)
     directory(staging, private=True)
     payload = staging / 'isolated'

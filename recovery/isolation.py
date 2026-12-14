@@ -52,7 +52,10 @@ def native_checks(state, receipt, copy, original):
 def validate(state, vault, pin, host):
     require(state.name == 'state' and not any(part.lower().endswith('.app') or part.lower() in
             ('applications', '.codex', 'keychains', 'codex-home') for part in state.parts), 'mac-root')
-    require(not directory(state).st_mode & 0o022, 'shared-mac-state')
+    if os.name == 'nt':
+        directory(state, private=True)
+    else:
+        require(not directory(state).st_mode & 0o022, 'shared-mac-state')
     require(not present(state / '.mac-copy') and not present(state / '.mac-copy-lock'), 'mac-unresolved-transaction')
     previous = verify(vault, pin)['inventory']
     current = inventory(state, host)

@@ -15,7 +15,7 @@ from fixtures.layouts import generate
 from inventory import inventory
 from ownership import current_owner, fixed_ntfs
 from receipts import discovered, inspect, verify_copy
-from snapshots import backup, restore, verify
+from snapshots import backup, check_windows_length, restore, verify
 
 
 class RecoveryBoundaries(unittest.TestCase):
@@ -48,6 +48,15 @@ class RecoveryBoundaries(unittest.TestCase):
             self.assertIn('mixed-mac-signature-materials', inspect(state)['issues'])
             self.assertEqual(extra.read_bytes(), b'keep me')
             self.assertFalse(inventory(state)['cutover'])
+
+    def test_windows_stage_length_counts_utf16_and_never_shortens_members(self):
+        member = {'name': 'host/' + 'a' * 87 + '/' + 'x' * 51}
+        parent = PureWindowsPath('C:/Users/ProbeUser/AppData/Local/Temp/ce-kit-abcdef12/drill/alice')
+        check_windows_length(parent / ('.enhancer-recovery-' + 'a' * 16), [member])
+        for name in ('.enhancer-recovery-' + 'a' * 36, '🗂' * 21):
+            with self.assertRaisesRegex(Refused, 'shorter-private-output-required'):
+                check_windows_length(parent / name, [member])
+        self.assertEqual(len(member['name']), 144)
 
     def test_drive_must_be_local_fixed_ntfs(self):
         with patch('files.fixed_ntfs', return_value=False) as volume:
