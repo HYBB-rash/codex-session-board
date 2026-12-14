@@ -34,6 +34,7 @@ import {
     matchesCloudChange,
     nativeProjectOnly,
     readCloudArchiveTurn,
+    type SidebarArchiveWrite,
     sameCloudWriteTarget,
     supportedCloudChange,
     writableCloudOrigin,
@@ -1233,23 +1234,32 @@ export function createCloudBoard(
 
     async function changeConversation(
         card: CloudCardConfirmation,
-        change: CloudChange,
-        boardRoute: string,
+        request: { boardRoute: string; change: CloudChange } | SidebarArchiveWrite,
     ): Promise<CloudWriteResult> {
+        const { change } = request;
         if (!supportedCloudChange(change))
             return { status: "rejected", message: nativeProjectOnly };
         const selected = writeTarget(card, change);
         if ("status" in selected) return selected;
         const { active, row } = selected;
+        if (
+            "sidebarArchive" in request &&
+            (request.generation !== active.generation ||
+                request.id !== row.id ||
+                request.expectedOrigin !== row.origin ||
+                active.unsettled.has(row.id))
+        )
+            throw new Error("侧栏归档目标已变更或上次操作待核对");
         await verifyNativeAction(active, card, row, change);
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
         active.writing.set(row.id, change);
         active.catalogRead?.newerRows.set(row.id, row);
         try {
-            const result = await dispatchConversationChange(active, row, boardRoute, change);
+            const result = await dispatchConversationChange(active, row, request);
             assertVisit(active);
             await applyWriteResult(active, row.id, change, result);
+            if ("sidebarArchive" in request) publish();
             return result;
         } finally {
             finishConversationWrite(active, row.id);
@@ -1341,19 +1351,20 @@ export function createCloudBoard(
     async function dispatchConversationChange(
         active: Visit,
         row: CloudConversation,
-        boardRoute: string,
-        change: CloudChange,
-    ) {
+        request: { boardRoute: string; change: CloudChange } | SidebarArchiveWrite,
+    ): Promise<CloudWriteResult> {
+        const { boardRoute, change } = request;
         const releaseRoute =
-            change.kind === "archive" && change.archived
+            boardRoute !== undefined && change.kind === "archive" && change.archived
                 ? ports.protectArchive?.(boardRoute, row.id)
                 : undefined;
         try {
+            if ("sidebarArchive" in request) return await desktop.cloud(request, active.owner);
             return await desktop.cloud(
                 {
                     action: "change",
                     ...clientSelection(row),
-                    boardRoute,
+                    boardRoute: request.boardRoute,
                     generation: active.generation,
                     change,
                     retryPending: true,
@@ -1362,6 +1373,7 @@ export function createCloudBoard(
             );
         } catch (error) {
             if (current() === active) markUnsettled(active, row.id, change);
+            if ("sidebarArchive" in request) return { status: "pending" };
             throw error;
         } finally {
             releaseRoute?.();
@@ -1539,7 +1551,15 @@ export function createCloudBoard(
             }
         },
         nextActivePage: recheckDirectory,
-        changeConversation,
+        changeConversation: (
+            card: CloudCardConfirmation,
+            change: CloudChange,
+            boardRoute: string,
+        ) => changeConversation(card, { boardRoute, change }),
+        async archiveFromSidebar(card: CloudCardConfirmation, request: SidebarArchiveWrite) {
+            const result = await changeConversation(card, request);
+            return archiveReply(result, card.id, true);
+        },
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
             const active = current();
             if (!active || active.client.offline)
@@ -1711,6 +1731,10 @@ async function requestArchive(
         },
         boardRoute,
     );
+    return archiveReply(result, id, archived);
+}
+
+function archiveReply(result: CloudWriteResult, id: string, archived: boolean) {
     if (result.status === "confirmed")
         return archived ? { item: { id, status: "archived" } } : { restored: true };
     if (result.status === "pending")

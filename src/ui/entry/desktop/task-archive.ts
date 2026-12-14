@@ -20,7 +20,10 @@ function credentialIssue(card: BoardSession) {
     if (card.archivePending) return card.archiveMessage ?? "归档结果待核对";
     if (card.archiveReason) return card.archiveReason;
     if (card.readOnly !== false) return "此会话当前只读";
-    if (card.cloudSource) return "当前侧栏无法发起云端归档";
+    if (card.cloudSource)
+        return card.cloudArchiveTurn && card.accessId && card.sectionVersion && card.canArchive
+            ? undefined
+            : "等待核实云端归档凭据";
     if (
         !card.accessId ||
         !card.sectionVersion ||
@@ -60,7 +63,13 @@ export function useTaskArchive(ports: SidebarPorts) {
         window.clearTimeout(timeout);
     });
     async function request(path: string, body?: object) {
-        if (path === "/api/archive" && body) return board.archive(body);
+        if (path === "/api/archive" && body && "id" in body) {
+            const card = ports
+                .snapshot()
+                .sessions.find((row) => row.id === body.id && !row.archived);
+            if (!card) throw new Error("当前会话已失效");
+            return board.archive(body, card);
+        }
         if (path === "/api/archive-batches") return board.receipts();
         throw new Error("侧栏不支持此操作");
     }

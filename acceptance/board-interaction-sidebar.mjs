@@ -1,0 +1,223 @@
+import { cloudConversation } from "../src/extensions/cloud-directory.ts";
+import { parseCloudRequest } from "../src/extensions/desktop/cloud.ts";
+import { changeWithClient } from "../src/extensions/desktop/cloud-native-actions.ts";
+import { createDesktopConnection } from "../src/extensions/desktop/connection.ts";
+import { labels } from "../src/extensions/placement.ts";
+import { createCloudBoard } from "../src/runtime/board/authority/cloud-board.ts";
+import { createTaskSidebarBoard } from "../src/runtime/board/task-sidebar.ts";
+import { taskSidebarSurface } from "../src/runtime/sidebar-tasks.ts";
+import { mountTaskSidebar } from "../src/ui/entry/desktop/tasks.ts";
+import { createSessionChanges } from "../src/ui/session-changes.ts";
+
+function check(condition, message) {
+    if (!condition) throw new Error(message);
+}
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+async function until(read, description) {
+    for (let i = 0; i < 70; i++) {
+        const result = read();
+        if (result) return result;
+        await wait(40);
+    }
+    throw new Error(description);
+}
+function conversation(origin) {
+    return cloudConversation(
+        {
+            conversation_id: crypto.randomUUID(),
+            title: "Same title",
+            conversation_origin: origin,
+            is_archived: false,
+            update_time: 20,
+            current_node: "reply",
+            mapping: {
+                prompt: {
+                    parent: null,
+                    message: { id: crypto.randomUUID(), author: { role: "user" }, create_time: 10 },
+                },
+                reply: {
+                    parent: "prompt",
+                    message: {
+                        id: "reply",
+                        author: { role: "assistant" },
+                        status: "finished_successfully",
+                        end_turn: true,
+                        content: { parts: ["private message"] },
+                        update_time: 20,
+                    },
+                },
+            },
+        },
+        true,
+    );
+}
+
+function fixture(origin) {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const row = conversation(origin);
+    const records = {};
+    const calls = [];
+    const writes = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {
+            throw new Error("unrelated operation");
+        },
+        async sidebar(command) {
+            calls.push(command.action);
+            if (command.kind === "context") return owner;
+            if (command.action === "read") return row;
+            check(
+                command.action === "change" && !command.boardRoute && command.sidebarArchive,
+                "borrowed board route",
+            );
+            const parsed = parseCloudRequest(command);
+            return changeWithClient(
+                { ...parsed, ...owner },
+                {},
+                () => ({
+                    tx({ conversationId, optimistic }) {
+                        check(conversationId === row.id && !optimistic, "wrong native target");
+                        const result = Promise.withResolvers();
+                        writes.push(result);
+                        return result;
+                    },
+                }),
+                async () => row,
+                () => {},
+            );
+        },
+    });
+    const cloud = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records,
+        save: async ({ id, record }) => {
+            records[id] = record;
+        },
+        readClientDirectory: async () => {
+            calls.push("directory");
+            return {
+                coverage: "local",
+                conversations: [structuredClone(row)],
+                projects: [],
+                conflicts: [],
+                issues: [],
+            };
+        },
+    });
+    const base = {
+        states: labels,
+        accountScope: owner.accountScope,
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+        sessions: [],
+        archivedSessions: [],
+    };
+    let publish;
+    const native = {
+        accountScope: () => owner.accountScope,
+        cloudAccount: () => owner,
+        snapshot: () => base,
+        subscribe(accept) {
+            publish = () => accept(base);
+            accept(base);
+            return () => {};
+        },
+        async refresh() {
+            calls.push("refresh");
+            publish?.();
+        },
+        async request() {
+            throw new Error("unexpected native board request");
+        },
+    };
+    return { cloud, native, base, row, calls, writes };
+}
+
+function mount(native, cloud) {
+    const aside = document.createElement("aside");
+    aside.style.width = "260px";
+    aside.innerHTML =
+        '<nav><section data-app-action-sidebar-scroll style="height:600px;overflow:auto;contain:layout paint"></section></nav>';
+    document.body.append(aside);
+    const changes = createSessionChanges();
+    const surface = taskSidebarSurface(
+        (surface) =>
+            mountTaskSidebar(
+                surface,
+                createTaskSidebarBoard(native, cloud, undefined, surface.container),
+                () => {},
+                () => () => {},
+                changes,
+            ),
+        () => {},
+    );
+    surface.reconcile(false);
+    surface.show(true);
+    return {
+        changes,
+        q: (selector) => surface.container.shadowRoot.querySelector(selector),
+        dispose() {
+            surface.stop();
+            aside.remove();
+        },
+    };
+}
+
+export async function exerciseCloud(origin) {
+    const { native, cloud, base, row, calls, writes } = fixture(origin);
+    await cloud.snapshot(base, true, true);
+    const { q, dispose, changes } = mount(native, cloud);
+    try {
+        const action = async () => {
+            const title = await until(() => q(".task-title:enabled"), "missing active title");
+            title.focus();
+            await wait(60);
+            const button = await until(() => q(".task-archive"), "missing eligible archive");
+            button.focus();
+            button.click();
+            button.click();
+        };
+        const info = await until(() => q(".task-info"), "missing info");
+        const count = calls.length;
+        info.focus();
+        info.click();
+        await wait(270);
+        const tip = q("[role=tooltip]:popover-open");
+        check(
+            tip && tip.innerText.includes(origin ? "ChatGPT Work" : "ChatGPT Chat"),
+            "missing source",
+        );
+        check(
+            !/本机|private message/.test(tip.innerText) && count === calls.length,
+            "detail fetched or leaked",
+        );
+        check(
+            !document.querySelector("[data-codex-enhancer-cloud-page]"),
+            "unexpected board mount",
+        );
+        await action();
+        const pending = await until(() => writes[0], "no scoped native action");
+        const data = await cloud.snapshot(base, false, true);
+        check(
+            changes.project(data).sessions.length === 0 &&
+                q(".task-progress")?.textContent === "归档中",
+            "optimistic feedback not isolated",
+        );
+        check(writes.length === 1, "duplicate native action");
+        pending.resolve("undone");
+        await until(() => q(".task-toast")?.textContent.includes("撤销"), "native undo lost");
+        await action();
+        const sent = await until(() => writes[1], "retry after undo unavailable");
+        sent.resolve("archived");
+        await until(() => !q(".task-title"), "confirmed archive stayed active");
+        const after = await cloud.snapshot(base, false, true);
+        check(
+            writes.length === 2 && after.archivedSessions[0]?.threadId === row.id,
+            "history lost after confirmation",
+        );
+    } finally {
+        dispose();
+        cloud.invalidate();
+    }
+}

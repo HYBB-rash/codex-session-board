@@ -548,7 +548,7 @@ function startSessionServices(
                         mainTurn.show(visible);
                     },
                 },
-                createTaskSidebarBoard(board, cloud, recent),
+                createTaskSidebarBoard(board, cloud, recent, container),
                 expand,
                 mainTurn.watch,
                 changes,

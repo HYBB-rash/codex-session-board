@@ -4865,7 +4865,13 @@ async function withdrawnRecent(mount, connect) {
 test("a withdrawn client retires recent rows, announcements and late bubbles without losing local results", (context) =>
     desktopBoardCheck(context, withdrawnRecent, [recentFixture]));
 
-async function publicationCheck(context, scenario, issues, budget) {
+async function publicationCheck(
+    context,
+    scenario,
+    issues,
+    budget,
+    entry = "acceptance/board-interaction-publishing.mjs",
+) {
     const built = await build({
         configFile: fileURLToPath(
             new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
@@ -4873,7 +4879,7 @@ async function publicationCheck(context, scenario, issues, budget) {
         logLevel: "error",
         build: {
             write: false,
-            lib: { entry: "acceptance/board-interaction-publishing.mjs", formats: ["es"] },
+            lib: { entry, formats: ["es"] },
         },
     });
     const chunk = [built]
@@ -5268,3 +5274,14 @@ test("optimistic sorting and its receipt stay separate from published snapshots"
 
 test("a hidden desktop board withdraws revoked hosts and accounts before a blocked cloud read settles", (context) =>
     publicationCheck(context, "exerciseAccess", undefined, 12000));
+
+for (const origin of [null, "tpp"]) {
+    test(`sidebar ${origin ?? "chat"} archives with a live mount and no board route`, (context) =>
+        publicationCheck(
+            context,
+            "exerciseCloud",
+            origin,
+            8000,
+            "acceptance/board-interaction-sidebar.mjs",
+        ));
+}

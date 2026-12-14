@@ -1,8 +1,15 @@
+import { errorText } from "../../error-text.js";
+import {
+    readCloudArchiveTurn,
+    type SidebarArchiveWrite,
+} from "../../extensions/desktop/cloud-mutation.js";
+import { accountKey, cloudThreadId, isUuid } from "../../extensions/desktop/identity.js";
+import { withSidebarArchive } from "../../extensions/desktop/sidebar-archive.js";
 import type { BoardService } from "../../extensions/service.js";
-import { isRecord } from "../../object.js";
+import { isRecord, sameJsonValue } from "../../object.js";
 import type { DesktopResults } from "../../ui/archive/pilot.js";
 import type { BoardSnapshot } from "../../ui/controller.js";
-import { withCloudRows } from "../../ui/session.js";
+import { type BoardSession, withCloudRows } from "../../ui/session.js";
 import type { CloudBoard } from "./authority/ports/window.js";
 
 type BaseSnapshot = ReturnType<BoardService["snapshot"]>;
@@ -16,8 +23,12 @@ export function createTaskSidebarBoard(
         BoardService,
         "accountScope" | "cloudAccount" | "snapshot" | "subscribe" | "refresh" | "request"
     >,
-    cloud: Pick<CloudBoard, "snapshot" | "subscribe" | "owns" | "open" | "edit" | "generation">,
+    cloud: Pick<
+        CloudBoard,
+        "snapshot" | "subscribe" | "owns" | "open" | "edit" | "generation" | "archiveFromSidebar"
+    >,
     desktopResults?: DesktopResults,
+    container?: HTMLElement,
 ) {
     const cloudEnabled = (scope: string) => board.cloudAccount()?.accountScope === scope;
     function enabled(snapshot: BaseSnapshot) {
@@ -33,11 +44,68 @@ export function createTaskSidebarBoard(
             : current;
     }
 
+    async function archiveCloud(card: BoardSession, body: Record<string, unknown>) {
+        const owner = board.cloudAccount();
+        const generation = cloud.generation();
+        const id = owner && cloudThreadId(owner.accountScope, card.id);
+        const { attemptId, cloudArchiveTurn, sectionVersion } = body;
+        const turn = readCloudArchiveTurn(cloudArchiveTurn);
+        const title = container?.shadowRoot?.querySelector(
+            `[data-task-id="${CSS.escape(card.id)}"]`,
+        );
+        if (
+            !container ||
+            !title?.checkVisibility({ visibilityProperty: true }) ||
+            !generation ||
+            !owner ||
+            !id ||
+            card.threadId !== id ||
+            card.accountScope !== owner.accountScope ||
+            !isUuid(attemptId) ||
+            !turn ||
+            !sameJsonValue(turn, card.cloudArchiveTurn) ||
+            !card.canArchive ||
+            sectionVersion !== card.sectionVersion ||
+            (card.cloudSource !== "chat" && card.cloudSource !== "work")
+        )
+            throw new Error("侧栏归档资格已失效，请重新核对");
+        const write: SidebarArchiveWrite = {
+            action: "change",
+            id,
+            sidebarArchive: attemptId,
+            generation,
+            expectedOrigin: card.cloudSource === "chat" ? null : "tpp",
+            change: { kind: "archive", archived: true, updatedAt: card.updatedAt, turn },
+        };
+        return withSidebarArchive(
+            container,
+            { ...owner, ...write },
+            () => {
+                const current = board.cloudAccount();
+                return (
+                    !!current &&
+                    accountKey(current) === accountKey(owner) &&
+                    cloud.generation() === generation
+                );
+            },
+            () => cloud.archiveFromSidebar(card, write),
+        );
+    }
+
     return {
         desktopResults,
-        archive(body: object) {
-            const { id } = isRecord(body) ? body : {};
-            if (typeof id !== "string" || cloud.owns(id)) throw new Error("当前入口无法归档此会话");
+        async archive(body: object, card: BoardSession) {
+            if (!isRecord(body)) throw new Error("缺少归档请求");
+            const { id } = body;
+            if (id !== card.id || card.accountScope !== board.accountScope())
+                throw new Error("当前会话已变更");
+            if (card.cloudSource || cloud.owns(card.id)) {
+                try {
+                    return await archiveCloud(card, body);
+                } catch (error) {
+                    return { item: { id: card.id, status: "rejected", message: errorText(error) } };
+                }
+            }
             return board.request("/api/archive", body);
         },
         receipts: () => board.request("/api/archive-batches"),
