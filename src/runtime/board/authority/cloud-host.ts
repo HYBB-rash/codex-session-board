@@ -14,6 +14,7 @@ import {
     accountKey,
     cloudThreadId,
     type DesktopAccount,
+    encodeCloudCardId,
     type ThreadId,
 } from "../../../extensions/desktop/identity.js";
 import { boardDesktopAccount, boardDesktopRequest } from "../../../extensions/desktop/main.js";
@@ -22,6 +23,7 @@ import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
 import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
+import { blockerReads, checkedBlocker } from "./cloud-blockers.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
 import { createCloudRecordEvidence } from "./cloud-record-evidence.js";
@@ -35,7 +37,9 @@ export function createCloudHost(
     loadSettings: (account: string) => unknown,
     notify: ((revision: number) => void) | undefined,
     observe: (scope: string, rows: CloudConversation[]) => unknown,
+    records: (scope: string) => unknown,
 ) {
+    const blockers = blockerReads(directory);
     const journal = cloudWriteJournal(directory);
     const catalogue = cloudCatalogueStore(directory);
     const refresh = createCloudCatalogRefresh();
@@ -240,6 +244,7 @@ export function createCloudHost(
         const proof = sender && observations.beginDirectory(scope, sender);
         const checkedAt = Date.now();
         const result = (await send()) as CloudReplies["client-directory"];
+        for (const read of blockers.pending(scope)) await read;
         current();
         proof?.assertCurrent();
         const directory = includeStored(scope, result, checkedAt);
@@ -261,6 +266,30 @@ export function createCloudHost(
         };
     }
 
+    async function readBlocker(
+        scope: string,
+        id: ThreadId,
+        document: object,
+        send: () => Promise<unknown>,
+        current: () => void,
+    ) {
+        const visit = observations.visit(scope, document);
+        const result = await send();
+        current();
+        if (!observations.currentVisit(scope, document, visit)) return;
+        const row = checkedBlocker(storedIdentity(scope, id), result);
+        if (!row) return;
+        const proof = observations.begin(scope, id, document);
+        const recordEvidence = proof.loaded(row.activity, row.origin)?.recordEvidence;
+        observe(scope, [{ ...row, recordEvidence }]);
+    }
+    function blocked(scope: string, id: ThreadId) {
+        const record = object<"cloudHandoffTurn" | "execution">(
+            object(records(scope))?.[encodeCloudCardId(scope, id)],
+        );
+        const phase = object<"state" | "terminal">(record?.execution);
+        return record?.cloudHandoffTurn || (phase?.state === "blocked" && phase.terminal === false);
+    }
     async function desktop(command: unknown, execute: Execute, sender?: object) {
         if (sender && object<"kind">(command)?.kind === "context") {
             const check = accountCheck(sender);
@@ -272,6 +301,12 @@ export function createCloudHost(
             saved,
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
+                if (change.change.kind === "archive" && change.change.archived) {
+                    for (const read of blockers.pending(scope, change.id)) await read;
+                    requireEnabled(accountKey(change), scope);
+                    if (blocked(scope, change.id))
+                        return { status: "rejected", message: "会话仍在执行或等待交互" };
+                }
                 refresh.invalidate(scope);
                 observations.invalidate(scope, change.id);
                 return journal.dispatch(change, allowed, send, (result, original) => {
@@ -296,6 +331,13 @@ export function createCloudHost(
                 const verify = () => checkedOwner(scope, execute);
                 current();
                 switch (cloud.action) {
+                    case "observed-blocker":
+                        if (!sender) throw new Error("缺少当前客户端窗口");
+                        return blockers.track(
+                            scope,
+                            cloud.id,
+                            readBlocker(scope, cloud.id, sender, send, current),
+                        );
                     case "client-directory":
                         return readClientDirectory(scope, sender, send, current, cloud.batch);
                     case "archive-transcript":
@@ -378,6 +420,7 @@ export function createCloudHost(
             const owner = await boardDesktopAccount(execute, "App 工作区不可用").catch(
                 check.failed,
             );
+            for (const read of blockers.pending(scope)) await read;
             check.requireAccess(scope, owner);
             if (typeof input === "string") return store(input);
             const id = typeof update?.id === "string" && cloudThreadId(scope, update.id);

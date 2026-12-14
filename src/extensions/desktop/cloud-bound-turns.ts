@@ -1,4 +1,4 @@
-import { object } from "../../object.js";
+import { object, sameJsonValue } from "../../object.js";
 import {
     type CloudActivity,
     cloudTerminalMessage,
@@ -376,6 +376,7 @@ export function boundCloudTurns(
     nativeReply?: NativeReplyCheck,
 ) {
     const turns = new Map<ThreadId, Binding>();
+    let wake: ((id: ThreadId) => void) | undefined;
     let available: (id: ThreadId) => CloudConversation | undefined = () => undefined;
     const inherited = new Map<ThreadId, string>();
     const access =
@@ -484,8 +485,42 @@ export function boundCloudTurns(
             const observed = access(id, reader);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
+            const { handoff, wait } = binding;
             observeOutput(id, reader, binding);
+            if (
+                handoff !== binding.handoff ||
+                !sameJsonValue(wait?.activity.requests, binding.wait?.activity.requests)
+            )
+                wake?.(id);
             watchSelectedReply(observed, binding);
+        },
+        onBlocker(notify: (id: ThreadId) => void) {
+            wake = notify;
+        },
+        blocker(id: ThreadId) {
+            const bound = turns.get(id);
+            const row = available(id);
+            if (
+                !bound ||
+                !row ||
+                row.origin !== bound.origin ||
+                row.projectId !== bound.projectId ||
+                !sameBinding(access(id), id, bound)
+            )
+                return null;
+            const waiting = bound.wait?.activity;
+            if (!waiting && !bound.handoff) return null;
+            const { turnId, promptAt, ancestors, origin, projectId } = bound;
+            const activity: CloudActivity = {
+                turnId,
+                promptAt,
+                ancestors,
+                phase: null,
+                replyAt: null,
+                ...waiting,
+                ...(bound.handoff && { handoff: true }),
+            };
+            return { id, origin, projectId, activity };
         },
         handedOff(id: ThreadId, turnId: string) {
             const bound = turns.get(id);

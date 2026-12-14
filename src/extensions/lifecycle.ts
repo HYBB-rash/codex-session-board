@@ -301,7 +301,7 @@ export type CloudLifecycleWrite =
           at: number;
       };
 
-function validCloudActivity(value: unknown): value is CloudActivity {
+export function validCloudActivity(value: unknown): value is CloudActivity {
     const activity = object<
         | "phase"
         | "turnId"

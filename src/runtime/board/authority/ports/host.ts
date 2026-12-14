@@ -12,6 +12,7 @@ export function createBoardAuthority(
         (account) => storage.get("codex-enhancer:board-config")?.(account),
         events?.confirmation,
         (scope, rows) => storage.get("codex-enhancer:cloud-board-records")?.([scope, rows]),
+        (scope) => storage.get("codex-enhancer:cloud-board-records")?.(scope),
     );
     return { storage: boardStorageForWindow(storage, records), cloud };
 }

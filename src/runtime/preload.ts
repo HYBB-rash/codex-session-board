@@ -411,6 +411,18 @@ function startSessionServices(
         if (watchGeneration && next !== watchGeneration) detachCache();
         watchGeneration = next;
     });
+    window.addEventListener(
+        `${watch}:blocker`,
+        (event) => {
+            const owner = board.cloudAccount();
+            const id: unknown = (event as CustomEvent<unknown>).detail;
+            if (owner && isThreadId(id))
+                void desktop
+                    .cloud({ action: "observed-blocker", id, watch }, owner)
+                    .catch(() => {});
+        },
+        { signal },
+    );
     window.addEventListener(watch, () => void cloud.observeInBackground().catch(() => {}), {
         signal,
     });
