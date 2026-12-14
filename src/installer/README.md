@@ -30,7 +30,7 @@ The SHA-256 of `release.json` identifies each release. Activation and rollback r
 
 The [launcher](official/launch.ts) checks process identity before reusing a window. Windows additionally requires exclusive loopback port ownership. Handshake failures release pending calls and undelivered sockets. [Handshake](official/attach.ts) · [Tests](official/launch.test.ts) · [Windows checks](official/windows.test.ts)
 
-[Mac writer conflict notices](official/session-notices.ts) keep native retry and branch actions. [Installation](official/notice-loader.ts) matches the renderer digest and exact factory source. It skips reload when it detects draft content or selected files. The native client retains control of input, attachments and submission.
+[Mac writer conflict notices](official/session-notices.ts) keep native retry and branch actions. [Installation](official/notice-loader.ts) selects the boot entry and exact factory sources by renderer digest and checks that digest in the reload receipt. It skips reload when it detects draft content or selected files. The native client retains control of input, attachments and submission.
 
 ## Limits of the evidence
 

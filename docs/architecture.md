@@ -10,6 +10,8 @@ The official client handles agent execution. Enhancer manages sessions through t
 
 The official-window launcher uses a loopback debugging endpoint owned by Chromium. In the pipe experiment, the connection closed when its last holder exited. A port lets the board service reconnect while the official window keeps running and preserves the official bundle and signature. Loopback limits network origin. Other processes running as the same user can still reach the endpoint. [Launcher](../src/installer/official/launch.ts) · [Installation and recovery](../README.md)
 
+On macOS, [writer conflict notices](../src/installer/official/notice-loader.ts) attach before the native modules load. A renderer update can change module names and bindings, so an installation receipt applies only to that renderer. An unknown build keeps native notices. Draft text or a selected file prevents reload. A notice alone provides no execution evidence or retry authority.
+
 ## Native UI lifecycle
 
 The [window runtime](../src/runtime/preload.ts) alone owns session management for the current native document. Sign-in, connections and loaded data can differ across windows, so one window cannot grant another its access. The [instance relay](../src/runtime/board/broker.ts) selects one window for public requests. Solid arrows show ownership. Dotted arrows show calls.

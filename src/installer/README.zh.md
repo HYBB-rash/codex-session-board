@@ -30,7 +30,7 @@ RPM 和安装器都能替换同一个归档，`withRpmLock` 用锁协调。进�
 
 [启动器](official/launch.ts)复用窗口前先检查进程身份。Windows 另需验证回环端口独占归属。握手失败时释放未决调用和未交付的套接字。[握手](official/attach.ts) · [回归](official/launch.test.ts) · [Windows 归属](official/windows.test.ts)
 
-[Mac 会话写入冲突气泡](official/session-notices.ts)保留原生重试和分支会话操作。[装配](official/notice-loader.ts)核对渲染器摘要和原函数代码，检测到草稿内容或已选文件时跳过重载。输入、附件和提交仍由官方客户端控制。
+[Mac 会话写入冲突气泡](official/session-notices.ts)保留原生重试和分支会话操作。[装配](official/notice-loader.ts)按渲染器摘要选择启动入口和原函数，并按该摘要验证重载回执，检测到草稿内容或已选文件时跳过重载。输入、附件和提交仍由官方客户端控制。
 
 ## 验证边界
 
