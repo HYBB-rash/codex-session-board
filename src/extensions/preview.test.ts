@@ -123,6 +123,8 @@ test("preview distinguishes an empty history from malformed pages and runtime re
     );
     assert.deepEqual(await read(), { turnId: null, html: null, inProgress: false });
     response = page(undefined, "not-empty");
+    await assert.rejects(read(), /宿主未返回已知的最新轮次，分页回执无效/);
+    response = { data: [turn("newer", "completed"), turn("older", "completed")], nextCursor: null };
     await assert.rejects(read(), /轮次分页无效/);
     response = page(turn("", "completed", "无 ID"));
     await assert.rejects(read(), /轮次 ID 无效/);
