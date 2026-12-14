@@ -1,0 +1,18 @@
+--- a/desktop.mjs
++++ b/desktop.mjs
+@@ -148,2 +148 @@
+-    await c.call(watchHost);
+-    log("window", await c.call(installMirrors, methods));
++    log("window", { extraSubscriptions: 0, pid: (await rpc(c, "server/diagnostics")).process.id });
+@@ -331,2 +330 @@
+-    await tui(a, threadId);
+-    await nonInteractive(a);
++
+@@ -336,7 +333,0 @@
+-    await pages[1].evaluate(
+-        "window.lab.off();for(const sub of lab.subs)sub[Symbol.dispose]();true",
+-    );
+-    await rpc(a, "thread/name/set", { ...p, name: "after-dispose" });
+-    await sleep(400);
+-    await dump("disposed");
+-    await connectionLoss(a);

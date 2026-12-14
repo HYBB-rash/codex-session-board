@@ -1,0 +1,11 @@
+✔ the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with 0 independent failures (1229.773069ms)
+✔ the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with 3 independent failures (827.689826ms)
+✔ the subscribed desktop board rechecks on notifications and bounds idle recovery reads across remounts (592.428573ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2784.76167
