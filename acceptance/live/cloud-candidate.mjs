@@ -93,6 +93,7 @@ function candidate(get, binding, activity, head) {
     if (!eligible(get, turn, stream) || binding.handoff || !closed(get, turn, stream, head)) return;
     if (stream.selected !== head || activity.pendingReply !== head || excluded.has(head)) return;
     const exact = get("strict")(get("trail"), turn, excluded);
+    binding.strict = { outcome: exact?.outcome ?? null, matches: exact?.message?.id === head };
     if (exact?.outcome !== "success" || exact.message.id !== head || !finalShape(exact.message))
         return;
     const { pendingReply, ...confirmed } = activity;
@@ -155,6 +156,7 @@ function snapshot(bound, activity, record) {
         linked: bound.stream.selected,
         lost: !!bound.lost,
         handoff: !!bound.handoff,
+        strict: bound.strict,
         execution: verified ? record.execution.state : null,
         reply: verified ? activity.verifiedReply : undefined,
         time: verified ? record.execution.at : undefined,

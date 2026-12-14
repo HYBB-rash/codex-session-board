@@ -1,8 +1,40 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { build } from "esbuild";
 import { boardReader, prepare, reset, start } from "./cloud-completion.mjs";
+import { close, grade, navigate, reply, rounds, scenarios, transport } from "./cloud-scenarios.mjs";
 import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
+
+function installLossFilter(scope, source) {
+    const { atoms } = window.lab;
+    const watch = scope.watch.bind(scope);
+    const previous = Object.getOwnPropertyDescriptor(scope, "watch");
+    let next = 0;
+    window.dropped ??= {};
+    function subscribe(notify) {
+        const key = source + next++;
+        let branches = false;
+        return watch((reader) => {
+            if (branches && window.dropUntilExit?.()) {
+                window.dropped[key] = (window.dropped[key] ?? 0) + 1;
+                reader.get(atoms.LT, window.lab.row.threadId);
+                return;
+            }
+            notify({
+                get(atom, ...args) {
+                    if (atom === atoms.mD) branches = true;
+                    return reader.get(atom, ...args);
+                },
+            });
+        });
+    }
+    Object.defineProperty(scope, "watch", { configurable: true, value: subscribe });
+    return () => {
+        if (previous) Object.defineProperty(scope, "watch", previous);
+        else Reflect.deleteProperty(scope, "watch");
+    };
+}
 
 async function install(app) {
     const bundle = await build({
@@ -18,67 +50,74 @@ async function install(app) {
     );
 }
 
-function finish(mode) {
-    const { get, message, event, stream } = window.lab;
-    const reply = message("assistant", get("Od"), true);
-    if (mode === "work") {
-        delete reply.metadata.is_complete;
-        delete reply.metadata.finish_details;
-    }
-    if (mode === "missing") delete reply.update_time;
-    if (mode === "partial") reply.metadata.is_complete = false;
-    event({ type: "message", message: reply });
-    event({ type: "complete" });
-    const closed = performance.now();
-    stream.options.onComplete({ requestId: stream.requestId, reason: "done" });
-    return { closed, reply: reply.id };
-}
-
 async function run(app, read, origin, mode) {
     const id = await app.call(reset, origin);
+    const switchPage = mode.startsWith("switch");
+    if (switchPage) assert.equal(await app.call(navigate, `/c/${id}`), `/c/${id}`);
     await read(id);
-    const first = await app.call(start, { mode, round: 0 });
-    assert(first.bound && first.accepted);
-    const running = await read(id);
-    const end = await app.call(finish, mode);
-    const early = await read(id);
-    await sleep(1150);
-    const after = await read(id);
-    const trace = await app.call((id) => window.continuous.read().filter((e) => e.id === id), id);
-    const final = trace.at(-1);
-    assert.equal(final?.turn, first.input);
-    assert.equal(final?.request, first.request);
-    assert.equal(final?.execution, mode === "partial" ? null : "review");
-    for (const verified of trace.filter((e) => e.execution === "review")) {
-        assert.equal(verified.reply, end.reply);
-        assert.equal(verified.time, null);
-        assert(verified.at >= end.closed);
-    }
-    assert.equal(after.execution, mode === "normal" ? "review" : undefined);
-    assert(!after.dispatch && !early.dispatch);
-    console.log(
-        JSON.stringify({
+    for (let round = 0; round < rounds(mode); round++) {
+        const offset = await app.evaluate("continuous.read().length");
+        const first = await app.call(start, { mode, round });
+        assert(first.bound && first.accepted);
+        const attempt = await app.call(transport, mode);
+        const running = await read(id);
+        if (switchPage) assert.equal(await app.call(navigate, "/"), "/");
+        const { answer } = await reply(app, read, id, mode);
+        const before = await read(id);
+        const closed = answer ? await app.call(close) : null;
+        const early = await read(id);
+        await sleep(1150);
+        const after = await read(id);
+        const trace = await app.call(
+            ({ id, offset }) =>
+                window.continuous
+                    .read()
+                    .slice(offset)
+                    .filter((e) => e.id === id),
+            { id, offset },
+        );
+        const drops = await app.evaluate("Object.values(window.dropped)");
+        if (mode === "switchMissed")
+            assert(
+                drops.length >= 2 && drops.every((n) => n > 0),
+                JSON.stringify({ drops, after, trace }),
+            );
+        const sample = {
             local: "continuous",
             origin,
             mode,
+            round,
             first,
-            end,
+            attempt,
+            drops,
+            answer,
+            closed,
+            trace,
             running,
+            before,
             early,
             after,
-            trace,
-        }),
-    );
+        };
+        console.log(JSON.stringify({ ...sample, score: grade(sample) }));
+    }
 }
-
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 try {
     const owner = await seedIdentity(app);
     await app.call(prepare, owner);
-    await install(app);
     const read = boardReader(app, owner);
+    const initial = await app.call(reset, null);
+    const desktop = readFileSync("dist/extensions/desktop/world.browser.js", "utf8");
+    await app.evaluate(`(()=>{${desktop}\n const shell=document.querySelector("[data-app-shell-workspace]");
+    const key=Object.keys(shell).find(name=>name.startsWith("__reactFiber$"));
+    const native=enhancerDesktopWorld.findAppScope(shell[key]);
+    const dispose=[...new Set([lab.scope,native])].map((scope,i)=>(${installLossFilter})(scope,i+"/"));
+    window.restoreWatch=()=>dispose.forEach(fn=>fn());})()`);
+    await install(app);
+    await read(initial);
+    await app.evaluate("restoreWatch()");
     for (const origin of [null, "tpp"])
-        for (const mode of ["normal", "work", "missing", "partial"])
+        for (const mode of ["switchMissed", ...scenarios.filter((name) => name !== "switchMissed")])
             await run(app, read, origin, mode);
 } finally {
     app.close();
