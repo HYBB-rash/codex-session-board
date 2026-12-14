@@ -2,9 +2,10 @@ import { object } from "../../object.js";
 import {
     type CloudActivity,
     cloudTerminalMessage,
+    hasCloudHandoff,
     isLoadedCloudActivity,
 } from "../cloud-activity.js";
-import type { CloudConversation } from "../cloud-directory.js";
+import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import { observeStream, resolveReply, type StreamBinding, startStream } from "./cloud-stream.js";
@@ -20,6 +21,7 @@ interface Binding {
     origin: string | null;
     projectId: string | null;
     expires: number;
+    handoff?: true;
     terminal?: string;
     missingUntil?: number;
     stream?: StreamBinding | undefined;
@@ -147,7 +149,7 @@ function settledBranch(
 ) {
     if (row.running || get("xG") !== false || get("H") !== false || get("Od") !== message)
         return false;
-    if (get("LT") != null || get("r4") === 7 || get("r4") === 3) return false;
+    if (get("LT") != null || isCloudHandoffStatus(get("r4")) || get("r4") === 3) return false;
     if (!stream) return true;
     const end = object<"streamRequestId" | "status">(get("rG"));
     const result = object<"requestId" | "result">(get("i4"));
@@ -177,6 +179,55 @@ function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: Clo
     return resolveReply(get, current, row.activity, bound.stream);
 }
 
+function dropConflict(row: CloudConversation, get: Access) {
+    row.activity = null;
+    row.phaseConflict = row.running || get("xG") ? "active" : "branch";
+}
+
+function closingRequest(get: Access, activity: CloudActivity | null) {
+    return get("LT") != null && get("H") === false && !activity?.waiting;
+}
+
+function observeHandoff(get: Access, bound: Binding) {
+    if (bound.handoff) return;
+    if (isCloudHandoffStatus(get("r4"))) bound.handoff = true;
+    const head = get("Od");
+    if (
+        !bound.stream ||
+        get("LT") !== bound.stream.id ||
+        get("H") !== true ||
+        typeof head !== "string" ||
+        head === bound.turnId
+    )
+        return;
+    const node = object<"message">(object(get("Jv"))?.[head]);
+    if (hasCloudHandoff(node?.message)) bound.handoff = true;
+}
+
+function holdHandoff(
+    row: CloudConversation,
+    bound: Binding,
+    activity?: CloudActivity | null,
+    status?: unknown,
+) {
+    if (
+        activity?.handoff ||
+        (row.activity?.handoff && row.activity.turnId === bound.turnId) ||
+        isCloudHandoffStatus(status)
+    )
+        bound.handoff = true;
+    if (!bound.handoff || activity?.phase?.terminal === false) return false;
+    row.phaseConflict = "handoff";
+    row.activity = {
+        turnId: bound.turnId,
+        promptAt: bound.promptAt,
+        phase: null,
+        replyAt: null,
+        handoff: true,
+    };
+    return true;
+}
+
 function branchSnapshot(scope: Reader, tree: LoadedConversationAtoms["Jv"]): Reader {
     let mapping: unknown;
     return {
@@ -203,7 +254,7 @@ export function boundCloudTurns(
             return atom && reader.get(atom, id);
         };
     function capture(id: ThreadId, activity: CloudActivity | null, get = access(id)) {
-        if (!activity || activity.phase?.state !== "in_progress") return;
+        if (activity?.phase?.state !== "in_progress") return;
         const previous = turns.get(id);
         if (previous?.turnId === activity.turnId) return;
         turns.delete(id);
@@ -246,7 +297,8 @@ export function boundCloudTurns(
         get: Access,
         activity: CloudActivity | null,
     ) {
-        if (get("LT") != null && get("H") === false) {
+        if (holdHandoff(row, bound, activity, get("r4"))) return;
+        if (closingRequest(get, activity)) {
             row.activity = null;
             row.checkingTurn = true;
             return;
@@ -258,8 +310,7 @@ export function boundCloudTurns(
         }
         const checked = checkTurn(get, bound, activity, row);
         if (!checked) {
-            row.activity = null;
-            row.phaseConflict = row.running || get("xG") ? "active" : "branch";
+            dropConflict(row, get);
             turns.delete(row.id);
             return;
         }
@@ -275,8 +326,13 @@ export function boundCloudTurns(
             if (!binding) return;
             for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4])
                 if (atom) reader.get(atom, id);
+            observeHandoff(get, binding);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 delete binding.stream;
+        },
+        handedOff(id: ThreadId, turnId: string) {
+            const bound = turns.get(id);
+            return bound?.turnId === turnId && bound.handoff;
         },
         has: (id: ThreadId) => turns.has(id),
         forget: (id: ThreadId) => turns.delete(id),
@@ -292,6 +348,12 @@ export function boundCloudTurns(
             const reader = branchSnapshot(scope, atoms.Jv);
             const get = access(row.id, reader);
             if (!eligible(row, bound, get)) {
+                if (
+                    row.origin === bound.origin &&
+                    row.projectId === bound.projectId &&
+                    holdHandoff(row, bound)
+                )
+                    return true;
                 turns.delete(row.id);
                 return false;
             }

@@ -7,7 +7,7 @@ import {
 } from "./cloud-activity.js";
 import { isThreadId, type ThreadId } from "./desktop/identity.js";
 
-const conflicts = ["active", "optimistic", "branch", "interruption"] as const;
+const conflicts = ["active", "optimistic", "branch", "interruption", "handoff"] as const;
 export type CloudPhaseConflict = (typeof conflicts)[number];
 export function isCloudPhaseConflict(value: unknown): value is CloudPhaseConflict {
     return conflicts.some((reason) => reason === value);
@@ -39,6 +39,7 @@ export function invalidatesCloudTerminal(row: CloudConversation) {
 }
 
 export function cloudPhaseConflict(row: CloudConversation): CloudPhaseConflict | undefined {
+    if (row.activity?.handoff) return "handoff";
     if (row.activity?.phase) return;
     if (isCloudPhaseConflict(row.phaseConflict)) return row.phaseConflict;
     if (row.running) return "active";
@@ -91,17 +92,20 @@ export function isCloudProjectId(value: unknown): value is string {
     return typeof value === "string" && /^g-[a-z]-[\da-z-]{1,100}$/i.test(value);
 }
 
+export function isCloudHandoffStatus(value: unknown) {
+    return value === 5 || value === 6 || value === 7;
+}
+
 function clientActivity(
     raw: Partial<Record<"async_status" | "conversation_origin" | "is_read_only", unknown>>,
     exact: boolean,
 ) {
-    const busy =
-        raw.async_status === 7 ||
-        (raw.conversation_origin == null && (raw.async_status === 5 || raw.async_status === 6));
+    const busy = isCloudHandoffStatus(raw.async_status);
+    const activity = exact ? cloudActivity(raw, raw.async_status === 3) : null;
     return {
         ...((busy || raw.async_status === 3) && { running: true }),
         ...(raw.is_read_only === true && { nativeReadOnly: true as const }),
-        ...(exact && { activity: busy ? null : cloudActivity(raw, raw.async_status === 3) }),
+        ...(exact && { activity: busy && !activity?.waiting ? null : activity }),
     };
 }
 

@@ -17,6 +17,7 @@ import {
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
 } from "./cloud-loaded-activity.js";
+import { watchClientCache } from "./cloud-passive.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
@@ -833,12 +834,13 @@ function visibleCloudConversation(
 }
 
 async function visibleCloudActivity(
-    { id, hint, waitForTerminal }: Extract<CloudCommand, { action: "loaded-activity" }>,
+    command: Extract<CloudCommand, { action: "loaded-activity" }>,
     modules: DesktopModules,
     scope: DesktopScope,
     lifetime: AbortController,
     current: () => void,
 ) {
+    const { id, hint, waitForTerminal } = command;
     const router = desktopRouter();
     const path = canonicalCloudPath(router.state?.location?.pathname);
     if (cloudThreadOnRoute(path) !== id) return null;
@@ -860,6 +862,15 @@ async function visibleCloudActivity(
             before.thread.draftId,
         );
         current();
+        if (
+            activity?.phase.terminal &&
+            watchClientCache(
+                window,
+                scope.queryClient,
+                accountKey(command),
+            )?.branches?.bound.handedOff(id, hint.turnId)
+        )
+            return null;
         const after = visibleCloudConversation(scope, native, id);
         return !lifetime.signal.aborted &&
             canonicalCloudPath(router.state?.location?.pathname) === path &&

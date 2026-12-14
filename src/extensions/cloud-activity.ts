@@ -11,6 +11,7 @@ export type CloudActivity = {
     ancestors?: readonly string[];
     replyAt: number | null;
     recordEvidence?: CloudRecordEvidence;
+    handoff?: true;
     pendingReply?: string;
     checkingReply?: true;
     verifiedReply?: string;
@@ -298,6 +299,11 @@ function observedCloudPhase(
     return { ...activity, phase };
 }
 
+export function hasCloudHandoff(entry: unknown) {
+    const data = object<"metadata">(entry)?.metadata;
+    return object<"trigger_async_ux">(data)?.trigger_async_ux === true;
+}
+
 export function cloudActivity(
     value: unknown,
     running: boolean,
@@ -341,10 +347,7 @@ export function cloudActivity(
             },
         };
     }
-    if (
-        !running &&
-        turn.some((entry) => object<"trigger_async_ux">(entry.metadata)?.trigger_async_ux === true)
-    )
-        return { ...activity, phase: null, replyAt: null };
+    if (!running && turn.some(hasCloudHandoff))
+        return { ...activity, phase: null, replyAt: null, handoff: true };
     return observedCloudPhase(activity, terminal, running);
 }

@@ -243,8 +243,10 @@ function checkBackground(row: CloudConversation, branches: Branches) {
 
 function applyVisible(row: CloudConversation, visible: VisibleTurn) {
     const phase = visible.activity?.phase;
-    const stale =
-        phase?.terminal && (row.running || (row.activity?.phase?.at ?? 0) > (phase.at ?? 0));
+    const cached = row.activity;
+    const stale = phase?.terminal && (row.running || (cached?.phase?.at ?? 0) > (phase.at ?? 0));
+    if (phase?.turnId === cached?.turnId && phase?.terminal && (cached?.handoff || cached?.waiting))
+        return;
     row.activity = stale ? null : visible.activity;
     if (visible.conflict) row.phaseConflict = visible.conflict;
     if (row.activity?.phase) row.running = !row.activity.phase.terminal;
