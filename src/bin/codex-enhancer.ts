@@ -18,6 +18,7 @@ import { reportCliFailure } from "./report-cli-failure.js";
 const command = process.argv[2];
 
 async function officialCheck(): Promise<object> {
+    requireTrustedDevice();
     const { evaluate, sidebarContext, withOfficialAttachment } = await import(
         "../installer/official/attach.js"
     );
@@ -39,6 +40,7 @@ async function officialCheck(): Promise<object> {
 }
 
 async function officialCloudProbe(args: readonly string[]): Promise<object> {
+    requireTrustedDevice();
     if (args.length) throw new Error("official probe 不接受额外参数");
     const receiptDirectory =
         process.platform === "linux"

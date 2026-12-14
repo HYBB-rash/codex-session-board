@@ -78,3 +78,12 @@ export function discloseLocalDebug() {
         "仅限可信个人设备。本机其他进程也可能连接调试端口，退出增强功能后端口可能保持开放，请完全退出 Codex 以关闭端口。",
     );
 }
+
+export function environmentProxyEnabled() {
+    const { NODE_USE_ENV_PROXY, NODE_OPTIONS } = process.env;
+    return (
+        NODE_USE_ENV_PROXY === "1" ||
+        process.execArgv.includes("--use-env-proxy") ||
+        !!NODE_OPTIONS?.includes("--use-env-proxy")
+    );
+}

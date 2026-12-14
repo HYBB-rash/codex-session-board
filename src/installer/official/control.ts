@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sha256 } from "../file-hash.js";
 import { atomicWrite } from "../system-files.js";
+import { environmentProxyEnabled } from "./host-integrity.js";
 
 export function controlRoot() {
     return join(userInfo().homedir, ".codex-enhancer", "official-window");
@@ -63,6 +64,7 @@ export function acknowledgeLocalDebug(allowed: boolean, root = controlRoot()) {
 }
 
 export function requireTrustedDevice(root = controlRoot()) {
+    if (environmentProxyEnabled()) throw new Error("无法保证本机连接直连，请从官方入口启动。");
     try {
         privatePath(root, true);
         const file = join(root, "local-debug.json");

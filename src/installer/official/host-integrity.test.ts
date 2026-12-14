@@ -16,6 +16,7 @@ import {
     checkDebugProfile,
     debugArguments,
     defaultDebugArguments,
+    environmentProxyEnabled,
     officialEnvironment,
 } from "./host-integrity.js";
 
@@ -93,4 +94,15 @@ test("an official profile may be new but cannot be redirected or writable by oth
     assert.throws(() => checkDebugProfile(join(profile, "subdir")), /资料目录/);
     chmodSync(root, 0o777);
     assert.throws(() => checkDebugProfile(root), /资料目录/);
+});
+
+test("environment proxy selection prevents local discovery", (t) => {
+    const before = process.env;
+    t.after(() => {
+        process.env = before;
+    });
+    for (const flag of [{ NODE_USE_ENV_PROXY: "1" }, { NODE_OPTIONS: "--use-env-proxy" }]) {
+        process.env = { ...before, ...flag };
+        assert.ok(environmentProxyEnabled());
+    }
 });

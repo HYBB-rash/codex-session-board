@@ -19,6 +19,7 @@ import {
     checkDebugProfile,
     debugArguments,
     discloseLocalDebug,
+    environmentProxyEnabled,
     officialEnvironment,
 } from "./host-integrity.js";
 import { linuxDataDir } from "./linux-host.js";
@@ -162,6 +163,7 @@ export function isRunning(pid: number): boolean {
 
 export async function targets(port: number, timeoutMs = 1200): Promise<unknown[]> {
     if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
+    if (environmentProxyEnabled()) return [];
     try {
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
             signal: AbortSignal.timeout(timeoutMs),

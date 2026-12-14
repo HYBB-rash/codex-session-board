@@ -176,6 +176,8 @@ export async function attachOfficial(
     if (!launch) throw new Error("官方 Codex 尚未通过看板启动器启动");
     if (!running) throw new Error("官方 Codex 进程已退出");
     if (port === null) throw new Error("官方 Codex 没有可用的调试端口");
+    if (pageId === undefined && pages.length > 1)
+        throw new Error("存在多个官方窗口，无法确定请求所属窗口");
     const page = pageId === undefined ? pages[0] : pages.find(({ id }) => id === pageId);
     if (!page) throw new Error("官方 Codex 窗口尚未准备好");
     const receipt = JSON.stringify(launch);

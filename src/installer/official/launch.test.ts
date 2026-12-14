@@ -621,3 +621,23 @@ test("a ready page or a product-mode marker cannot stand in for the mounted side
     window.__officialBridgeSend = () => {};
     assert.equal(await read(), false);
 });
+
+test("an unscoped check cannot choose a window by its position in discovery", {
+    skip: process.platform === "win32",
+}, async (t) => {
+    const app = officialFixture(t);
+    app.writeReceipt(process.pid);
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
+    const second = {
+        ...appPage,
+        id: "other",
+        webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/other`,
+    };
+    fakeEndpoint(t).setTargets([appPage, second]);
+    const socket = fakeSocket(t);
+    await assert.rejects(app.attachOfficial(), /多个官方窗口/);
+    assert.deepEqual(socket.addresses, []);
+    const attached = await app.attachOfficial(process.pid, second.id);
+    assert.deepEqual(socket.addresses, [second.webSocketDebuggerUrl]);
+    attached.connection.close();
+});
