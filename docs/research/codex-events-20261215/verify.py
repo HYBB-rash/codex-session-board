@@ -251,7 +251,66 @@ def compare(name):
         )
 
 
+def race():
+    for name in ["race", "race-ledger", "race-tail", "race-head"]:
+        data = load(name)
+        first, last = find(data, "guard")[:2]
+        for k in ("status", "updatedAt", "revision"):
+            assert first[k] == last[k], (
+                f"{name}: no same-second collision, rerun the isolated scenario"
+            )
+        new = one(data, "read", phase="owner-stop")
+        old = one(data, "read", phase="before")
+        assert (
+            old["turn"] != new["turn"]
+            and old["status"] == "completed"
+            and new["status"] == "interrupted"
+        )
+        assert "turn_aborted" in one(data, "disk", phase="after-interrupt")["items"]
+        assert first["ms"] < new["ms"] < last["ms"]
+
+        def records(stage, data=data):
+            return one(data, "board", stage=stage)["records"]
+
+        if name == "race-head":
+            assert not one(data, "validate-head")["match"] and records("after-guard") == []
+            assert records("after-catalog") == [[1, new["turn"], "interrupted"]]
+            assert one(data, "end")["errors"] == ["thread/read"]
+        else:
+            assert records("after-guard") == [[1, old["turn"], "completed"]]
+            assert not one(data, "end")["errors"]
+            if name == "race-ledger":
+                assert one(data, "proof")["equal"] and one(data, "proof")["sameHead"]
+                assert records("after-catalog") == records("after-guard")
+                assert records("expired")[-1] == [2, new["turn"], "interrupted"]
+            else:
+                assert records("after-watch")[-1] == [2, new["turn"], "interrupted"]
+                if name == "race-tail":
+                    assert find(data, "tail-check", summary=True, latest=False)
+        print(
+            name,
+            [
+                (r["stage"], r.get("state"), r.get("version"))
+                for r in find(data, "board")
+                if r["stage"] != "published"
+            ],
+        )
+    changes = load("echo-tail")
+    assert len(find(changes, "tail-check", summary=True, latest=True)) == 4
+    for name in ("all", "verify", "blind"):
+        rows = find(changes, "observed", name=name)
+        print(
+            "echo-tail",
+            name,
+            sum(x["n"] for x in rows[:4]),
+            sum(x["life"] for x in rows[:4]),
+            rows[-1]["version"],
+        )
+        assert rows[-1]["version"] == (5 if name == "blind" else 6)
+
+
 if __name__ == "__main__":
+    race()
     wires()
     routes()
     windows()
