@@ -2,21 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write src/installer/README.md
-/installer-recovery:
-  en: 6a90cef48475e2b8
-  zh: f495668bb60ddffd
-/installer-recovery/recovering-an-application-copy:
-  en: 1fcda5eef0bc3610
-  zh: 2ea0d188c6ccb5cc
-/installer-recovery/recovering-a-fedora-system-installation:
-  en: 74483d2a8709f978
-  zh: ed3d2ef536ae7d41
-/installer-recovery/switching-the-board-runtime:
-  en: cebad2e843dc03b9
-  zh: fa9f13c9193ed98d
-/installer-recovery/attaching-to-the-official-window:
-  en: f76f32f49964eef3
-  zh: 4ace0aa30d2475e7
-/installer-recovery/limits-of-the-evidence:
-  en: 3ab9cbde41936492
-  zh: 9f23ba26737550ae
+/official-window-launcher:
+  en: deedbb0ef8167e0a
+  zh: b2bc73b4f418e74e
+/official-window-launcher/single-product-entry:
+  en: 32fcf7b3797b1a0f
+  zh: 03dfccab8cb9d940
+/official-window-launcher/attaching-to-the-official-window:
+  en: b59f70a716dfc5f2
+  zh: 2a281e6f2b9bb772
+/official-window-launcher/switching-the-board-runtime:
+  en: 04d1071b434ddbbd
+  zh: c132431507148b59
+/official-window-launcher/legacy-installations-and-recovery:
+  en: a6ec6886fda7ee6b
+  zh: 9c2a43640f6403cc
+/official-window-launcher/limits-of-the-evidence:
+  en: 8d9dcdc75a746ba8
+  zh: ede34313bc1c17a0

@@ -7,7 +7,7 @@ English | [中文](README.zh.md)
 | Directory | Responsibility |
 | --- | --- |
 | [bin](bin/README.md) | Reviewed CLI reuse, stop and migration dispatch. Write constraints belong to the modules that execute the commands. |
-| [installer](installer/README.md) | Reviewed copy and RPM recovery, release selection and official-window handshakes. macOS signatures and Windows port ownership require host evidence. |
+| [installer](installer/README.md) | Standalone entries, stock host identity, socket ownership, document lifetime and runtime selection. An [independent tool](../recovery/README.md) preserves historical installations. |
 | [runtime](runtime/README.md) | Window relay, epochs, timeouts and persistence. Isolated Electron tests cover same-document preload replacement and reconnect. Actual two-window misdelivery needs field evidence. |
 | [extensions](extensions/README.md) | Reviewed edits, phase takeover, record publication and archive recovery. Restart after a lost restore reply has regression coverage. Cross-route Codex timing needs host evidence. |
 | [compat](compat/README.md) | Reviewed HTTP, CLI and MCP authorization, operation inventory and offline snapshots. See the module's acceptance references for desktop disconnection evidence. |

@@ -1,37 +1,29 @@
-# 安装器恢复
+# 官方窗口启动器
 
 [English](README.md) | 中文
 
-## 恢复应用副本
+## 唯一产品入口
 
-[安装 CLI](../bin/codex-enhancer.ts) 使用 `install` 安装官方窗口启动器，用 `install --copy` 安装独立副本，用 `--in-place` 选择 Fedora 原地安装。见[部署指南](../../README.md)。
+[CLI](../bin/codex-enhancer.ts)把 `install`、`start`、`status` 和 `stop` 交给官方窗口路径。启动前核实[用户互斥与风险确认](official/control.ts)、默认资料和[原装构建](official/launch.ts)。不指定替代资料，不接管普通实例。退出仅请求匹配的控制器退役。
 
-[启动补丁](startup-archive.ts)只添加加载器。旧加载器或已退役的渲染补丁即使已有启动标记，仍需从核实过的原件重建。构建未知、归档变化、备份缺失或签名不符时停止替换。替换失败后恢复先前的归档、加载器链接和凭证。卸载核对目标和备份。[安装](install.ts) · [卸载](restore.ts) · [失败与重试](install.test.ts)
+[Mac](official/mac-host.ts)按签名、架构、封印和用户检查。[Windows](official/windows-host.ts)核对 Store 包注册与摘要，并以登记的[应用 ID](official/windows-activation.ts)激活。[Fedora](official/linux-host.ts)保留旧模块中只读的 [RPM 校验](in-place/target.ts)。[桌面入口](official/linux-install.ts)只管理增强图标。自定义入口冲突时保留原件。
 
-[Linux 托管副本](../../scripts/install-copy.sh)先在[发行库](release/store.ts)暂存新版安装器，再由新版执行升级。若交换目录时中断，重跑脚本只有在文件与已选版本逐项相符时才会补交清单。两个版本均不匹配时停止升级。
+## 连接官方窗口
 
-macOS 新建或复用官方应用包备份前先核对原版签名。[应用包事务](mac/copy.ts)恢复时核对签名和 ASAR。旧式签名备份和恢复使用相同的相对路径和指纹顺序。[plist 操作](mac/plist.ts) · [签名测试](mac/copy-signature.test.ts)
-
-## 恢复 Fedora 原地安装
-
-RPM 和安装器都能替换同一个归档，`withRpmLock` 用锁协调。进程可能在重命名前或重命名后中断，凭证在提交前保留两份可接受的补丁证明。恢复中断的暂存时，先核对 RPM 归属、可执行文件和渲染器指纹，再从原件重建。卸载恢复已验证的原件，或保留已核实的新版 RPM。内容未知时停止替换并保留恢复材料。[安装](in-place/index.ts) · [归档事务](in-place/archive.ts) · [中断测试](in-place/archive.test.ts)
-
-[安装路径](paths.ts)将系统发行库和个人数据分开。个人状态使用绝对路径 `XDG_STATE_HOME`，默认 `~/.local/state`。退役归档存放在这两个目录之外。[清理保护](protected-data.ts)发现可辨识的封存回执、旧关联或用户工作树时会拒绝删除。[回归](protected-data.test.ts)
+[启动回执](official/launch.ts)只有结合当前进程、实际监听与[已连接端点](official/attach.ts)才可使用。回环不验证调试客户端。[主文档](official/document.ts)限定执行和消息来源。[控制器](official/board.ts)核对账号、实际挂载和心跳。切换窗口不会转让旧权限。无法核实则停止并保留官方入口。
 
 ## 切换看板运行时
 
-每个版本以 `release.json` 的 SHA-256 标识。激活与回退在发行库锁内复核清单和文件。新版安装器拒绝启动会话管理收敛前的旧包。保留旧文件供核对，并隔离旧写入端。`active.json` 选择下次启动的运行时，`runningVersion` 表示已加载版本。[版本选择](release/store.ts) · [校验](release/manifest.ts) · [回归](release/store.test.ts)
+[发行清单](release/manifest.ts)限定窗口协议、平台及必要载荷。[发行库](release/store.ts)核实文件与指针。Fedora 重新启动时选择当前版本。原装客户端更新使构建证据失效。内部 SHA-256 无法提供发布者签名。
 
 <a id="package-origin"></a>
 
 [打包](release/package.ts)拒绝残留的退役组件。其他陈旧文件仍可能通过随包生成的清单校验。核对来源应与同一提交的干净构建逐文件比较。[构建清理](../../scripts/emit-node.mjs) · [逐文件补验](../../acceptance/architecture-receipt-20261202.zh.md#干净构建补验)
 
-## 连接官方窗口
+## 旧安装与恢复
 
-[启动器](official/launch.ts)复用窗口前先检查进程身份。Windows 另需验证回环端口独占归属。握手失败时释放未决调用和未交付的套接字。[握手](official/attach.ts) · [回归](official/launch.test.ts) · [Windows 归属](official/windows.test.ts)
-
-[Mac 会话写入冲突气泡](official/session-notices.ts)保留原生重试和分支会话操作。[装配](official/notice-loader.ts)按渲染器摘要选择启动入口和原函数，并按该摘要验证重载回执，检测到草稿内容或已选文件时跳过重载。输入、附件和提交仍由官方客户端控制。
+[独立恢复工具](../../recovery/README.zh.md)离线核对旧安装与保全材料。保留历史模块以复验旧格式、签名和升级反例，产品 CLI 不调用其安装、补丁、换签和数据搬运入口。旧资料和新账本不可直接混用。
 
 ## 验证边界
 
-临时归档验证中断和重试。macOS 签名及 Windows 端口归属需分别在对应平台核实。[宿主验收](../../acceptance/README.md) · [发布证据门槛](../../acceptance/release-gate.md)
+[三平台记录](../../acceptance/official-window-phase1-20261214.zh.md)区分本机测试、原装宿主、未验证项和下一阶段门槛。[安装说明](../../README.md) · [发布门槛](../../acceptance/release-gate.md)

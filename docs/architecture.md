@@ -8,9 +8,11 @@ English | [中文](architecture.zh.md)
 
 The official client handles agent execution. Enhancer manages sessions through the current window’s sign-in and connections. Native sections provide historical positions only. A displayed session is a navigation clue. Writes require verification of the target session’s identity for that account on the owning Codex host or in the ChatGPT workspace. [Connection reuse decision](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md) · [Desktop requests and connection ownership](subsystems/desktop-requests.md)
 
-The official-window launcher uses a loopback debugging endpoint owned by Chromium. In the pipe experiment, the connection closed when its last holder exited. A port lets the board service reconnect while the official window keeps running and preserves the official bundle and signature. Loopback limits network origin. Other processes running as the same user can still reach the endpoint. [Launcher](../src/installer/official/launch.ts) · [Installation and recovery](../README.md)
+The [standalone launcher](../src/bin/codex-enhancer.ts) uses the installed official application and its default profile. Codex owns its signature, resources, sign-in and sandbox. The launcher checks the build and existing instances before connecting over loopback and loading the runtime in the native window. Failed checks leave the native entry available. Historical copies, archive replacement and Mac module reloads are outside the launch path. [Installation boundary](../src/installer/README.md)
 
-On macOS, [writer conflict notices](../src/installer/official/notice-loader.ts) attach before the native modules load. A renderer update can change module names and bindings, so an installation receipt applies only to that renderer. An unknown build keeps native notices. Draft text or a selected file prevents reload. A notice alone provides no execution evidence or retry authority.
+The [controller](../src/installer/official/board.ts) accepts a specific launch through its parent. Per-user exclusion, process birth, listener scope, both socket endpoints, target, main frame, loader and unique execution context are independent checks. The bridge accepts calls only from that context. Navigation, target loss or expired evidence requires fresh checks. The [renderer retires itself](../src/ui/entry/official/inject.ts) on heartbeat loss. Stopping the controller leaves Codex running. Quit the host completely and check the port. Loopback limits network reach. Other local processes can still connect. Enable only on trusted devices.
+
+Window protocol 2 isolates installation state and host ledgers from old writers. Each installation owns `state/window-v2/`. Host task and priority journals use separate v2 directories per account. Unresolved legacy state stops activation. The independent [recovery kit](../recovery/README.md) grants no runtime or write authority. See the [phase record](../acceptance/official-window-phase1-20261214.zh.md) for platform acceptance and cutover conditions.
 
 ## Native UI lifecycle
 
@@ -18,7 +20,7 @@ The [window runtime](../src/runtime/preload.ts) alone owns session management fo
 
 ```mermaid
 flowchart TD
-    E[Electron main / official service] --> R[Board relay + storage]
+    E[Official window controller] --> R[Board relay + storage]
     E --> W[Window watch IDs]
     D[DesktopRuntime] --> S[BoardService + CloudBoard]
     D --> C[DesktopConnection + native sends]

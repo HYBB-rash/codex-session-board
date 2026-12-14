@@ -1,5 +1,7 @@
 # 候选验收记录
 
+当前接入与恢复以[第一阶段交接](official-window-phase1-20261214.zh.md)和[发布门槛](release-gate.md)为准。[冻结基线](official-window-baseline-20261214.zh.md)固定旧实现和已知缺口。副本、原地安装、禁用沙箱的历史报告不能用作当前签收。
+
 目标行为统一按[产品原则](../docs/product-principles.zh.md)验收。当前门槛直接运行生产代码测试、交付物检查和真实环境证据，不加载独立参考模型。
 [发布收尾](product-release-final-20261214.zh.md)记录后续实际交接、旧写端核查、条件回执和放行缺口。
 [全产品收敛验收](product-convergence-final-20261214.zh.md)记录 0.9.80 的执行资格、同轮纠正、性能、数据保全、双平台实测与未放行项。
@@ -55,13 +57,12 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 | 持久标题前缀、标题重试队列和直接原生移列 | 与现行产品原则冲突，随旧模型删除。现行标题保留完整正文，生命周期写入使用受保护意图和真实读回。 |
 | 40 个抽象状态、13 个事件、520 条边及其锁 | 仅服务旧参考模型，连同独立适配器、夹具、证据和契约锁删除，不建立新的影子模型。 |
 
-`live/` 存放工作区的真机验收工具。用 `python3 -B acceptance/live/board-accept.py --help` 查看 Mac 副本验收入口，运行记录和日志写入 `state/acceptance/cli-runs/`。
 
 [桌面侧栏未归列会话](task-sidebar.zh.md)记录了隔离窗口的复现步骤和检查结果。
 
 ## 原生 Composer
 
-使用[安装入口](live/composer/run-installed-composer.sh)和[隔离副本](live/composer/run-native-composer.sh)验证普通原生输入、编辑、附件、首发恰好一次、审批、停止和工作树。只在专用账号与目录操作。区分客户端已接受请求、持久轮次和看板状态。历史 [Fedora 编辑器回执](composer-native-20261213.zh.md)用于追溯旧行为。
+在独立受控机器上从官方入口和增强入口分别验回原生输入、编辑、附件、首发、审批、停止和工作树。必须保留原装宿主及完整沙箱。历史 Composer 和侧栏脚本只用于追溯，不能执行其中复制宿主或关闭沙箱的步骤。
 
 [原生窗口验收回执](composer-native-20261208.zh.md)记录两套官方构建的行为复验、独立接入实验和提交索引。
 
@@ -78,52 +79,24 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ## Fedora RPM 兼容性
 
-以 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` x86_64 RPM 为构建来源。用 `rpm -Kv` 核对签名和载荷，用 `rpm -qp --dump` 与解包文件逐项比对[登记指纹](../src/installer/official-rpm.ts)。社区重打包及 DEB 缓存不能作为 RPM 验收依据。适配后先用打包的看板运行本机会话验收，再安装到日用客户端。测试镜像须信任经核对的 OpenAI RPM 公钥。准备一个与目标宿主同版本的 Fedora Podman 测试镜像，镜像需要有非 root 用户 `tester`、Codex RPM 的运行依赖、Xvfb、D-Bus、Node.js 22、`curl`、`jq` 和原地安装所用的系统工具。
-
-将目标 RPM、看板归档及同名 `.sha256` 放在同一目录。以下命令使用当前工作区的验收脚本，在断网容器及全新的临时用户目录中安装并启动指定版本。
-
-```bash
-podman run --rm --pull=never --network=none --user 0:0 \
-  --security-opt label=disable --security-opt seccomp=unconfined \
-  --volume "$PWD/acceptance/live:/suite:ro" \
-  --volume "$ARTIFACTS:/artifacts:ro" \
-  --entrypoint /usr/bin/bash "$FEDORA_TEST_IMAGE" \
-  /suite/fedora-rpm-smoke.sh "/artifacts/$RPM_FILE" "$CODEX_BUILD" \
-  "/artifacts/$BOARD_ARCHIVE" "$BOARD_VERSION"
-```
-
-脚本给隔离窗口提供合成账号上下文和本机连接通知。会话列表由候选包的 preload 向实际 RPM 的 App Server 请求，通过看板的 `/api/sessions` 核对结果。脚本核对运行中的两个版本，并要求本机会话扫描完成、有当次启动后的成功时间且无读取错误。空白配置返回零条会话可以通过。窗口虽能打开但请求超时、只读到离线快照或一直未能读取都会以非零状态退出。真实登录、远程会话和写入操作仍由相应现场用例验证。
+核对官方仓库签名、发行身份、文件指纹和升级前后差异。[Fedora 现场记录](official-window-fedora-20261214.zh.md)包含只读命令、受控机器前提和待验项。
 
 ## Fedora 双入口
 
-2026 年 12 月 12 日，使用本机 `rpm -V chatgpt` 核验的 `26.1209.21633-1` 和官方签名与载荷校验通过的 `26.1209.22210-1`。两版未修改的程序在独立用户、进程和回环网络命名空间中启动，使用临时身份与 Xvfb。验收脚本提供启动回执，正式窗口桥接均读回 `connected` 和 `scanComplete`。未覆盖日用账号、KDE 图标点击或管理员原地安装。
+原生图标必须保持不变，增强图标只能从当前已验证的发行目录启动。先完全退出再切换入口。分别复验 SELinux enforcing、Wayland 和 X11。社区版和真实默认用户资料要单独核对。
 
-[隔离副本](live/sidebar/run-native-sidebar.sh) 使用回环模型和参数 `<Desktop 版本> 1 1`，两版均有完整通过记录，覆盖侧栏、会话读写、新建、归档与恢复、多窗口重载及卸载还原。曾在恢复后打开会话或归档时超时，补充恢复后读回，仍有一次打开浮窗超时，重跑通过。当时的两个构建尚未适配原生 TODO 编辑器。
+## macOS 官方窗口
 
-用相同候选在隔离用户下分别启动官方和增强入口，检查重复启动、协议回调、KDE Wayland 窗口归属以及普通 Composer 的发送、编辑和停止。
-
-用受控会话核对主机独立性、四态与原生归档，从网页、CLI 和 MCP 读回同一记录。复验新装、旧补丁升级、兼容回退、未知 RPM 拒绝和卸载，逐项记录原件与恢复哈希。
+[Apple Silicon 现场记录](official-window-macos-20261214.zh.md)包含真实签名、回环监听与连接检查。不得借用其他应用或降低沙箱条件。
 
 ## Windows 官方窗口
 
-[Windows CI](../.github/workflows/windows-launch.yml)在推送和拉取请求上检查构建、启动约束和快捷方式创建。受信任的候选版本在独立 Windows 11 x64 虚拟机上复验，使用已登录的官方 Codex 和专用 SSH Linux 测试主机。
-
-1. 通过官方图标登录，准备一个本机会话和一个 SSH 会话。按[安装说明](../README.md#windows-11-x64-官方窗口接入)创建看板快捷方式。普通窗口仍运行时，快捷方式应提示先完全退出。
-2. 退出 Codex 后打开看板快捷方式。从侧栏打开看板，用主机下拉菜单切换本机与 SSH 主机，核对两个测试会话。用受控测试会话核对打开，并按已验证的会话归属与操作资格核对管理写入和归档。旧候选的原生分区与改名用例保留在对应历史记录里。
-3. 再次使用快捷方式，核对 `official status` 中的应用进程保持一致。运行 `official stop` 后核对官方窗口仍可使用。
+[Windows 11 原生现场清单](official-window-windows-20261214.zh.md)覆盖激活、双栈、账户、快捷方式和双控制器账本。[CI](../.github/workflows/windows-launch.yml)不替代交互桌面。
 
 ## 候选与现场证据
 
 ```sh
-python3 -B scripts/board-candidate.py build --ref HEAD --version 0.3.32
-python3 -B acceptance/live/board-accept.py doctor --host macbook --scenario native-turns
-python3 -B acceptance/live/board-accept.py collect --candidate 0.3.31 --gate
+python3 -B scripts/board-candidate.py build --ref HEAD --version "$(node -p 'require("./package.json").version')"
 ```
 
-`board-candidate build` 从指定 Git 提交构建并测试，把两份归档、SHA-256、测试日志和 `candidate.json` 写入 `state/acceptance/candidates/<version>/`。同一版本目录只能发布一次。`collect` 默认查找该清单，也可用 `--manifest` 指定。已有 `run` 支持同一候选清单，在当前 Mac 原生轮次夹具支持的候选版本上运行。
-
-`doctor` 读取已有隔离 Mac 副本。要检查原生远程移卡，使用 `--scenario native-move --target-host-id <原生主机 ID> --thread-id <专用卡 ID>`。完整检查需要该副本已经运行并开放回环调试端口。可用 `--profile` 指定隔离副本，`--remote-python` 指定远端解释器，`--ssh-control` 复用已有 SSH 控制连接。
-
-`run` 和 `doctor` 支持 `--temporary-key`。它为 Fedora 发起的验收连接签发一次性文件密钥，可配合 `--ssh-control` 复用一次初始授权。 [批量验收示例](../scripts/gui-test.md#临时-ssh-文件密钥)
-
-`collect` 从 Mac `native-turns` 回执生成逐项凭证，并默认导入现场目录中的 `live-<version>.json` 历史凭证。可用 `--import-evidence` 改为导入一份或多份指定凭证，附件路径相对于现场记录目录。输出 `collected-<version>.json`，列出已通过、失败、缺证和冲突。`--gate` 从已核对的 Linux 候选归档解包运行正式发布门槛，并另存 `collected-gate-<version>.json`。退出 `2` 表示仍有待验项，退出 `1` 表示证据或测试失败。
+`board-candidate build` 从指定 Git 提交的干净源码构建并测试，将三份工程归档、摘要、构建日志和 `candidate.json` 写入 `state/acceptance/candidates/<version>/`。同一版本目录已存在时拒绝覆盖。按[发布验收](release-gate.md)核对原始附件和同一版本的三份归档。汇总只接受显式指定的证据来源，不再自动导入历史副本回执。独立恢复工具另按[保全指南](../recovery/README.zh.md)验收。

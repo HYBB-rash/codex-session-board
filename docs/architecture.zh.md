@@ -8,9 +8,11 @@
 
 官方客户端负责 Agent 执行。Enhancer 通过当前窗口的登录与连接管理真实会话。原生分区仅提供历史位置。窗口能显示某条会话，只能作为定位线索。写入前还须按账号核实目标会话在 Codex 所属主机或 ChatGPT 工作区的身份。[复用连接的决策](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md) · [桌面请求与连接归属](subsystems/desktop-requests.zh.md)
 
-官方窗口启动器使用由 Chromium 持有的回环调试端点。试验中的管道随最后一个持有进程退出而关闭，端口接入使看板服务重连时官方窗口仍可运行，并保留官方应用包和签名。回环监听限制网络来源，同一用户的其他进程仍可能访问该端点。[启动实现](../src/installer/official/launch.ts) · [安装与恢复](../README.md)
+[独立启动器](../src/bin/codex-enhancer.ts)只接入官方安装和默认资料。应用签名、包资源、登录和沙箱由官方维护。先核实平台构建与已有实例，再通过回环调试连接将运行时交给原生窗口。发现异常时停用增强，保留原生入口。旧副本、归档替换及 Mac 模块重载均不在启动链上。[安装边界](../src/installer/README.zh.md)
 
-macOS [写入冲突提示](../src/installer/official/notice-loader.ts)需要在原生模块加载前接入。渲染器升级会改变模块名和作用域，安装回执仅对同一渲染器有效。无法匹配时保留原生提示，存在未发输入或已选文件时跳过重载。提示本身不提供执行证据，也不授权重试。
+[控制器](../src/installer/official/board.ts)只能接收本次启动器交接的实例。按用户互斥，分别验证进程出生、监听范围、套接字两端、目标、主框架、加载器和唯一执行上下文。桥接只接受该上下文的请求。导航、目标消失或证据失效后重新核实。失去心跳时[窗口自行退役](../src/ui/entry/official/inject.ts)。停止控制器不会结束官方进程，完全退出宿主后复查端口。回环限制网络范围，其他本机进程仍可能连接，没有可信设备前提时禁用。
+
+窗口协议 2 将安装状态与主机账本分别隔离，阻止历史实现打开新目录。`state/window-v2/` 按安装保管，目标主机上的任务和优先级按账号写入 v2 目录。旧状态与旧写端未核清时中止，禁止隐式搬迁。独立[历史恢复工具](../recovery/README.zh.md)不授予运行或写入资格。平台验收与后续切换见[阶段记录](../acceptance/official-window-phase1-20261214.zh.md)。
 
 ## 原生界面的生命周期
 
@@ -18,7 +20,7 @@ macOS [写入冲突提示](../src/installer/official/notice-loader.ts)需要在�
 
 ```mermaid
 flowchart TD
-    E[Electron main / official service] --> R[Board relay + storage]
+    E[Official window controller] --> R[Board relay + storage]
     E --> W[Window watch IDs]
     D[DesktopRuntime] --> S[BoardService + CloudBoard]
     D --> C[DesktopConnection + native sends]
