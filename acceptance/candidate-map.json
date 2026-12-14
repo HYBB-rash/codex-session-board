@@ -590,6 +590,34 @@
         "hidden-withdrawal": {
             "file": "acceptance/board-interaction.test.mjs",
             "test": "a hidden desktop board withdraws revoked hosts and accounts before a blocked cloud read settles"
+        },
+        "archive-immediate-schedule": {
+            "file": "src/runtime/window-archive.test.ts",
+            "test": "a fresh heartbeat must block a noninteractive archive while the derived sidebar lookup still returns null"
+        },
+        "archive-without-turn": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "an empty native history permits explicit archive without manufacturing a terminal phase"
+        },
+        "archive-recovery-target": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "recovery archives only its verified target once and shows rejection"
+        },
+        "cloud-archive-summary": {
+            "file": "src/extensions/desktop/cloud-mutation.test.ts",
+            "test": "an archive binds the visible summary, selected branch and live request without requiring a terminal turn"
+        },
+        "cloud-archive-stored-access": {
+            "file": "src/extensions/desktop/cloud-native-actions.test.ts",
+            "test": "only a selected installation-only summary needs a fresh identity and access check before archive"
+        },
+        "cloud-archive-undo": {
+            "file": "src/runtime/board/authority/cloud-client-board.test.ts",
+            "test": "native Undo wakes only its original visit and requires a matching live active row"
+        },
+        "cloud-archive-no-replay": {
+            "file": "src/runtime/board/authority/cloud-write-journal.test.ts",
+            "test": "lost cloud writes persist, suppress redispatch, and settle only the matching receipt"
         }
     },
     "operation_evidence": [
@@ -730,7 +758,10 @@
                 "archive-latest",
                 "terminal-failure",
                 "obsolete-preferences",
-                "empty-read"
+                "empty-read",
+                "archive-immediate-schedule",
+                "archive-without-turn",
+                "archive-recovery-target"
             ],
             "remaining": "在当前候选验回新建、首发、等待、终止、搁置、恢复自动、归档与恢复，核对主机四态、真实原生结果和不变的用户分区。"
         },
@@ -817,7 +848,11 @@
                 "identity-switch",
                 "workspace-reentry",
                 "origin-reuse",
-                "sync-edit"
+                "sync-edit",
+                "cloud-archive-summary",
+                "cloud-archive-stored-access",
+                "cloud-archive-undo",
+                "cloud-archive-no-replay"
             ],
             "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。分别补验短答、连续两轮、切页漏通知、重新生成、长轮与重连。核实尝试和请求归属、选中消息、独立任务结果、同键补时和归档前消息复验。验证 Work 缺字段、等待及异步移交后的恢复。"
         }
