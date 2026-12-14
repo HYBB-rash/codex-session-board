@@ -123,7 +123,9 @@ export function macLoopbackOwner(
 export function macSocketOwner(pid: number, port: number, connected: boolean, clientPort?: number) {
     const uid = process.getuid?.();
     if (!uid) return false;
-    const netstat = query("/usr/sbin/netstat", ["-an", "-p", "tcp"]);
+    const netstat =
+        query("/usr/sbin/netstat", ["-anW", "-p", "tcp"]).trim() ||
+        query("/usr/sbin/netstat", ["-anW"]);
     const lsof = query("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-FpuftnT"]);
     return macLoopbackOwner(netstat, lsof, pid, uid, port, connected, clientPort);
 }
