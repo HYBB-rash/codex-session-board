@@ -465,3 +465,38 @@ test("only a bound acknowledged Work turn can cross a missing or stale detail af
     expired.observeBackground(signals);
     assert.equal(expired.read(id).activity, undefined);
 });
+function disturbBranch(atoms: ReturnType<typeof runningBranch>["atoms"], kind: string) {
+    if (kind === "project") atoms.zn.value = "g-p-other";
+    if (kind === "origin") atoms.uh.value = "other";
+    if (kind === "fork") atoms.Jv.value.reply.children.push("next");
+    if (kind === "optimistic") atoms.iU.value = crypto.randomUUID();
+    if (kind === "busy") atoms.xG.value = true;
+    if (kind === "input") atoms.Jv.value.reply.parent = crypto.randomUUID();
+    if (kind === "time") atoms.Jv.value.reply.message.update_time = 19;
+}
+
+test("a background turn loses its authority on changed access, branch identity, forks or busy signals", async () => {
+    assert(isThreadId(id));
+    for (const kind of [
+        "detached",
+        "project",
+        "origin",
+        "fork",
+        "optimistic",
+        "busy",
+        "input",
+        "time",
+        "unrelated",
+    ]) {
+        const { atoms, scope, finish } = runningBranch();
+        const signals = loadedBranchSignals(scope, atoms);
+        const start = await fixture([]);
+        start.observeVisible({ id, activity: readCurrentCloudActivity(scope, atoms, id) }, signals);
+        finish();
+        if (kind === "detached") signals.bound.clear();
+        disturbBranch(atoms, kind);
+        const current = await fixture(kind === "unrelated" ? [query(key, detail)] : []);
+        current.observeBackground(signals);
+        assert.equal(current.read(id).activity?.phase, undefined, kind);
+    }
+});

@@ -5,7 +5,7 @@ import type {
     CloudTurnHint,
     LoadedCloudActivity,
 } from "../../../extensions/cloud-activity.js";
-import { isCloudWait } from "../../../extensions/cloud-activity.js";
+import { isCloudWait, isUndatedCloudCompletion } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -150,6 +150,7 @@ function needsReconciliation(active: Visit, now: number) {
         elapsed >= 30000 ||
         active.catalog.cloudSync?.state === "running" ||
         active.turnRetries.size > 0 ||
+        active.catalog.conversations.some((row) => row.activity?.checkingReply) ||
         active.unsettled.size > 0 ||
         active.submittedDrafts.size > 0 ||
         Boolean(active.error)
@@ -252,7 +253,9 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
         phase.key === record.execution.key &&
         phase.state === record.execution.state &&
         phase.terminal === record.execution.terminal &&
-        (phase.at === null ? isCloudWait(row.activity) : phase.at === record.execution.at) &&
+        (phase.at === null
+            ? isCloudWait(row.activity) || isUndatedCloudCompletion(row.activity)
+            : phase.at === record.execution.at) &&
         phase.turnId === record.execution.turnId
     )
         return phase;

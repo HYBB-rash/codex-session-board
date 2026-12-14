@@ -7,6 +7,7 @@ import {
 import type { CloudConversation } from "../cloud-directory.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
+import { observeStream, resolveReply, type StreamBinding, startStream } from "./cloud-stream.js";
 import { isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -20,6 +21,7 @@ interface Binding {
     projectId: string | null;
     expires: number;
     terminal?: string;
+    stream?: StreamBinding | undefined;
 }
 
 function selectedPath(mapping: unknown, node: unknown, turn: string) {
@@ -67,6 +69,7 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity) {
         parent: input.parent,
         origin,
         projectId,
+        stream: startStream(get, turnId),
         expires: Date.now() + 1800000,
     };
 }
@@ -125,7 +128,7 @@ function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: Clo
             return;
         bound.terminal = message;
     }
-    return current;
+    return resolveReply(get, current, row.activity, bound.stream);
 }
 
 function branchSnapshot(scope: Reader, tree: LoadedConversationAtoms["Jv"]): Reader {
@@ -181,7 +184,11 @@ export function boundCloudTurns(
         row.running = checked.phase?.terminal === false;
     }
     return {
-        capture,
+        signal(id: ThreadId) {
+            const binding = turns.get(id);
+            if (binding?.stream && !observeStream(access(id), binding.stream, binding.turnId))
+                delete binding.stream;
+        },
         clear: () => turns.clear(),
         check(row: CloudConversation, visible?: CloudActivity) {
             if (visible) capture(row.id, visible);

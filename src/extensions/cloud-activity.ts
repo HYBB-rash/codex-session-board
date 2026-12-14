@@ -11,6 +11,8 @@ export type CloudActivity = {
     replyAt: number | null;
     recordEvidence?: CloudRecordEvidence;
     pendingReply?: string;
+    checkingReply?: true;
+    verifiedReply?: string;
     waiting?: "approval" | "input";
 } & (
     | { phase: Phase | null; unattributedInterruptionAt?: never }
@@ -23,6 +25,32 @@ export interface CloudTurnHint {
 }
 
 export type LoadedCloudActivity = CloudActivity & { phase: Phase & { at: number } };
+
+export type UndatedCloudCompletion = CloudActivity & {
+    verifiedReply: string;
+    phase: Phase & { state: "review"; terminal: true; at: null };
+};
+
+export function isUndatedCloudCompletion(
+    activity:
+        | { phase?: Phase | null; turnId?: unknown; verifiedReply?: unknown; replyAt?: unknown }
+        | null
+        | undefined,
+): activity is UndatedCloudCompletion {
+    const phase = activity?.phase;
+    return Boolean(
+        typeof activity?.verifiedReply === "string" &&
+            activity.verifiedReply &&
+            activity.turnId &&
+            phase?.turnId === activity.turnId &&
+            phase.terminal &&
+            phase.state === "review" &&
+            phase.at === null &&
+            activity.replyAt === null &&
+            phase.key ===
+                JSON.stringify([activity.turnId, "review", ["message", activity.verifiedReply]]),
+    );
+}
 
 export function isCloudWait(
     activity: { waiting?: unknown; phase?: Phase | null; turnId?: unknown } | null | undefined,

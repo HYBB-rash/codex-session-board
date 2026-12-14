@@ -6,6 +6,7 @@ import {
     cloudTime,
     isCloudWait,
     isLoadedCloudActivity,
+    isUndatedCloudCompletion,
 } from "./cloud-activity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
@@ -249,6 +250,7 @@ function validCloudActivity(value: unknown): value is CloudActivity {
         | "phase"
         | "turnId"
         | "waiting"
+        | "verifiedReply"
         | "promptAt"
         | "replyAt"
         | "ancestors"
@@ -268,6 +270,14 @@ function validCloudActivity(value: unknown): value is CloudActivity {
     return (
         isExecutionPhase(phase) &&
         phase.turnId === activity.turnId &&
+        (!phase.terminal ||
+            phase.at !== null ||
+            isUndatedCloudCompletion({
+                turnId: activity.turnId,
+                phase,
+                replyAt: activity.replyAt,
+                verifiedReply: activity.verifiedReply,
+            })) &&
         (phase.terminal === (phase.state !== "in_progress") ||
             isCloudWait({ turnId: activity.turnId, phase, waiting: activity.waiting }))
     );

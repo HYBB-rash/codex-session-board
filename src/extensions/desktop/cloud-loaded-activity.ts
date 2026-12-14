@@ -29,6 +29,15 @@ export interface LoadedConversationAtoms {
     zn?: Atom;
     Dm?: Atom;
     MS?: Atom;
+    fY?: Atom;
+    LT?: Atom;
+    i4?: Atom;
+    rG?: Atom;
+    F1?: Atom;
+    r4?: Atom;
+    Wb?: Atom;
+    HZ?: Atom;
+    gh?: Atom;
 }
 
 type Reader = Pick<DesktopScope, "get">;
@@ -239,8 +248,11 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
         watch(notify: () => void) {
             let ready = false;
             return scope.watch?.((reader) => {
-                for (const id of ids(reader))
-                    for (const atom of [H, Od, iU, fl, xG]) if (atom) reader.get(atom, id);
+                for (const id of ids(reader)) {
+                    for (const atom of [H, Od, iU, fl, xG, atoms.LT, atoms.rG, atoms.i4, atoms.MS])
+                        if (atom) reader.get(atom, id);
+                    bound.signal(id);
+                }
                 if (ready) notify();
                 ready = true;
             });
