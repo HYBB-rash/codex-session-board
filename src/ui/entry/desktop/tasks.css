@@ -208,6 +208,7 @@ details[open] > .task-disclosure::after {
 }
 
 .task-tools .board-handle#board-expand {
+    width: clamp(14px, calc(2 * var(--task-inset) + var(--drawer-outset, 0px) - 1px), 20px);
     translate: -100% -50%;
     border-radius: 10px 0 0 10px;
 }

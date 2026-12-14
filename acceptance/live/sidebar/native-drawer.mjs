@@ -128,8 +128,15 @@ function handlePosition(client, trigger) {
         const button = ${trigger};
         const bar = window.drawerProbe.sidebar.closest('aside').getBoundingClientRect();
         const rect = button.getBoundingClientRect();
+        const scroll = window.drawerProbe.sidebar.parentElement;
+        const rail = scroll.scrollHeight > scroll.clientHeight ? scroll.offsetWidth - scroll.clientWidth : 0;
+        const root = button.getRootNode();
+        const y = rect.top + rect.height / 2;
+        const hits = Array.from({ length: Math.floor(rect.width) }, (_, x) =>
+            root.elementFromPoint(rect.left + x + .5, y) === button);
         return {
-            rightGap: bar.right - rect.right,
+            hit: rect.width >= 14 && hits.every(Boolean),
+            rightGap: bar.right - rail - rect.right,
             offset: rect.top + rect.height / 2 - bar.top - bar.height / 2,
         };
     })()`);
@@ -411,8 +418,8 @@ async function checkReentry(client, actions, expected, trigger, visible) {
         await selectMode(client, "Enhancer", controls, false);
         assert.equal(await client.evaluate(`Boolean(${visible})`), false);
         await until(async () => {
-            const { rightGap, offset } = await handlePosition(client, trigger);
-            return Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2;
+            const { rightGap, offset, hit } = await handlePosition(client, trigger);
+            return hit && Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2;
         }, "centered launcher after re-entry");
         await actions.clickControl(client, trigger);
         await until(() => client.evaluate(`!!${visible}`), "reopen after mode change");
@@ -459,7 +466,7 @@ async function verifyContract(client, actions, id, checkTurn, positions, readTur
     assert.deepEqual(await boardView(client, actions.boardRoot), expected);
     const dismissal = await escapeDrawer(client, actions, id, visible, readTurn);
     const aligned = positions.every(
-        ({ rightGap, offset }) => Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2,
+        ({ rightGap, offset, hit }) => hit && Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2,
     );
     const returned = await client.evaluate(`${actions.taskRoot}.activeElement === ${trigger}`);
     assert.deepEqual(
@@ -486,6 +493,7 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
     await drawerSize(client, width, height);
     assert.equal(await client.evaluate(`!${visible}`), true);
     const position = await handlePosition(client, trigger);
+    assert.ok(position.hit && Math.abs(position.rightGap) <= 2 && Math.abs(position.offset) <= 2);
     await captureWindow(client, `sidebar-${width}`);
     await clickControl(client, trigger);
     await until(

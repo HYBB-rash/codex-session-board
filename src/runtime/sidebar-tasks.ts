@@ -105,8 +105,16 @@ function pinHandle(container: HTMLElement) {
         if (!button || !bounds?.width) return;
         const rect = button.getBoundingClientRect();
         if (!rect.width) return;
-        const edge = button.offsetLeft + bounds.right - rect.right;
+        const scroll = container.parentElement;
+        if (!scroll) return;
+        const viewport = scroll.getBoundingClientRect();
+        const rail =
+            scroll.scrollHeight > scroll.clientHeight ? viewport.width - scroll.clientWidth : 0;
+        const right = Math.min(bounds.right, viewport.right - rail) - 1;
+        const edge = button.offsetLeft + right - rect.right;
+        const outset = right - container.getBoundingClientRect().right;
         const middle = button.offsetTop + bounds.top - rect.top + (bounds.height - rect.height) / 2;
+        button.style.setProperty("--drawer-outset", `${outset}px`);
         container.style.setProperty("--drawer-edge", `${edge}px`);
         container.style.setProperty("--drawer-middle", `${middle}px`);
     }
@@ -216,7 +224,10 @@ export function taskSidebarSurface(
                 ? { state: "ambiguous", candidates: 0, scroll: undefined }
                 : locateScroll(binding !== "legacy");
         if (scroll) attach(scroll);
-        else view?.container.remove();
+        else if (view?.container.parentElement) {
+            view.handle.stop();
+            view.container.remove();
+        }
         if (!lifetime.signal.aborted && status !== state) {
             status = state;
             proof("task-sidebar-surface", { state, build: binding, candidates });
