@@ -237,6 +237,8 @@ export function installation(t, source, nativeReply, stages = {}) {
                 return host.cloud.desktop(
                     command,
                     async () => {
+                        if (cmd.action === "observed-blocker" && stages.capture)
+                            await stages.capture();
                         const value = await run(command);
                         await stages.read?.(cmd, value);
                         return value;

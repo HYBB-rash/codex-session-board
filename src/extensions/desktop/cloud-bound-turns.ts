@@ -8,7 +8,7 @@ import {
     resolvedCloudWait,
 } from "../cloud-activity.js";
 import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
-import { requestOnMessage } from "../cloud-requests.js";
+import { additionalRequests, requestOnMessage } from "../cloud-requests.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
@@ -197,8 +197,12 @@ function rememberWait(get: Access, bound: Binding, current: CloudActivity) {
     const closed =
         bound.wait?.closed === true ||
         (!!stream && confirmedStream(get, stream, turnId, get("Od")));
-    bound.wait = { activity: current, closed };
-    return current;
+    const previous = bound.wait?.activity.requests;
+    const activity = previous
+        ? { ...current, requests: [...previous, ...additionalRequests(previous, current.requests)] }
+        : current;
+    bound.wait = { activity, closed };
+    return activity;
 }
 
 function followResponse(get: Access, bound: Binding, current: CloudActivity) {
@@ -221,7 +225,18 @@ function followResponse(get: Access, bound: Binding, current: CloudActivity) {
 
 function checkReply(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
     const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
-    if (bound.terminal && bound.terminal !== message) return;
+    if (bound.terminal && bound.terminal !== message) {
+        if (
+            !bound.stream &&
+            current.responses &&
+            current.phase?.state === "in_progress" &&
+            get("Od") === bound.terminal &&
+            get("H") === true &&
+            get("xG") === true
+        )
+            return current;
+        return;
+    }
     if (message) {
         if (bound.priorMessages?.has(message) || !settledBranch(get, row, message, bound.stream))
             return;

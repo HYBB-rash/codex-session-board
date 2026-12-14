@@ -8,7 +8,7 @@ import {
     isLoadedCloudActivity,
     isUndatedCloudCompletion,
 } from "./cloud-activity.js";
-import { answersRequests, validRequests } from "./cloud-requests.js";
+import { additionalRequests, answersRequests, validRequests } from "./cloud-requests.js";
 import { isUuid } from "./desktop/identity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
@@ -30,9 +30,7 @@ function sameWaitingMessage(wait: Phase, terminal: Phase) {
 function newRequests(before: CardRecord, activity: CloudActivity) {
     const previous =
         before.execution?.turnId === activity.turnId ? before.cloudRequests : undefined;
-    return (activity.requests ?? []).filter(
-        (request) => !previous?.some((item) => sameJsonValue(item, request)),
-    );
+    return additionalRequests(previous, activity.requests);
 }
 
 function withCloudRequests(before: CardRecord, activity: CloudActivity | null): CardRecord {

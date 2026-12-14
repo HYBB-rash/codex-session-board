@@ -8,8 +8,12 @@ import {
     frame,
     installation,
     live,
+    next,
+    question,
     reply,
     requests,
+    response,
+    running,
     session,
     turn,
     waiting,
@@ -154,3 +158,53 @@ for (const source of ["chat", "work"])
                 }
             });
         }
+
+for (const source of ["chat", "work"]) {
+    test(`${source} a replacement before the observer is read needs both receipts`, async (t) => {
+        const pending = barrier();
+        const { window, calls } = installation(t, source, undefined, { capture: pending.hold });
+        const view = window();
+        await view.read(live());
+        view.present(live(requests.question));
+        await pending.ready;
+        const newer = reply({
+            codex_request_user_input: { ...question.codex_request_user_input, request_id: "other" },
+        });
+        view.present(live(newer));
+        view.present(live(newer));
+        view.present(live(reply()));
+        pending.release();
+        await view.committed();
+        const peer = window();
+        const answered = [reply(), response("question", "wrong")];
+        const partial = await peer.read(live(...answered));
+        const stale = await peer.read(frame([...answered, reply({}, next, 25)]));
+        await peer.archive("board", stale);
+        t.diagnostic(
+            JSON.stringify({
+                requests: partial.record.cloudRequests?.length,
+                partial: facts(partial),
+                stale: facts(stale),
+                tx: calls.length,
+            }),
+        );
+        assert.deepEqual(calls, []);
+        assert.equal(partial.record.cloudRequests.length, 2);
+        assert.deepEqual(facts(partial), waiting);
+        assert.deepEqual(facts(stale), waiting);
+        const stillWaiting = await peer.read(live(...answered, reply({}, next, 25)));
+        assert.deepEqual(facts(stillWaiting), waiting);
+        assert.deepEqual(stillWaiting.record, partial.record);
+        const all = [
+            ...answered,
+            response("question", "correct", crypto.randomUUID()),
+            reply({}, next, 25),
+        ];
+        assert.deepEqual(facts(await peer.read(live(...all))), running);
+        assert.deepEqual(facts(await view.read(live(...all))), running);
+        const done = await view.read(frame(all));
+        assert.deepEqual(facts(done), complete);
+        await view.archive("sidebar", done);
+        assert.deepEqual(calls, [session]);
+    });
+}
