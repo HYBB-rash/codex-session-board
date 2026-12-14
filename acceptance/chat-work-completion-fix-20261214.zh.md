@@ -224,3 +224,44 @@ bash "$lab/events.sh" --edges
 `f206f10f` 通过类型检查、lint 和构建。定向 348 项、看板交互 69 项、窗口和公开操作等 39 项、发布门槛单测 24 项通过。分组有交集。候选清单 40 项待验，未打发行包。`npm test` 的 1001 项中通过 996 项，跳过 macOS 两项、Windows 一项。另两项为 `src/installer/launch.test.ts` 的旧启动路径。独立构建 `72b0e647` 时两项通过，切到其直接后继 `c4d550b5` 后均因 `launch --fixture` 被拒而失败。保留并行启动器迁移。另用 `f144a4e8` 叠加本轮 18 个源码、测试和入口文件，999 项中通过 996 项，跳过 3 项，零失败。
 
 同步并行主线至 `a2cf57ab` 后，复验类型检查、lint、构建、同一组定向和交互检查、发布门槛单测与新增隔离 16 轮，结果一致。全量 1042 项中通过 1033 项，跳过 7 项，仍为上述两项失败。原 176 个样本、24 个顺序样本和五组隔离实验的完整逐轮输出取自 `f206f10f`。归档次数来自同一夹具在本机副本追加的计数，原测试另行运行。脚本与原始计数见本机证据目录的 `offline/`。
+
+## 12 月 14 日第三次复验 · 缺省字段的原生成功证据
+
+开工 `95b1cfed` / 1.0.76。此前等待、移交、人工选择顺序与归档消息身份的修复已在主线。本轮 `e6a4dd41` 和 `9b0352dd` / 1.0.78 处理剩余的身份和缺省字段问题。日用安装未升级，没有使用日用登录执行操作。现场验收仍为 `partial`，原有 `official-window` 门槛不变。
+
+### 实现与反例
+
+- 新增回归在修复前分别复现旧叶被当成新输出、无有效尝试仍可确认，以及两次成功读取之间已出现未完成状态却沿用旧计时。修正了两个测试夹具预置成功答案的时序，保留预存旧叶为独立反例。[输入与旧输出](../src/extensions/desktop/cloud-handoff.test.ts) · [尝试与二次读取](../src/extensions/desktop/cloud-stream.test.ts)
+- 受理时对已加载树的键做一次内存快照，不保留内容或遍历云端历史。新输出不能是快照中的旧节点。无时间分支必须持有匹配的有效 `R1`，仍要求受理、在途选中、同一请求的 `MS`、`i4`、`rG`、退出、无等待及未结移交、路径和复读通过。账本中的执行结束时间保持 `null`。
+- 仅对缺 `is_complete`、`finish_details` 或 `update_time` 属性的回复，[官方窗口适配](../src/extensions/desktop/world.ts)从当前已加载的模块缓存唯一定位选中路径和严格判定，受测构建中对应 `CTBG.g4` 和 `CG6G.X`。输入、旧节点排除集和当前选中回复都要匹配。缺模块、歧义、异常、失败、结果不匹配及显式不完整均不放行。保留完整字段的原有路径，包括同请求内回答阻塞问题后的合法继续。没有主动加载预览、额外云请求或新增服务。
+- [临时账本回归](cloud-obligations.test.mjs)用模拟原生判定验证看板和侧栏均拒绝无时间归档。持有同键的官方时间后才允许有资格的主动请求，补时仅升版一次，保留人工决定。当前页和后台两次确认之间若出现明确未完成，恢复证据后重新计时。两来源各 12 项顺序回放均无错误人工覆盖，缺少共享顺序的同输入新阶段保留原决定。
+
+### Linux 官方客户端隔离结果
+
+官方 RPM `26.1209.21633-1`，`webview.asar` 与本页记录相同。临时身份和账本、合成传输、回环隔离网络，真正使用官方提交、流更新、选择器、订阅和生产投影。未取得专用登录发送、服务端任务结束、在线归档或跨设备恢复证据。以下组有重叠，不合并估算线上可靠性。
+
+| [连续对照](live/cloud-continuous.mjs) | 正常命中 / 漏判 | 非正常误判 | 收尾前确认 | 错误模拟派发 |
+|---|---|---|---|---|
+| Chat 1.0.76 → 1.0.78 | 7 / 9 → 12 / 4 | 0/10 → 0/10 | 0 → 0 | 0 → 0 |
+| Work 1.0.76 → 1.0.78 | 7 / 9 → 12 / 4 | 0/10 → 0/10 | 0 → 0 | 0 → 0 |
+
+新增命中为 `work`、`missing`、`workMissing`、`noFlag` 和 `noStop`。每来源仍拒绝切页丢失流中选中证据、重试分叉、重新生成分叉及无流标记。另跑[独立生产路径](live/cloud-completion.mjs)共 36 轮，不安装实验选择器。每来源首轮均同时去除三个属性，Chat 和 Work 分别耗时 1163、1149 毫秒，含脚本等待 1050 毫秒，每例三次本地读取，均为 `review`、空结束时间、零归档派发、零重复发布。[移交和等待](live/cloud-obligations.mjs)16 轮，12 个反例无模拟派发，4 个有时间正例各一次。
+
+### 交叉检查与复跑
+
+- [历史矩阵](../docs/research/chat-work-terminal-20261214/run.mjs)共 176 个静态输入，原驱动没有 `R1`、旧树快照或原生严格选择器。原样运行时两来源均不确认任何无时间结果，带时间各命中 9/12、误判 5/32。保持该驱动及历史证据不变。
+- 另在本机副本补入场景已有的尝试号、受理时旧节点和已记录的原生严格输出，不把预期标签交给生产。两来源无时间均命中 6/12、误判 1/32，误开归档 0。剩余 `opaque-handoff` 假设移交责任完全不可见。有时间均命中 9/12、误判及误开资格各 3/32，分别为重建后再次提供可读旧分支的 `stale-epoch` 和两个可见数据完全相同的隐藏情境。此表只看投影和资格，无实际派发。不得据此声称所有后台情境均可恢复，或把这些合成情境当作线上事故。
+- 生产提交 `9b0352dd` 的类型检查、构建、lint、定向 374 项通过。`candidate-map` 登记新反例和缺字段回归，41 个条目仍有待核断言。主工作区 `state/acceptance/chat-work-verified-end-20261214/` 保存 `summary.json`、`before-continuous.jsonl`、`product-*.jsonl`、`direct.json`、`context.json`、`order.json`、`replay-context.py`、`measure.mjs` 与 `SHA256SUMS`。`order.mjs` 参数只选择历史对照信号，实际生命周期函数取自工作目录的编译产物。工程候选和正式门槛另见[复现步骤](release-gate.md)。
+
+```sh
+npm run build
+node --test dist/extensions/cloud-*.test.js dist/extensions/desktop/cloud-*.test.js \
+  dist/runtime/board/authority/cloud-*.test.js dist/runtime/board/cloud-observation.test.js \
+  acceptance/cloud-obligations.test.mjs acceptance/cloud-management.test.mjs acceptance/sidebar-archive.test.mjs
+lab=docs/research/chat-work-terminal-20261214
+node "$lab/run.mjs"
+node "$lab/order.mjs" 539e7e66
+bash acceptance/live/cloud-probe.sh --continuous
+bash acceptance/live/cloud-probe.sh --completion
+bash acceptance/live/cloud-probe.sh --obligations
+```

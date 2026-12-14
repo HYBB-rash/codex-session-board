@@ -41,7 +41,7 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 清单检查核对操作登记哈希、清单完整性、证据路径和测试名，并打印待核验项。真实宿主证据要从受测候选安装件复验并记录。Fedora 的原生移卡证据适用于记录中的检查点。
 
 [Chat 和 Work 本地管理验收](cloud-management.zh.md)分别统计管理、执行和原生操作覆盖。
-[Chat 和 Work 终态修复与验收](chat-work-completion-fix-20261214.zh.md)记录请求绑定、后台核对和 34 轮断网回放。12 月 14 日两次复验分别记录连续候选的漏判与登录限制，以及重启、跨窗口、迟到纠正和看板与侧栏的模拟原生派发。
+[Chat 和 Work 终态修复与验收](chat-work-completion-fix-20261214.zh.md)记录请求绑定、后台核对和 34 轮断网回放。12 月 14 日三次复验涵盖连续候选与登录限制、重启和跨窗口的迟到纠正、看板与侧栏模拟派发，以及缺省字段的原生成功判定。
 [Chat 和 Work 回复终态识别调查](chat-work-completion-detection-20261214.zh.md)对照真实分支、官方日志与账本，复现回复时间缺失、后台漏读和同轮失效，并列出最小修复的验证条件。
 [Chat 和 Work 被动管理覆盖调查](chat-work-coverage-20261213.zh.md)记录登录窗口的分层覆盖、原生后台分支、操作资格反例、隔离重启及方案取舍。
 [Chat 和 Work 的客户端缓存探查](cloud-client-probe-20261212.zh.md)记录两份隔离构建的验证范围，以及真实登录窗口的本地目录、缓存覆盖和内存看板分列结果。
