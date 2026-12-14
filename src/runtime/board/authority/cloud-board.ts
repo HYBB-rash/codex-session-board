@@ -265,7 +265,9 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
     const phase = row.activity?.phase;
     if (
         record.cloudPhaseInvalidated ||
-        (record.cloudHandoffTurn && !isCloudWait(row.activity)) ||
+        (record.cloudHandoffTurn &&
+            !isCloudWait(row.activity) &&
+            !(row.activity?.handoff && phase?.state === "in_progress")) ||
         !phase ||
         !record.execution ||
         phase.terminal === cloudConversationRunning(row)

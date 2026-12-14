@@ -338,6 +338,7 @@ export function cloudActivity(
         .flatMap(({ id }) => (typeof id === "string" && id ? [id] : []));
     const turn = messages.slice(0, promptIndex);
     const { request, resolved } = turnRequests(turn, prompt.id);
+    const handoff = turn.some(hasCloudHandoff);
     const activity = {
         turnId: prompt.id,
         ...(resolved.length && { resolvedRequests: resolved }),
@@ -348,11 +349,12 @@ export function cloudActivity(
     const terminal = running ? undefined : latestTerminal(messages, promptIndex);
     if (terminal && terminal.status !== "completed")
         return observedCloudPhase(activity, terminal, false);
+    const current = handoff ? { ...activity, handoff: true as const } : activity;
     if (request) {
         const { waiting } = request;
         const reason = waiting === "approval" ? "等待你批准" : "等待你回复";
         return {
-            ...activity,
+            ...current,
             waiting,
             phase: {
                 turnId: prompt.id,
@@ -364,7 +366,6 @@ export function cloudActivity(
             },
         };
     }
-    if (!running && turn.some(hasCloudHandoff))
-        return { ...activity, phase: null, replyAt: null, handoff: true };
-    return observedCloudPhase(activity, terminal, running);
+    if (handoff && !running) return { ...current, phase: null, replyAt: null };
+    return observedCloudPhase(current, terminal, running);
 }

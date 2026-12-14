@@ -452,8 +452,8 @@ function mergeObservedRecord(
 
 function observedRecord(before: CardRecord, key: string, row: CloudConversation) {
     const conflict = cloudPhaseConflict(row);
-    if (conflict === "handoff" && row.activity?.handoff && isUuid(row.activity.turnId))
-        return recordCloudHandoff(before, row.activity);
+    if (conflict === "handoff" && row.activity?.handoff)
+        return recordCloudHandoff(before, row.activity, row.recordEvidence?.since);
     if (conflict) {
         if (!before.execution?.terminal || before.cloudPhaseInvalidated) return;
         return {
