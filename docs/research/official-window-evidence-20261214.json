@@ -1,0 +1,741 @@
+{
+  "date": "2026-12-14",
+  "scope": "engineering observations only",
+  "releaseReady": false,
+  "candidateSha256": "2b5adea75419ba6620fa5ac285c0e790355aad2434464475087e9a74f080c46e",
+  "build": {
+    "schemaVersion": 1,
+    "commit": "13101c4492da98776fe960bf9beef17a0c7d4c9a",
+    "version": "1.1.13",
+    "builtAt": "2026-12-14T13:17:50.338388+00:00",
+    "candidate": {
+      "sourceSha256": "3f0b6733f87810c05cc133483f01f5e6198eaa80d1e86a978031bfa47f58ccf8",
+      "testRuntimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3"
+    },
+    "archives": {
+      "linux-x86_64": {
+        "version": "1.1.13",
+        "archiveSha256": "1936a5c18c0409774a859062e849bdc7f79acf01afda2dcf2c28c70574e417b9",
+        "runtimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3",
+        "deliveryChecks": {
+          "delivery-archive-contents": "",
+          "delivery-archive-exclusions": "",
+          "delivery-archive-integrity": ""
+        },
+        "file": "session-board-1.1.13-linux-x86_64.tar.gz"
+      },
+      "macos-arm64": {
+        "version": "1.1.13",
+        "archiveSha256": "9b708aaa5b1c3f7e6a76f2bdba28cf01f7d25340a9204d01af6e54abc3020f08",
+        "runtimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3",
+        "deliveryChecks": {
+          "delivery-archive-contents": "",
+          "delivery-archive-exclusions": "",
+          "delivery-archive-integrity": ""
+        },
+        "file": "session-board-1.1.13-macos-arm64.tar.gz"
+      },
+      "windows-x64": {
+        "version": "1.1.13",
+        "archiveSha256": "ce762e8a4461f3d80a9f5a3438803bb047951d4e02af4d9bb5caf5df19bf6e9b",
+        "runtimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3",
+        "deliveryChecks": {
+          "delivery-archive-contents": "",
+          "delivery-archive-exclusions": "",
+          "delivery-archive-integrity": ""
+        },
+        "file": "session-board-1.1.13-windows-x64.tar.gz"
+      }
+    },
+    "checks": {
+      "dependencies": "pass",
+      "lint": "pass",
+      "node-and-build": "pass",
+      "public-tests": "pass",
+      "release-gate-tests": "pass",
+      "package:linux-x86_64": "pass",
+      "package:macos-arm64": "pass",
+      "package:windows-x64": "pass",
+      "automated-gate": "pass"
+    },
+    "buildLog": "build.log",
+    "buildLogSha256": "9411e82b5e5f7aff7ce35b987511ff4339edb22fd7fa7ed8e17c776a8914f9b9",
+    "automatedReport": "release-gate.json",
+    "automatedReportSha256": "d49a35a4de3075ea95f3b8c5840d8f44c7adfbee9c4f5b8cdd9a4c46d8c6ddcd"
+  },
+  "checks": {
+    "automated": {
+      "pass": 165
+    },
+    "live": {
+      "pending": 33
+    },
+    "installation": {
+      "pending": 24
+    }
+  },
+  "macos": {
+    "scope": "macos-preflight-only",
+    "releaseApproval": false,
+    "commit": "13101c4492da98776fe960bf9beef17a0c7d4c9a",
+    "sourceSha256": "3f0b6733f87810c05cc133483f01f5e6198eaa80d1e86a978031bfa47f58ccf8",
+    "version": "1.1.13",
+    "archiveSha256": "9b708aaa5b1c3f7e6a76f2bdba28cf01f7d25340a9204d01af6e54abc3020f08",
+    "runtimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3",
+    "observedAt": "2026-12-14T13:18:36.599994+00:00",
+    "os": "27.2.1",
+    "osBuild": "26B131",
+    "arch": "arm64",
+    "probeSha256": "2b7ca346b717d8dd8e3789509dc13f103c92634ab4281d9eea3f2a24540f4462",
+    "context": [
+      {
+        "context": "Background",
+        "nativePcbBytes": 48,
+        "nativeCount": 111,
+        "frameSizes": [
+          24,
+          24
+        ],
+        "procPidInfoSelf": true,
+        "build": "26.1209.41427",
+        "node": "v24.21.0",
+        "existingDesktop": true,
+        "current": [
+          {
+            "mapped": true,
+            "profileLock": true,
+            "portFilePresent": true,
+            "hasDebug": false,
+            "profileOverride": false,
+            "sandboxDisabled": false,
+            "recognizedAsEnhanced": false
+          }
+        ],
+        "netstatBytes": 0,
+        "pcbBytes": 48,
+        "pcbCount": 112,
+        "shellTcpRows": 0,
+        "portComparison": null,
+        "nativeSocketTests": 6,
+        "listeners": 33,
+        "ipv6": 6,
+        "wildcards": 11,
+        "preflight": true
+      },
+      {
+        "context": "Aqua",
+        "nativePcbBytes": 48,
+        "nativeCount": 115,
+        "frameSizes": [
+          24,
+          24
+        ],
+        "procPidInfoSelf": true,
+        "build": "26.1209.41427",
+        "node": "v24.21.0",
+        "existingDesktop": true,
+        "current": [
+          {
+            "mapped": true,
+            "profileLock": true,
+            "portFilePresent": true,
+            "hasDebug": false,
+            "profileOverride": false,
+            "sandboxDisabled": false,
+            "recognizedAsEnhanced": false
+          }
+        ],
+        "netstatBytes": 0,
+        "pcbBytes": 48,
+        "pcbCount": 111,
+        "shellTcpRows": 114,
+        "portComparison": true,
+        "nativeSocketTests": 6,
+        "listeners": 33,
+        "ipv6": 6,
+        "wildcards": 11,
+        "preflight": true
+      }
+    ],
+    "tests": {
+      "tests": 45,
+      "pass": 44,
+      "fail": 0,
+      "skipped": 1
+    }
+  },
+  "macosDirect": [
+    "2026-12-14T13:19:16+00:00",
+    "ProductName:\t\tmacOS",
+    "ProductVersion:\t\t27.2.1",
+    "BuildVersion:\t\t26B131",
+    "signature_verified",
+    "Identifier=com.openai.codex",
+    "CDHash=188b01c171d52d96a17b52921a8c208b680f1fb6",
+    "TeamIdentifier=2DC432GLL2",
+    "26.1209.41427",
+    "Background",
+    "SSH direct rows 112 listeners 33",
+    "netstat listeners 33 nettop listeners 33 missing 0 extra 0 families {'tcp4': 27, 'tcp6': 5, 'tcp46': 1}",
+    "netstat listeners 33 nettop listeners 33 missing 0 extra 0 families {'tcp4': 27, 'tcp6': 5, 'tcp46': 1}",
+    "netstat listeners 33 nettop listeners 33 missing 0 extra 0 families {'tcp4': 27, 'tcp6': 5, 'tcp46': 1}",
+    "2026-12-14T13:19:18+00:00"
+  ],
+  "windows": {
+    "commit": "13101c4492da98776fe960bf9beef17a0c7d4c9a",
+    "version": "1.1.13",
+    "sourceSha256": "3f0b6733f87810c05cc133483f01f5e6198eaa80d1e86a978031bfa47f58ccf8",
+    "runtimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3",
+    "archiveSha256": "ce762e8a4461f3d80a9f5a3438803bb047951d4e02af4d9bb5caf5df19bf6e9b",
+    "nodeSha256": "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25",
+    "records": {
+      "verify": {
+        "sha256": "3136603c80bbf692db8258871bdba1329720a8a4c31f1ac2c88d46aece47dfe8",
+        "begin": "2026-12-14T21:17:59.018+08:00",
+        "end": "2026-12-14T21:18:27.840+08:00"
+      },
+      "stock": {
+        "sha256": "d412d241ca1648dc5937629387598d1d17d0ca5ccfc135162d89c6793a6016d7",
+        "begin": "2026-12-14T21:18:39.479+08:00",
+        "end": "2026-12-14T21:18:54.940+08:00"
+      },
+      "enhanced": {
+        "sha256": "ba1f730617ab63945cff64c9c600bb3a9d36e522f4c5ec298b43e74f1b9239b4",
+        "begin": "2026-12-14T21:19:46.440+08:00",
+        "end": "2026-12-14T21:20:45.434+08:00"
+      },
+      "exit": {
+        "sha256": "4d81a2a397a98c242b7b8a046826e3f3af36e09eb51adf8464f4d25e5ee14735",
+        "begin": "2026-12-14T21:21:24.180+08:00",
+        "end": "2026-12-14T21:21:29.584+08:00"
+      }
+    },
+    "host": "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0:cced6e14f3c378ee87edd6dd946e6e88f228a6875bc65168ddce36c0b4fd8c52",
+    "scriptSha256": "48be80de008063262f9be1e6d875c2ae2921b38441b2c54ced0ac6ed4aa3ae33",
+    "candidateSha256": "2b5adea75419ba6620fa5ac285c0e790355aad2434464475087e9a74f080c46e",
+    "guestAheadSeconds": [
+      28799.393,
+      28799.539
+    ],
+    "scope": "isolated-guest-observations",
+    "releaseReady": false,
+    "events": {
+      "verify": [
+        {
+          "observedAt": "2026-12-14T21:17:59.018+08:00",
+          "stage": "guest",
+          "os": "10.0.26100",
+          "arch": "x64",
+          "node": "v24.23.0",
+          "build": "26.1120.6357.0",
+          "signature": "Store",
+          "interactive": true,
+          "name": "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0",
+          "desktop": true,
+          "status": "Ok",
+          "admin": false
+        },
+        {
+          "observedAt": "2026-12-14T21:17:59.018+08:00",
+          "stage": "isolated",
+          "offline": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:02.921+08:00",
+          "stage": "verified",
+          "count": 343,
+          "build": "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0:cced6e14f3c378ee87edd6dd946e6e88f228a6875bc65168ddce36c0b4fd8c52",
+          "aliasPresent": true,
+          "default": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:03.371+08:00",
+          "stage": "existing",
+          "count": 0
+        },
+        {
+          "observedAt": "2026-12-14T21:18:23.486+08:00",
+          "stage": "tests",
+          "status": 0,
+          "counts": [
+            "# tests 28",
+            "# pass 26",
+            "# fail 0",
+            "# skipped 2"
+          ],
+          "cases": [
+            "ok 1 - execution host paths retain native roots, separators, spaces and Unicode",
+            "ok 2 - home rejects relative, device, stream, ambiguous and traversal names",
+            "ok 3 - native Windows NTFS and PowerShell preserve exactly one competing revision in each ledger",
+            "ok 4 - native Windows rejects replaced ledger identity and inherited permissions without changing them",
+            "ok 5 - independent Windows controllers read the sole NTFS winner and recover a lost publish receipt",
+            "ok 6 - unverified ACL, command receipt, native read/write probe and remote paths cannot open a Windows ledger",
+            "ok 7 - Windows protocol requires an exclusive winner and stable home, ledger and owner on each publish",
+            "ok 8 - a changed execution home during staging retires the Windows commit before dispatch",
+            "ok 9 - a lost Windows receipt does not replay a write or acknowledge an unobserved revision",
+            "ok 10 - the launcher requires explicit local risk acceptance and refuses links",
+            "ok 11 - two independent entry processes cannot acquire the same controller and a crash releases the lock",
+            "ok 12 - a pre-existing installation is isolated before any official start or ledger access",
+            "ok 13 - a valid page URL cannot bless another target, iframe, isolated world or replacement loader",
+            "ok 14 - only the main world receives bindings, and a document change invalidates in-flight replies",
+            "ok 15 - the launcher is a signed app bundle that runs the official start command # SKIP",
+            "ok 16 - a launcher never signs or edits a pre-existing app through a link # SKIP",
+            "ok 17 - Windows creates its own shortcut, reuses it and never overwrites an existing user file",
+            "ok 18 - shortcut publication binds the specific file, account store and installation before retiring it",
+            "ok 19 - the actual WebSocket client port must pair with the server, even with a second connection",
+            "ok 20 - Windows uses the registered application ID and ignores user-writable alias executables",
+            "ok 21 - Windows rejects unregistered, sideloaded, redirected and unknown MSIX builds before hashing",
+            "ok 22 - Windows ownership requires the current user SID and interactive login session",
+            "ok 23 - Windows resolves the client and server halves of a real loopback connection",
+            "ok 24 - Windows binds a launch to the same signed installation, session, TCP listener and pair",
+            "ok 25 - a Windows launch must identify the sole desktop process by executable, PID and creation time",
+            "ok 26 - a Windows debug port must belong exclusively to the launched process on IPv4 loopback",
+            "ok 27 - a Windows launcher path remains literal in PowerShell",
+            "ok 28 - Windows reports the real owner of an IPv4 loopback listener"
+          ]
+        },
+        {
+          "observedAt": "2026-12-14T21:18:24.537+08:00",
+          "stage": "binding",
+          "family": "IPv4-wildcard",
+          "visible": true,
+          "rejected": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:25.588+08:00",
+          "stage": "binding",
+          "family": "IPv6-loopback",
+          "visible": true,
+          "rejected": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:26.639+08:00",
+          "stage": "binding",
+          "family": "IPv6-wildcard",
+          "visible": true,
+          "rejected": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:27.840+08:00",
+          "stage": "dual",
+          "count": 2,
+          "rejected": true
+        }
+      ],
+      "stock": [
+        {
+          "observedAt": "2026-12-14T21:18:43.682+08:00",
+          "stage": "existing",
+          "count": 0
+        },
+        {
+          "observedAt": "2026-12-14T21:18:43.982+08:00",
+          "stage": "activation",
+          "status": 1
+        },
+        {
+          "observedAt": "2026-12-14T21:18:52.088+08:00",
+          "stage": "stock",
+          "image": true,
+          "owner": true,
+          "debug": false,
+          "default": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:54.940+08:00",
+          "stage": "busy",
+          "refused": true,
+          "staysStock": true
+        },
+        {
+          "observedAt": "2026-12-14T21:18:54.940+08:00",
+          "stage": "withdraw",
+          "status": 0
+        }
+      ],
+      "enhanced": [
+        {
+          "observedAt": "2026-12-14T21:19:50.644+08:00",
+          "stage": "existing",
+          "count": 0
+        },
+        {
+          "observedAt": "2026-12-14T21:20:31.172+08:00",
+          "stage": "start",
+          "status": 1,
+          "reason": "看板服务没有启动，请查看 [path]"
+        },
+        {
+          "observedAt": "2026-12-14T21:20:31.172+08:00",
+          "stage": "controller",
+          "entries": 2,
+          "reasons": [
+            "Error: Codex desktop application context is unavailable\n    at appScope (<anonymous>:2869:23)\n    at Object.desktopWorld (<anonymous>:3592:19)"
+          ]
+        },
+        {
+          "observedAt": "2026-12-14T21:20:33.574+08:00",
+          "stage": "state",
+          "app": true,
+          "port": true,
+          "page": true,
+          "service": false,
+          "mounted": false
+        },
+        {
+          "observedAt": "2026-12-14T21:20:35.976+08:00",
+          "stage": "process",
+          "count": 1,
+          "pidMatches": true,
+          "created": true,
+          "owned": true,
+          "image": true,
+          "default": true,
+          "flags": true,
+          "onlyIPv4": true,
+          "verified": true
+        },
+        {
+          "observedAt": "2026-12-14T21:20:41.380+08:00",
+          "stage": "document",
+          "current": true,
+          "paired": true,
+          "ready": "complete",
+          "bridge": true
+        },
+        {
+          "observedAt": "2026-12-14T21:20:45.284+08:00",
+          "stage": "account",
+          "status": 1,
+          "signedIn": null,
+          "error": "    at Object.desktopWorld (<anonymous>:3592:19)"
+        },
+        {
+          "observedAt": "2026-12-14T21:20:45.434+08:00",
+          "stage": "withdraw",
+          "status": 0
+        }
+      ],
+      "exit": [
+        {
+          "observedAt": "2026-12-14T21:21:28.833+08:00",
+          "stage": "existing",
+          "count": 0
+        },
+        {
+          "observedAt": "2026-12-14T21:21:29.584+08:00",
+          "stage": "exit",
+          "instances": 0,
+          "portRecord": true,
+          "samePortRecord": true,
+          "listeners": 0
+        }
+      ]
+    }
+  },
+  "fedora": {
+    "scope": "read-only-preflight",
+    "releaseApproval": false,
+    "observedAt": "2026-12-14T13:17:53.757525+00:00",
+    "commit": "13101c4492da98776fe960bf9beef17a0c7d4c9a",
+    "sourceSha256": "3f0b6733f87810c05cc133483f01f5e6198eaa80d1e86a978031bfa47f58ccf8",
+    "version": "1.1.13",
+    "archiveSha256": "1936a5c18c0409774a859062e849bdc7f79acf01afda2dcf2c28c70574e417b9",
+    "runtimeSha256": "017b23c281f74e9a4f8f2a522ae459d5e0d6579eb76d24c41136f808cee050d3",
+    "os": "Fedora Linux 45 (KDE Plasma Desktop Edition)",
+    "arch": "x86_64",
+    "kernel": "7.3.8-300.fc45.x86_64",
+    "session": "wayland",
+    "selinux": "Enforcing",
+    "rpmVerify": 0,
+    "rpmHeaderSignature": "RSA/SHA512, Fri Dec 11 09:12:42 2026, Key ID 4a3b4a566c4660e4",
+    "communityPackages": [
+      "codex-desktop-2026.12.07.172132-1.fc45.x86_64"
+    ],
+    "stockLinkResolvesToRpmLauncher": true,
+    "desktopSessions": [
+      {
+        "type": "wayland",
+        "active": true,
+        "remote": false,
+        "own": true
+      }
+    ],
+    "probeSha256": "acd25d828ecffa427612b26140e17613338944c651fce7a00e5a2bfa3a7d31c6",
+    "entries": {
+      "system/chatgpt": "17e1bd2099153e7d77cb1ecc310e79ce4ae54fc5edd484cdd7746611c72b5975",
+      "system/codex-desktop": "7677c1719573cc77f7cd533bc17ff88e1a6c2b3b484e32ed48020002d4012c93",
+      "system/codex-enhancer": "absent",
+      "user/chatgpt": "17e1bd2099153e7d77cb1ecc310e79ce4ae54fc5edd484cdd7746611c72b5975",
+      "user/codex-desktop": "6571255e29d1aa814fd90b57e168526a597ad1df0c2570b40372d27de91dd73f",
+      "user/codex-enhancer": "a9eacb7e834ec10c9d380d3f75d4a50a3c4cd8edf0e6a8f84a6457584152d931"
+    },
+    "build": "chatgpt-26.1209.21633-1.x86_64:14451dcf21b5b73c1e6d271fbda623a10e22098981f30dd14a0e9c65486cdf7c",
+    "processes": [
+      {
+        "currentImagePath": true,
+        "profileLock": true,
+        "defaultDebugArgs": true,
+        "existingLoopbackOwner": true
+      },
+      {
+        "currentImagePath": true,
+        "profileLock": false,
+        "defaultDebugArgs": false,
+        "existingLoopbackOwner": false
+      },
+      {
+        "currentImagePath": true,
+        "profileLock": false,
+        "defaultDebugArgs": false,
+        "existingLoopbackOwner": false
+      }
+    ],
+    "isolatedState": false,
+    "inPlace": "not-installed"
+  },
+  "olderRpm": [
+    "2026-12-14T13:19:15+00:00",
+    "chatgpt-26.1021.22027-1.x86_64\tRSA/SHA512, Sat Oct 24 01:53:03 2026, Key ID 4a3b4a566c4660e4",
+    "chatgpt.x86_64.rpm:",
+    "    Header OpenPGP V4 RSA/SHA512 signature, key fingerprint: 3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4: OK",
+    "    Header SHA256 digest: OK",
+    "    Payload SHA256 digest: OK",
+    "d5069043701a12760cce0447f7688859e9988dfbb04daaa9be0be0b762ff895f",
+    "7.3.8-300.fc45.x86_64 x86_64 GNU/Linux",
+    "v24.23.0"
+  ],
+  "recovery": {
+    "commit": "08c7f54b6ea6a745dc422406be43108d5a18b96f",
+    "tree": "866b52ad566d2f5a200d1fc8d31ee9381adcc195",
+    "version": "1.0.4",
+    "cutover": false,
+    "publisherAuthenticated": false,
+    "delivery": {
+      "README.md": "ff8a51419cc0891fe05a7fd90060504fb73008933a011078bad7c2a828a71952",
+      "README.zh.md": "85bd022f362b0c476f84a4f41f25dd5860d089a127ec1266680541d6dec803c0",
+      "distribution.py": "db8b3721f2971d34ec390fefc636b6945932fd7f6feae0e7e12d08f75532e910",
+      "kit.pyz": "27bfefd893994a95926019ecbb89652ac40647daa6820a4ca0e2029c7226308c",
+      "kit.pyz.sha256": "f52912aad80c75a4e0b6809ab83491a061bcbf1e041b4c237a344a1206a77456",
+      "manifest.json": "d559e884c3eae7f1611bf61f004995cba716f0281ef81e50c43e81e197532e5d"
+    },
+    "zipSha256": "cd6a51973a71ebcf8959f2d41714bc17f3a1d297721de87a2ca3265dd5b942f4",
+    "windows": [
+      {
+        "at": "2026-12-14T21:05:30",
+        "stage": "kit-host",
+        "registration": {
+          "admin": false,
+          "status": "Ok",
+          "signature": "Store",
+          "build": "26.1120.6357.0",
+          "name": "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0"
+        },
+        "python": "3.13.17",
+        "os": "10.0.26100",
+        "arch": "AMD64",
+        "sqlite": "3.50.4",
+        "commit": "08c7f54b6ea6a745dc422406be43108d5a18b96f",
+        "sid": true,
+        "ntfs": true,
+        "private": true
+      },
+      {
+        "at": "2026-12-14T21:05:34",
+        "stage": "kit-link",
+        "status": 0,
+        "preserve": true,
+        "unchanged": true,
+        "target": true,
+        "arguments": false,
+        "error": ""
+      },
+      {
+        "at": "2026-12-14T21:05:32",
+        "stage": "kit-fixtures",
+        "total": 4,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      },
+      {
+        "at": "2026-12-14T21:05:31",
+        "stage": "kit-rebuild",
+        "status": 0,
+        "matches": true,
+        "error": []
+      }
+    ],
+    "cases": [
+      {
+        "layout": "alice",
+        "files": 18,
+        "bytes": 1464,
+        "pending": 1
+      },
+      {
+        "layout": "bob",
+        "files": 18,
+        "bytes": 1448,
+        "pending": 1
+      },
+      {
+        "layout": "preview",
+        "files": 14,
+        "bytes": 1171,
+        "pending": 1
+      },
+      {
+        "layout": "unpacked",
+        "files": 16,
+        "bytes": 21733,
+        "pending": 1
+      },
+      {
+        "layout": "windows",
+        "files": 14,
+        "bytes": 1157,
+        "pending": 1
+      },
+      {
+        "layout": "mac-bundle",
+        "files": 14,
+        "bytes": 1163,
+        "pending": 1
+      },
+      {
+        "layout": "mac-metadata",
+        "files": 14,
+        "bytes": 1167,
+        "pending": 1
+      },
+      {
+        "layout": "archive-preview",
+        "files": 15,
+        "bytes": 1223,
+        "pending": 1
+      },
+      {
+        "layout": "archive-cloud-board-trial",
+        "files": 15,
+        "bytes": 1243,
+        "pending": 1
+      },
+      {
+        "layout": "archive-official",
+        "files": 15,
+        "bytes": 1225,
+        "pending": 1
+      },
+      {
+        "layout": "archive-preview.pre-official-rpm.1",
+        "files": 15,
+        "bytes": 1261,
+        "pending": 1
+      }
+    ],
+    "drills": [
+      {
+        "scope": "synthetic-only",
+        "system": "Linux",
+        "python": "3.12.14",
+        "sqlite": "3.53.1",
+        "subprocesses": 186,
+        "abruptExits": 22,
+        "unchangedSourceEntries": 454,
+        "skipped": 1
+      },
+      {
+        "scope": "synthetic-only",
+        "system": "Linux",
+        "python": "3.14.9",
+        "sqlite": "3.53.1",
+        "subprocesses": 186,
+        "abruptExits": 22,
+        "unchangedSourceEntries": 454,
+        "skipped": 1
+      },
+      {
+        "scope": "synthetic-only",
+        "system": "Linux",
+        "python": "3.15.2",
+        "sqlite": "3.54.1",
+        "subprocesses": 186,
+        "abruptExits": 22,
+        "unchangedSourceEntries": 454,
+        "skipped": 1
+      },
+      {
+        "scope": "synthetic-only",
+        "system": "Darwin",
+        "python": "3.13.5",
+        "sqlite": "3.54.0",
+        "subprocesses": 186,
+        "abruptExits": 22,
+        "unchangedSourceEntries": 454,
+        "skipped": 2
+      },
+      {
+        "at": "2026-12-14T21:06:45",
+        "stage": "kit-drill",
+        "scope": "synthetic-only",
+        "system": "Windows",
+        "python": "3.13.17",
+        "sqlite": "3.50.4",
+        "subprocesses": 186,
+        "abruptExits": 22,
+        "unchangedSourceEntries": 454,
+        "skipped": 2
+      }
+    ],
+    "concurrency": {
+      "scope": "synthetic-only",
+      "revision": "08c7f54b6ea6a745dc422406be43108d5a18b96f",
+      "baseline": "cc691e55ce9bccf365111478a30434b325089a03",
+      "os": "Fedora 45 x86_64",
+      "python": "3.15.2",
+      "kitSha256": "27bfefd893994a95926019ecbb89652ac40647daa6820a4ca0e2029c7226308c",
+      "oldKitSha256": "b6fa9f1e02b07c769eba7cf944492f6f6a5c88176643ca428cb1f22305dab60e",
+      "snapshotV1Cases": 7,
+      "twoProcessRaces": 8,
+      "sourceEntries": 322,
+      "unchanged": true,
+      "cutover": false
+    }
+  },
+  "localEvidenceIndexSha256": "067cfc72835d718d59102fdcd790aaa1b43b8bae73c243b0bce483799ac48a6e",
+  "localEvidence": {
+    "checkpoint.log": "d3e1fe3ac477fcd0d168dc9d93ee8af85bc2eb1cb02ceaf7f8cd6aa5a0f6a005",
+    "fedora-focused.log": "59ba143fb2b8118b2f4a6381410f0fc7c3530039293341468dc5d786877162d2",
+    "fedora-rpm.log": "fbca9c0c6119086a602496c98c7b7eece81dd14e4f5e3e1f554aa3d415244785",
+    "fedora-tcp.log": "5570908e5c62a52c13ddb08e911068076f1d042f9e081b147be78679d2ae9bab",
+    "fedora.json": "ccb7ccf9e85f40018b599e31b472f2e777be13dbc9450aeda567d185ea3ca33e",
+    "gate-tests.log": "6945322682a9e70ef78762c45d57458a9435c01214b75cf99093411382c78685",
+    "isolated-electron.log": "d187dce7e4d426cc1a76d1ee9b6ddeb7a5bbf03630ed5e12cb0195574c12dedc",
+    "mac-shell.log": "1639e417fe4aa0d8a7b4a965670376686c2f8115a3a976beb33eef756250fdc7",
+    "macos.json": "07dcac687b8750457b629caaff428c9937932ae3c538d9e986fa911ed57a0f48",
+    "recovery/kit-mac-104-final.log": "73130067901bce2e45d4d29a03fde6c49d7a0bbcd51decbf0458fb7b83c3ef7b",
+    "recovery/kit-zip-readback.log": "bc51a5b664f9428790bfca6104fa344ce99ef5199c489f85fd8afe6a104c1ef4",
+    "recovery/kit104-312.log": "bb8b7448c937561b91c18e0f1061b66f4b8beea3257c7f4df4c5880458427ac8",
+    "recovery/kit104-314.log": "8dfea81e38f75c83041344d6e45ab3909cf22103cdaaac032fb53fdfca538a20",
+    "recovery/kit104-315.log": "0701ff3997078a18dec42bc1beb953666f5a05a8366d04672e36e21ed15b0d18",
+    "recovery/mixed-drill104.json": "95e2a995fa0d14e52b7f8515be26e12dcecb47a723adcefb44fda55e59ef5b88",
+    "recovery/mixed-drill104.py": "f8b0468312d8103098611255ccc2935d463bc8ae27f1123d87ba64a6db071485",
+    "scope.log": "ffc80ed7ca5cb3660d19f4955e359bed39b039ee583e2ba9ad729bfd6f5649c9",
+    "typecheck.log": "844fac855d1d86f8de18f1944780be77edf689bd6e859bba7d9f5df6910dc920",
+    "windows-index.json": "261f8be75da9304097a9dc073fe5abf8b875fc8a371cc1671ab028fa69755ad3",
+    "windows/README.zh.md": "02cc057cda5219a466a3150256ba330a5b68fa3ab1b819388514af967cbc00e3",
+    "windows/field-command.sh": "640cc5096a0de08b153c796da61c7c325ee52a27f24df57a9f82a1fcdd28f6c4",
+    "windows/index-windows.py": "355bdf79d58a57eccd5429f74156ab184c7d2c7adea8e2748f48234acb09b961",
+    "windows/integrated-enhanced.jsonl": "ba1f730617ab63945cff64c9c600bb3a9d36e522f4c5ec298b43e74f1b9239b4",
+    "windows/integrated-exit.jsonl": "4d81a2a397a98c242b7b8a046826e3f3af36e09eb51adf8464f4d25e5ee14735",
+    "windows/integrated-stock.jsonl": "d412d241ca1648dc5937629387598d1d17d0ca5ccfc135162d89c6793a6016d7",
+    "windows/integrated-transfer.json": "05b2f2552a661225516d4fa611c391cf7f32c14c47cc7bd007f75c14b27df867",
+    "windows/integrated-verify.jsonl": "3136603c80bbf692db8258871bdba1329720a8a4c31f1ac2c88d46aece47dfe8",
+    "windows/kit-final104.jsonl": "5ecf154880cb46ac0091e3304ff54afde50ff780d990884f9fbdcd34d56044d6",
+    "windows/prepare-windows-media.py": "468eab7f63e7426b1ba2003c2e6a17cd4c420b41e2499345e348c81e2d662087",
+    "windows/record-field.py": "03a43519b4bf7c7163f122a3000333772b2afa52d1bd2dbd09dbe883d13aa7bc",
+    "windows/verify-final104.py": "366dcfd4dbafeccd282bd533df8c4ccb51e6166dc4516ee9f423ed4699890105",
+    "windows/windows-field.cjs": "48be80de008063262f9be1e6d875c2ae2921b38441b2c54ced0ac6ed4aa3ae33"
+  }
+}
