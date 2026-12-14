@@ -25,6 +25,7 @@ function archiveCase(problem, host = "local") {
                 case "thread/timeline/list":
                     return page([]);
                 case "thread/read":
+                    state.onDetail?.();
                     return { thread: state.detail };
                 case "thread/turns/list":
                     if (problem === "unavailable") throw new Error("unavailable");
@@ -99,3 +100,24 @@ for (const change of ["path", "sessionId", "turn"]) {
         assert.deepEqual(state.writes, []);
     });
 }
+
+test("the final exec detail read cannot hide a same-second change before dispatch", async () => {
+    const { service, state } = archiveCase("input");
+    await service.refresh();
+    const { archiveTarget } = service.snapshot().recoveringSessions[0];
+    let details = 0;
+    state.onDetail = () => {
+        if (++details === 2) state.turns = [{ id: "new", status: "completed", items: [] }];
+    };
+    assert.equal((await click(service, archiveTarget)).item.status, "newInput");
+    assert.deepEqual(state.writes, []);
+});
+
+test("a changed directory input invalidates an exec archive even without a readable turn", async () => {
+    const { service, state } = archiveCase("unavailable");
+    await service.refresh();
+    const { archiveTarget } = service.snapshot().recoveringSessions[0];
+    state.thread = { ...state.thread, preview: "different" };
+    assert.equal((await click(service, archiveTarget)).item.status, "newInput");
+    assert.deepEqual(state.writes, []);
+});

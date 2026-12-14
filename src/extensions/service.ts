@@ -4100,6 +4100,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const listed = await requireArchivablePresence(connection, context, card.threadId);
         if (
             !sameHistoryBranch(known, listed) ||
+            listed.preview !== known.preview ||
             listed.projectId !== known.projectId ||
             listed.cwd !== known.cwd
         )
@@ -4139,16 +4140,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
             throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
         verifyArchiveInput(item, latest, currentHistoryRead(connection.hostId, item.id)?.knownTurn);
-        const confirmed = (await desktop.turns(connection, card.threadId, "summary")).data[0];
-        checkTurn(confirmed);
-        if (
-            confirmed?.id !== latest?.id ||
-            confirmed?.status !== latest?.status ||
-            turnInput(confirmed) !== turnInput(latest)
-        )
-            throw new NewInputError("归档核对期间最新轮次已变更");
         const after = await desktop.read(connection, card.threadId, false);
         requirePersistentIdentity(connection, after);
+        const confirmed = (await desktop.turns(connection, card.threadId, "summary")).data[0];
+        checkTurn(confirmed);
+        if (!sameTurn(confirmed, latest)) throw new NewInputError("归档核对期间最新轮次已变更");
         verifyArchiveInput(item, confirmed);
         if (!sameHistoryBranch(before, after))
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
