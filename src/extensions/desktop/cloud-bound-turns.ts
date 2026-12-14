@@ -343,7 +343,7 @@ export function boundCloudTurns(
             if (!binding) return;
             for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4, atoms.R1])
                 if (atom) reader.get(atom, id);
-            observeHandoff(get, binding);
+            observeHandoff(access(id, reader), binding);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
         },

@@ -114,9 +114,10 @@ function output({ mode, widget }) {
     return reply.id;
 }
 
-function handoff() {
+function handoff(mode) {
     const { get, message, event } = window.lab;
     const partial = message("assistant", get("Od"), false);
+    if (mode === "inPlaceHandoff") event({ type: "message", message: structuredClone(partial) });
     partial.metadata.trigger_async_ux = true;
     event({ type: "message", message: partial });
 }
@@ -126,7 +127,7 @@ export async function reply(app, read, id, mode) {
         await app.call(interrupt, mode);
         return {};
     }
-    if (["clearedHandoff", "inPlaceHandoff"].includes(mode)) await app.call(handoff);
+    if (["clearedHandoff", "inPlaceHandoff"].includes(mode)) await app.call(handoff, mode);
     if (mode === "resume") {
         await app.call(output, { mode: "question", widget: heldQuestion });
         assert.equal((await read(id)).execution, "blocked");

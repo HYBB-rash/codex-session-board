@@ -83,7 +83,7 @@ function scenario(origin: string | null, update_time: number | null) {
     const signal = () => bound.signal(row.id, scope, true);
     root.children.push(reply);
     atoms.Od.value = reply;
-    return { detail, bound, read, atoms, signal, answer, request };
+    return { detail, bound, read, atoms, signal, answer, request, scope };
 }
 
 function close({ atoms, request, signal }: ReturnType<typeof scenario>) {
@@ -178,3 +178,34 @@ for (const origin of [null, "tpp"]) {
         });
     }
 }
+
+test("a bound in-flight output observes handoff changes even when the selected message ID stays fixed", () => {
+    const trial = scenario("tpp", 20);
+    const { bound, atoms, scope, detail, answer } = trial;
+    const id = detail().id;
+    const signal = () => {
+        let watching = false;
+        bound.signal(
+            id,
+            {
+                get<T>(atom: { value: T }) {
+                    if (atom === atoms.Jv) watching = true;
+                    return scope.get(atom);
+                },
+            },
+            true,
+        );
+        return watching;
+    };
+    assert.equal(signal(), true);
+    const original = answer.metadata;
+    answer.metadata = { ...original, ...{ trigger_async_ux: true } };
+    signal();
+    answer.metadata = original;
+    close(trial);
+    assert.equal(signal(), false);
+    const row = detail();
+    assert(bound.check(row));
+    assert.equal(row.phaseConflict, "handoff");
+    assert.equal(confirmedCloudArchiveTurn(row), undefined);
+});
