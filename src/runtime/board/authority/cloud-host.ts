@@ -23,6 +23,7 @@ import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
 import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
+import { reconcileArchiveHistory } from "./cloud-archive-sync.js";
 import { blockerReads, checkedBlocker } from "./cloud-blockers.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
@@ -39,9 +40,10 @@ export function createCloudHost(
     notify: ((revision: number) => void) | undefined,
     observe: (scope: string, rows: CloudConversation[]) => unknown,
     records: (scope: string) => unknown,
+    clientStartedAt?: number,
 ) {
     const blockers = blockerReads(directory);
-    const journal = cloudWriteJournal(directory);
+    const journal = cloudWriteJournal(directory, Date.now, clientStartedAt);
     const catalogue = cloudCatalogueStore(directory);
     const refresh = createCloudCatalogRefresh();
     const observations = createCloudRecordEvidence();
@@ -461,7 +463,12 @@ export function createCloudHost(
             execute(desktopWorldSource({ kind: "cloud", ...owner, ...command }));
         if (mode === "stop") sync.stop(scope);
         else {
+            const merged =
+                mode === "start"
+                    ? reconcileArchiveHistory(scope, journal, catalogue, clientStartedAt, confirmed)
+                    : undefined;
             const result = sync.run(scope, mode, {
+                ...(merged && { merged }),
                 current() {
                     if (!observations.currentVisit(scope, document, visit))
                         throw new Error("工作区访问已变更");

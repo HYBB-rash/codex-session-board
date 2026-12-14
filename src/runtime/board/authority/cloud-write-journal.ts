@@ -21,8 +21,9 @@ export type { PendingCloudWrite } from "./cloud-write-store.js";
 
 type ConfirmedWrite = Extract<CloudWriteResult, { status: "confirmed" }>;
 
-export function cloudWriteJournal(directory: string, clock = Date.now) {
+export function cloudWriteJournal(directory: string, clock = Date.now, clientStartedAt?: number) {
     const records = cloudWriteStore(directory);
+    const launch = clientStartedAt && { clientStartedAt };
     const scopeFor = (account: DesktopAccount) =>
         createHash("sha256").update(accountKey(account)).digest("hex");
 
@@ -76,7 +77,11 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
                 receipt: randomUUID(),
                 ...(change.kind === "archive" &&
                     command.expectedOrigin !== undefined && {
-                        archive: { origin: command.expectedOrigin, generation: command.generation },
+                        archive: {
+                            origin: command.expectedOrigin,
+                            generation: command.generation,
+                            ...launch,
+                        },
                     }),
                 retryAt: clock() + cloudWriteRetryDelayMs,
                 writer: cloudWriteOwner(),

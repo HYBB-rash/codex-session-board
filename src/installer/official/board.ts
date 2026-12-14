@@ -58,9 +58,10 @@ export interface BridgeRequest {
 export function officialBoardChannels(
     directory: string,
     events?: { confirmation(revision: number): void; recordsChanged(): void },
+    clientStartedAt?: number,
 ) {
     return {
-        ...createBoardAuthority(directory, "official", events),
+        ...createBoardAuthority(directory, "official", events, clientStartedAt),
         pages: new Set<OfficialPage>(),
     };
 }
@@ -444,10 +445,14 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
         for (const page of channels.pages)
             void deliverBoardEvent(page, channel, value).catch(() => {});
     }
-    const channels = officialBoardChannels(directory, {
-        confirmation: (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
-        recordsChanged: () => publishBoardEvent(cloudRecordsChangedChannel, null),
-    });
+    const channels = officialBoardChannels(
+        directory,
+        {
+            confirmation: (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
+            recordsChanged: () => publishBoardEvent(cloudRecordsChangedChannel, null),
+        },
+        Date.parse(launch.startedAt),
+    );
     const supportsRelay = process.platform !== "win32";
     const relay = supportsRelay
         ? createBoardRelay<OfficialPage>(directory, async (page, request) => {

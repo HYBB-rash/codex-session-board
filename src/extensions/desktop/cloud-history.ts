@@ -16,6 +16,7 @@ export type HistoryPageRequest =
     | { kind: "project"; cursor: string | null; projectId: string };
 export type HistoryBatch = {
     rows: CloudConversation[];
+    finishedArchives?: string[];
     projects: CloudProject[];
     conflicts: ThreadId[];
     withdrawn?: ThreadId[];

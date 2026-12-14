@@ -6,6 +6,7 @@ import type {
     NativeProjectValue,
 } from "../project-management-types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
+import { finishedArchives } from "./cloud-archive.js";
 import type { NativeReplyCheck } from "./cloud-bound-turns.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
@@ -18,6 +19,7 @@ import {
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
 } from "./cloud-loaded-activity.js";
+import { nativeCloudMarkers } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
@@ -971,14 +973,19 @@ async function desktopCloudCommand(
     };
     try {
         current();
-        if (command.action === "sync-page" || command.action === "stop-sync")
-            return await historyCommand(
+        if (command.action === "sync-page" || command.action === "stop-sync") {
+            const finished = finishedArchives(command, account, scope, () =>
+                exported(modules, nativeCloudMarkers, false),
+            );
+            const page = await historyCommand(
                 command,
                 account,
                 (markers) => exported(modules, markers),
                 current,
                 lifetime.signal,
             );
+            return page && finished.length ? { ...page, finishedArchives: finished } : page;
+        }
         if (command.action === "loaded-activity")
             return await visibleCloudActivity(command, modules, scope, lifetime, current);
         if (command.action === "submitted-activity") {

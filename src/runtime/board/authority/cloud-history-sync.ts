@@ -18,6 +18,7 @@ interface Access {
     current(): void;
     read(page: HistoryPageRequest, run: string): Promise<HistoryBatch>;
     stop(run: string): void;
+    merged?(page: HistoryPageRequest, batch: HistoryBatch): void;
 }
 interface Checkpoint {
     run: string;
@@ -241,6 +242,7 @@ export function createHistorySync(
                     updateCount(state, page, batch);
                     state.page = next;
                     replace(file, state.run, state);
+                    access.merged?.(page, batch);
                 }
                 state.message = summary(state);
             } catch (error) {

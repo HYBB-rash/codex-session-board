@@ -5,6 +5,7 @@ export function createBoardAuthority(
     directory: string,
     surface: "desktop" | "official",
     events?: { confirmation(revision: number): void; recordsChanged(): void },
+    clientStartedAt?: number,
 ) {
     const storage = boardStorageChannels(directory, surface, events?.recordsChanged);
     const { records, ...cloud } = createCloudHost(
@@ -13,6 +14,7 @@ export function createBoardAuthority(
         events?.confirmation,
         (scope, rows) => storage.get("codex-enhancer:cloud-board-records")?.([scope, rows]),
         (scope) => storage.get("codex-enhancer:cloud-board-records")?.(scope),
+        clientStartedAt,
     );
     return { storage: boardStorageForWindow(storage, records), cloud };
 }

@@ -1,6 +1,6 @@
 import { object } from "../../object.js";
 import { type CloudConversation, cloudConversation, sameCloudTime } from "../cloud-directory.js";
-import { historyRequestMarkers } from "./cloud-history.js";
+import { type HistoryCommand, historyRequestMarkers } from "./cloud-history.js";
 import { accountKey, type DesktopAccount, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -39,6 +39,7 @@ type ArchiveAttempt = {
     generation: string;
     origin: string | null;
     receipt: string;
+    finished: boolean;
     undone: boolean;
 };
 const attempts = Symbol.for("codex-enhancer:cloud-archive-attempts");
@@ -52,7 +53,7 @@ function currentAttempts() {
     Object.defineProperty(window, attempts, { value: entries, configurable: true });
     return entries;
 }
-function trackArchive(owner: ArchiveOwner, { id, origin }: CloudConversation) {
+export function trackArchive(owner: ArchiveOwner, { id, origin }: CloudConversation) {
     const entries = currentAttempts();
     if (!entries || !owner.archiveReceipt) return;
     const attempt = {
@@ -60,6 +61,7 @@ function trackArchive(owner: ArchiveOwner, { id, origin }: CloudConversation) {
         generation: owner.generation,
         origin,
         receipt: owner.archiveReceipt,
+        finished: false,
         undone: false,
     };
     entries.delete(id);
@@ -67,6 +69,29 @@ function trackArchive(owner: ArchiveOwner, { id, origin }: CloudConversation) {
     if (entries.size >= 64 && !oldest.done) entries.delete(oldest.value);
     entries.set(id, attempt);
     return attempt;
+}
+
+export function finishedArchives(
+    command: HistoryCommand,
+    owner: DesktopAccount,
+    scope: DesktopScope,
+    resolve: () => ArchiveModule,
+) {
+    if (command.action !== "sync-page" || command.page.kind !== "history") return [];
+    const entries = currentAttempts();
+    if (!entries?.size) return [];
+    const key = accountKey(owner);
+    try {
+        const { Ad } = resolve();
+        if (!Ad) return [];
+        return [...entries].flatMap(([id, attempt]) =>
+            attempt.owner === key && attempt.finished && Ad(scope, id) === true
+                ? [attempt.receipt]
+                : [],
+        );
+    } catch {
+        return [];
+    }
 }
 
 export function readArchiveUndo(owner: DesktopAccount, generation: string, row: CloudConversation) {
@@ -182,15 +207,16 @@ export function clientArchive(
         new Promise<"archived" | "undone" | "pending" | "readback">((finish, reject) => {
             let stop: (() => void) | undefined;
             let idle: ReturnType<typeof setTimeout> | undefined;
+            const attempt = trackArchive(owner, row);
             const timeout = setTimeout(() => settle("pending"), 10000);
             function settle(result: "archived" | "undone" | "pending" | "readback") {
+                if (attempt && result !== "pending") attempt.finished = true;
                 clearTimeout(timeout);
                 clearTimeout(idle);
                 stop?.();
                 finish(result);
             }
             try {
-                const attempt = trackArchive(owner, row);
                 q(scope, id, {
                     optimistic: false,
                     onManualArchiveSuccess: () => settle("archived"),

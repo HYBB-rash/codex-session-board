@@ -1,6 +1,11 @@
 import { errorText } from "../../error-text.js";
 import type { CloudConversation } from "../cloud-directory.js";
-import { type ArchiveModule, clientArchive, readArchiveFact } from "./cloud-archive.js";
+import {
+    type ArchiveModule,
+    clientArchive,
+    readArchiveFact,
+    trackArchive,
+} from "./cloud-archive.js";
 import { requireCloudPage } from "./cloud-composer.js";
 import {
     type CloudWrite,
@@ -70,7 +75,12 @@ function nativeAction(
     if (change.kind === "archive" && !change.archived && actions.iG) {
         const restore = actions.iG;
         return async () => {
-            await restore(target);
+            const attempt = trackArchive(command, before);
+            await restore(target).catch((error: unknown) => {
+                if (attempt && rejectedByApp(error)) attempt.finished = true;
+                throw error;
+            });
+            if (attempt) attempt.finished = true;
             return "read" as const;
         };
     }
