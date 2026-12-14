@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 import extension from "../../extensions/extension.js";
 import { createSidebarRegistry } from "../../runtime/registry.js";
 import { connect } from "./attach.js";
-import { readMountedSidebar } from "./board.js";
+import { initialMountMs, mountDeadline, readMountedSidebar } from "./board.js";
 import { codexPage, parseLaunch, parsePort } from "./launch.js";
 
 const load = createRequire(__filename);
@@ -22,6 +22,24 @@ const appPage = {
     url: "app://-/index.html#/settings",
     webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/page-1`,
 };
+
+test("Windows can finish a cold workspace load without extending a lost mount", () => {
+    const started = 1000;
+    const cold = mountDeadline("win32", started);
+    for (const elapsed of [0, 30_000, 58_000, 66_000]) {
+        assert.ok(!cold(started + elapsed, false));
+        assert.ok(elapsed < initialMountMs("win32"));
+    }
+    assert.ok(cold(started + 90_000, false));
+    const warm = mountDeadline("win32", started);
+    assert.ok(!warm(started + 12_000, true));
+    assert.ok(!warm(started + 41_999, false));
+    assert.ok(warm(started + 42_000, false));
+    for (const platform of ["darwin", "linux"] as const) {
+        assert.ok(mountDeadline(platform, started)(started + 30_000, false));
+        assert.equal(initialMountMs(platform), 30_000);
+    }
+});
 
 test("the debugging port must be a loopback-safe TCP port", () => {
     assert.equal(parsePort("59578\n/devtools/browser/abc"), 59578);

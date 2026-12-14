@@ -387,6 +387,20 @@ async function attachOnce(
     }
 }
 
+const reconnectMs = 30_000;
+
+export function initialMountMs(platform: NodeJS.Platform) {
+    return platform === "win32" ? 90_000 : reconnectMs;
+}
+
+export function mountDeadline(platform: NodeJS.Platform, startedAt: number) {
+    let deadline = startedAt + initialMountMs(platform);
+    return (now: number, mounted: boolean) => {
+        if (mounted) deadline = now + reconnectMs;
+        return now >= deadline;
+    };
+}
+
 async function superviseOfficialWindows(
     launch: OfficialLaunch,
     controller: AbortController,
@@ -396,7 +410,7 @@ async function superviseOfficialWindows(
 ) {
     const { signal } = controller;
     const windows = new Map<string, { end: AbortController; done: Promise<void> }>();
-    let deadline = Date.now() + 30000;
+    const expired = mountDeadline(process.platform, Date.now());
     let port: number | null = null;
     function start(id: string) {
         if (signal.aborted || windows.has(id)) return;
@@ -423,8 +437,8 @@ async function superviseOfficialWindows(
             const pages = await findCodexPages(port);
             if (!current() || officialPort(launch) !== port) break;
             reconcile(pages);
-            if (mounted()) deadline = Date.now() + 30000;
-            if (Date.now() >= deadline) throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
+            if (expired(Date.now(), mounted()))
+                throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
             await delay(1000, undefined, { signal }).catch(() => undefined);
         }
     } finally {
@@ -581,7 +595,7 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
     });
     try {
         child.send(JSON.stringify(launch));
-        const service = await pollOfficial(35000, () => {
+        const service = await pollOfficial(initialMountMs(process.platform) + 5000, () => {
             if (failed || child.exitCode !== null || child.signalCode !== null) return null;
             return currentService(appPid);
         });
