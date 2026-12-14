@@ -4,6 +4,24 @@ from functools import cache
 import os
 
 
+def fixed_ntfs(anchor):
+    kernel = c.windll.kernel32
+    root = c.c_wchar_p(anchor)
+    if kernel.GetDriveTypeW(root) != 3:
+        return False
+    filesystem = c.create_unicode_buffer(64)
+    if not kernel.GetVolumeInformationW(root, None, 0, None, None, None, filesystem, len(filesystem)):
+        raise c.WinError()
+    return filesystem.value.casefold() == 'ntfs'
+
+
+def windows_attributes(path):
+    attributes = c.windll.kernel32.GetFileAttributesW(c.c_wchar_p(str(path)))
+    if attributes == -1:
+        raise c.WinError()
+    return attributes
+
+
 def sid_string(pointer):
     text = c.c_void_p()
     if not c.windll.advapi32.ConvertSidToStringSidW(c.c_void_p(pointer), c.byref(text)):

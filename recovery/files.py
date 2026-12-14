@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import stat
 
-from ownership import is_current
+from ownership import fixed_ntfs, is_current, windows_attributes
 
 
 class Refused(ValueError):
@@ -19,15 +19,25 @@ def require(condition, reason):
 
 
 def canonical(path):
-    result = Path(path).absolute()
-    require('..' not in result.parts, 'parent-traversal')
+    original = Path(path)
+    require('..' not in original.parts, 'parent-traversal')
+    result = original.absolute()
     if os.name == 'nt':
-        require(not result.drive.startswith('\\\\') and all(':' not in p and not p.endswith((' ', '.'))
-                for p in result.parts[1:]), 'local-windows-path-required')
+        validate_windows_path(result)
     return result
 
 
+def validate_windows_path(path):
+    drive = path.drive
+    require(path.is_absolute() and len(drive) == 2 and drive[0].isascii() and drive[0].isalpha()
+            and drive[1] == ':' and all(':' not in p and not p.endswith((' ', '.'))
+            for p in path.parts[1:]), 'local-windows-path-required')
+    require(fixed_ntfs(path.anchor), 'fixed-ntfs-required')
+
+
 def plain(path):
+    if os.name == 'nt':
+        require(not windows_attributes(path) & stat.FILE_ATTRIBUTE_REPARSE_POINT, 'link-or-reparse-point')
     info = path.lstat()
     if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         raise Refused('link-or-reparse-point')
@@ -36,6 +46,8 @@ def plain(path):
 
 def directory(path, *, owned=True, private=False):
     require(path.is_absolute(), 'absolute-path-required')
+    if os.name == 'nt':
+        validate_windows_path(path)
     for item in (*reversed(path.parents), path):
         info = plain(item)
         require(stat.S_ISDIR(info.st_mode), 'invalid-directory')
@@ -47,7 +59,7 @@ def directory(path, *, owned=True, private=False):
 def present(path):
     try:
         directory(path.parent, owned=False)
-        path.lstat()
+        plain(path)
     except FileNotFoundError:
         return False
     return True
