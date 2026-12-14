@@ -79,3 +79,31 @@ class Inventory(unittest.TestCase):
         report = inventory(state)
         self.assertIn('review-legacy-snapshot', report['issues'])
         self.assertIn('orphan-database-journal', report['issues'])
+
+    def test_unresolved_intents_settled_archives_and_ledger_rotation(self):
+        from fixtures.layouts import identity, put, THREAD
+        host = self.root / 'home/alice/.codex'
+        scope = next(host.glob('enhancer-tasks-*'))
+        state = self.paths['alice']
+        before = inventory(state, host)
+        put(scope / f'{THREAD}.0.archive', identity('one'))
+        put(scope / f'{THREAD}.0.archive.settled', 'settled')
+        put(scope / f'{THREAD}.1.archive', identity('two'))
+        put(scope / f'{THREAD}.3.json', {'operation': 'something'})
+        (scope / 'identity').write_text(identity('different'))
+        projects = {'scope': {'intents': [{'done': True, 'id': 'a'}, {'done': False, 'id': 'b'}]}}
+        (state / 'session-board/project-journal.json').write_text(json.dumps(projects))
+        report = inventory(state, host)
+        self.assertEqual(report['pendingByType'], {'archive': 1, 'pending-writes': 1, 'projects': 1})
+        self.assertIn('review-revision-gap', report['issues'])
+        self.assertEqual(report['pending'], 3)
+        diff = difference(before, report)
+        self.assertEqual(diff['identity'], 'separate-installations')
+        self.assertEqual(diff['identityChanges'], ['host/' + scope.name + '/identity'])
+
+    def test_journal_metadata_cannot_carry_an_unrelated_secret(self):
+        host = self.root / 'home/alice/.codex'
+        store = next(host.glob('enhancer-priorities-*'))
+        (store / 'identity').write_text(EXCLUDED)
+        with self.assertRaisesRegex(Refused, 'invalid-storage'):
+            inventory(self.paths['alice'], host)

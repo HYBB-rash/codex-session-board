@@ -13,6 +13,7 @@ import uuid
 
 from files import canonical, digest, directory, document, encode, fingerprint, opened, plain, present, require, Refused
 from inventory import classify, inventory, member, source_path
+from ownership import is_current
 from receipts import HASH
 
 
@@ -51,7 +52,8 @@ def guarded_output(path, protected):
     for root in protected:
         require(not target.is_relative_to(root) and not root.is_relative_to(target), 'overlapping-roots')
     require(not any(p.lower().endswith('.app') or p.lower() in ('.codex', 'windowsapps', 'codex-home',
-            'session-board', 'releases', 'state', 'keychains') for p in target.parts), 'reserved-output-path')
+            'session-board', 'releases', 'state', 'keychains', 'codex', 'chatgpt', 'codex-session-board',
+            'user-data', 'xdg-config', 'in-place') for p in target.parts), 'reserved-output-path')
     return target
 
 
@@ -112,6 +114,7 @@ def check_tree(root, expected):
             if relative in folders:
                 continue
             require(relative in expected and stat.S_ISREG(plain(child).st_mode), 'unlisted-member')
+            require(is_current(child, plain(child), private=True), 'private-file-required')
             actual.add(relative)
     require(actual == expected, 'missing-member')
 
@@ -147,6 +150,7 @@ def publish(target, report, kind, source, recheck, backup_pin=None):
         return pin
     staging = target.parent / ('.enhancer-recovery-' + str(uuid.uuid4()))
     staging.mkdir(mode=0o700)
+    directory(staging, private=True)
     payload = staging / 'isolated'
     payload.mkdir(mode=0o700)
     for item in report['members']:

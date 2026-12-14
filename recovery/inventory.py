@@ -2,6 +2,7 @@
 import re
 
 from files import Refused, canonical, decode, digest, directory, document, encode, fingerprint, opened, plain, present, require
+from ownership import current_owner
 from receipts import HASH, UUID, board_root, inspect
 
 
@@ -40,8 +41,11 @@ def classify(name):
     if prefix == 'host' and len(parts) == 3 and (journal := re.fullmatch(JOURNAL, parts[1])):
         if file == 'identity':
             return 'store-id'
-        if journal[1] == 'tasks' and re.fullmatch(UUID + r'\.\d+\.(?:json|archive)', file):
-            return 'session-revisions'
+        if journal[1] == 'tasks':
+            if re.fullmatch(UUID + r'\.\d+\.archive(?:\.settled)?', file):
+                return 'archive-claim'
+            if re.fullmatch(UUID + r'\.\d+\.json', file):
+                return 'session-revisions'
         if journal[1] == 'priorities' and (file == 'migration-v1.json' or
                 re.fullmatch(r'session\.' + UUID + r'\.\d+\.json', file)):
             return 'session-priorities'
@@ -77,6 +81,13 @@ def index_json(data, category):
     for scope, rows in parsed.items():
         if category in ('records', 'cloud-management') and isinstance(rows, dict):
             keys.extend(digest(encode([scope, key])) for key in rows)
+        elif category == 'projects':
+            require(isinstance(rows, dict) and isinstance(rows.get('intents', []), list), 'invalid-project-journal')
+            keys.append(digest(encode(scope)))
+            for intent in rows.get('intents', []):
+                require(isinstance(intent, dict), 'invalid-project-intent')
+                keys.append(digest(encode([scope, intent.get('id')])))
+                pending += intent.get('done') is not True
         elif category == 'pending-writes':
             require(isinstance(rows, list), 'invalid-write-journal')
             pending += len(rows)
@@ -100,6 +111,12 @@ def member(path, name):
         with opened(path) as stream:
             raw = stream.read()
         extra = index_json(raw, category)
+        checksum = digest(raw)
+    elif category in ('store-id', 'archive-claim'):
+        with opened(path) as stream:
+            raw = stream.read(64)
+        require(size == len(raw) and (raw == b'settled' if name.endswith('.settled') else
+                re.fullmatch(UUID.encode(), raw)), 'invalid-storage-identity-or-claim')
         checksum = digest(raw)
     else:
         checksum = fingerprint(path)
@@ -162,6 +179,29 @@ def source_path(state, host, name):
     return (host if tag == 'host' else board_root(state)) / path
 
 
+def journal_summary(members, issues):
+    names = {item['name'] for item in members}
+    ids = [item['sha256'] for item in members if item['category'] == 'store-id']
+    stores = {n.rsplit('/', 1)[0] for n in names if n.startswith('host/')}
+    if len(ids) != len(stores) or len(set(ids)) != len(ids):
+        issues.append('review-missing-or-repeated-store-identity')
+    if any(name.endswith('.archive.settled') and name[:-8] not in names for name in names):
+        issues.append('orphan-archive-settlement')
+    revisions = {}
+    for name in names:
+        match = re.fullmatch(r'(host/.*)\.(\d+)\.json', name)
+        if match:
+            revisions.setdefault(match[1], []).append(int(match[2]))
+    for versions in revisions.values():
+        if sorted(versions) != list(range(1, len(versions) + 1)):
+            issues.append('review-revision-gap')
+            break
+    pending = {category: sum(item.get('pending', 0) for item in members if item['category'] == category)
+               for category in ('pending-writes', 'projects')}
+    pending['archive'] = sum(n.endswith('.archive') and n + '.settled' not in names for n in names)
+    return pending
+
+
 def inventory(state, host=None):
     state = canonical(state)
     if state.name == 'session-board':
@@ -175,11 +215,12 @@ def inventory(state, host=None):
     if host is not None:
         host = canonical(host)
         info = directory(host)
-        report['hostId'] = digest(encode([str(host), info.st_dev, info.st_ino, info.st_uid]))
+        report['hostId'] = digest(encode([str(host), info.st_dev, info.st_ino, current_owner()]))
         members.extend(files_in(host, 'host', keep))
     require(members, 'no-managed-data')
     report['issues'].extend(snapshot_issues(board, members))
-    pending = sum(item.get('pending', 0) for item in members)
+    report['pendingByType'] = journal_summary(members, report['issues'])
+    pending = sum(report['pendingByType'].values())
     if pending:
         report['issues'].append('pending-writes-require-native-readback')
     if any(p['reason'] == 'unknown-preserve-and-review' for p in keep):
@@ -191,7 +232,11 @@ def inventory(state, host=None):
 def difference(source, destination):
     before, after = [{m['name']: m for m in report['members']} for report in (source, destination)]
     matches = source['sourceId'] == destination['sourceId'] and source.get('hostId') == destination.get('hostId')
-    return dict(identity='same-source' if matches else 'separate-installations',
+    identity_keys = {k for mapping in (before, after) for k, row in mapping.items()
+                     if row['category'] in ('store-id', 'account-binding')}
+    changed = sorted(k for k in identity_keys if before.get(k) != after.get(k))
+    return dict(identity='same-source' if matches and not changed else 'separate-installations',
+                identityChanges=changed,
                 sourceOnly=sorted(before.keys() - after.keys()), targetOnly=sorted(after.keys() - before.keys()),
                 conflict=sorted(key for key in before.keys() & after.keys() if before[key] != after[key]),
                 pending=[source['pending'], destination['pending']], cutover=False)

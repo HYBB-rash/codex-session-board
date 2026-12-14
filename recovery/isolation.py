@@ -37,7 +37,8 @@ def signature(path, official):
 def native_checks(state, receipt, copy, original):
     require(sys.platform == 'darwin' and platform.machine() == 'arm64' and os.geteuid() != 0, 'native-mac-required')
     source = Path(receipt['source']['path'])
-    require(source in (Path('/Applications/Codex.app'), Path.home() / 'Applications/Codex.app'), 'unknown-mac-original')
+    require(source.parent in (Path('/Applications'), Path.home() / 'Applications') and
+            source.name in ('Codex.app', 'ChatGPT.app'), 'unknown-mac-original')
     stock = signature(source, True)
     current = signature(copy, False)
     if 'mac' in receipt:

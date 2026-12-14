@@ -40,7 +40,7 @@ class DetachedData(unittest.TestCase):
         pin = backup(self.state, self.vault)
         with self.assertRaisesRegex(Refused, 'digest'):
             restore(self.vault, self.output, '0' * 64)
-        (self.vault / 'unexpected').touch()
+        (self.vault / 'unexpected').touch(mode=0o600)
         with self.assertRaisesRegex(Refused, 'unlisted'):
             verify(self.vault, pin)
         (self.vault / 'unexpected').unlink()
