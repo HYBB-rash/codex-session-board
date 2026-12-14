@@ -1,3 +1,4 @@
+import { channel } from "node:diagnostics_channel";
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { pendingRequests, withTimeout } from "../../runtime/requests.js";
@@ -22,8 +23,30 @@ function replyError(reply: CdpReply): string | null {
     return null;
 }
 
-async function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> {
+type VerifyPeer = (localPort: number) => boolean;
+
+async function openSocket(
+    endpoint: URL,
+    timeoutMs: number,
+    verify?: VerifyPeer,
+): Promise<WebSocket> {
     const socket = new WebSocket(endpoint);
+    const openings = channel("undici:websocket:open");
+    let clientPort: number | undefined;
+    function observe(value: unknown) {
+        const { websocket, address } = value as {
+            websocket?: WebSocket;
+            address?: { address: string; family: string; port: number };
+        };
+        if (
+            websocket === socket &&
+            address?.address === "127.0.0.1" &&
+            address.family === "IPv4" &&
+            Number.isSafeInteger(address.port)
+        )
+            clientPort = address.port;
+    }
+    if (verify) openings.subscribe(observe);
     const handshake = new AbortController();
     const options = { signal: handshake.signal };
     const opened = new Promise<WebSocket>((resolve, reject) => {
@@ -35,11 +58,15 @@ async function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> 
         );
     });
     try {
-        return await withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
+        await withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
+        if (verify && (!clientPort || !verify(clientPort)))
+            throw new Error("官方 Codex 调试端口的进程归属已变更");
+        return socket;
     } catch (error) {
         socket.close();
         throw error;
     } finally {
+        if (verify) openings.unsubscribe(observe);
         handshake.abort();
     }
 }
@@ -47,17 +74,31 @@ async function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> 
 export async function connect(
     webSocketDebuggerUrl: string,
     timeoutMs = 4000,
+    verify?: VerifyPeer,
 ): Promise<CdpConnection> {
     const endpoint = new URL(webSocketDebuggerUrl);
-    if (endpoint.protocol !== "ws:" || endpoint.hostname !== "127.0.0.1")
+    if (
+        endpoint.protocol !== "ws:" ||
+        endpoint.hostname !== "127.0.0.1" ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.hash ||
+        endpoint.search
+    )
         throw new Error("Codex 调试入口不是本机回环地址");
-    const socket = await openSocket(endpoint, timeoutMs);
+    const socket = await openSocket(endpoint, timeoutMs, verify);
     const pending = pendingRequests<number, CdpReply>();
     const events = new Set<Parameters<CdpConnection["onEvent"]>[0]>();
     let disconnected = false;
     let sequence = 0;
     socket.addEventListener("message", ({ data }) => {
-        const reply = JSON.parse(String(data)) as CdpReply;
+        let reply: CdpReply;
+        try {
+            reply = JSON.parse(String(data)) as CdpReply;
+            if (!reply || typeof reply !== "object") return close();
+        } catch {
+            return close();
+        }
         if (typeof reply.id === "number") {
             pending.take(reply.id)?.resolve(reply);
             return;
@@ -74,6 +115,7 @@ export async function connect(
     }
     socket.addEventListener("close", close, { once: true });
     function call(method: string, params: object = {}, callTimeoutMs = 10000): Promise<CdpReply> {
+        if (disconnected) return Promise.reject(new Error("Codex 调试入口已断开"));
         const id = ++sequence;
         return pending.request(id, undefined, callTimeoutMs, `Codex 调试命令超时：${method}`, () =>
             socket.send(JSON.stringify({ id, method, params })),
