@@ -12,6 +12,8 @@ The [CLI](../bin/codex-enhancer.ts) routes `install`, `start`, `status` and `sto
 
 A [launch receipt](official/launch.ts) requires a live process, listener checks and [connected endpoints](official/attach.ts). Loopback leaves debugging clients unauthenticated. The [main document](official/document.ts) scopes execution and messages. The [controller](official/board.ts) checks the account, actual mount and heartbeats. Switching windows grants no authority from a previous window. Unverifiable conditions leave the original application available.
 
+[Mac sampling](official/mac-network.ts) requires one IPv4 loopback listener and the client’s reverse tuple. `nettop` and `lsof` must agree, along with any available `netstat` rows. An empty table grants no trust. [Windows shortcuts](official/windows-shortcut.ts) are registered by file identity and digest. Updates stay in the original extraction directory. Conflicts preserve both files.
+
 ## Switching the board runtime
 
 The [manifest](release/manifest.ts) binds window protocol, platform and required payload. The [release store](release/store.ts) checks files and pointers. Fedora selects the current version on restart. Stock updates invalidate build evidence. Internal SHA-256 checks provide no publisher signature.

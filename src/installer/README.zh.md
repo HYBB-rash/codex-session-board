@@ -12,6 +12,8 @@
 
 [启动回执](official/launch.ts)只有结合当前进程、实际监听与[已连接端点](official/attach.ts)才可使用。回环不验证调试客户端。[主文档](official/document.ts)限定执行和消息来源。[控制器](official/board.ts)核对账号、实际挂载和心跳。切换窗口不会转让旧权限。无法核实则停止并保留官方入口。
 
+[Mac 采样](official/mac-network.ts)要求唯一 IPv4 回环监听与客户端反向连接。`nettop` 报告和 `lsof` 归属须一致，`netstat` 有输出时也须匹配。空表不能单独授信。[Windows 快捷方式](official/windows-shortcut.ts)按文件身份和摘要登记，更新仅限同一解包目录。冲突时保全两份文件。
+
 ## 切换看板运行时
 
 [发行清单](release/manifest.ts)限定窗口协议、平台及必要载荷。[发行库](release/store.ts)核实文件与指针。Fedora 重新启动时选择当前版本。原装客户端更新使构建证据失效。内部 SHA-256 无法提供发布者签名。

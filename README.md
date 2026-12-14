@@ -4,11 +4,11 @@
 
 Enhancer 管理真实的 Agent 会话。选择左上角原生模式菜单中的 Enhancer，再从任务侧栏展开会话看板。每条会话保留自己的身份、执行事实、管理状态和归档记录。Codex 由所属主机管理，ChatGPT Chat 和 ChatGPT Work 的决定保存在当前安装。来源、模式、执行位置和权限分别核实。见[产品原则](docs/product-principles.zh.md)。
 
-**当前为第一阶段工程验收版。三个目标平台均未签收。** 使用日常资料的用户请继续从官方图标启动。原装 Codex 管理登录、执行、项目、工作树、远程连接与原生交互。Enhancer 只通过独立入口在已核实的官方窗口中提供会话管理。现场限制与复现步骤见[阶段验收](acceptance/official-window-phase1-20261214.zh.md)。
+**当前为官方窗口工程验收版。三个目标平台均未签收。** 使用日常资料的用户请继续从官方图标启动。原装 Codex 管理登录、执行、项目、工作树、远程连接与原生交互。Enhancer 只通过独立入口在已核实的官方窗口中提供会话管理。现场限制与复现步骤见[验收索引](acceptance/README.md)。
 
 ## 安装和打开
 
-以下命令供受控验收人员使用，源代码构建采用 Node.js 24 和 npm。先保存草稿、附件和工作树。已有历史安装时先按[独立恢复指南](recovery/README.zh.md)逐用户、逐安装保全。历史独立待办、附件和工作树另走[保全流程](scripts/session-retirement.zh.md)。不要将旧资料、令牌或安装目录放入官方目录。
+以下命令供受控验收人员使用，源代码构建采用 Node.js 24 和 npm。先保存草稿、附件和工作树。旧版恢复工具与主程序分开发放，须从独立可信来源确认清单摘要和校验器。已有历史安装时先按[独立恢复指南](recovery/README.zh.md)逐用户、逐安装保全。历史独立待办、附件和工作树另走[保全流程](scripts/session-retirement.zh.md)。不要将旧资料、令牌或安装目录放入官方目录。
 
 ```sh
 npm ci --include=dev
@@ -32,7 +32,7 @@ node dist/bin/codex-enhancer.js official check
 
 |平台|增强入口与边界|
 |---|---|
-|macOS Apple Silicon|`~/Applications/Codex 看板.app`，仅为本地验收签署自己的启动器。保留解包目录和 Node。无法核实系统 TCP 表时停止增强启动。|
+|macOS Apple Silicon|`~/Applications/Codex 看板.app`，仅为本地验收签署自己的启动器。保留解包目录和 Node。通过双栈预检后，独立核对默认资料锁、监听范围及两端归属。|
 |Windows 11 x64|桌面 `Codex 看板.lnk` 指向本机 Node 和当前目录中的 CLI。保留该目录。只允许已核实的 Store 包身份。UNC 路径识别不授权网络盘账本。|
 |Fedora x86_64|普通用户安装独立的 `codex-enhancer.desktop`，运行时在 `${XDG_DATA_HOME:-~/.local/share}/codex-enhancer/official/state/releases/`。仅使用原装、已登记的 `chatgpt` RPM。保留原有图标和自定义入口。|
 
@@ -43,7 +43,9 @@ node dist/bin/codex-enhancer.js stop
 node dist/bin/codex-enhancer.js official untrust-local
 ```
 
-`stop` 请求本次控制器自行退出。**完全退出官方应用后再确认调试端口消失**，再从官方图标打开原版。若系统把图标点击转发给已增强的现有实例，该窗口仍可能保留增强。`untrust-local` 撤销当前用户在本机的确认。macOS 或 Windows 只移除核实属于自己的启动器或快捷方式。保留自定义文件、运行时和所有状态，直到完成保全。
+`stop` 请求本次控制器自行退出。**完全退出官方应用后再确认调试端口消失**，再从官方图标打开原版。若系统把图标点击转发给已增强的现有实例，该窗口仍可能保留增强。`untrust-local` 撤销当前用户在本机的确认。macOS 只移除核实属于自己的启动器。保留自定义文件、运行时和所有状态，直到完成保全。
+
+Windows 11 在原解包目录执行 `node dist/bin/codex-enhancer.js official update-launcher` 重建快捷方式，或执行 `node dist/bin/codex-enhancer.js official uninstall-launcher` 撤下入口。只处理有回执且文件身份、内容和安装路径一致的链接。缺回执的旧入口和用户改写的链接保留。退役件留在当前用户的 `.codex-enhancer/official-window/windows-shortcuts/`。桌面和控制目录须在同一受保护的本地卷。
 
 Fedora 在安装来源目录中执行 `node dist/bin/codex-enhancer.js official uninstall-launcher`，仅撤下内容匹配的增强入口。`official update <已核验解包目录>` 和 `official rollback` 只接纳同一窗口协议，完全退出后切换，下次启动再验官方构建。其他平台当前使用原解包路径，保留旧目录并在测试环境重新核验。官方应用通过官方渠道独立升级。任何程序回退都不会撤销业务写入。
 
@@ -94,7 +96,7 @@ python3 -B -m unittest discover -s acceptance -p test_release_gate.py
 
 ### Before upgrading
 
-Save drafts, attachments and worktrees. Preserve each legacy installation separately with the [offline recovery kit](recovery/README.md). Use the [retirement guide](scripts/session-retirement.md) for old independent tasks. Never move a private Codex home, sign-in tokens or keychain into a new installation. Historical records remain separate until their identity, pending operations and writers are reconciled.
+Save drafts, attachments and worktrees. Check the manifest digest and verifier independently before using the separately distributed recovery kit. Preserve each legacy installation separately with the [offline recovery kit](recovery/README.md). Use the [retirement guide](scripts/session-retirement.md) for old independent tasks. Never move a private Codex home, sign-in tokens or keychain into a new installation. Historical records remain separate until their identity, pending operations and writers are reconciled.
 
 ### Install, verify and remove
 
@@ -102,7 +104,7 @@ On a controlled personal test machine, use Node.js 24. Run `npm ci --include=dev
 
 Loopback CDP has no client authentication. Other local processes can connect. On shared or untrusted machines use stock Codex only. After accepting that risk on a trusted device, run `node dist/bin/codex-enhancer.js official trust-local`, then `node dist/bin/codex-enhancer.js start`. Run `status` and `official check` through the same CLI. A detected page alone cannot establish readiness. Unknown builds, legacy writers and missing socket evidence block enhancement.
 
-`stop` asks the controller to retire. Fully quit Codex to close the port and cold-start from the original icon. `official untrust-local` revokes the acknowledgement. Remove only your verified launcher in `~/Applications` on Apple Silicon or the desktop shortcut on Windows 11 x64. On Fedora x86_64 use `official uninstall-launcher`. Fedora supports offline `official update <directory>` and `official rollback` within the current protocol. No code rollback reverts business records. Read the [per-platform checks](acceptance/official-window-phase1-20261214.zh.md) before any deployment.
+`stop` asks the controller to retire. Fully quit Codex to close the port and cold-start from the original icon. `official untrust-local` revokes the acknowledgement. Remove only your verified launcher in `~/Applications` on Apple Silicon. Windows 11 x64 supports `official update-launcher` and `official uninstall-launcher` from the original directory. Both require the registered, unmodified shortcut on the same local volume as the control directory. Keep unregistered and customized shortcuts. Retired files stay under `.codex-enhancer/official-window/windows-shortcuts/`. On Fedora x86_64 use `official uninstall-launcher`. Fedora supports offline `official update <directory>` and `official rollback` within the current protocol. No code rollback reverts business records. Read the [per-platform checks](acceptance/official-window-phase1-20261214.zh.md) before any deployment.
 
 ### Manage sessions
 
@@ -110,4 +112,4 @@ The owning host holds Codex records. Enable ChatGPT Chat and ChatGPT Work per wo
 
 Running sessions are in progress. Waiting for approval or input blocks deferral and archive. Verified failure or an unattributed terminal interruption permits those actions while the session remains blocked. Completion or a confirmed stop by the current user enters review. Defer a session to pending and resume automatic management to recheck it. Archive is independent. Unverified facts require recovery. Legacy section mappings never establish active session identity.
 
-Where the local relay is enabled, web, PWA, CLI and MCP share the authorized running instance. Disconnection withdraws the affected content and actions. Reconnect to verify them again. Use `npm test`, `npm run lint` and the [candidate checks](acceptance/candidate-map.json) for a source build. Release requires `releaseReady: true` for the same candidate on both platforms.
+Where the local relay is enabled, web, PWA, CLI and MCP share the authorized running instance. Disconnection withdraws the affected content and actions. Reconnect to verify them again. Use `npm test`, `npm run lint` and the [candidate checks](acceptance/candidate-map.json) for a source build. Release requires `releaseReady: true` for the same candidate on all three platforms.
