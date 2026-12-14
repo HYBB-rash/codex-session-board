@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { basename, dirname } from "node:path";
+import { basename } from "node:path";
 import { begin, client, launch, log, ms, plan, sleep, tag, toolRequest, wait } from "./client.mjs";
 import { observeBoardChanges } from "./dist/runtime/board/observation.js";
+import { recordRead, verifiedEcho } from "./ledger-echo.mjs";
 import { model, scriptModelResponse } from "./native-composer-cdp.mjs";
 import { counts, makeBoard } from "./service.mjs";
 
@@ -34,48 +35,41 @@ function project(b) {
         turn: tag(card?.archiveTurnId, "r"),
     };
 }
-async function verifiedEcho(b, known, probes, { params: { watchId, changedPaths } }) {
-    if (!b.calls.some((c) => c.watch === watchId)) return false;
-    const here = project(b);
-    const paths = changedPaths.filter((path) => !basename(path).startsWith("."));
-    if (paths.length !== 1 || !here.version) return false;
-    const path = paths[0],
-        dir = dirname(path),
-        identity = `${dir}/identity`;
-    if (
-        basename(path) !== `${threadId}.${here.version}.json` ||
-        !known.has(path) ||
-        !known.has(identity)
-    )
-        return false;
-    const sample = async (method, path) => {
-        probes.push({ method, ms: ms() });
-        return owner.rpc(method, { path });
-    };
-    const [names, id, data] = await Promise.all([
-        sample("fs/readDirectory", dir),
-        sample("fs/readFile", identity),
-        sample("fs/readFile", path),
-    ]);
-    const sameHead =
-        names.entries.some((x) => x.isFile && x.fileName === basename(path)) &&
-        !names.entries.some(
-            ({ fileName: name }) =>
-                name.startsWith(`${threadId}.`) &&
-                (!name.endsWith(".json") || Number(name.split(".")[1]) > here.version),
-        );
-    const equal = known.get(identity) === id.dataBase64 && known.get(path) === data.dataBase64;
-    log("proof", { phase, sameHead, equal, here });
-    return sameHead && equal && project(b).version === here.version;
-}
 function recordReads(known) {
     return {
         async rpc(method, params) {
             const result = await owner.rpc(method, params);
-            if (method === "fs/readFile") known.set(params.path, result.dataBase64);
+            recordRead(known, method, params, result);
             return result;
         },
     };
+}
+function forward(b, name, host, watchId, paths) {
+    const files = paths.map((p) => basename(p)).filter((f) => !f.startsWith("."));
+    const here = project(b);
+    const same =
+        here.version != null &&
+        files.length > 0 &&
+        files.every((f) => f === `${threadId}.${here.version}.json`);
+    const valid = b.calls.some((c) => c.watch === watchId);
+    if (!valid) return false;
+    const wake = name !== "blind" && b.service.taskChanged(host, watchId, paths);
+    log("file", {
+        phase,
+        name,
+        count: files.length,
+        labels: files.map((f) =>
+            f.startsWith(threadId)
+                ? f.slice(threadId.length)
+                : f === "identity"
+                  ? "identity"
+                  : "other",
+        ),
+        same,
+        wake,
+        here,
+    });
+    return wake;
 }
 function make(name) {
     const known = new Map(),
@@ -87,31 +81,7 @@ function make(name) {
         {
             ...b.service,
             taskChanged(host, watchId, paths) {
-                const files = paths.map((p) => basename(p)).filter((f) => !f.startsWith("."));
-                const here = project(b);
-                const same =
-                    here.version != null &&
-                    files.length > 0 &&
-                    files.every((f) => f === `${threadId}.${here.version}.json`);
-                const valid = b.calls.some((c) => c.watch === watchId);
-                if (!valid) return false;
-                const wake = name !== "blind" && b.service.taskChanged(host, watchId, paths);
-                log("file", {
-                    phase,
-                    name,
-                    count: files.length,
-                    labels: files.map((f) =>
-                        f.startsWith(threadId)
-                            ? f.slice(threadId.length)
-                            : f === "identity"
-                              ? "identity"
-                              : "other",
-                    ),
-                    same,
-                    wake,
-                    here,
-                });
-                return wake;
+                return forward(b, name, host, watchId, paths);
             },
         },
         abort.signal,
@@ -120,7 +90,13 @@ function make(name) {
         },
     );
     async function deliver(packet) {
-        if (name === "verify" && (await verifiedEcho(b, known, probes, packet).catch(() => false)))
+        if (
+            name === "verify" &&
+            (await verifiedEcho(
+                { b, known, probes, owner, threadId, project, phase },
+                packet,
+            ).catch(() => false))
+        )
             return;
         observation.changed(packet);
     }

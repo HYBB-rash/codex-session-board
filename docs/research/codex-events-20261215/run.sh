@@ -3,7 +3,7 @@ set -euo pipefail
 lab=$(cd "$(dirname "$0")" && pwd)
 root=$(realpath "${BUILD_ROOT:?Set BUILD_ROOT to the isolated build}")
 base=$lab/../codex-events-20261214
-case ${1:-} in primed|watch|passive|echo|decode|wire|board|coverage|desktop|compare|compare-ssh|daemon) mode=$1;; *) exit 2;; esac
+case ${1:-} in echo-tail|race-tail|race|race-ledger|race-head|primed|watch|passive|echo|decode|wire|board|coverage|desktop|compare|compare-ssh|daemon) mode=$1;; *) exit 2;; esac
 home=$(getent passwd "$(id -u)" | cut -d: -f6)
 [[ $(id -u) != 0 && $home == /home/* && -x /usr/lib/chatgpt/resources/codex ]]
 temp=$(mktemp -d /tmp/codex-events.XXXXXXXX)
@@ -18,6 +18,7 @@ if [[ $mode == passive ]]; then
     mode=desktop
 fi
 cp "$lab"/*.mjs "$root/acceptance/live/composer/native-composer-cdp.mjs" "$temp/"
+if [[ $mode == race-* || $mode == echo-tail ]]; then cp "$temp/${mode%%-*}.mjs" "$temp/$mode.mjs"; fi
 cp -L "$(command -v node)" "$temp/node"
 if [[ $mode == compare* ]]; then
     cp -a "$LAB_PREVIOUS/dist" "$temp/old"
