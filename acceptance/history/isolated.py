@@ -177,7 +177,7 @@ class Lab:
         result = {key:t.get(key) for key in fields}
         for key in ('id','path','sessionId','forkedFromId','attachedToThreadId','parentThreadId','projectId','cwd'):
             result[key] = self.alias(t.get(key))
-        result.update(preview=self.alias(t['preview']) if t['preview'] else '', name=None,section=None,sectionEnteredAt=None,turns=[])
+        result.update(preview=self.alias(t['preview']) if t['preview'] else '', name=self.alias(t.get('name')),section=None,sectionEnteredAt=None,turns=[])
         return result
 
     def turn(self, t):

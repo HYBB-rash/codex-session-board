@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { createIndexGate } from "../../dist/extensions/history-index.js";
 import { boardLab, remote, totals } from "./board.mjs";
 
 const [host, binary, selection] = process.argv.slice(2);
@@ -42,6 +43,7 @@ function lab(journal) {
     return boardLab({
         rpc,
         hosts: [remote],
+        indexGate: createIndexGate(),
         journal,
         archive: ({ threadId, action }) => {
             assert.equal(action, "archive");
@@ -78,18 +80,59 @@ async function scan({ service, calls }) {
     );
     return cards;
 }
+async function readback() {
+    const report = await rpc("report");
+    console.log(JSON.stringify(report));
+    assert.ok(Object.values(report.changed).every((count) => count === 0));
+    assert.equal(report.loaded + report.turnStarts, 0);
+    assert.equal(report.active, keys.length);
+    assert.equal(report.matchedSinceProjection, true);
+}
+
+async function decisions({ service, journal }) {
+    const previous = service.snapshot().sessions.filter((c) => c.canDefer);
+    assert.ok(previous.length);
+    for (const { id, version, inputVersion, sectionVersion } of previous) {
+        const { session } = await service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "isolated",
+        });
+        const saved = await service.update({
+            id,
+            version: session.version,
+            inputVersion: session.inputVersion,
+            sectionVersion: session.sectionVersion,
+            intent: "defer",
+        });
+        assert.equal(saved.session.state, "deferred");
+    }
+    await rpc("restart");
+    const next = lab(journal);
+    await scan(next);
+    const retained = next.service
+        .snapshot()
+        .sessions.filter((c) => c.state === "deferred" && c.note === "isolated");
+    assert.deepEqual(retained.map((c) => c.id).sort(), previous.map((c) => c.id).sort());
+    console.log(JSON.stringify({ retained: retained.length }));
+    await readback();
+}
 const experimental = !process.argv.includes("--stable");
 try {
     send({ binary, keys, experimental });
     console.log(JSON.stringify(await start.promise));
     const current = lab();
     await scan(current);
-    console.log(JSON.stringify(await rpc("report")));
+    await readback();
     await rpc("restart");
     const reopened = lab(current.journal);
     const cards = await scan(reopened);
-    console.log(JSON.stringify(await rpc("report")));
-    if (process.argv.includes("--archive-copies")) {
+    await readback();
+    if (process.argv.includes("--decisions")) await decisions(reopened);
+    else if (process.argv.includes("--archive-copies")) {
         const results = [];
         for (const {
             id,
