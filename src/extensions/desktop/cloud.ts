@@ -2,7 +2,7 @@ import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
 import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
-import { readArchiveUndo } from "./cloud-archive.js";
+import { nativeUndo } from "./cloud-archive.js";
 import type { ClientCatalog } from "./cloud-client-catalog.js";
 import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-client-data.js";
 import type { CloudClientProbe } from "./cloud-client-probe.js";
@@ -79,6 +79,7 @@ function parseCloudRead(
     id: ThreadId,
     { observe, evidence, archiveVisit }: Record<string, unknown>,
 ): CloudRequest {
+    if (archiveVisit !== undefined && !isUuid(archiveVisit)) throw Error("Invalid archive visit");
     return {
         action: "read",
         id,
@@ -178,6 +179,7 @@ export function clientRoute(
 function readSelected(
     command: Extract<CloudCommand, { action: "read" }>,
     data: Awaited<ReturnType<typeof readClientData>>,
+    undo: ReturnType<typeof nativeUndo>,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
 ) {
@@ -189,10 +191,13 @@ function readSelected(
     );
     if (!recheck) return row;
     const { Ad } = resolve(nativeCloudMarkers);
-    if (typeof Ad !== "function" || !Ad(scope, row.id)) throw new Error(waitingForClient);
-    const undoReceipt = readArchiveUndo(command, recheck, row);
-    if (command.observe && !undoReceipt) throw new Error(waitingForClient);
-    return undoReceipt ? { ...row, undoReceipt } : row;
+    if (typeof Ad !== "function" || Ad(scope, row.id) !== true) throw new Error(waitingForClient);
+    if (undo !== nativeUndo(command, command.id, recheck) || (command.observe && !undo))
+        throw new Error(waitingForClient);
+    if (!undo) return row;
+    if (row.origin !== undo.origin || row.storedOnly || row.archived || row.nativeReadOnly)
+        throw Error("正在核对撤销后的会话状态");
+    return { ...row, undoReceipt: undo.receipt };
 }
 
 export async function cloudWorld(
@@ -243,7 +248,10 @@ export async function cloudWorld(
         if (signals) data.observeBackground(signals, page?.id, target);
         data.observeVisible(page, signals);
     };
-    const recheck = command.action === "read" && command.archiveVisit;
+    const undo =
+        command.action === "read"
+            ? nativeUndo(command, command.id, command.archiveVisit)
+            : undefined;
     const load = async () => {
         const observer =
             targetWindow &&
@@ -263,7 +271,7 @@ export async function cloudWorld(
             command,
             current,
             online,
-            recheck ? undefined : observer?.memory,
+            undo ? undefined : observer?.memory,
         );
         observe(data, observer || undefined);
         current();
@@ -285,7 +293,7 @@ export async function cloudWorld(
         case "archive-transcript":
             return data.transcript(command.id, command.expectedOrigin);
         case "read":
-            return readSelected(command, data, scope, resolve);
+            return readSelected(command, data, undo, scope, resolve);
     }
     const row = data.read(command.id, command.expectedOrigin, command.saved);
     if (row.archived || row.projectId !== command.projectId) throw new Error(waitingForClient);

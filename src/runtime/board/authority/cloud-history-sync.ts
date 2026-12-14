@@ -95,6 +95,9 @@ function replace(file: string, expected: string | undefined, next: Checkpoint) {
         }),
     );
 }
+function pagePosition(state: Checkpoint) {
+    return { ...state, projects: [...state.projects], cursors: [...state.cursors] };
+}
 function nextPage(
     state: Checkpoint,
     page: HistoryPageRequest,
@@ -230,11 +233,7 @@ export function createHistorySync(
                     state.requests++;
                     const batch = await access.read(page, state.run);
                     check();
-                    const pending = {
-                        ...state,
-                        projects: [...state.projects],
-                        cursors: [...state.cursors],
-                    };
+                    const pending = pagePosition(state);
                     const next = nextPage(pending, page, batch);
                     mergeBatch(scope, batch, checkedAt);
                     state.projects = pending.projects;

@@ -77,10 +77,10 @@ function nativeAction(
         return async () => {
             const attempt = trackArchive(command, before);
             await restore(target).catch((error: unknown) => {
-                if (attempt && rejectedByApp(error)) attempt.finished = true;
+                if (attempt && rejectedByApp(error)) attempt.status = "finished";
                 throw error;
             });
-            if (attempt) attempt.finished = true;
+            if (attempt) attempt.status = "finished";
             return "read" as const;
         };
     }

@@ -18,6 +18,39 @@ const owner = workspace("test");
 const { accountScope } = owner;
 const issued = 1_800_000;
 const current = issued + 1000;
+function historyRunner(directory, row) {
+    return async (options = {}) => {
+        const { cloud } = createBoardAuthority(
+            directory,
+            "official",
+            undefined,
+            options.start ?? current,
+        );
+        const execute = async (script) => {
+            const payload = JSON.parse(
+                script.split("\nreturn enhancerDesktopWorld.desktopWorld(").at(-1).slice(0, -6),
+            );
+            if (payload.kind === "context") return owner;
+            assert.equal(payload.action, "sync-page");
+            const page = payload.page;
+            if (page.archived) options.midway?.();
+            const rows = (options.rows ?? [row]).filter(
+                (x) => page.kind === "history" && x.archived === page.archived,
+            );
+            return {
+                rows,
+                projects: [],
+                conflicts: [],
+                skipped: 0,
+                next: null,
+                finishedArchives: options.finished,
+            };
+        };
+        await cloud.synchronize({ accountScope, mode: "start" }, execute, {});
+        await new Promise((resolve) => setImmediate(resolve));
+    };
+}
+
 function fixture(t, archived = true, legacy = true) {
     t.mock.timers.enable({ apis: ["Date"], now: issued + 86_400_000 });
     const directory = mkdtempSync(join(tmpdir(), "cloud-reconcile-"));
@@ -51,36 +84,7 @@ function fixture(t, archived = true, legacy = true) {
     assert(storage.replace(accountScope, id, null, write));
     const pending = () => storage.read(accountScope);
     const saved = () => catalogue.snapshot(accountScope).conversations[0];
-    const run = async (options = {}) => {
-        const { cloud } = createBoardAuthority(
-            directory,
-            "official",
-            undefined,
-            options.start ?? current,
-        );
-        const execute = async (script) => {
-            const payload = JSON.parse(
-                script.split("\nreturn enhancerDesktopWorld.desktopWorld(").at(-1).slice(0, -6),
-            );
-            if (payload.kind === "context") return owner;
-            assert.equal(payload.action, "sync-page");
-            const page = payload.page;
-            if (page.archived) options.midway?.();
-            const rows = (options.rows ?? [row]).filter(
-                (x) => page.kind === "history" && x.archived === page.archived,
-            );
-            return {
-                rows,
-                projects: [],
-                conflicts: [],
-                skipped: 0,
-                next: null,
-                finishedArchives: options.finished,
-            };
-        };
-        await cloud.synchronize({ accountScope, mode: "start" }, execute, {});
-        await new Promise((resolve) => setImmediate(resolve));
-    };
+    const run = historyRunner(directory, row);
     return { directory, row, write, pending, saved, run, storage, catalogue };
 }
 

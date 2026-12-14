@@ -3774,8 +3774,8 @@ test("desktop recent results reconcile, deduplicate and stay with the originatin
 async function cloudUndoFixture(mount, connect) {
     const host = recentFixture(mount, connect);
     const { sessions, writes, find, observeCloud, cloudTargets } = host;
-    const chat = {
-        ...initialCard(),
+    const chat = initialCard();
+    Object.assign(chat, {
         id: "chat-undo",
         source: "cloud",
         hostId: undefined,
@@ -3783,7 +3783,7 @@ async function cloudUndoFixture(mount, connect) {
         threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         cloudArchiveTurn: { snapshot: "summary", version: 0 },
         canArchive: true,
-    };
+    });
     sessions.push(chat);
     const close = host.open();
     const button = () => find('[data-id="chat-undo"] [data-action="archive"]:enabled');
@@ -3803,10 +3803,7 @@ async function cloudUndoFixture(mount, connect) {
         "confirmed Undo left a pending result",
     );
     (await until(button, "confirmed Undo did not unlock the card")).click();
-    const second = await until(
-        () => writes[1],
-        "confirmed Undo blocked another deliberate archive",
-    );
+    const second = await until(() => writes[1], "new archive blocked after Undo");
     requireInBrowser(
         writes.length === 2 &&
             first.body.attemptId !== second.body.attemptId &&

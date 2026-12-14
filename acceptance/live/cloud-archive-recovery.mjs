@@ -130,6 +130,16 @@ async function checkReopen(open) {
     assert.deepEqual(await reopened.pending(), []);
 }
 
+async function restore(initial, boardRoute) {
+    const [archived] = (await initial.snapshot()).archivedSessions;
+    assert(archived?.canRestore);
+    return initial.board.changeConversation(
+        archived,
+        { kind: "archive", archived: false, updatedAt: archived.updatedAt },
+        boardRoute,
+    );
+}
+
 export function archiveRecovery(app, owner, id, mode) {
     const folder = mkdtempSync(join(process.env.HOME, "archive-reply-"));
     const accountScope = cloudWorkspaceScope(accountKey(owner));
@@ -155,13 +165,7 @@ export function archiveRecovery(app, owner, id, mode) {
         );
         if (mode === "restore") {
             assert.equal(result.status, "confirmed");
-            const [archived] = (await initial.snapshot()).archivedSessions;
-            assert(archived?.canRestore);
-            result = await initial.board.changeConversation(
-                archived,
-                { kind: "archive", archived: false, updatedAt: archived.updatedAt },
-                boardRoute,
-            );
+            result = await restore(initial, boardRoute);
         }
         assert.equal(result.status, "pending");
         assert.equal((await initial.pending()).length, 1);

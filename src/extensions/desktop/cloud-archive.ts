@@ -39,8 +39,7 @@ type ArchiveAttempt = {
     generation: string;
     origin: string | null;
     receipt: string;
-    finished: boolean;
-    undone: boolean;
+    status: "pending" | "finished" | "undone";
 };
 const attempts = Symbol.for("codex-enhancer:cloud-archive-attempts");
 function currentAttempts() {
@@ -56,13 +55,12 @@ function currentAttempts() {
 export function trackArchive(owner: ArchiveOwner, { id, origin }: CloudConversation) {
     const entries = currentAttempts();
     if (!entries || !owner.archiveReceipt) return;
-    const attempt = {
+    const attempt: ArchiveAttempt = {
         owner: accountKey(owner),
         generation: owner.generation,
         origin,
         receipt: owner.archiveReceipt,
-        finished: false,
-        undone: false,
+        status: "pending",
     };
     entries.delete(id);
     const oldest = entries.keys().next();
@@ -85,7 +83,7 @@ export function finishedArchives(
         const { Ad } = resolve();
         if (!Ad) return [];
         return [...entries].flatMap(([id, attempt]) =>
-            attempt.owner === key && attempt.finished && Ad(scope, id) === true
+            attempt.owner === key && attempt.status !== "pending" && Ad(scope, id) === true
                 ? [attempt.receipt]
                 : [],
         );
@@ -94,18 +92,15 @@ export function finishedArchives(
     }
 }
 
-export function readArchiveUndo(owner: DesktopAccount, generation: string, row: CloudConversation) {
-    const attempt = currentAttempts()?.get(row.id);
+export function nativeUndo(owner: DesktopAccount, id: ThreadId, generation?: string) {
+    if (!generation) return;
+    const attempt = currentAttempts()?.get(id);
     if (
-        attempt?.undone &&
+        attempt?.status === "undone" &&
         attempt.generation === generation &&
-        attempt.origin === row.origin &&
         attempt.owner === accountKey(owner)
-    ) {
-        if (row.storedOnly || row.archived || row.nativeReadOnly)
-            throw Error("正在核对撤销后的会话状态");
-        return attempt.receipt;
-    }
+    )
+        return attempt;
     return undefined;
 }
 
@@ -210,7 +205,8 @@ export function clientArchive(
             const attempt = trackArchive(owner, row);
             const timeout = setTimeout(() => settle("pending"), 10000);
             function settle(result: "archived" | "undone" | "pending" | "readback") {
-                if (attempt && result !== "pending") attempt.finished = true;
+                if (attempt?.status === "pending" && result !== "pending")
+                    attempt.status = "finished";
                 clearTimeout(timeout);
                 clearTimeout(idle);
                 stop?.();
@@ -221,7 +217,7 @@ export function clientArchive(
                     optimistic: false,
                     onManualArchiveSuccess: () => settle("archived"),
                     onArchiveUndoSuccess: () => {
-                        if (attempt) attempt.undone = true;
+                        if (attempt) attempt.status = "undone";
                         settle("undone");
                         if (typeof window !== "undefined")
                             window.dispatchEvent(
