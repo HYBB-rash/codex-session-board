@@ -32,6 +32,25 @@ export interface RequestIdentity {
     single?: string;
 }
 
+export function validRequests(value: unknown): value is RequestIdentity[] {
+    return (
+        Array.isArray(value) &&
+        value.length > 0 &&
+        value.every((item) => {
+            const request = object<"message" | "ids" | "single">(item);
+            return (
+                typeof request?.message === "string" &&
+                !!request.message &&
+                Array.isArray(request.ids) &&
+                request.ids.length > 0 &&
+                request.ids.every((id) => typeof id === "string" && !!id) &&
+                (request.single === undefined ||
+                    (request.ids.length === 1 && typeof request.single === "string"))
+            );
+        })
+    );
+}
+
 export interface ResponsePath {
     messages: readonly string[];
     answers: readonly [string, number][];
