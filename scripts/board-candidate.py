@@ -15,6 +15,24 @@ OUTPUT = ROOT / "state/acceptance/candidates"
 PLATFORMS = ("linux-x86_64", "macos-arm64", "windows-x64")
 
 
+def automated_report(process):
+    report = json.loads(process.stdout)
+    automated = report.get("automated", {})
+    installations = report.get("installations", [])
+    if (process.returncode != 2 or report.get("releaseReady") is not False
+            or report.get("error") or report.get("errors") or report.get("archiveErrors")
+            or set(report.get("archives", {})) != set(PLATFORMS)
+            or {row["platform"] for row in installations} != set(PLATFORMS)
+            or any(row["mode"] != "official-window" for row in installations)
+            or not report.get("checks")
+            or any(row["status"] != "pending" for row in [*report["checks"], *installations])
+            or any(issue for release in report["archives"].values()
+                   for issue in release["deliveryChecks"].values())
+            or not automated or any(result != "pass" for result in automated.values())):
+        raise ValueError(f"候选自动检查失败：{process.stdout or process.stderr}")
+    return report
+
+
 def build(ref, version, output, offline):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9_.-]+)?", version, re.ASCII):
         raise ValueError("版本格式无效")
@@ -57,21 +75,23 @@ def build(ref, version, output, offline):
                     checked(f"package:{platform}", "node", "dist/bin/codex-enhancer.js", "package",
                             version, str(delivery), platform)
                     archives[platform] = delivery / f"session-board-{version}-{platform}.tar.gz"
-            command = [sys.executable, "-B", "acceptance/release_gate.py", "--identify"]
+            print("board-candidate: automated gate", file=sys.stderr, flush=True)
+            command = [sys.executable, "-B", "acceptance/release_gate.py"]
             for platform, archive in archives.items():
                 command.extend(["--archive", f"{platform}={archive}"])
-            identified = subprocess.run(command, cwd=source, capture_output=True, text=True, check=False)
-            identity = json.loads(identified.stdout)
-            if (identified.returncode or set(identity.get("archives", {})) != set(archives)
-                    or any(issue for release in identity["archives"].values()
-                           for issue in release["deliveryChecks"].values())):
-                raise ValueError(f"候选归档检查失败：{identified.stdout or identified.stderr}")
+            process = subprocess.run(command, cwd=source, capture_output=True, text=True, check=False)
+            identity = automated_report(process)
+            gate = delivery / "release-gate.json"
+            gate.write_text(process.stdout, encoding="utf-8")
+            checks["automated-gate"] = "pass"
         except (ValueError, subprocess.CalledProcessError) as error:
             if log_path.is_file():
                 print("\n".join(log_path.read_text(encoding="utf-8").splitlines()[-65:]), file=sys.stderr)
             raise error
         with log_path.open("rb") as log:
             log_digest = file_digest(log, "sha256").hexdigest()
+        with gate.open("rb") as stream:
+            gate_digest = file_digest(stream, "sha256").hexdigest()
         manifest = {
             "schemaVersion": 1, "commit": commit, "version": version,
             "builtAt": datetime.now(timezone.utc).isoformat(),
@@ -79,6 +99,7 @@ def build(ref, version, output, offline):
             "archives": {platform: {**identity["archives"][platform], "file": archive.name}
                          for platform, archive in archives.items()},
             "checks": checks, "buildLog": log_path.name, "buildLogSha256": log_digest,
+            "automatedReport": gate.name, "automatedReportSha256": gate_digest,
         }
         (delivery / "candidate.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         delivery.rename(destination)
@@ -86,7 +107,7 @@ def build(ref, version, output, offline):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="从指定提交构建并核对双平台候选")
+    parser = argparse.ArgumentParser(description="从指定提交构建并核对三平台工程候选")
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("build")
     command.add_argument("--ref", required=True)

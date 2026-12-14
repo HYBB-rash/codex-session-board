@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
+import runpy
+from subprocess import CompletedProcess
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
@@ -204,6 +206,32 @@ class ReleaseGateTests(unittest.TestCase):
             list(tap_results(tap)),
             [("passing", "pass"), ("failing", "fail"), ("skipped", "skip"), ("todo", "skip")],
         )
+
+    @patch("release_gate.execute")
+    def test_duplicate_tap_names_block_automated_aggregation(self, run):
+        run.return_value.stdout = "ok 1 - duplicate\nok 2 - duplicate\n1..2"
+        run.return_value.returncode = 0
+        with self.assertRaisesRegex(ValueError, "重复的 Node 断言结果"):
+            release_gate.node_results(self.root, "node", {"entry"}, {
+                "entry": {"file": "src/extensions/discovery.test.ts", "test": "duplicate"},
+            })
+
+    def test_clean_build_requires_all_automated_checks_and_keeps_field_work_pending(self):
+        verify = runpy.run_path(str(release_gate.ROOT / "scripts/board-candidate.py"))["automated_report"]
+        for release in self.identity["archives"].values():
+            release["deliveryChecks"] = {INTEGRITY: ""}
+        pending = self.evaluate(None)
+        self.assertEqual(verify(CompletedProcess([], 2, json.dumps(pending))), pending)
+        for code, report in (
+            (1, {"error": "重复的 Node 断言结果"}),
+            (0, self.evaluate(self.evidence)),
+            (2, {**pending, "installations": pending["installations"][1:]}),
+            (2, {**pending, "automated": {"refresh": "skip"}}),
+            (2, {**pending, "automated": {"refresh": "fail"}}),
+            (2, {**pending, "automated": {}}),
+        ):
+            with self.assertRaises(ValueError):
+                verify(CompletedProcess([], code, json.dumps(report)))
 
     @patch("release_gate.execute")
     def test_missing_mandatory_tap_result_cannot_vanish_from_gate(self, run):
