@@ -411,6 +411,54 @@
             "file": "src/migration/retirement-evidence.test.ts",
             "test": "a matching paged read resolves a missing send receipt and never replays any native operation"
         },
+        "mac-notice-resume": {
+            "file": "src/installer/official/notice-loader.test.ts",
+            "test": "Mac resume notices keep each renderer bound to the originating host and thread"
+        },
+        "mac-notice-draft": {
+            "file": "src/installer/official/notice-loader.test.ts",
+            "test": "attaching session notices leaves an active native draft in place"
+        },
+        "mac-notice-reload": {
+            "file": "src/installer/official/notice-loader.test.ts",
+            "test": "notice installation reloads once and releases the debugger on failure"
+        },
+        "mac-notice-native": {
+            "file": "src/installer/official/notice-loader.test.ts",
+            "test": "Mac session notices patch only the exact lazy factory and never intercept native submission"
+        },
+        "scope-dispatch": {
+            "file": "src/migration/retirement-evidence.test.ts",
+            "test": "partial, repeated, ambiguous and mismatched first-message evidence stays unresolved"
+        },
+        "scope-archive": {
+            "file": "src/migration/retirement-archive.test.ts",
+            "test": "a malformed revision is preserved with a warning and cannot become a successful migration"
+        },
+        "scope-store": {
+            "file": "src/migration/retirement-evidence.test.ts",
+            "test": "wrong route, storage, account and stale approval cannot attest a dispatch"
+        },
+        "installation-ledger": {
+            "file": "src/runtime/board/authority/cloud-ledger.test.ts",
+            "test": "concurrent manual saves arbitrate per installation, user, workspace and session across restarts"
+        },
+        "identity-switch": {
+            "file": "src/runtime/board/authority/cloud-ledger.test.ts",
+            "test": "even the first ledger read cannot outlive an observed account switch"
+        },
+        "workspace-reentry": {
+            "file": "src/runtime/board/authority/cloud-ledger.test.ts",
+            "test": "a retired client directory read cannot displace the new workspace visit"
+        },
+        "origin-reuse": {
+            "file": "src/runtime/board/authority/cloud-ledger.test.ts",
+            "test": "a reused native ID cannot carry a saved note to another origin after restart"
+        },
+        "sync-edit": {
+            "file": "src/runtime/board/authority/cloud-ledger.test.ts",
+            "test": "a user edit during directory sync survives page publication, resync and process restart"
+        },
         "installer-stock": {
             "file": "src/installer/install.test.ts",
             "test": "an unverified original or replaced installation cannot be patched over"
@@ -622,7 +670,13 @@
         },
         "macos-delivery": {
             "status": "partial",
-            "evidence": ["macos-package"],
+            "evidence": [
+                "macos-package",
+                "mac-notice-resume",
+                "mac-notice-draft",
+                "mac-notice-reload",
+                "mac-notice-native"
+            ],
             "remaining": "复验 arm64 独立副本签名及回滚，官方双入口、原地安装、实际窗口权限、通知适配、更新与卸载均须当前版本实测。"
         },
         "session-lifecycle": {
@@ -679,6 +733,9 @@
                 "priority-receipt",
                 "priority-conflict",
                 "dispatch-proof",
+                "scope-dispatch",
+                "scope-archive",
+                "scope-store",
                 "independent-priority",
                 "obsolete-preferences",
                 "session-only-api",
@@ -699,7 +756,16 @@
         },
         "chat-work": {
             "status": "partial",
-            "evidence": ["source-identity", "history-page", "history-access"],
+            "evidence": [
+                "source-identity",
+                "history-page",
+                "history-access",
+                "installation-ledger",
+                "identity-switch",
+                "workspace-reentry",
+                "origin-reuse",
+                "sync-edit"
+            ],
             "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。"
         }
     }

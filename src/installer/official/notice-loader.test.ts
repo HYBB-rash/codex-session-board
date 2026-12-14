@@ -11,7 +11,7 @@ import {
     noticeFactories,
     prepareSessionNotices,
 } from "./notice-loader.js";
-import { macSessionNoticeEntries, patchAnchors } from "./session-notices.js";
+import { macNoticeRenderers, patchAnchors } from "./session-notices.js";
 
 function chunk(factories: string) {
     return `export const __webpack_modules__={${factories}};\n//# sourceMappingURL=test.js.map`;
@@ -62,19 +62,24 @@ test("unknown renderer, duplicate factory or ambiguous anchor cannot install a n
     );
     assert.throws(() => noticeFactories([[before, before]]), /Unexpected/);
     assert.throws(() => patchAnchors("x+x", ["x", "y"]), /anchor/);
-    for (const [, transform] of macSessionNoticeEntries)
+    for (const [, transform] of macNoticeRenderers.flatMap(({ entries }) => entries))
         assert.throws(() => transform(Buffer.from("other")), /anchor/);
 });
 
-test("notice installation reloads once and releases the debugger on failure", async () => {
+function noticeWindow() {
     const calls: string[] = [];
     let condition = "";
     const window = {} as { __officialSessionNotices?: string };
     const connection: CdpConnection = {
         async call(method, params) {
             calls.push(method);
-            if (method === "Runtime.evaluate")
-                return { result: { result: { value: window.__officialSessionNotices } } };
+            if (method === "Runtime.evaluate") {
+                const { expression } = params as { expression: string };
+                const value = expression.includes("querySelectorAll")
+                    ? false
+                    : window.__officialSessionNotices;
+                return { result: { result: { value } } };
+            }
             if (method === "Debugger.setBreakpointByUrl")
                 condition = (params as { condition: string }).condition;
             if (method === "Page.reload") runInNewContext(condition, { window, u: {}, i: {} });
@@ -83,11 +88,31 @@ test("notice installation reloads once and releases the debugger on failure", as
         onEvent: () => () => {},
         close: () => {},
     };
-    const plan = { url: "app://-/fixture", lineNumber: 0, columnNumber: 0, patches };
+    return { calls, connection, window };
+}
+
+test("notice installation reloads once and releases the debugger on failure", async () => {
+    const { calls, connection, window } = noticeWindow();
+    const plan = {
+        rendererHash: macNoticeRenderers[0].rendererHash,
+        url: "app://-/fixture",
+        lineNumber: 0,
+        columnNumber: 0,
+        patches,
+    };
     await installSessionNotices(connection, plan);
     await installSessionNotices(connection, plan);
     assert.equal(calls.filter((method) => method === "Page.reload").length, 1);
     assert.equal(calls.filter((method) => method === "Debugger.disable").length, 1);
+    assert.ok(window.__officialSessionNotices?.startsWith(`${plan.rendererHash}:`));
+    await installSessionNotices(connection, {
+        ...plan,
+        rendererHash: macNoticeRenderers[1].rendererHash,
+    });
+    assert.ok(
+        window.__officialSessionNotices?.startsWith(`${macNoticeRenderers[1].rendererHash}:`),
+    );
+    assert.equal(calls.filter((method) => method === "Page.reload").length, 2);
     delete window.__officialSessionNotices;
     const original = connection.call;
     connection.call = (method, params) =>
@@ -96,6 +121,7 @@ test("notice installation reloads once and releases the debugger on failure", as
             : original(method, params);
     await assert.rejects(installSessionNotices(connection, plan), /cancelled/);
     assert.equal(calls.at(-1), "Debugger.disable");
+    assert.equal(calls.filter((method) => method === "Debugger.disable").length, 3);
 });
 
 test("attaching session notices leaves an active native draft in place", async () => {
@@ -127,6 +153,7 @@ test("attaching session notices leaves an active native draft in place", async (
         close: () => {},
     };
     await installSessionNotices(connection, {
+        rendererHash: macNoticeRenderers[1].rendererHash,
         url: "app://-/fixture",
         lineNumber: 0,
         columnNumber: 0,
@@ -164,4 +191,45 @@ test("an overlapping Mac notice module can have distinct exact variants in the t
             ]),
         /Conflicting/,
     );
+});
+
+test("Mac resume notices keep each renderer bound to the originating host and thread", () => {
+    const anchors = [
+        "U&&(ey.current?.close(),ey.current=null,ec(e)),E||false",
+        "U&&(ey.current?.close(),ey.current=null,ec(e)),F||false",
+    ];
+    for (const [index, { entries }] of macNoticeRenderers.entries()) {
+        const transform = entries[1]?.[1];
+        const anchor = anchors[index];
+        assert.ok(transform && anchor);
+        const other = anchors[1 - index];
+        assert.ok(other);
+        assert.throws(() => transform(Buffer.from(other)), /anchor/);
+        const patched = transform(Buffer.from(anchor)).toString();
+        const notices: string[] = [];
+        const observe = (conflict: boolean) =>
+            runInNewContext(
+                `(() => {
+            const e="thread", r="host", U=${conflict}, E=true, F=true, ey={};
+            const events=[];
+            const ec=id=>events.push(id);
+            ${patched};
+            return events;
+        })()`,
+                {
+                    CustomEvent,
+                    document: {
+                        dispatchEvent: (event: CustomEvent) => {
+                            assert.equal(event.type, "codex-enhancer:session-writer-conflict");
+                            notices.push(JSON.stringify(event.detail));
+                            return true;
+                        },
+                    },
+                },
+            );
+        assert.deepEqual(Array.from(observe(false)), []);
+        assert.deepEqual(notices, []);
+        assert.deepEqual(Array.from(observe(true)), ["thread"]);
+        assert.deepEqual(notices, [JSON.stringify({ threadId: "thread", hostId: "host" })]);
+    }
 });

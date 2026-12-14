@@ -5,10 +5,8 @@ import { runInNewContext } from "node:vm";
 import { readEntry, sha256File, withArchive } from "../asar.js";
 import { type CdpConnection, evaluate } from "./attach.js";
 import { pollOfficial } from "./launch.js";
-import { macSessionNoticeEntries, patchAnchors } from "./session-notices.js";
+import { macNoticeRenderers, patchAnchors } from "./session-notices.js";
 
-const rendererHash = "b6a93f6112445258f41c4b1b629bf8af689b76f89d9541e104f5060d70c8a2a1";
-const bootEntry = "webview/assets/348410.747e20d74f.js";
 const anchor = "u.C(O);";
 const receiptField = "window.__officialSessionNotices";
 
@@ -76,18 +74,23 @@ export function noticeCondition(patches: ReturnType<typeof noticeFactories>, rec
 
 export function prepareSessionNotices(appDir: string) {
     const file = join(appDir, "Contents", "Resources", "webview.asar");
-    if (!existsSync(file) || sha256File(file) !== rendererHash) return;
+    if (!existsSync(file)) return;
+    const digest = sha256File(file);
+    const renderer = macNoticeRenderers.find((row) => row.rendererHash === digest);
+    if (!renderer) return;
+    const { rendererHash, bootEntry, entries } = renderer;
     return withArchive(file, (archive) => {
         const source = readEntry(archive, bootEntry).toString();
         patchAnchors(source, [anchor, anchor]);
         const lines = source.slice(0, source.indexOf(anchor)).split("\n");
         const patches = noticeFactories(
-            macSessionNoticeEntries.map(([entry, patch]) => {
+            entries.map(([entry, patch]) => {
                 const bytes = readEntry(archive, entry);
                 return [bytes.toString(), patch(bytes).toString()];
             }),
         );
         return {
+            rendererHash,
             url: `app://-/${bootEntry.slice("webview/".length)}`,
             lineNumber: lines.length - 1,
             columnNumber: lines.at(-1)?.length ?? 0,
@@ -103,7 +106,7 @@ async function checked(connection: CdpConnection, method: string, params?: objec
 
 export async function installSessionNotices(
     connection: CdpConnection,
-    { patches, ...location }: NonNullable<ReturnType<typeof prepareSessionNotices>>,
+    { rendererHash, patches, ...location }: NonNullable<ReturnType<typeof prepareSessionNotices>>,
 ) {
     const prefix = `${rendererHash}:`;
     if ((await evaluate<string | undefined>(connection, receiptField))?.startsWith(prefix)) return;
