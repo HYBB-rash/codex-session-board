@@ -1,5 +1,9 @@
 import { errorText } from "../../error-text.js";
-import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
+import {
+    type ArchiveBatch,
+    type ArchiveItem,
+    ArchivePreconditionError,
+} from "../../extensions/archive.js";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
 import type { BoardSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
@@ -24,7 +28,7 @@ interface ArchivePorts extends ActionPorts {
     displaySnapshot(): BoardSnapshot;
 }
 
-type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
+type ArchiveOutcome = Pick<ArchiveItem, "status" | "message" | "id">;
 
 function rejected(item?: ArchiveOutcome) {
     return item?.status === "newInput" || item?.status === "rejected";
@@ -172,16 +176,19 @@ export function createArchiveActions(ports: ActionPorts) {
             unconfirmed = outcome.unconfirmed === true;
             return pending.get(key) === entry ? outcome.result : undefined;
         } finally {
-            await ports.load();
-            if (pending.get(key) === entry) {
-                if (!unconfirmed) settle(key);
-                else {
-                    pending.set(key, { ...entry, submitting: false });
-                    update();
-                }
-                ports.render();
-            }
+            await reconcileSubmission(key, entry, unconfirmed);
         }
+    }
+
+    async function reconcileSubmission(key: string, entry: PendingArchive, unconfirmed: boolean) {
+        if (pending.get(key) !== entry) return;
+        await ports.load();
+        if (pending.get(key) !== entry) return;
+        if (unconfirmed) {
+            pending.set(key, { ...entry, submitting: false });
+            update();
+        } else settle(key);
+        ports.render();
     }
 
     function announceRejection(item: ArchiveOutcome | undefined, session?: BoardSession) {
@@ -198,6 +205,17 @@ export function createArchiveActions(ports: ActionPorts) {
         return archiveLegacy(session, attemptId, body);
     }
 
+    function confirmedReceipt(session: BoardSession, item?: ArchiveOutcome) {
+        if (item?.id !== undefined && item.id !== session.id)
+            throw new Error("归档回执与目标会话不符");
+        if (item?.status === "archived" || item?.status === "verified") {
+            ports.announce("已归档会话");
+            return true;
+        }
+        announceRejection(item, session);
+        return rejected(item);
+    }
+
     async function archiveLegacy(session: BoardSession, attemptId: string, body: object) {
         const key = attemptKey(session);
         try {
@@ -205,15 +223,12 @@ export function createArchiveActions(ports: ActionPorts) {
                 item?: ArchiveOutcome;
             };
             if (pending.get(key)?.attemptId !== attemptId) return {};
-            if (item?.status === "archived" || item?.status === "verified")
-                ports.announce("已归档会话");
-            else announceRejection(item, session);
-            const unconfirmed = !item || item.status === "awaiting" || item.status === "pending";
+            const unconfirmed = !confirmedReceipt(session, item);
             if (unconfirmed && !session.cloudSource) uncertain.set(key, { attemptId, message: "" });
             return { unconfirmed };
         } catch (error) {
             if (pending.get(key)?.attemptId !== attemptId) return {};
-            if (session.cloudSource) {
+            if (session.cloudSource || error instanceof ArchivePreconditionError) {
                 ports.announce(errorText(error), true, session);
                 return {};
             }
@@ -277,15 +292,17 @@ export function createArchiveActions(ports: ActionPorts) {
     async function reconcileLostReceipts() {
         if (attempts.readingReceipts || uncertain.size === 0) return;
         attempts.readingReceipts = true;
+        const requested = [...uncertain];
         try {
             const { batches } = (await ports.request("/api/archive-batches")) as {
                 batches: Pick<ArchiveBatch, "id" | "items">[];
             };
             const receipts = new Map(batches.map(({ id, items }) => [id, items[0]]));
-            for (const [id, { attemptId }] of uncertain)
-                settleLostReceipt(id, receipts.get(attemptId));
+            for (const [key, request] of requested)
+                if (uncertain.get(key) === request)
+                    settleLostReceipt(key, receipts.get(request.attemptId));
         } catch (error) {
-            for (const request of uncertain.values())
+            for (const [, request] of requested)
                 request.message = `无法读回归档回执：${errorText(error)}`;
         } finally {
             attempts.readingReceipts = false;
@@ -294,10 +311,18 @@ export function createArchiveActions(ports: ActionPorts) {
     }
 
     function settleLostReceipt(id: string, item?: ArchiveOutcome) {
-        if (!item || item.status === "awaiting" || item.status === "pending") return;
-        announceRejection(item, pending.get(id)?.session);
+        const entry = pending.get(id);
+        if (
+            !entry ||
+            !item ||
+            item.id !== entry.session.id ||
+            item.status === "awaiting" ||
+            item.status === "pending"
+        )
+            return;
+        announceRejection(item, entry.session);
         uncertain.delete(id);
-        if (!pending.get(id)?.submitting && rejected(item)) settle(id);
+        if (!entry.submitting && rejected(item)) settle(id);
     }
 
     function restorePlacement(id: string): Promise<string | undefined> | undefined {

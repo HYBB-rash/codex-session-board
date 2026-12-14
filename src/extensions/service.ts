@@ -3980,7 +3980,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         scope?: string,
         boardRoute?: string,
     ) {
-        const owner = await freshContext();
+        const owner = await freshContext().catch((error: unknown) => {
+            if (path === "/api/archive") throw new ArchivePreconditionError(errorText(error));
+            throw error;
+        });
         if (scope !== undefined && scope !== requiredScope()) throw new Error("Codex 账号已变更");
         const args = body as
             | (Partial<ArchiveTarget> & { attemptId?: string; batchId?: unknown })
@@ -4033,23 +4036,33 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { batch };
     }
 
+    async function prepareArchive(args: ArchiveTarget) {
+        try {
+            const checking = rechecking.get(args.id);
+            if (checking) await checking;
+            const { card, connection } = target(args.id);
+            const owner = requiredContext();
+            const sectionVersion = nativeSectionVersion(
+                card.id,
+                args.sectionVersion ?? null,
+                connection,
+            );
+            if (card.archivePending || card.archiveRestorePending)
+                throw new Error("会话已有操作待核对，请稍后再试");
+            return { card, connection, owner, sectionVersion };
+        } catch (error) {
+            throw new ArchivePreconditionError(errorText(error));
+        }
+    }
+
     async function submitArchive(args: ArchiveTarget, attemptId: string, boardRoute?: string) {
         const previous = archive.batches().find(({ id }) => id === attemptId);
         if (previous?.single && previous.items[0]?.id === args.id) {
             if (!cardHostOnline(args.id)) throw new Error("会话主机当前离线，暂不能读取归档回执");
             return previous.items[0];
         }
-        const checking = rechecking.get(args.id);
-        if (checking) await checking;
-        const { card, connection } = target(args.id);
-        const owner = requiredContext();
-        const sectionVersion = nativeSectionVersion(
-            card.id,
-            args.sectionVersion ?? null,
-            connection,
-        );
-        if (card.archivePending || card.archiveRestorePending)
-            throw new Error("会话已有操作待核对，请稍后再试");
+        const { card, connection, owner, sectionVersion } = await prepareArchive(args);
+        requireAccountVisit(owner);
         let releaseRoute: (() => void) | undefined;
         try {
             return await archive.single(

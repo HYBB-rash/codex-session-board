@@ -142,3 +142,28 @@ test("a late archive rejection cannot release a successor or announce across acc
     assert.deepEqual(messages, []);
     next();
 });
+
+test("a definite pre-dispatch refusal immediately unlocks the row without treating it as a lost reply", async () => {
+    const { ArchivePreconditionError } = await import("../dist/extensions/archive.js");
+    const { bind, result, card, changes, messages } = fixture();
+    const submit = bind().submitCard(card);
+    result.reject(new ArchivePreconditionError("access changed"));
+    await submit;
+    assert.equal(changes.busy("scope", card), false);
+    assert.deepEqual(messages, ["access changed"]);
+});
+
+test("a receipt for another session cannot settle the active attempt", async () => {
+    const { bind, card, result, batches, writes } = fixture();
+    const actions = bind();
+    const submitted = actions.submitCard(card);
+    const wrong = { id: "different", status: "rejected" };
+    batches.push({ id: writes[0].attemptId, items: [wrong] });
+    result.resolve({ item: wrong });
+    await submitted;
+    assert.equal(actions.cardActions(card).progress, "待核对");
+    batches[0].items = [{ ...wrong, id: card.id }];
+    actions.update();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(actions.cardActions(card).canSubmit, true);
+});

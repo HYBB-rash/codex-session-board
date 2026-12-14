@@ -1,5 +1,9 @@
 import { errorText } from "../../error-text";
-import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive";
+import {
+    type ArchiveBatch,
+    type ArchiveItem,
+    ArchivePreconditionError,
+} from "../../extensions/archive";
 import {
     type AccountResults,
     type ArchiveAttempt,
@@ -34,7 +38,11 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         };
     }
 
-    function settleArchive(account: AccountResults, attempt: ArchiveAttempt, item?: ArchiveItem) {
+    function settleArchive(
+        account: AccountResults,
+        attempt: ArchiveAttempt,
+        item?: Pick<ArchiveItem, "id" | "status" | "message">,
+    ) {
         const { target, attemptId } = attempt;
         if (!owns(account) || account.archives.get(target.id) !== attempt || item?.id !== target.id)
             return;
@@ -58,6 +66,14 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
             };
             settleArchive(account, attempt, item);
         } catch (error) {
+            if (error instanceof ArchivePreconditionError) {
+                settleArchive(account, attempt, {
+                    id: attempt.target.id,
+                    status: "rejected",
+                    message: errorText(error),
+                });
+                return;
+            }
             attempt.message = `未收到归档回执。可用「刷新」核对：${errorText(error)}`;
         }
         await reconcile();
