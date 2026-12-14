@@ -2,10 +2,11 @@
 import re
 
 from files import Refused, canonical, decode, digest, directory, document, encode, fingerprint, opened, plain, present, require
-from receipts import HASH, UUID, inspect
+from receipts import HASH, UUID, board_root, inspect
 
 
 RECORDS = {
+    'board-offline.json': 'retired-offline-cache',
     'config.json': 'settings', 'ledger.json': 'ledger', 'records.json': 'records',
     'project-journal.json': 'projects', 'title-activation.json': 'historical-settings',
     'legacy-binding.json': 'account-binding', 'task-cache.json': 'cache',
@@ -158,7 +159,7 @@ def snapshot_issues(board, members):
 def source_path(state, host, name):
     require(classify(name), 'unmanaged-member')
     tag, path = name.split('/', 1)
-    return (host if tag == 'host' else state / 'session-board') / path
+    return (host if tag == 'host' else board_root(state)) / path
 
 
 def inventory(state, host=None):
@@ -167,8 +168,9 @@ def inventory(state, host=None):
         state = state.parent
     report = inspect(state)
     require(report['kind'] != 'fedora-system', 'inventory-each-user-in-place-state-separately')
-    keep = [{'path': p.name, 'reason': retained(p.name)} for p in sorted(state.iterdir()) if p.name != 'session-board']
-    board = state / 'session-board'
+    board = board_root(state)
+    keep = [] if board == state else [{'path': p.name, 'reason': retained(p.name)}
+                                      for p in sorted(state.iterdir()) if p != board]
     members = list(files_in(board, 'board', keep))
     if host is not None:
         host = canonical(host)

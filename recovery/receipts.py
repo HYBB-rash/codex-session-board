@@ -12,27 +12,69 @@ HASH = r'[0-9a-f]{64}'
 UUID = r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
 
 
+HISTORY = ('preview', 'preview-rpm', 'cloud-board-trial', 'official', 'official-mac')
+
+
+def board_root(state):
+    if state.name == 'codex-session-board' or ('pre-official-rpm.' in state.name and
+            not present(state / 'session-board')):
+        return state
+    return state / 'session-board'
+
+
+def xdg(home, name, default):
+    yield home / default
+    custom = os.environ.get(name)
+    if home == Path.home() and custom and Path(custom).is_absolute():
+        yield canonical(custom)
+
+
 def discovered(home, extras, system):
     home = canonical(home)
     directory(home)
-    known = [home / '.local/state/codex-enhancer/in-place',
-             home / '.local/share/codex-enhancer/preview-rpm/state',
-             home / '.local/share/codex-enhancer/official/state', canonical(system)]
-    if home == Path.home():
-        for var, suffix in [('XDG_STATE_HOME', 'in-place'), ('XDG_DATA_HOME', 'preview-rpm/state'),
-                            ('XDG_DATA_HOME', 'official/state')]:
-            base = os.environ.get(var)
-            if base and Path(base).is_absolute():
-                known.append(canonical(base) / 'codex-enhancer' / suffix)
+    roots = [canonical(system)]
+    reviews = []
+    parents = []
+    shortcuts = [(home / 'Desktop', '.lnk'), (home / 'Applications', 'Codex 看板.app')]
+    for folder in xdg(home, 'XDG_STATE_HOME', '.local/state'):
+        parents.append(folder / 'codex-enhancer')
+        roots.append(folder / 'codex-enhancer/in-place')
+    for folder in xdg(home, 'XDG_DATA_HOME', '.local/share'):
+        parents.append(folder / 'codex-enhancer')
+        roots.append(folder / 'codex-session-board')
+        shortcuts.append((folder / 'applications', '.desktop'))
+    for parent in parents:
+        roots.extend(parent / name / 'state' for name in HISTORY)
+    explicit = list(map(canonical, extras))
+    search = [*parents, *(r.parent for r in roots if r.name == 'state'),
+              *(r for r in roots if r != canonical(system)), *explicit]
+    for base in dict.fromkeys(search):
+        try:
+            if present(base):
+                directory(base)
+                for item in sorted(base.iterdir()):
+                    if 'pre-official-rpm.' in item.name:
+                        directory(item)
+                        roots.append(item / 'state' if present(item / 'state') else item)
+        except (OSError, Refused):
+            reviews.append(str(base))
     entries = []
-    for base, pattern in [(home / 'Desktop', '.lnk'), (home / '.local/share/applications', '.desktop'),
-                          (home / 'Applications', 'Codex 看板.app')]:
-        if present(base):
-            directory(base)
-            entries.extend(str(p) for p in sorted(base.iterdir()) if p.name.lower().endswith(pattern.lower()))
-    roots = [p for p in dict.fromkeys(known) if present(p)]
-    return {'candidates': [inspect(p) for p in dict.fromkeys([*roots, *map(canonical, extras)])],
-            'preserveEntries': entries, 'coverage': 'known-paths-plus-explicit-roots'}
+    for base, pattern in dict.fromkeys(shortcuts):
+        try:
+            if present(base):
+                directory(base)
+                entries.extend(str(p) for p in sorted(base.iterdir()) if p.name.lower().endswith(pattern.lower()))
+        except (OSError, Refused):
+            reviews.append(str(base))
+    candidates = []
+    for root in dict.fromkeys([*roots, *explicit]):
+        try:
+            if root in explicit or present(root):
+                candidates.append(inspect(root))
+        except (OSError, Refused):
+            reviews.append(str(root))
+    return {'candidates': candidates, 'preserveEntries': entries, 'reviewRoots': sorted(set(reviews)),
+            'coverage': 'known-paths-plus-explicit-roots'}
 
 
 def verify_rpm(root):
@@ -143,12 +185,16 @@ def inspect(path):
         kind = 'fedora-system'
     elif state.parts[-2:] == ('codex-enhancer', 'in-place'):
         kind = 'fedora-user'
+    elif state.name == 'codex-session-board':
+        kind = 'legacy-board'
     elif present(state / 'install.json'):
         kind = 'copy'
     elif present(state / 'official/launch.ps1'):
         kind = 'windows-launcher'
     elif state.parts[-3:] == ('codex-enhancer', 'official', 'state'):
         kind = 'fedora-official'
+    elif state.parent.name in HISTORY:
+        kind = 'legacy-' + state.parent.name
     elif present(state / 'official'):
         kind = 'official-launcher'
     try:
@@ -167,6 +213,8 @@ def inspect(path):
     except (Refused, OSError, TypeError, KeyError) as error:
         issues.append(str(error) if isinstance(error, Refused) else 'missing-or-invalid-receipt-material')
     if not system:
+        if any('pre-official-rpm.' in p for p in state.parts):
+            issues.append('review-pre-rpm-identity')
         for name in ('.mac-copy', '.mac-copy-lock', 'official/board.json', 'session-board/board-service.json'):
             if present(state / name):
                 issues.append('check:' + name)
@@ -175,7 +223,7 @@ def inspect(path):
                 details['release'] = verify_release(state / 'releases')
             except (Refused, OSError, TypeError, KeyError) as error:
                 issues.append(str(error) if isinstance(error, Refused) else 'missing-or-invalid-release')
-        if not present(state / 'session-board'):
+        if not present(board_root(state)):
             issues.append('missing-session-board')
     return {'root': str(state), 'kind': kind, 'issues': issues, 'cutover': False,
             'sourceId': digest(encode([str(state), info.st_dev, info.st_ino, info.st_uid])), **details}
