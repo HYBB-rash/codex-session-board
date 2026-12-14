@@ -730,7 +730,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         editing: new Set<string>(),
         settings: defaults,
         observationSince: Date.now() / 1000,
-        runtimeDirty: new Map<HostId, { epoch: HostConnection["epoch"]; ids: Set<ThreadId> }>(),
+        runtimeDirty: new Map<
+            HostId,
+            { epoch: HostConnection["epoch"]; ids: Set<ThreadId>; urgent: boolean }
+        >(),
         historyReads: new Map<string, HistoryRead>(),
         replySort: createReplySort(desktop),
         historySequence: 0,
@@ -1670,6 +1673,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function notice(hostId: HostId, threadId: ThreadId, sideChat = false): void {
+        const connection = queueThread(hostId, threadId, true);
+        if (connection && sideChat) sideChats.notice(connection, threadId);
+    }
+
+    function queueThread(hostId: HostId, threadId: ThreadId, urgent = false) {
         if (hostManagementError(hostId)) return;
         let connection: HostConnection;
         try {
@@ -1680,8 +1688,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const previous = runtime.runtimeDirty.get(hostId);
         const ids = previous?.epoch === connection.epoch ? previous.ids : new Set<ThreadId>();
         ids.add(threadId);
-        runtime.runtimeDirty.set(hostId, { epoch: connection.epoch, ids });
-        if (sideChat) sideChats.notice(connection, threadId);
+        runtime.runtimeDirty.set(hostId, {
+            epoch: connection.epoch,
+            ids,
+            urgent: urgent || (previous?.epoch === connection.epoch && previous.urgent),
+        });
+        return connection;
     }
 
     function replyNotice(hostId: HostId, threadId: ThreadId) {
@@ -1699,7 +1711,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (!name || name.startsWith(".")) return;
             if (name !== "identity" && !/\.(json|archive|settled)$/.test(name)) return;
             const thread = name.split(".")[0];
-            if (isThreadId(thread) && name.endsWith(".json")) notice(hostId, thread);
+            if (isThreadId(thread) && name.endsWith(".json")) queueThread(hostId, thread);
             else directoryChanged(hostId);
             changed = true;
         });
@@ -1713,9 +1725,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!read) return true;
         if (read.gap) return false;
         if (read.retry) return read.retry.after <= Date.now();
-        const active =
-            thread.status.type === "active" || runtime.records[id]?.execution?.terminal === false;
-        return active && Date.now() - (read.checkedAt ?? 0) >= activeReviewMs;
+        return (
+            liveExecution(hostId, thread) && Date.now() - (read.checkedAt ?? 0) >= activeReviewMs
+        );
+    }
+
+    function liveExecution(hostId: HostId, thread: Thread) {
+        const record = runtime.records[encodeCardId(hostId, thread.id)];
+        return thread.status.type === "active" || record?.execution?.terminal === false;
     }
 
     function collectDue() {
@@ -1731,8 +1748,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                         dueForReview(hostId, thread),
                 )
                 .sort((left, right) => order(left) - order(right));
-            for (const thread of candidates.slice(0, runtime.settings.historyPerPoll))
-                notice(hostId, thread.id);
+            let remaining = runtime.settings.historyPerPoll;
+            for (const thread of candidates) {
+                if (liveExecution(hostId, thread) || remaining-- > 0)
+                    queueThread(hostId, thread.id);
+            }
         });
     }
 
@@ -2005,7 +2025,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         realtime: Thread[],
         checks: TaskVersionChecks,
     ) {
-        const queue = realtime.values();
+        const queue = realtime
+            .sort(
+                (a, b) =>
+                    Number(liveExecution(connection.hostId, b)) -
+                    Number(liveExecution(connection.hostId, a)),
+            )
+            .values();
         const observe = async (thread: Thread) => {
             try {
                 await observeRealtime(connection, thread, context);
@@ -2055,16 +2081,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 replyBudget() === undefined ? undefined : budget(),
             );
         }
-        for (const thread of candidates) {
-            const timeout = budget();
-            if (timeout === undefined) break;
-            try {
-                desktop.assertCurrent(connection);
-                await observeThread(connection, thread, context, timeout);
-            } catch (error) {
-                host.historyError = errorText(error);
+        const queue = candidates.values();
+        const worker = async () => {
+            for (const thread of queue) {
+                const timeout = budget();
+                if (timeout === undefined || runtime.runtimeDirty.get(hostId)?.urgent) break;
+                try {
+                    desktop.assertCurrent(connection);
+                    await observeThread(connection, thread, context, timeout);
+                } catch (error) {
+                    host.historyError = errorText(error);
+                }
             }
-        }
+        };
+        await Promise.all([worker(), worker()]);
         const errors = [...host.currentActive].filter(
             (threadId) => runtime.historyReads.get(encodeCardId(hostId, threadId))?.error,
         ).length;

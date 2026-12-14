@@ -5213,7 +5213,7 @@ test("historical read failures rotate and old interrupted turns do not change na
     assert.equal(service.snapshot().health.runtimeVerified, true);
     assert.match(service.snapshot().health.historyError ?? "", /历史暂不可读/);
     await service.refresh();
-    assert.deepEqual(attempts, [active, first, first, active, second]);
+    assert.deepEqual(attempts, [active, first, active, first, second]);
     assert.equal(byId(second), undefined);
     assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
     assert.equal(records[first], undefined);
@@ -5262,7 +5262,7 @@ test("recent observation counts only writable sessions and keeps dirty sessions 
     };
     service.notice(localHostId, dirty);
     await service.refresh();
-    assert.deepEqual(observed, [...writable.slice(0, 12), running, dirty, later]);
+    assert.deepEqual(observed, [running, ...writable.slice(0, 12), dirty, later]);
     assert.equal(records[deferred]?.deferred?.reason, "fixture");
 });
 
