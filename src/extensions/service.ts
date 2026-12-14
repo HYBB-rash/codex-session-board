@@ -343,6 +343,10 @@ const offlineCardAccess = {
     archiveReason: "主机离线或会话目录暂不可核对",
     ...cachedCardPresence,
 };
+export type ScanningSession = Pick<
+    Card,
+    "id" | "title" | "hostLabel" | "hostId" | "threadId" | "projectId"
+>;
 export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
     archiveTarget?: Card;
     hostId?: Card["hostId"];
@@ -2651,37 +2655,66 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
+    function awaitingHistory({ id, hostId, threadId, archived }: Card) {
+        const host = runtime.hosts.get(hostId);
+        if (
+            archived ||
+            !host?.currentActive.has(threadId) ||
+            !supportsTaskWrites(hostId) ||
+            !canWrite(runtime.settings, threadId) ||
+            taskRouteError(host)
+        )
+            return false;
+        const issue = host.tasks?.unverified.get(threadId);
+        if (issue && !issue.reading) return false;
+        const read = currentHistoryRead(hostId, id);
+        if (!read) return true;
+        return (
+            runtime.editing.has(id) &&
+            !runtime.records[id] &&
+            !read.phaseUncertain &&
+            !read.error &&
+            !read.retry
+        );
+    }
+
+    function recoverySummary(card: Card, reason: string): RecoveringSession {
+        const { id, title, hostId, hostLabel } = card;
+        const last = runtime.taskCache.get(id);
+        const confirmedAt = last?.taskStateConfirmedAt;
+        const host = runtime.hosts.get(hostId);
+        const retryAt =
+            host?.tasks?.unverified.get(card.threadId)?.retryAt ??
+            currentHistoryRead(hostId, id)?.retry?.after;
+        return {
+            id,
+            threadId: card.threadId,
+            title,
+            hostId,
+            hostLabel,
+            reason,
+            lastState: last?.state ?? null,
+            ...(card.canArchive && { archiveTarget: card }),
+            ...(retryAt && retryAt > Date.now() && { retryAt: retryAt / 1000 }),
+            ...(confirmedAt !== undefined && { confirmedAt }),
+        };
+    }
+
     function activeSnapshot() {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
         const boardSessions: Card[] = [];
         const visible = visibleSessions();
         const recoveringSessions = incompleteSessions(visible);
+        const scanningSessions: ScanningSession[] = [];
         for (const card of visible) {
             const reason = recoveryReason(card);
             const staged = reason && checkingCard(card);
             if (!reason || staged) boardSessions.push(snapshotSession(staged || card));
-            else {
-                const { id, title, hostId, hostLabel } = card;
-                const last = runtime.taskCache.get(id);
-                const confirmedAt = last?.taskStateConfirmedAt;
-                const host = runtime.hosts.get(hostId);
-                const retryAt =
-                    host?.tasks?.unverified.get(card.threadId)?.retryAt ??
-                    currentHistoryRead(hostId, id)?.retry?.after;
-                recoveringSessions.push({
-                    id,
-                    threadId: card.threadId,
-                    title,
-                    hostId,
-                    hostLabel,
-                    reason,
-                    lastState: last?.state ?? null,
-                    ...(card.canArchive && { archiveTarget: card }),
-                    ...(retryAt && retryAt > Date.now() && { retryAt: retryAt / 1000 }),
-                    ...(confirmedAt !== undefined && { confirmedAt }),
-                });
-            }
+            else if (awaitingHistory(card)) {
+                const { id, threadId, title, hostId, hostLabel, projectId } = card;
+                scanningSessions.push({ id, threadId, title, hostId, hostLabel, projectId });
+            } else recoveringSessions.push(recoverySummary(card, reason));
         }
         const history = archiveHistory(runtime.ledger.batches);
         const remoteIds = new Set([
@@ -2704,6 +2737,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             recentResults: runtime.settings.recentResults === true,
             states,
             sessions: boardSessions,
+            ...(scanningSessions.length && { scanningSessions }),
             recoveringSessions,
             archivedSessions: boardSessions.flatMap((card) => {
                 const receipt = card.archived ? history.get(card.id) : undefined;
@@ -2865,7 +2899,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function requireRecovered(card: Card) {
-        if (recoveryReason(card)) throw new Error("会话状态正在恢复，请重新核对");
+        if (!recoveryReason(card)) return;
+        if (awaitingHistory(card)) throw new Error("正在核对会话，请稍后重试");
+        throw new Error("会话状态正在恢复，请重新核对");
     }
 
     function target(id: string, operation?: "archive") {

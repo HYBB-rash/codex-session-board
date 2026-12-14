@@ -114,6 +114,15 @@
             <div id="filter-scope">{{ board?.filters.view.scope }}</div>
         </div>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+        <details v-if="scanningSessions.length" class="unplaced" id="session-scan">
+            <summary>正在核对会话 · 剩余 {{ scanningSessions.length }}</summary>
+            <ul class="cards">
+                <li v-for="session in scanningSessions" :key="session.id">
+                    <strong>{{ session.title }}</strong> · {{ session.hostLabel }}
+                    <div class="muted-caption">会话 ID · {{ session.threadId }}</div>
+                </li>
+            </ul>
+        </details>
         <details v-if="recoveringSessions.length" class="unplaced" id="session-recovery">
             <summary>恢复中 · {{ recoveringSessions.length }}</summary>
             <ul class="cards" :aria-busy="board?.refreshing()">
@@ -336,6 +345,7 @@ const recovery = useTemplateRef<HTMLDialogElement>("recovery");
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 const archiveHistory = useTemplateRef("archiveHistory");
 const recent = computed(() => board.value?.recent());
+const scanningSessions = computed(() => board.value?.scanningSessions() ?? []);
 const recoveringSessions = computed(() => board.value?.recoveringSessions() ?? []);
 
 async function openResult(result: RecentResult) {

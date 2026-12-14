@@ -3,7 +3,7 @@ import { errorText } from "../error-text.js";
 import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
-import type { RecoveringSession } from "../extensions/service.js";
+import type { RecoveringSession, ScanningSession } from "../extensions/service.js";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
 import type { BoardFilterMemory } from "./browse/filters";
@@ -45,6 +45,7 @@ export interface BoardSnapshot {
     states: Record<string, string>;
     sessions: BoardSession[];
     recoveringSessions?: RecoveringSession[];
+    scanningSessions?: ScanningSession[];
     archivedSessions?: BoardSession[];
     cloudArchiveStatus?: CloudHistoryStatus;
     cloudActiveStatus?: CloudHistoryStatus;
@@ -829,6 +830,8 @@ export function startBoardPage(
             submit: archive.click,
             status: archive.cardActions,
         },
+        scanningSessions: () =>
+            (snapshot().scanningSessions ?? []).filter(browse.filters.matchesRecovery),
         recoveringSessions: () =>
             (snapshot().recoveringSessions ?? []).filter(browse.filters.matchesRecovery),
         stateLabel: (state: string | null) => state && snapshot().states[state],

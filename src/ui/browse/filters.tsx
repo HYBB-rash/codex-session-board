@@ -222,7 +222,12 @@ export function createBoardFilters(
             .includes(query);
     }
 
-    function matchesRecovery(session: RecoveringSession) {
+    function matchesRecovery(
+        session: Pick<
+            RecoveringSession,
+            "title" | "hostLabel" | "cloudSource" | "cloudProject" | "projectId"
+        >,
+    ) {
         if (!session.cloudSource) return state.source === "all" || state.source === "codex";
         if (!includesCloud() || (state.source !== "all" && session.cloudSource !== state.source))
             return false;

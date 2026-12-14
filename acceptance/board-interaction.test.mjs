@@ -5002,6 +5002,17 @@ import("/publication.js").then((board) => board.${scenario}(${JSON.stringify(iss
     await runBrowserFixture(context, server, budget);
 }
 
+for (const [count, issues] of [
+    [0, 0],
+    [5, 0],
+    [27, 0],
+    [63, 0],
+    [63, 6],
+]) {
+    test(`cold history scan shows ${count} healthy and ${issues} failures in board and sidebar`, (context) =>
+        publicationCheck(context, "exerciseHistory", { count, issues }, 16000));
+}
+
 for (const issues of [0, 3]) {
     test(`the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with ${issues} independent failures`, (context) =>
         publicationCheck(context, "exercise", issues, 12000));

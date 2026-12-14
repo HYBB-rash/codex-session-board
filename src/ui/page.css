@@ -1170,6 +1170,7 @@ button.quiet:hover,
 .note-details.expandable summary {
     cursor: pointer;
 }
+#session-scan li,
 #session-recovery li {
     overflow-wrap: anywhere;
 }

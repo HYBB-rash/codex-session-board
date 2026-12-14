@@ -81,9 +81,20 @@ function pause() {
     };
 }
 
-function observedBoard(issues, signal) {
-    const rows = nativeRows(33 + issues);
-    const damaged = new Set(rows.slice(33).map((row) => row.id));
+function observedBoard(issues, signal, cold) {
+    const count = cold ?? 33;
+    const rows = nativeRows(count + issues);
+    if (cold !== undefined)
+        for (const row of rows)
+            Object.assign(row, {
+                updatedAt: 2,
+                createdAt: 1,
+                status: { type: "notLoaded" },
+                source: "exec",
+                path: `/fixture/${row.id}`,
+                sessionId: row.id,
+            });
+    const damaged = new Set(rows.slice(count).map((row) => row.id));
     const files = memoryFiles();
     const archive = pause(),
         inspect = pause();
@@ -98,15 +109,20 @@ function observedBoard(issues, signal) {
                 : listing.filter(({ id }) => !includedThreadIds || includedThreadIds.includes(id)),
         );
     }
+    const waiting = new Set(
+        cold === undefined ? [] : rows.slice(2 + defaults.historyPerPoll).map(({ id }) => id),
+    );
+    async function readThread(host, id) {
+        if (paused && host === ssh) await inspect.wait();
+        return { thread: rows.find((row) => row.id === id) };
+    }
     async function reply(host, method, params) {
         const { threadId } = params;
         if (method === "thread/list") return list(host, params);
         if (["thread/loaded/list", "project/list"].includes(method)) return page([]);
+        if (waiting.has(threadId)) await inspect.wait();
         if (damaged.has(threadId)) throw new Error("isolated unreadable session");
-        if (method === "thread/read") {
-            if (paused && host === ssh) await inspect.wait();
-            return { thread: rows.find(({ id }) => id === threadId) };
-        }
+        if (method === "thread/read") return readThread(host, threadId);
         if (method === "thread/turns/list")
             return page([
                 {
@@ -576,5 +592,92 @@ export async function exerciseAccess() {
         gate.resolve();
         close();
         panel.remove();
+    }
+}
+
+export async function exerciseHistory({ count, issues }) {
+    const lifetime = new AbortController();
+    const { service, damaged, inspect } = observedBoard(issues, lifetime.signal, count);
+    const samples = [];
+    const stop = service.subscribe((view) =>
+        samples.push(view.recoveringSessions.map((r) => r.threadId)),
+    );
+    await service.refresh();
+    let ui = mount(service);
+    const renders = [];
+    const render = () =>
+        renders.push(
+            [...ui.board.querySelectorAll("#session-recovery li")].map((li) =>
+                [...damaged].find((id) => li.textContent.includes(id)),
+            ),
+        );
+    const observer = new MutationObserver(render);
+    observer.observe(ui.board, { childList: true, subtree: true, characterData: true });
+    try {
+        for (let pass = 0; pass <= Math.ceil((count + issues) / 20); pass++) {
+            const view = service.snapshot();
+            const remaining =
+                count + issues - view.sessions.length - view.recoveringSessions.length;
+
+            if (!pass && remaining) check(view.sessions.length > 0, "verified cards withheld");
+            ui.refresh();
+            await delay();
+            render();
+            check(
+                (view.scanningSessions?.length ?? 0) === remaining &&
+                    view.recoveringSessions.length <= issues,
+                `scan ${remaining}, recovery ${view.recoveringSessions.length}, DOM recovery ${ui.board.querySelectorAll("#session-recovery li").length}`,
+            );
+            check(
+                ui.board.querySelectorAll("article.card").length === view.sessions.length,
+                `board cards delayed ${ui.board.querySelectorAll("article.card").length}/${view.sessions.length} -> ${service.snapshot().sessions.length}, recovery ${ui.board.querySelectorAll("#session-recovery li").length}`,
+            );
+            check(
+                ui.sidebar.querySelectorAll("[data-task-id]").length === view.sessions.length,
+                "sidebar cards delayed",
+            );
+            check(
+                ui.board.querySelectorAll("#session-scan li").length === remaining,
+                `scan list ${remaining}`,
+            );
+            check(
+                (ui.sidebar
+                    .querySelector(".history-scan")
+                    ?.textContent.includes(String(remaining)) ?? false) === Boolean(remaining),
+                "sidebar progress",
+            );
+            check(
+                Boolean(ui.board.querySelector("#session-recovery")) ===
+                    Boolean(view.recoveringSessions.length),
+                "false recovery",
+            );
+            inspect.release();
+            if (!remaining) break;
+            await service.reconcile(true);
+        }
+        check(service.snapshot().sessions.length === count, "missing final cards");
+        check(service.snapshot().recoveringSessions.length === issues, "incorrect gap count");
+        check(
+            samples.every((rows) => rows.every((id) => damaged.has(id))),
+            "healthy subscription in recovery",
+        );
+        check(
+            renders.every((rows) => rows.every(Boolean)),
+            "healthy rendered in recovery",
+        );
+        observer.disconnect();
+        ui.dispose();
+        ui = mount(service);
+        await delay();
+        check(
+            !ui.board.querySelector("#session-scan") && !ui.sidebar.querySelector(".history-scan"),
+            "remount restarted scan",
+        );
+    } finally {
+        inspect.release();
+        observer.disconnect();
+        stop();
+        ui.dispose();
+        lifetime.abort();
     }
 }

@@ -1069,7 +1069,8 @@ async function saveHealthySibling(service: SshBoard, healthy: string) {
         current.sessions.map((item) => item.id),
         [healthy],
     );
-    assert.equal(current.recoveringSessions[0]?.id, encodeCardId(remoteName, first));
+    assert.equal(current.scanningSessions?.[0]?.id, encodeCardId(remoteName, first));
+    assert.deepEqual(current.recoveringSessions, []);
     const [sibling] = current.sessions;
     assert.ok(sibling);
     const { id, version, inputVersion, sectionVersion } = sibling;
@@ -3007,10 +3008,11 @@ test("a saved deferral waits for turn readback at startup and after reconnect", 
         const refreshing = service.refresh();
         try {
             await started.promise;
-            const { sessions, recoveringSessions } = service.snapshot();
+            const { sessions, recoveringSessions, scanningSessions } = service.snapshot();
             assert.ok(!sessions.some((card) => card.id === id));
-            assert.ok(recoveringSessions.some((card) => card.id === id));
-            await assert.rejects(service.request("/api/open", { id }), /正在恢复/);
+            assert.deepEqual(recoveringSessions, []);
+            assert.ok(scanningSessions?.some((card) => card.id === id));
+            await assert.rejects(service.request("/api/open", { id }), /正在核对/);
         } finally {
             read.resolve();
             await refreshing;
@@ -6076,7 +6078,8 @@ test("a one-item cold budget drains unseen histories before the next directory s
     for (const count of [2, 3, 4, 4]) {
         await service.reconcile(true);
         assert.equal(service.snapshot().sessions.length, count);
-        assert.equal(service.snapshot().recoveringSessions.length, 4 - count);
+        assert.equal(service.snapshot().recoveringSessions.length, 0);
+        assert.equal(service.snapshot().scanningSessions?.length ?? 0, 4 - count);
     }
     assert.equal(pages, initial);
     assert.deepEqual(

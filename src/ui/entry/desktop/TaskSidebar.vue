@@ -11,6 +11,9 @@
     <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
         当前会话的项目待确认，暂显示全部。
     </p>
+    <p v-if="model?.scanningSessions?.length" class="task-hint history-scan" role="status">
+        正在核对会话 · 剩余 {{ model.scanningSessions.length }}
+    </p>
     <p v-if="cloudRecovering" class="task-hint" role="status">
         {{ cloudRecovering }} 条 Chat 和 Work 会话待核对，可在看板的恢复区查看。
     </p>
