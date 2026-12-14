@@ -3,6 +3,7 @@ set -euo pipefail
 if [[ ${1:-} != --isolated ]]; then
     test_file=cloud-probe
     if [[ ${1:-} == --completion ]]; then test_file=cloud-completion; shift; fi
+    if [[ ${1:-} == --continuous ]]; then test_file=cloud-continuous; shift; fi
     app=$(realpath "${1:-/usr/lib/chatgpt}")
     profile=$(mktemp -d)
     trap 'rm -rf -- "$profile"' EXIT

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { validateCloudChange } from "../../dist/extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../dist/extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId } from "../../dist/extensions/desktop/identity.js";
@@ -394,33 +395,37 @@ async function sample(app, read, origin, mode) {
     return results;
 }
 
-const app = connect(await until(async () => (await targets())[0], "renderer"));
-try {
-    const owner = await seedIdentity(app);
-    await app.call(prepare, owner);
-    const read = boardReader(app, owner);
-    for (const origin of [null, "tpp"])
-        for (const mode of [
-            "two",
-            "dated",
-            "detail",
-            "backfill",
-            "failure",
-            "same-message",
-            "retry",
-            "regenerate",
-            "input",
-            "approve",
-            "handoff",
-            "cancel",
-            "nomarker",
-            "subsequent",
-        ]) {
-            const samples = await sample(app, read, origin, mode);
-            console.log(JSON.stringify({ local: "synthetic-completion", samples }));
-        }
-} finally {
-    app.close();
-    model.close();
-    model.closeAllConnections();
+export { boardReader, prepare, reset, start };
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const app = connect(await until(async () => (await targets())[0], "renderer"));
+    try {
+        const owner = await seedIdentity(app);
+        await app.call(prepare, owner);
+        const read = boardReader(app, owner);
+        for (const origin of [null, "tpp"])
+            for (const mode of [
+                "two",
+                "dated",
+                "detail",
+                "backfill",
+                "failure",
+                "same-message",
+                "retry",
+                "regenerate",
+                "input",
+                "approve",
+                "handoff",
+                "cancel",
+                "nomarker",
+                "subsequent",
+            ]) {
+                const samples = await sample(app, read, origin, mode);
+                console.log(JSON.stringify({ local: "synthetic-completion", samples }));
+            }
+    } finally {
+        app.close();
+        model.close();
+        model.closeAllConnections();
+    }
 }
