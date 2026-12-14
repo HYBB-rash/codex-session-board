@@ -49,10 +49,10 @@ fi
 `;
 }
 
-function installWindowsLauncher(): LauncherInstall {
+function installWindowsLauncher(directory?: string): LauncherInstall {
     const cli = path.join(outputDir, "bin", "codex-enhancer.js");
     return windowsPowerShell<LauncherInstall>(`
-$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$desktop = ${directory ? powershellString(directory) : "[Environment]::GetFolderPath('DesktopDirectory')"}
 if (!$desktop -or !(Test-Path -LiteralPath $desktop -PathType Container)) { throw 'Desktop unavailable' }
 $destination = Join-Path $desktop 'Codex 看板.lnk'
 $program = ${powershellString(process.execPath)}
@@ -74,7 +74,7 @@ if (Test-Path -LiteralPath $destination) {
 }
 
 export function installLauncher(options: { destination?: string } = {}): LauncherInstall {
-    if (process.platform === "win32") return installWindowsLauncher();
+    if (process.platform === "win32") return installWindowsLauncher(options.destination);
     if (process.platform !== "darwin") throw new Error("此入口仅用于 Apple Silicon");
     const destination =
         options.destination ?? path.join(homedir(), "Applications", "Codex 看板.app");

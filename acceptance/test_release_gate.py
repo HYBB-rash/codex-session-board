@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import release_gate
 
-from delivery_checks import CONTENTS, EXCLUSIONS, INTEGRITY, REQUIRED_FILES, delivery_checks
+from delivery_checks import CONTENTS, EXCLUSIONS, INTEGRITY, OFFICIAL_RUNTIME, REQUIRED_FILES, delivery_checks
 from release_gate import INSTALLATION_ASSERTIONS, PLATFORMS, archive_arguments, delivery_results, evaluate, tap_results
 from release_identity import (
     PLUGIN_MANIFEST, SOURCE_DIRECTORIES, SOURCE_FILES,
@@ -254,7 +254,7 @@ class ArchiveVerificationTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.path = Path(temporary.name, "package.tar.gz")
         self.source = {"src/board.ts": b"source"}
-        self.runtime = {"runtime/main.js": b"candidate", "board-assets/version.txt": b"0.3.8\n"}
+        self.runtime = {**dict.fromkeys(OFFICIAL_RUNTIME, b"candidate"), "board-assets/version.txt": b"0.3.8\n"}
 
     def digests(self, entries):
         return {
@@ -262,9 +262,10 @@ class ArchiveVerificationTests(unittest.TestCase):
             for name, data in entries.items()
         }
 
-    def archive(self, files=None, extra=None):
+    def archive(self, files=None, extra=None, protocol=2):
         manifest = {
             "schema": 1, "version": "0.3.8", "platform": "linux-x86_64",
+            "sessionProtocol": 1, "windowProtocol": protocol,
             "files": [{"path": name, "sha256": digest} for name, digest in self.digests(self.runtime).items()],
         }
         contents = {
@@ -287,14 +288,23 @@ class ArchiveVerificationTests(unittest.TestCase):
         identified = self.identify()
         self.assertEqual(identified["archiveSha256"], sha256(self.path))
         with self.assertRaisesRegex(ValueError, "自动测试产物不同"):
-            self.identify(runtime={**self.runtime, "runtime/main.js": b"other"})
+            self.identify(runtime={**self.runtime, "official/inject.js": b"other"})
         with self.assertRaisesRegex(ValueError, "归档源码"):
             self.identify(source={"src/board.ts": b"new source"})
         with self.assertRaisesRegex(ValueError, "平台范围"):
             self.identify("macos-arm64")
 
+    def test_window_protocol_and_injection_payload_must_be_present_even_with_matching_hashes(self):
+        self.archive(protocol=1)
+        with self.assertRaisesRegex(ValueError, "官方窗口协议"):
+            self.identify()
+        del self.runtime["official/inject.js"]
+        self.archive()
+        with self.assertRaisesRegex(ValueError, "归档缺少官方窗口运行入口"):
+            self.identify()
+
     def test_modified_archived_payload_and_traversal_fails(self):
-        self.archive(files={**self.runtime, "runtime/main.js": b"tampered"})
+        self.archive(files={**self.runtime, "official/inject.js": b"tampered"})
         with self.assertRaisesRegex(ValueError, "SHA256 清单"):
             self.identify()
         self.archive(extra={"candidate/../outside": b"invalid"})

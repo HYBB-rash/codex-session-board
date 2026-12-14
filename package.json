@@ -1,8 +1,8 @@
 {
     "name": "codex-enhancer",
-    "version": "1.0.71",
+    "version": "1.0.72",
     "private": true,
-    "description": "Proof of concept that loads an external runtime into a test copy of Codex Desktop and mounts an extension page in the official window.",
+    "description": "Controlled launcher and session management runtime for verified official Codex Desktop windows.",
     "bin": {
         "codex-enhancer": "./dist/bin/codex-enhancer.js"
     },

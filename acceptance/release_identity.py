@@ -206,6 +206,9 @@ def archive_identity(path, platform, source, runtime):
     archived_source = {name: digest for name, digest in files.items() if source_path(name)}
     archived_runtime = {name[5:]: digest for name, digest in files.items() if name.startswith("dist/")}
     need(expected == archived_runtime, f"归档运行文件与 SHA256 清单不符 {platform}")
+    need(manifest.get("sessionProtocol") == 1 and manifest.get("windowProtocol") == 2
+         and "inPlaceProtocol" not in manifest, "只接受当前官方窗口协议")
+    need(OFFICIAL_RUNTIME.issubset(archived_runtime), "归档缺少官方窗口运行入口")
     need(source == archived_source, f"归档源码与当前候选不同 {platform}")
     need(
         {name: digest for name, digest in archived_runtime.items() if name != VERSION_FILE}

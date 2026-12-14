@@ -16,12 +16,13 @@ jobs:
                   cache: npm
             - run: npm ci
             - run: npm run build
-            - run: node --test dist/installer/official/launch.test.js dist/installer/official/windows.test.js
-            - name: Create a Windows shortcut
-              shell: pwsh
-              run: |
-                  $shortcut = Join-Path $env:RUNNER_TEMP "Codex Enhancer.lnk"
-                  node dist/bin/codex-enhancer.js official install-launcher --destination $shortcut
-                  if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $shortcut)) {
-                      throw "Windows launcher shortcut was not created"
-                  }
+            - name: Check native Windows controls, shortcuts and NTFS conditional commits
+              run: >-
+                  node --test dist/installer/official/launch.test.js
+                  dist/installer/official/launcher.test.js
+                  dist/installer/official/control.test.js
+                  dist/installer/official/document.test.js
+                  dist/installer/official/socket.test.js
+                  "dist/installer/official/windows*.test.js"
+                  "dist/extensions/session-authority/windows-ledger*.test.js"
+                  dist/extensions/desktop/host-path.test.js

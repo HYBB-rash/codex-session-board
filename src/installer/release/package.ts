@@ -18,6 +18,7 @@ import {
     releaseManifestPath,
     releasePlatform,
     requireReleaseVersion,
+    verifyRelease,
     versionManifest,
 } from "./manifest.js";
 
@@ -85,6 +86,7 @@ export function packageRelease(
         if (existsSync(installGuide)) cpSync(installGuide, path.join(directory, "INSTALL.md"));
         const manifest = versionManifest(path.join(directory, "dist"), version, platform);
         writeFileSync(releaseManifestPath(directory), `${JSON.stringify(manifest, null, 2)}\n`);
+        verifyRelease(directory, platform);
         mkdirSync(output, { recursive: true });
         const archive = path.resolve(output, `${name}.tar.gz`);
         execFileSync("tar", ["-czf", archive, "-C", work, name], { stdio: "inherit" });

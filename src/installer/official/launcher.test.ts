@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import {
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
@@ -37,4 +45,20 @@ test("a launcher never signs or edits a pre-existing app through a link", {
     symlinkSync(root, destination);
     assert.throws(() => installLauncher({ destination }), /已保留/);
     assert.equal(existsSync(path.join(root, "Contents")), false);
+});
+
+test("Windows creates its own shortcut, reuses it and never overwrites an existing user file", {
+    skip: process.platform !== "win32",
+}, (t) => {
+    const destination = mkdtempSync(path.join(tmpdir(), "enhancer-shortcut-"));
+    t.after(() => rmSync(destination, { recursive: true, force: true }));
+    const result = installLauncher({ destination });
+    assert.equal(result.path, path.join(destination, "Codex 看板.lnk"));
+    const link = readFileSync(result.path);
+    assert.ok(link.length);
+    assert.deepEqual(installLauncher({ destination }), result);
+    assert.deepEqual(readFileSync(result.path), link);
+    writeFileSync(result.path, "custom user file");
+    assert.throws(() => installLauncher({ destination }));
+    assert.equal(readFileSync(result.path, "utf8"), "custom user file");
 });
