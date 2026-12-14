@@ -243,6 +243,20 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(records, {"entry": "fail"})
         self.assertIn("required", errors[0])
 
+    @patch("release_gate.execute")
+    def test_every_current_assertion_resolves_to_an_approved_test_entry(self, run):
+        _, tests = release_gate.acceptance_scope_at(release_gate.ROOT)
+        run.return_value.stdout = ""
+        run.return_value.returncode = 0
+        results, _ = release_gate.node_results(self.root, "node", set(tests), tests)
+        self.assertEqual(set(results), set(tests))
+        self.assertIn("cloud-blocker-read", results)
+        self.assertTrue(any(Path(call.args[1][-1]) == self.root / "acceptance/cloud-blocker-race.test.mjs"
+                            for call in run.call_args_list))
+        for name in ("acceptance/live/other.mjs", "../untrusted.test.mjs", "src/../untrusted.test.ts"):
+            with self.assertRaisesRegex(ValueError, "Node 测试源码路径无效"):
+                release_gate.node_results(self.root, "node", {"entry"}, {"entry": {"file": name, "test": "test"}})
+
     def test_current_gate_uses_execution_withdrawal_and_retirement_regressions(self):
         goals, tests = release_gate.acceptance_scope_at(release_gate.ROOT)
         self.assertTrue({"session-lifecycle", "execution-observation", "client-withdrawal",

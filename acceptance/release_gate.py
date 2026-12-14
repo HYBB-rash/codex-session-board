@@ -131,7 +131,8 @@ def node_results(root, node, requested, tests):
     for identifier in sorted(requested & tests.keys()):
         reference = tests[identifier]
         file = Path(reference["file"])
-        if str(file) in {*ACCEPTANCE_TEST_FILES, "acceptance/session-assets.test.mjs"}:
+        if reference["file"] in {*ACCEPTANCE_TEST_FILES, "acceptance/session-assets.test.mjs",
+                                 "acceptance/cloud-blocker-race.test.mjs"}:
             compiled = root / file
         else:
             need(not file.is_absolute() and file.is_relative_to("src") and ".." not in file.parts, "Node 测试源码路径无效")

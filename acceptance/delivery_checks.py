@@ -32,6 +32,7 @@ REQUIRED_FILES = {
     "dist/compat/entrypoints.test.js", "dist/migration/legacy.test.js",
     "dist/migration/legacy.js", "dist/migration/retirement.js", "dist/migration/retirement-guard.js",
     "scripts/session-retirement.md", "scripts/session-retirement.zh.md",
+    "acceptance/cloud-blocker-race.test.mjs", "acceptance/cloud-obligations.mjs",
     "acceptance/session-assets.test.mjs", "acceptance/board-interaction-publishing.mjs",
     "dist/extensions/discovery.test.js", "dist/runtime/board/observation.test.js",
 }
