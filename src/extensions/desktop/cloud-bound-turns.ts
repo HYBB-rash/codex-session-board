@@ -32,7 +32,7 @@ interface Binding {
     expires: number;
     ancestors: readonly string[];
     handoff?: true;
-    closedWait?: CloudActivity;
+    wait?: { activity: CloudActivity; closed: boolean };
     terminal?: string;
     missingUntil?: number;
     stream?: StreamBinding | undefined;
@@ -173,23 +173,52 @@ function settledBranch(
     );
 }
 
-function followResponse(get: Access, bound: Binding, current: CloudActivity) {
-    const { stream, turnId } = bound;
-    if (!stream || bound.handoff) return;
-    if (current.waiting && current.phase && confirmedStream(get, stream, turnId, get("Od"))) {
-        bound.closedWait = current;
-        return;
+function rememberWait(get: Access, bound: Binding, current: CloudActivity) {
+    const { terminal, stream, turnId } = bound;
+    if (terminal) {
+        if (!current.requests?.some((request) => request.message === terminal)) return;
+        if (stream && stream.attempt !== get("R1")) return;
+        delete bound.terminal;
     }
+    if (stream) delete stream.verifiedAt;
+    const closed =
+        bound.wait?.closed === true ||
+        (!!stream && confirmedStream(get, stream, turnId, get("Od")));
+    bound.wait = { activity: current, closed };
+    return current;
+}
+
+function followResponse(get: Access, bound: Binding, current: CloudActivity) {
+    const { wait, stream, turnId } = bound;
     if (
-        current.phase?.state !== "in_progress" ||
-        !bound.closedWait ||
-        !resolvedCloudWait(bound.closedWait, current)
+        !wait ||
+        current.phase?.state === "blocked" ||
+        current.unattributedInterruptionAt !== undefined
     )
         return;
-    const resumed = continuedRequest(get, turnId, stream);
-    if (!resumed) return;
-    bound.stream = resumed;
-    delete bound.closedWait;
+    if (!resolvedCloudWait(wait.activity, current)) return wait.activity;
+    if (wait.closed && stream) {
+        const resumed = continuedRequest(get, turnId, stream);
+        if (current.phase?.state !== "in_progress" || !resumed) return wait.activity;
+        bound.stream = resumed;
+    }
+    delete bound.wait;
+    return;
+}
+
+function checkReply(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
+    const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
+    if (bound.terminal && bound.terminal !== message) return;
+    if (message) {
+        if (!settledBranch(get, row, message, bound.stream)) return;
+        if (
+            current.phase?.state !== "blocked" &&
+            contradictsSuccess(get, bound.turnId, message, bound.stream)
+        )
+            return;
+        bound.terminal = message;
+    }
+    return resolveReply(get, current, row.activity, bound.stream);
 }
 
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
@@ -203,19 +232,8 @@ function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: Clo
     )
         return;
 
-    followResponse(get, bound, current);
-    const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
-    if (bound.terminal && bound.terminal !== message) return;
-    if (message) {
-        if (!settledBranch(get, row, message, bound.stream)) return;
-        if (
-            current.phase?.state !== "blocked" &&
-            contradictsSuccess(get, bound.turnId, message, bound.stream)
-        )
-            return;
-        bound.terminal = message;
-    }
-    return resolveReply(get, current, row.activity, bound.stream);
+    if (current.waiting) return rememberWait(get, bound, current);
+    return followResponse(get, bound, current) ?? checkReply(get, bound, current, row);
 }
 
 function dropConflict(row: CloudConversation, get: Access) {

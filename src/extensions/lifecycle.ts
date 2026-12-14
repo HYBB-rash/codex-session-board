@@ -8,6 +8,7 @@ import {
     isLoadedCloudActivity,
     isUndatedCloudCompletion,
 } from "./cloud-activity.js";
+import { answersRequests, validRequests } from "./cloud-requests.js";
 import { isUuid } from "./desktop/identity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
@@ -26,15 +27,47 @@ function sameWaitingMessage(wait: Phase, terminal: Phase) {
     );
 }
 
-function staleCloudExecution(phase: Phase, activity: CloudActivity, previous?: Phase): boolean {
-    if (!previous || previous.turnId !== phase.turnId) return false;
-    if (!previous.terminal) {
-        if (previous.state !== "blocked" || phase.state === "blocked") return false;
+function newRequests(before: CardRecord, activity: CloudActivity) {
+    const previous =
+        before.execution?.turnId === activity.turnId ? before.cloudRequests : undefined;
+    return (activity.requests ?? []).filter(
+        (request) => !previous?.some((item) => sameJsonValue(item, request)),
+    );
+}
+
+function withCloudRequests(before: CardRecord, activity: CloudActivity | null): CardRecord {
+    const phase = activity?.phase;
+    if (!phase) return before;
+    const { cloudRequests, ...record } = before;
+    if (phase.terminal) return record;
+    const retained = before.execution?.turnId === phase.turnId ? cloudRequests : undefined;
+    const requests = [...(retained ?? []), ...newRequests(before, activity)];
+    return requests.length ? { ...record, cloudRequests: requests } : record;
+}
+
+function contradictsRequests(
+    phase: Phase,
+    activity: CloudActivity,
+    before: CardRecord,
+    previous: Phase,
+) {
+    if (sameWaitingMessage(previous, phase)) return true;
+    if (phase.state === "blocked") {
         return (
-            Boolean(sameWaitingMessage(previous, phase)) ||
-            !activity.resolvedRequests?.includes(previous.key)
+            !phase.terminal &&
+            previous.state === "in_progress" &&
+            !!before.cloudRequests &&
+            newRequests(before, activity).length === 0
         );
     }
+    if (before.cloudRequests) return !answersRequests(before.cloudRequests, activity.responses);
+    return previous.state === "blocked" && !activity.resolvedRequests?.includes(previous.key);
+}
+
+function staleCloudExecution(phase: Phase, activity: CloudActivity, before: CardRecord): boolean {
+    const previous = before.execution;
+    if (!previous || previous.turnId !== phase.turnId) return false;
+    if (!previous.terminal) return contradictsRequests(phase, activity, before, previous);
     if (!phase.terminal) return !sameWaitingMessage(phase, previous);
     const message = cloudTerminalMessage(previous);
     if (message && message !== cloudTerminalMessage(phase)) return true;
@@ -167,6 +200,7 @@ const lifecycleKeys = [
     "cloudPhaseAt",
     "cloudObservedAt",
     "cloudHandoffTurn",
+    "cloudRequests",
     "cloudPhaseInvalidated",
     "cloudPhaseConflict",
     "selectedAt",
@@ -272,6 +306,7 @@ function validCloudActivity(value: unknown): value is CloudActivity {
         | "phase"
         | "turnId"
         | "waiting"
+        | "requests"
         | "verifiedReply"
         | "promptAt"
         | "replyAt"
@@ -286,6 +321,7 @@ function validCloudActivity(value: unknown): value is CloudActivity {
             !activity.ancestors.every((id) => typeof id === "string"))
     )
         return false;
+    if (activity.requests !== undefined && !validRequests(activity.requests)) return false;
     if (activity.phase === null) return true;
     if (activity.unattributedInterruptionAt !== undefined) return false;
     const phase = activity.phase;
@@ -341,7 +377,7 @@ export function decideCloudWrite(before: CardRecord, id: string, value: unknown)
             (change.reason === undefined || typeof change.reason === "string")
         )
             return applySessionIntent(
-                before,
+                withCloudRequests(before, change.activity),
                 change.intent,
                 cloudEditEvidence(before, change.activity, change.running),
                 id,
@@ -432,7 +468,7 @@ export function cloudEditEvidence(
 ): EditEvidence {
     const phase = activity?.phase;
     if (!phase || !activity || phase.terminal === running) return running ? "busy" : "unverified";
-    if (staleCloudExecution(phase, activity, before.execution) || supersededPhase(before, activity))
+    if (staleCloudExecution(phase, activity, before) || supersededPhase(before, activity))
         return "unverified";
     if (
         phase.key === before.phaseKey &&
@@ -491,7 +527,7 @@ function observeCloudPhase(
     const at = cloudTime(phase?.at);
     if (
         supersededPhase(before, activity) ||
-        (phase && staleCloudExecution(phase, activity, before.execution))
+        (phase && staleCloudExecution(phase, activity, before))
     )
         return;
     const dated = completeTerminalTime(before, activity);
@@ -503,7 +539,7 @@ function observeCloudPhase(
     );
     if (!placement && (before.manual || wasCloudRunning(before) || !freshInput)) return;
     const next = {
-        ...before,
+        ...withCloudRequests(before, activity),
         ...(freshInput && { inputKey: turnId, inputVersion: before.inputVersion + 1 }),
         ...(placement && { phaseKey: placement.key }),
         ...(placement && at !== null && { cloudPhaseAt: at }),
@@ -543,6 +579,12 @@ function cloudPlacement(before: CardRecord, activity: CloudActivity, since: numb
     const { phase } = activity;
     if (!phase) return undefined;
     const observedAt = phase.at ?? 0;
+    if (
+        phase.key === before.phaseKey &&
+        isCloudWait(activity) &&
+        newRequests(before, activity).length > 0
+    )
+        return phase;
     if (phase.key === before.phaseKey)
         return wasCloudRunning(before) &&
             before.inputKey === phase.turnId &&

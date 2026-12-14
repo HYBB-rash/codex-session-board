@@ -9,6 +9,7 @@ import {
     cloudPhaseConflict,
     isCloudPhaseConflict,
 } from "./cloud-directory.js";
+import { validRequests } from "./cloud-requests.js";
 import { writableCloudOrigin } from "./desktop/cloud-mutation.js";
 import { encodeCloudCardId, isThreadId, isUuid } from "./desktop/identity.js";
 import type { DraftRecord } from "./drafts.js";
@@ -108,6 +109,7 @@ function validLifecycle({
     decision,
     cloudChoice,
     cloudHandoffTurn,
+    cloudRequests,
     cloudPhaseInvalidated,
     cloudPhaseConflict,
     selectedAt,
@@ -116,11 +118,11 @@ function validLifecycle({
     return (
         (execution === undefined || isExecutionPhase(execution)) &&
         (cloudHandoffTurn === undefined || isUuid(cloudHandoffTurn)) &&
+        (cloudRequests === undefined ||
+            (execution?.terminal === false && validRequests(cloudRequests))) &&
         (cloudPhaseInvalidated === undefined || cloudPhaseInvalidated === true) &&
         (cloudPhaseConflict === undefined ||
-            ((cloudHandoffTurn === undefined || isUuid(cloudHandoffTurn)) &&
-                cloudPhaseInvalidated === true &&
-                isCloudPhaseConflict(cloudPhaseConflict))) &&
+            (cloudPhaseInvalidated === true && isCloudPhaseConflict(cloudPhaseConflict))) &&
         (decision === undefined || decision === "defer") &&
         (cloudChoice === undefined ||
             (manual === true &&

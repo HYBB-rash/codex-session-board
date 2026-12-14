@@ -273,3 +273,33 @@ export const requests = {
     approval: approval({ actions: [{ type: "allow" }] }),
     mcp: approval({ codex_mcp_elicitation: { status: "pending" } }),
 };
+export function response(kind, action = "correct", id = answer) {
+    const wrong = action === "wrong";
+    const target_message_id = wrong ? next : output;
+    const metadata = { is_visually_hidden_from_conversation: true };
+    const message = { id, author: { role: "user" }, status: "finished_successfully", metadata };
+    if (kind === "question")
+        metadata.codex_request_user_input_response = { request_id: wrong ? "other" : "q" };
+    if (kind === "approval")
+        metadata.jit_plugin_data = { from_client: { type: "allow", target_message_id } };
+    if (kind === "mcp")
+        metadata.codex_mcp_elicitation_response = { target_message_id, action: "accept" };
+    if (kind === "async") {
+        const indexes = action === "partial" ? [0] : [0, 1];
+        const values = indexes.map((i) => ({
+            questionItemId: JSON.stringify([
+                "request_user_input_async",
+                wrong ? "other" : "item",
+                i,
+            ]),
+            question: "test",
+            answer: "private reply",
+        }));
+        message.content = {
+            parts: [
+                `<send_user_message_question_reply>${JSON.stringify(values)}</send_user_message_question_reply>`,
+            ],
+        };
+    }
+    return message;
+}
