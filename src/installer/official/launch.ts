@@ -22,14 +22,7 @@ import { linuxDataDir } from "./linux-host.js";
 import { linuxConnectionOwner, linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
 import { macDataDir, ownsMacLaunch } from "./mac-host.js";
 import { macSocketOwner } from "./mac-process.js";
-import {
-    locateWindows,
-    startWindows,
-    windowsDebugInstance,
-    windowsHostOwner,
-    windowsRunningMessage,
-    windowsSnapshot,
-} from "./windows.js";
+import { locateWindows, startWindows, windowsHostOwner, windowsRunningMessage } from "./windows.js";
 
 export interface OfficialLaunch {
     appDir: string;
@@ -247,7 +240,7 @@ interface LaunchOptions {
 
 export function validateWindowsOptions(options: LaunchOptions): void {
     if (options.appDir || options.dataDir || options.extraArgs?.length)
-        throw new Error("Windows 官方启动器使用当前用户的官方 Codex 与默认配置目录");
+        throw new Error("增强启动器只使用当前用户的官方 Codex 与默认配置目录");
 }
 
 function eligible(launch: OfficialLaunch) {
@@ -313,38 +306,23 @@ async function ownedWindow(launch: OfficialLaunch, port: number | null): Promise
 }
 
 async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
-    validateWindowsOptions(options);
-    const { appDir, binary, alias } = locateWindows();
-    const dataDir = defaultDataDir();
+    const installation = locateWindows();
+    const { appDir, binary, dataDir, build } = installation;
+    if (dataDir !== defaultDataDir()) throw new Error("当前用户的 Windows 配置目录与系统不一致。");
     const previous = readLaunch();
-    if (previous?.created && previous.binary === binary && previous.dataDir === dataDir) {
-        if (await ownedWindow(previous, officialPort(previous))) return previous;
-    }
-    const pid = startWindows(alias);
-    return finishWindowsLaunch({ appDir, binary, pid, dataDir }, options.timeoutMs ?? 30000);
-}
-
-async function finishWindowsLaunch(
-    identity: Pick<OfficialLaunch, "appDir" | "binary" | "pid" | "dataDir">,
-    timeoutMs: number,
-): Promise<OfficialLaunch> {
-    const ready = await pollOfficial(timeoutMs, async () => {
-        if (!isRunning(identity.pid)) return null;
-        const port = readPort(identity.dataDir);
-        if (port === null) return;
-        const instance = windowsDebugInstance(windowsSnapshot(port), identity);
-        if (!instance) return;
-        const launch = {
-            ...identity,
-            created: instance.created,
-            startedAt: new Date().toISOString(),
-        };
-        if (!(await ownedWindow(launch, port))) return;
-        writeLaunch(launch);
-        return launch;
+    if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
+    const startedAt = new Date().toISOString();
+    const { pid, created } = startWindows(installation);
+    const launch = { appDir, binary, dataDir, build, startedAt, pid, created };
+    const ready = await pollOfficial(options.timeoutMs ?? 30000, async () => {
+        if (!isRunning(pid)) return false;
+        if (await ownedWindow(launch, officialPort(launch))) return true;
+        return undefined;
     });
-    if (ready) return ready;
-    throw new Error(`未能确认本次启动的 Codex 独占回环调试端口。${windowsRunningMessage}`);
+    if (!ready)
+        throw new Error(`未能确认本次启动的 Codex 独占回环调试端口。${windowsRunningMessage}`);
+    writeLaunch(launch);
+    return launch;
 }
 
 function locateLaunch(options: LaunchOptions): { appDir: string; binary: string; dataDir: string } {
@@ -399,6 +377,7 @@ function startCodex(binary: string, extraArgs: readonly string[]): number {
 }
 
 export async function launchOfficial(options: LaunchOptions): Promise<OfficialLaunch> {
+    validateWindowsOptions(options);
     if (process.platform === "linux") {
         const { launchLinux } = await import("./linux-launch.js");
         const launch = await launchLinux(true, readLaunch());
