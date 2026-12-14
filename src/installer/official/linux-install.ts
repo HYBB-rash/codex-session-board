@@ -1,13 +1,22 @@
-import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+    linkSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    renameSync,
+    rmdirSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { inPlaceStatus } from "../in-place/index.js";
 import { requireCompatibleRpm } from "../in-place/target.js";
 import { officialBinary } from "../official-rpm.js";
 import { verifyRelease } from "../release/manifest.js";
 import { releasePointer, selectRelease } from "../release/store.js";
-import { publishFile } from "../system-files.js";
 import { requireIsolatedState } from "./control.js";
 import { linuxEnhancedId } from "./linux-launch.js";
 import { linuxDesktopProcesses } from "./linux-process.js";
@@ -25,21 +34,6 @@ function desktopArgument(value: string): string {
     return `"${escaped.replaceAll("\\", "\\\\")}"`;
 }
 
-export function stockEntry(entry: string, command: string): string {
-    const blocks = entry.trimEnd().split(/(?=^\[)/m);
-    const main = blocks.findIndex((block) => block.startsWith("[Desktop Entry]"));
-    if (main < 0 || !/^Exec=/m.test(blocks[main] ?? "")) throw new Error("无法识别 RPM 桌面入口");
-    blocks[main] = (blocks[main] ?? "")
-        .replace(/^Exec=.*$/m, () => `Exec=${command} %U\n${marker}`)
-        .replace(/^DBusActivatable=.*\n?/m, "");
-    return `${blocks.join("")}\n`;
-}
-
-export function canManageEntry(file: string): boolean {
-    const info = lstatSync(file, { throwIfNoEntry: false });
-    return !info || (info.isFile() && readFileSync(file, "utf8").split("\n").includes(marker));
-}
-
 const state = join(linuxOfficialRoot, "state");
 const store = join(state, "releases");
 const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
@@ -50,28 +44,63 @@ function entry(id: string) {
     return `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=applications-development\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`;
 }
 
-function assertOwned() {
-    const info = lstatSync(enhanced, { throwIfNoEntry: false });
-    if (!info) return;
+function ownedEntry(file = enhanced) {
+    const info = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    if (!info) return null;
     if (
         info.isFile() &&
-        info.nlink === 1 &&
-        info.uid === process.getuid?.() &&
-        realpathSync.native(enhanced) === enhanced
+        info.nlink === 1n &&
+        info.uid === BigInt(process.getuid?.() ?? -1) &&
+        realpathSync.native(file) === file
     ) {
-        const contents = readFileSync(enhanced, "utf8");
+        const contents = readFileSync(file, "utf8");
         const id = /\/releases\/([a-f0-9]{64})\/dist\/bin\/codex-enhancer\.js/.exec(contents)?.[1];
-        if (id && contents === entry(id)) return;
+        if (id && contents === entry(id)) return { id, dev: info.dev, ino: info.ino };
     }
     throw new Error(`已有自定义或旧版桌面入口，已保留：${enhanced}`);
 }
 
-function replace(target: string, contents: string) {
-    const staged = join(dirname(target), `.codex-enhancer-${randomUUID()}`);
+function replaceOwned(
+    current: NonNullable<ReturnType<typeof ownedEntry>>,
+    previous: string,
+    publish: () => void,
+) {
+    renameSync(enhanced, previous);
     try {
-        publishFile(staged, target, contents, 0o644);
+        const moved = ownedEntry(previous);
+        if (moved?.id !== current.id || moved.dev !== current.dev || moved.ino !== current.ino)
+            throw new Error("桌面入口已换主，已保留原文件。");
+        publish();
+    } catch (error) {
+        try {
+            linkSync(previous, enhanced);
+        } catch (cause) {
+            throw new Error(`桌面入口冲突，已保留两端，请核对 ${enhanced} 和 ${previous}`, {
+                cause,
+            });
+        }
+        unlinkSync(previous);
+        throw error;
+    }
+    unlinkSync(previous);
+}
+
+function publishEntry(id: string | null) {
+    const current = ownedEntry();
+    if ((current?.id ?? null) === id) return;
+    const stage = mkdtempSync(join(applications, ".codex-enhancer-"));
+    const previous = join(stage, "previous");
+    const next = join(stage, "next");
+    const publish = () => {
+        if (id) linkSync(next, enhanced);
+    };
+    try {
+        if (id) writeFileSync(next, entry(id), { flag: "wx", mode: 0o644, flush: true });
+        if (current) replaceOwned(current, previous, publish);
+        else publish();
     } finally {
-        rmSync(staged, { force: true });
+        if (id && lstatSync(next, { throwIfNoEntry: false })) unlinkSync(next);
+        if (!lstatSync(previous, { throwIfNoEntry: false })) rmdirSync(stage);
     }
 }
 
@@ -86,7 +115,7 @@ function requireEnhancedExit() {
 
 export function installLinuxLauncher(candidate: string) {
     requireEnhancedExit();
-    assertOwned();
+    ownedEntry();
     requireIsolatedState(join(state, "window-v2"));
     if (inPlaceStatus().kind !== "not-installed")
         throw new Error("旧安装状态待核对，请使用独立恢复工具。");
@@ -100,18 +129,11 @@ export function installLinuxLauncher(candidate: string) {
     const selected = releasePointer(store);
     if (!selected) throw new Error("找不到已安装的运行时");
     verifyRelease(join(store, selected.current), "linux-official", selected.current);
-    assertOwned();
-    replace(enhanced, entry(selected.current));
+    publishEntry(selected.current);
     return { path: enhanced };
-}
-
-export function removeLegacyEntry(directory: string) {
-    const legacy = join(directory, "codex-desktop.desktop");
-    if (canManageEntry(legacy)) rmSync(legacy, { force: true });
 }
 
 export function uninstallLinuxLauncher(): void {
     requireEnhancedExit();
-    assertOwned();
-    rmSync(enhanced, { force: true });
+    publishEntry(null);
 }
