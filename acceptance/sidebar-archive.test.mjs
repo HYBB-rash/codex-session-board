@@ -63,6 +63,7 @@ test("one window locks a session across mounts while only the board projects an 
     const pending = bind().submitCard(card);
     const other = bind();
     assert.equal(other.cardActions(card).canSubmit, false);
+    assert.equal(other.cardActions(card).progress, "归档中");
     await other.submitCard(card);
     assert.equal(writes.length, 1);
     assert.deepEqual(changes.project(data).sessions, []);
@@ -115,6 +116,7 @@ test("lost native receipts are reconciled by attempt after remount without a sec
     await pending;
     assert.equal(changes.busy("scope", card), true);
     const next = bind();
+    assert.equal(next.cardActions(card).progress, "待核对");
     assert(writes[0]);
     batches.push({
         id: writes[0].attemptId,

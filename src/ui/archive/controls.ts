@@ -9,6 +9,7 @@ import type { DesktopResults } from "./pilot";
 import { resultTarget } from "./recent-results";
 
 interface ActionPorts extends BoardWritePorts {
+    announce(message: string, error?: boolean, session?: BoardSession): void;
     windowRequest: BoardRequest;
     request: BoardRequest;
     dragActive(): boolean;
@@ -38,6 +39,17 @@ function observed(data: BoardSnapshot, id: string, archived: boolean) {
     return archived
         ? data.archivedSessions?.some((row) => row.id === id)
         : data.sessions.some((row) => row.id === id && !row.archived && !row.archiveRestorePending);
+}
+
+function archiveProgress(
+    session: BoardSession,
+    operation: PendingArchive | undefined,
+    waiting: boolean,
+) {
+    if (operation?.archived) return operation.submitting ? "归档中" : "待核对";
+    if (session.archiveChecking) return "归档中";
+    if (session.archivePending || waiting) return "待核对";
+    return;
 }
 
 export function createBoardArchive(ports: ArchivePorts) {
@@ -95,13 +107,18 @@ export function createArchiveActions(ports: ActionPorts) {
     function cardActions(session: BoardSession) {
         const readOnly = session.readOnly !== false;
         const account = pilotFor(session)?.account;
-        const spinning = session.archiveChecking === true && !pending.has(attemptKey(session));
-        const receipt = uncertain.get(attemptKey(session)) ?? account?.archives.get(session.id);
+        const key = attemptKey(session);
+        const operation = pending.get(key);
+        const spinning = session.archiveChecking === true && !operation;
+        const receipt = uncertain.get(key) ?? account?.archives.get(session.id);
         const archiveMessage = spinning ? undefined : (session.archiveMessage ?? receipt?.message);
+        const progress = archiveProgress(
+            session,
+            operation,
+            Boolean(receipt || account?.cloudArchives.get(session.id)?.archived),
+        );
         const unavailable =
-            spinning ||
-            session.archivePending ||
-            receipt !== undefined ||
+            progress ||
             account?.restoring.has(session.id) ||
             ports.changes.busy(ports.snapshot().accountScope, session);
         const available = !ports.busy() && !unavailable;
@@ -109,12 +126,14 @@ export function createArchiveActions(ports: ActionPorts) {
         return {
             readOnly,
             spinning,
+            progress,
             archiveMessage,
             canAdjust: !readOnly && available && session.lifecycleManaged === true,
             canOpenEditor: available && (!readOnly || session.canVerifyCloudEdit === true),
             canSubmit:
                 Boolean(connectedPilot) &&
                 available &&
+                !session.archived &&
                 !session.archiveRestorePending &&
                 session.canArchive === true,
         };
@@ -165,9 +184,9 @@ export function createArchiveActions(ports: ActionPorts) {
         }
     }
 
-    function announceRejection(item: ArchiveOutcome | undefined) {
+    function announceRejection(item: ArchiveOutcome | undefined, session?: BoardSession) {
         if (item?.status !== "newInput" && item?.status !== "rejected") return;
-        ports.announce(item.message ?? "宿主拒绝归档", true);
+        ports.announce(item.message ?? "宿主拒绝归档", true, session);
     }
 
     async function archive(session: BoardSession, attemptId: string) {
@@ -188,14 +207,14 @@ export function createArchiveActions(ports: ActionPorts) {
             if (pending.get(key)?.attemptId !== attemptId) return {};
             if (item?.status === "archived" || item?.status === "verified")
                 ports.announce("已归档会话");
-            else announceRejection(item);
+            else announceRejection(item, session);
             const unconfirmed = !item || item.status === "awaiting" || item.status === "pending";
             if (unconfirmed && !session.cloudSource) uncertain.set(key, { attemptId, message: "" });
             return { unconfirmed };
         } catch (error) {
             if (pending.get(key)?.attemptId !== attemptId) return {};
             if (session.cloudSource) {
-                ports.announce(errorText(error), true);
+                ports.announce(errorText(error), true, session);
                 return {};
             }
             uncertain.set(key, { attemptId, message: `未收到归档回执：${errorText(error)}` });
@@ -236,7 +255,7 @@ export function createArchiveActions(ports: ActionPorts) {
     ) {
         await pilot.archive(account, { target: resultTarget(session), attemptId, body });
         const waiting = account.archives.get(session.id);
-        if (waiting?.message && pilot.owns(account)) ports.announce(waiting.message, true);
+        if (waiting?.message && pilot.owns(account)) ports.announce(waiting.message, true, session);
         return { unconfirmed: waiting !== undefined };
     }
 
@@ -244,11 +263,15 @@ export function createArchiveActions(ports: ActionPorts) {
         const live = ports.snapshot().sessions.find((row) => matchesSession(session, row));
         if (!live || ports.dragActive() || ports.editorOpen()) return;
         if (!sameArchiveRevision(session, live) || !cardActions(live).canSubmit) {
-            ports.announce(live.archiveReason ?? "会话已变更，请核对后再归档", true);
+            ports.announce(live.archiveReason ?? "会话已变更，请核对后再归档", true, live);
             return;
         }
         const attemptId = crypto.randomUUID();
+        const results = pilotFor(live)?.account;
         await whileSubmitting(live, true, () => archive(live, attemptId), attemptId);
+        const receipt = results?.entries.value.find((entry) => entry.key === attemptId);
+        if (results && receipt?.kind === "archive-rejected" && ports.desktopResults?.owns(results))
+            ports.announce(receipt.message, true, live);
     }
 
     async function reconcileLostReceipts() {
@@ -272,7 +295,7 @@ export function createArchiveActions(ports: ActionPorts) {
 
     function settleLostReceipt(id: string, item?: ArchiveOutcome) {
         if (!item || item.status === "awaiting" || item.status === "pending") return;
-        announceRejection(item);
+        announceRejection(item, pending.get(id)?.session);
         uncertain.delete(id);
         if (!pending.get(id)?.submitting && rejected(item)) settle(id);
     }
@@ -356,23 +379,33 @@ export function createArchiveActions(ports: ActionPorts) {
         );
     }
 
-    function checkPending(data: BoardSnapshot, rows: ReadonlyMap<string, BoardSession>) {
+    function checkPending(
+        data: BoardSnapshot,
+        rows: ReadonlyMap<string, BoardSession>,
+        cloudPending: boolean,
+    ) {
         for (const [key, entry] of pending) {
+            if (
+                cloudPending &&
+                entry.session.cloudSource &&
+                data.accountScope === entry.session.accountScope
+            )
+                continue;
             const { id } = entry.session;
             if (!matchesSession(entry.session, rows.get(id)) || finished(data, id, entry))
                 settle(key);
         }
     }
 
-    function update() {
+    function update(cloudPending = false) {
         const data = ports.snapshot();
         const active = ports.desktopResults?.active.value;
         const account = active?.scope === data.accountScope ? active : undefined;
         if (pending.size || account) {
             const rows = new Map(data.sessions.map((card) => [card.id, card]));
             for (const card of data.archivedSessions ?? []) rows.set(card.id, card);
-            account?.retain(rows);
-            checkPending(data, rows);
+            if (!cloudPending) account?.retain(rows);
+            checkPending(data, rows, cloudPending);
         }
         void reconcileLostReceipts();
     }

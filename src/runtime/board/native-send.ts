@@ -324,6 +324,8 @@ export function createNativeSends(
                 state: "in_progress",
                 deferReason: null,
                 canArchive: false,
+                codexStatus: undefined,
+                archiveReason: "正在核对新输入",
                 canDefer: false,
             };
         });
