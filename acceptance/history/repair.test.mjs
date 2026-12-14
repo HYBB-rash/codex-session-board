@@ -132,3 +132,79 @@ for (const change of ["new turn", "archive", "disconnect", "account", "window"])
         assert.equal(journal.record(state.thread.id), undefined);
     });
 }
+
+for (const [failure, match] of [
+    ["timeout", /超时/],
+    ["error", /请求失败/],
+    ["invalid", /回执无效/],
+    ["pending", /仍在处理/],
+]) {
+    test(`projection ${failure} backs off normal reads and discovers a late index`, async (context) => {
+        let now = Date.now();
+        context.mock.method(Date, "now", () => now);
+        const { service, calls, state } = setup({}, () => {
+            if (failure === "invalid")
+                return { coverage: "ready", data: "private unrelated value" };
+            if (failure === "pending") return { ...ready, coverage: "pending" };
+            throw new Error(`private unrelated value ${failure}`);
+        });
+        await service.refresh();
+        const start = calls.length;
+        now += 4000;
+        await service.reconcile(true);
+        const [row] = service.snapshot().recoveringSessions;
+        assert.ok(row.retryAt);
+        assert.match(row.reason, match);
+        assert.doesNotMatch(JSON.stringify(service.snapshot()), /private unrelated/);
+        assert.deepEqual(
+            calls
+                .slice(start)
+                .filter((c) => c.id)
+                .map((c) => c.method),
+            ["thread/turns/list"],
+        );
+        state.page = page([completed]);
+        now += 32000;
+        await service.reconcile(true);
+        assert.equal(state.repairs, 1);
+        assert.equal(service.snapshot().sessions[0].state, "review");
+    });
+}
+
+test("two windows sharing a ledger never race projection or publish a failure while waiting", async () => {
+    const { createIndexGate } = await import("../../dist/extensions/history-index.js");
+    const indexGate = createIndexGate();
+    const thread = historicalThread(1);
+    const started = Promise.withResolvers(),
+        finish = Promise.withResolvers();
+    let projected = false,
+        calls = 0;
+    async function rpc(method, { archived }) {
+        if (method === "thread/list") return page(archived ? [] : [thread]);
+        if (method === "thread/loaded/list") return page([]);
+        if (method === "thread/read") return { thread };
+        if (method === "thread/turns/list") return page(projected ? [completed] : []);
+        assert.equal(method, "thread/realtime/list");
+        calls++;
+        started.resolve();
+        await finish.promise;
+        projected = true;
+        return ready;
+    }
+    const first = boardLab({ rpc, indexGate });
+    const second = boardLab({ rpc, indexGate, journal: first.journal });
+    const pending = first.service.refresh();
+    await started.promise;
+    try {
+        await second.service.refresh();
+        assert.equal(calls, 1);
+        assert.equal(second.service.snapshot().scanningSessions?.length, 1);
+        assert.deepEqual(second.service.snapshot().recoveringSessions, []);
+    } finally {
+        finish.resolve();
+        await pending;
+    }
+    await second.service.refresh();
+    assert.equal(second.service.snapshot().sessions[0]?.state, "review");
+    assert.equal(calls, 1);
+});

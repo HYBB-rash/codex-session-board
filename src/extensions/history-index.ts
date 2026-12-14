@@ -102,6 +102,7 @@ function rejected(error: unknown): IndexResult {
 interface IndexTask {
     connection: HostConnection;
     account: string;
+    visit?: string;
     ledger: string;
     thread: Thread;
     deadline: number;
@@ -118,7 +119,7 @@ export function createHistoryIndex(
     return (task: IndexTask) =>
         queue(async (): Promise<Exclude<Permission, "start">> => {
             const { account, ledger, thread, connection, deadline } = task;
-            const owner = JSON.stringify([account, connection.epoch]);
+            const owner = JSON.stringify([account, task.visit, connection.epoch]);
             const key = await sha256Hex(
                 JSON.stringify([
                     ledger,

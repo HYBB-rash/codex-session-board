@@ -226,7 +226,7 @@ interface HistoryRead {
     termination?: Phase["termination"];
     knownTurn?: true;
     phaseKey?: string;
-    retry?: { updatedAt: number; status: Thread["status"]; version: number; after: number };
+    retry?: { hint: string; version: number; after: number };
 }
 
 const indexReasons: Record<IndexResult, string> = {
@@ -1349,6 +1349,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!host.tasks || host.tasks.store.id === next) return;
         for (const id of Object.keys(runtime.records))
             if (cardThread(id).hostId === hostId) delete runtime.records[id];
+        for (const id of runtime.historyReads.keys())
+            if (cardThread(id).hostId === hostId) runtime.historyReads.delete(id);
     }
 
     async function refreshTasks(
@@ -1863,9 +1865,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const retry = currentHistoryRead(connection.hostId, id)?.retry;
         if (
             retry &&
-            retry.updatedAt === thread.updatedAt &&
             retry.version === (runtime.records[id]?.version ?? 0) &&
-            sameJsonValue(retry.status, thread.status)
+            retry.hint === observationHint(thread)
         )
             return retry;
         return undefined;
@@ -2155,8 +2156,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (!result || result.gap || !pendingHostRead(result, runtime.records[id]?.execution))
                 return;
             result.retry = {
-                updatedAt: thread.updatedAt,
-                status: thread.status,
+                hint: observationHint(thread),
                 version: current.version,
                 after: retry ? Date.now() + taskReadBackoffMs : 0,
             };
@@ -2252,13 +2252,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const outcome = await indexHistory({
             connection,
             account: accountKey(context),
+            visit: requireAccountVisit(context),
             ledger,
             thread,
             deadline,
             check,
         });
         check();
-        if (outcome === "waiting") throw new Error("正在核对历史索引");
+        if (outcome === "waiting") return;
         const page = await desktop.turns(connection, thread.id, "summary", null, left());
         await confirm();
         return { page, outcome };
@@ -2281,6 +2282,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !independentHistory(connection, thread, id)
         )
             return { page, outcome: undefined };
+        const outcome = currentHistoryRead(connection.hostId, id)?.indexResult;
+        if (outcome && turnRetry(connection, thread)) return { page, outcome };
         return repairHistory(connection, thread, id, context, deadline);
     }
 
@@ -2312,6 +2315,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             read.gap = { hint: observationHint(thread), reason };
     }
 
+    function missingProjection(
+        connection: HostConnection,
+        thread: Thread,
+        id: string,
+        sequence: number,
+        outcome: IndexResult,
+    ) {
+        rememberTurnRead(connection, id, undefined, sequence, "unverified", undefined, outcome);
+        if (["ready", "disabled", "unsupported", "rejected"].includes(outcome))
+            waitForChange(connection, thread, id, indexReasons[outcome]);
+        return undefined;
+    }
+
     async function readObservedTurn(
         connection: HostConnection,
         thread: Thread,
@@ -2323,14 +2339,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const sequence = ++runtime.historySequence;
         let known = hasTurnHistory(current, currentHistoryRead(connection.hostId, id));
         try {
-            const { page, outcome } = await firstPage(
-                connection,
-                thread,
-                id,
-                context,
-                known,
-                timeout,
-            );
+            const result = await firstPage(connection, thread, id, context, known, timeout);
+            if (!result) return;
+            const { page, outcome } = result;
             const read = page.data[0];
             if (
                 timeout !== undefined &&
@@ -2338,21 +2349,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             )
                 return;
             known ||= !!read;
-            if (!read && outcome) {
-                rememberTurnRead(
-                    connection,
-                    id,
-                    undefined,
-                    sequence,
-                    "unverified",
-                    undefined,
-                    outcome,
-                );
-                if (["ready", "disabled", "unsupported", "rejected"].includes(outcome))
-                    waitForChange(connection, thread, id, indexReasons[outcome]);
-                return;
-            }
-            const check = initialTurnCheck(thread, page, timeout !== undefined, known, current);
+            if (!read && outcome)
+                return missingProjection(connection, thread, id, sequence, outcome);
+            const check = initialTurnCheck(
+                thread,
+                page,
+                timeout !== undefined && !outcome,
+                known,
+                current,
+            );
             const inspected =
                 check === "verify"
                     ? await inspectLifecycle(connection, thread.id, current, timeout, page)
