@@ -396,7 +396,6 @@
             "nativeDesktopBridge": true,
             "duplicateKeptHostAndController": true,
             "twoScopedLedgersContinuous": true,
-            "healthAt": "2026-12-15T07:06:25.365+08:00",
             "defaultLocalChooserConfirmed": true,
             "afterChooser": {
                 "firstAt": "2026-12-15T07:06:49.965+08:00",
@@ -419,7 +418,35 @@
                 "lastAt": "2026-12-15T07:08:03.825+08:00",
                 "guestMinusRecorderSeconds": [-1.413, -1.329],
                 "experimentCount": 5
-            }
+            },
+            "localConnectionEvidence": {
+                "candidate": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
+                "renderer": "/assets/348410.05d7693a3f.js",
+                "observedAt": "2026-12-15T07:22:43.178+08:00",
+                "newSessionError": "选定的 Codex 连接不可用",
+                "overlayBound": false,
+                "messageDispatched": false,
+                "matchedExistingComposerModules": 1,
+                "transportCheckAt": "2026-12-15T07:26:45.057+08:00",
+                "initialCatalogAvailable": false,
+                "oldNativeRequestRejected": true,
+                "existingWindowScopeReadFailed": true,
+                "missingExport": "iDH4.lv",
+                "localConnectionUnconfirmed": true,
+                "sshEntryAlsoPresent": true,
+                "sshSessionOpened": false,
+                "lastNativeRestore": "2026-12-15T07:27:49.697+08:00",
+                "evidence": {
+                    "directory": "approved/windows-1.1.58-transport",
+                    "files": 12,
+                    "indexSha256": "3f59097e1733c45afd0c5bc7e8a72201e6eb5a845e44912d2ad9fdb4834bb223",
+                    "firstAt": "2026-12-15T07:13:19.212+08:00",
+                    "lastAt": "2026-12-15T07:27:49.697+08:00",
+                    "guestMinusRecorderSeconds": [-1.425, 0.082],
+                    "experimentCount": 3
+                }
+            },
+            "ledgerCheckAt": "2026-12-15T07:06:25.365+08:00"
         }
     },
     "localValidation": {
