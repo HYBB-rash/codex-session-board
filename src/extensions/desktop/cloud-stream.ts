@@ -54,7 +54,7 @@ export function startStream(read: Read, turn: string): StreamBinding | undefined
 
 export function observeStream(read: Read, stream: StreamBinding, turn: string) {
     const id = read("LT");
-    if (id === null) return true;
+    if (id === null) return read("r4") === null && read("Wb") !== true && read("HZ") == null;
     if (id !== stream.id || !sameInput(read, turn) || read("r4") != null) return false;
     const node = read("Od");
     if (isUuid(node) && node !== turn) stream.selected = node;

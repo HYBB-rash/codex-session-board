@@ -158,6 +158,8 @@ function archiveRejection(
     row: CloudConversation,
 ) {
     if (cloudConversationRunning(row)) return "会话正在执行，请等本轮结束后归档";
+    if (row.phaseConflict || row.activity?.pendingReply || row.activity?.verifiedReply)
+        return "App 尚未确认最后一轮的结束时间，请核对后再归档";
     if (turn) {
         const current = confirmedCloudArchiveTurn(row);
         if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";

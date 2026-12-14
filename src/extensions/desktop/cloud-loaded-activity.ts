@@ -8,8 +8,8 @@ import {
     isLoadedCloudActivity,
     type LoadedCloudActivity,
 } from "../cloud-activity.js";
-import type { CloudPhaseConflict } from "../cloud-directory.js";
-import { boundCloudTurns } from "./cloud-bound-turns.js";
+import type { CloudConversation, CloudPhaseConflict } from "../cloud-directory.js";
+import { agreesWithDetail, boundCloudTurns, selectedPath } from "./cloud-bound-turns.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -76,6 +76,23 @@ function optimisticMessage(
     return object<"isOptimistic">(statuses?.[turn])?.isOptimistic === true;
 }
 
+function terminalBranch(
+    scope: Reader,
+    atoms: LoadedConversationAtoms,
+    key: string,
+    mapping: unknown,
+    node: unknown,
+    activity: CloudActivity,
+) {
+    if (atoms.xG && scope.get(atoms.xG, key) === true) return false;
+    if (atoms.LT && scope.get(atoms.LT, key) != null) return false;
+    if (atoms.Wb && scope.get(atoms.Wb, key) === true) return false;
+    if (atoms.HZ && scope.get(atoms.HZ, key) != null) return false;
+    const turn = activity.turnId;
+    if (!turn || !Object.hasOwn(object(mapping) ?? {}, turn)) return true;
+    return Boolean(selectedPath(mapping, node, turn));
+}
+
 function readLoadedBranch(
     scope: Reader,
     atoms: LoadedConversationAtoms,
@@ -89,14 +106,13 @@ function readLoadedBranch(
     if (typeof running !== "boolean" || hint?.terminal === running) return null;
     const optimistic = scope.get(iU, key);
     if (optimistic != null) return null;
-    const activity = cloudActivity(
-        { mapping: scope.get(Jv, key), current_node: scope.get(Od, key) },
-        running,
-        firstTurnOnly,
-    );
+    const mapping = scope.get(Jv, key);
+    const current_node = scope.get(Od, key);
+    const activity = cloudActivity({ mapping, current_node }, running, firstTurnOnly);
     const turnId = activity?.turnId;
     if (!isUuid(turnId) || optimisticMessage(scope, atoms, key, turnId)) return null;
-    if (!running && atoms.xG && scope.get(atoms.xG, key) === true) return null;
+    if (!running && activity && !terminalBranch(scope, atoms, key, mapping, current_node, activity))
+        return null;
     const expected = hint ?? { turnId, terminal: !running };
     return isLoadedCloudActivity(activity, expected) ? activity : null;
 }
@@ -243,6 +259,16 @@ export function loadedConflict(
     return undefined;
 }
 
+function datedPhase(current: CloudActivity | null) {
+    return current?.turnId &&
+        isLoadedCloudActivity(current, {
+            turnId: current.turnId,
+            terminal: current.phase?.terminal === true,
+        })
+        ? current
+        : null;
+}
+
 export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversationAtoms) {
     const { mD, jS, H, Od, iU, fl, xG } = atoms;
     const bound = boundCloudTurns(scope, atoms, (id, reader) =>
@@ -261,6 +287,11 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
     }
     return {
         bound,
+        matches(row: CloudConversation) {
+            if (!fl || !scope.get(fl, row.id)) return true;
+            if (atoms.uh && scope.get(atoms.uh, row.id) !== row.origin) return false;
+            return !atoms.zn || scope.get(atoms.zn, row.id) === row.projectId;
+        },
         watch(notify: () => void) {
             let ready = false;
             return scope.watch?.((reader) => {
@@ -276,16 +307,12 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
         check(id: ThreadId, cached: CloudActivity) {
             if (!fl || !scope.get(fl, id)) return { activity: cached };
             const current = readCurrentCloudActivity(scope, atoms, id);
-            if (current && (current.pendingReply || isCloudWait(current)))
+            if (current && (current.pendingReply || isCloudWait(current))) {
+                if (!agreesWithDetail(cached, current))
+                    return { activity: null, conflict: "branch" as const };
                 return { activity: current };
-            const loaded =
-                current?.turnId &&
-                isLoadedCloudActivity(current, {
-                    turnId: current.turnId,
-                    terminal: current.phase?.terminal === true,
-                })
-                    ? current
-                    : null;
+            }
+            const loaded = datedPhase(current);
             const activity = reconcileLoadedBranch(cached, loaded) ?? null;
             if (activity) return { activity };
             const conflict = loaded ? ("branch" as const) : loadedConflict(scope, atoms, id);

@@ -291,3 +291,33 @@ test("a cloud write reply cannot deliver after the App workspace changes", async
     );
     await assert.rejects(mutation, /workspace changed/);
 });
+
+test("a current summary timestamp cannot authorize a conflicted or undated reply even without a turn argument", async () => {
+    const finished = finishedActivity(turn);
+    assert(finished.phase);
+    const pending = { turnId: turn.turnId, replyAt: null, phase: null, pendingReply: "reply" };
+    const undated = {
+        turnId: turn.turnId,
+        phase: { ...finished.phase, at: null },
+        verifiedReply: "reply",
+        replyAt: null,
+    };
+    for (const row of [
+        { ...chat, activity: pending },
+        { ...chat, activity: undated },
+        { ...chat, phaseConflict: "branch" as const },
+    ]) {
+        for (const hint of [{}, { turn }]) {
+            const result = await confirmCloudMutation(
+                { kind: "archive", archived: true, updatedAt: 20, ...hint },
+                {
+                    current() {},
+                    pause: async () => {},
+                    read: async () => row,
+                    send: async () => assert.fail("archive dispatched"),
+                },
+            );
+            assert.equal(result.status, "rejected");
+        }
+    }
+});

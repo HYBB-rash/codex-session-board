@@ -223,7 +223,17 @@ interface VisibleTurn {
     activity: CloudActivity | null;
     conflict?: CloudPhaseConflict | undefined;
 }
-function checkBackground(row: CloudConversation, { bound, check }: Branches) {
+function identityConflict(row: CloudConversation, branches: Branches) {
+    if (branches.matches(row)) return false;
+    branches.bound.forget(row.id);
+    row.activity = null;
+    row.phaseConflict = "branch";
+    return true;
+}
+
+function checkBackground(row: CloudConversation, branches: Branches) {
+    const { bound, check } = branches;
+    if ((row.activity?.phase || bound.has(row.id)) && identityConflict(row, branches)) return;
     if (bound.check(row) || !row.activity?.phase) return;
     const result = check(row.id, row.activity);
     row.activity = result.activity;
@@ -276,6 +286,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             if (!visible) return;
             const row = rows.get(visible.id);
             if (!row || row.archived || unavailable.has(visible.id)) return;
+            if (branches && identityConflict(row, branches)) return;
             if (visible.activity && branches?.bound.check(row, visible.activity)) return;
             applyVisible(row, visible);
         },

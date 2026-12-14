@@ -555,3 +555,36 @@ test("a passive native acknowledgement starts a short turn without waiting for a
     reopened.observeBackground(cold);
     assert.equal(reopened.read(id).activity, undefined);
 });
+
+test("visible acknowledgement, current identity and branch order are required after a background confirmation", async () => {
+    assert(isThreadId(id));
+    const { atoms, scope, finish, turnId } = runningBranch();
+    const signals = loadedBranchSignals(scope, atoms);
+    const start = await fixture([]);
+    start.observeVisible({ id, activity: readCurrentCloudActivity(scope, atoms, id) }, signals);
+    finish();
+    const confirmed = await fixture([]);
+    confirmed.observeBackground(signals);
+    assert.equal(confirmed.read(id).activity?.phase?.state, "review");
+    for (const extra of [
+        { Wb: { value: true } },
+        { HZ: { value: "fork" } },
+        { LT: { value: crypto.randomUUID() } },
+        { xG: { value: true } },
+    ]) {
+        assert.equal(readCurrentCloudActivity(scope, { ...atoms, ...extra }, id), null);
+    }
+    atoms.Jv.value.reply.children.push("later");
+    const conflict = await fixture([]);
+    conflict.observeBackground(signals);
+    assert.equal(conflict.read(id).phaseConflict, "branch");
+    assert.equal(conflict.read(id).activity, null);
+    atoms.Jv.value.reply.children.pop();
+    atoms.zn.value = "g-p-other";
+    const changed = await fixture([]);
+    const activity = readCurrentCloudActivity(scope, atoms, id);
+    assert.equal(activity?.turnId, turnId);
+    changed.observeVisible({ id, activity }, signals);
+    assert.equal(changed.read(id).activity, null);
+    assert.equal(changed.read(id).phaseConflict, "branch");
+});

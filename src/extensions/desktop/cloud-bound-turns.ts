@@ -25,7 +25,7 @@ interface Binding {
     stream?: StreamBinding | undefined;
 }
 
-function selectedPath(mapping: unknown, node: unknown, turn: string) {
+export function selectedPath(mapping: unknown, node: unknown, turn: string) {
     const tree = object(mapping);
     let id = node;
     let child: string | undefined;
@@ -90,7 +90,19 @@ function eligible(row: CloudConversation, bound: Binding, get: Access) {
     );
 }
 
-function agreesWithDetail(cached: CloudActivity | null | undefined, current: CloudActivity) {
+function sameTurnEvidence(cached: CloudActivity, current: CloudActivity) {
+    if (cached.promptAt !== undefined && cached.promptAt !== current.promptAt) return false;
+    if (cached.waiting && cached.phase?.key !== current.phase?.key) return false;
+    if (
+        cached.phase?.terminal &&
+        current.phase?.terminal &&
+        (cached.phase.key !== current.phase.key || cached.phase.at !== current.phase.at)
+    )
+        return false;
+    return true;
+}
+
+export function agreesWithDetail(cached: CloudActivity | null | undefined, current: CloudActivity) {
     if (!cached?.turnId) return true;
     const message = cloudTerminalMessage(cached.phase ?? undefined) ?? cached.pendingReply;
     if (cached.turnId !== current.turnId)
@@ -99,10 +111,20 @@ function agreesWithDetail(cached: CloudActivity | null | undefined, current: Clo
             (!message || current.ancestors.includes(message)) &&
             (cached.phase?.at ?? 0) <= (current.promptAt ?? 0)
         );
-    if (cached.promptAt !== undefined && cached.promptAt !== current.promptAt) return false;
+    if (!sameTurnEvidence(cached, current)) return false;
     return (
         !message ||
         message === (cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply)
+    );
+}
+
+function replacedOutput(get: Access, bound: Binding) {
+    const tree = object(get("Jv"));
+    const node = get("Od");
+    return (
+        typeof node === "string" &&
+        tree?.[node] != null &&
+        (node !== bound.terminal || !selectedPath(tree, node, bound.turnId))
     );
 }
 
@@ -110,13 +132,33 @@ function missingActivity(row: CloudConversation, get: Access, bound: Binding) {
     row.activity = null;
     if (get("iU") != null) row.phaseConflict = "optimistic";
     else if (get("xG") || row.running) row.phaseConflict = "active";
+    else if (bound.terminal && replacedOutput(get, bound)) row.phaseConflict = "branch";
     else if (!bound.terminal) {
         bound.missingUntil ??= Date.now() + 12000;
         if (Date.now() < bound.missingUntil) row.checkingTurn = true;
     }
 }
 
+function settledBranch(
+    get: Access,
+    row: CloudConversation,
+    message: string,
+    stream?: StreamBinding,
+) {
+    if (row.running || get("xG") !== false || get("H") !== false || get("Od") !== message)
+        return false;
+    if (get("LT") != null || get("r4") === 7 || get("r4") === 3) return false;
+    if (!stream) return true;
+    const end = object<"streamRequestId" | "status">(get("rG"));
+    const result = object<"requestId" | "result">(get("i4"));
+    return (
+        !(end?.streamRequestId === stream.id && end.status === "interrupted") &&
+        !(result?.requestId === stream.id && result.result === "cancelled")
+    );
+}
+
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
+    if (get("Wb") === true || get("HZ") != null || !agreesWithDetail(row.activity, current)) return;
     const input = selectedPath(get("Jv"), get("Od"), bound.turnId);
     if (
         !input ||
@@ -125,12 +167,11 @@ function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: Clo
         current.turnId !== bound.turnId
     )
         return;
-    if (!agreesWithDetail(row.activity, current)) return;
+
     const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
     if (bound.terminal && bound.terminal !== message) return;
     if (message) {
-        if (row.running || get("xG") !== false || get("H") !== false || get("Od") !== message)
-            return;
+        if (!settledBranch(get, row, message, bound.stream)) return;
         bound.terminal = message;
     }
     return resolveReply(get, current, row.activity, bound.stream);
@@ -192,12 +233,24 @@ export function boundCloudTurns(
         if (!ready) inherited.set(id, request);
         else if (inherited.get(id) !== request && get("H") === true) acknowledge(id, reader, get);
     }
+    function checkSoon(row: CloudConversation, bound: Binding, checked: CloudActivity) {
+        if (checked.phase?.state === "in_progress") row.checkingTurn = true;
+        if (checked.pendingReply && !checked.checkingReply) {
+            bound.missingUntil ??= Date.now() + 12000;
+            if (Date.now() < bound.missingUntil) checked.checkingReply = true;
+        }
+    }
     function inspect(
         row: CloudConversation,
         bound: Binding,
         get: Access,
         activity: CloudActivity | null,
     ) {
+        if (get("LT") != null && get("H") === false) {
+            row.activity = null;
+            row.checkingTurn = true;
+            return;
+        }
         if (!activity || get("iU") !== null) {
             missingActivity(row, get, bound);
             if (row.phaseConflict) turns.delete(row.id);
@@ -210,7 +263,7 @@ export function boundCloudTurns(
             turns.delete(row.id);
             return;
         }
-        if (checked.phase?.state === "in_progress") row.checkingTurn = true;
+        checkSoon(row, bound, checked);
         row.activity = checked;
         row.running = checked.phase?.terminal === false;
     }
@@ -225,6 +278,8 @@ export function boundCloudTurns(
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 delete binding.stream;
         },
+        has: (id: ThreadId) => turns.has(id),
+        forget: (id: ThreadId) => turns.delete(id),
         clear() {
             turns.clear();
             inherited.clear();
