@@ -518,7 +518,7 @@ for (const { change, archived } of lostWriteCases) {
         const request: CloudChange = archiving
             ? {
                   ...change,
-                  turn: { turnId: before.id, endedAt: 20, messageId: "answer", state: "review" },
+                  ...(card.cloudArchiveTurn && { turn: card.cloudArchiveTurn }),
               }
             : change;
         const result = board.changeConversation(card, request, "fixture");

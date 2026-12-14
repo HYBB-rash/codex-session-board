@@ -215,7 +215,7 @@ async function verifyAction(mode, event, op) {
             event === "missing" ? "missing" : event === "current" ? "next" : "review",
         );
         assert.equal(current.snap.recoveringSessions.length, 0);
-        assert.equal(current.card.canArchive, false);
+        assert.equal(current.card.canArchive, true);
         assert.equal(current.projection, event === "finish" ? "review" : "in_progress");
         const initial = await read();
         await attempt(board, op, latest.card, old.card);
@@ -252,14 +252,14 @@ for (const mode of ["chat", "work"]) {
         const old = (await original.step("review")).card;
         assert.ok(old.canArchive);
         const busy = (await original.step("busy")).card;
-        assert.equal(busy.canArchive, false);
+        assert.equal(busy.canArchive, true);
         await attempt(original.board, "note", busy, old);
         const reopened = session(dir, mode);
         const replay = (await reopened.step("review")).card;
         assert.equal(replay.note, "synthetic");
         assert.equal(replay.cloudExecution, undefined);
-        assert.equal(replay.canArchive, false);
-        await attempt(reopened.board, "archive", replay, replay);
+        assert.equal(replay.canArchive, true);
+        await attempt(reopened.board, "archive", replay, old);
         assert.equal(reopened.state.dispatch, 0);
         const fresh = (await reopened.step("finish")).card;
         assert.equal(fresh.canArchive, true);

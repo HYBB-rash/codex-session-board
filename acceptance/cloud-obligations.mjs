@@ -141,7 +141,7 @@ function client(source, tx, feedback, nativeReply, session) {
     };
     const atoms = Object.fromEntries(Object.entries(key).map(([k, value]) => [k, { value }]));
     const events = new EventTarget();
-    let detail;
+    let detail, summaryOnly;
     const cache = { getAll: () => (detail ? [detail] : []) };
     const scope = {
         get: (atom) => atom.value,
@@ -169,6 +169,11 @@ function client(source, tx, feedback, nativeReply, session) {
         },
     });
     function present(value, cached = false) {
+        summaryOnly = value === "summary";
+        if (summaryOnly) {
+            detail = undefined;
+            return;
+        }
         for (const [name, v] of Object.entries(value)) atoms[name].value = v;
         const snapshot = cached === true ? value : cached;
         const data = {
@@ -189,7 +194,7 @@ function client(source, tx, feedback, nativeReply, session) {
     }
     function run(command) {
         const visible = () =>
-            detail
+            detail || summaryOnly
                 ? undefined
                 : { id: session, activity: readCurrentCloudActivity(scope, atoms, session) };
         return cloudWorld(
@@ -201,7 +206,7 @@ function client(source, tx, feedback, nativeReply, session) {
             catalog,
             () => true,
             visible,
-            branches,
+            summaryOnly ? undefined : branches,
             events,
         );
     }
@@ -286,11 +291,11 @@ export function installation(t, source, nativeReply, stages = {}) {
                 return { item: { status: "rejected", message: error.message } };
             }
         }
-        function defer({ card }) {
+        function place({ card }, cloudState) {
             return board.edit(base, {
                 ...sessionRevision(card),
                 intent: "set-cloud-state",
-                cloudState: "deferred",
+                cloudState,
                 note: "retain",
             });
         }
@@ -298,7 +303,8 @@ export function installation(t, source, nativeReply, stages = {}) {
             present,
             read,
             archive,
-            defer,
+            place,
+            defer: (snapshot) => place(snapshot, "deferred"),
             saved: async () => Object.values(await access(accountScope))[0],
             committed: () => committed,
             observer: branches.bound,
@@ -316,8 +322,8 @@ export function facts({ card, record }) {
         !!card.canArchive,
     ];
 }
-export const running = ["in_progress", "in_progress", "in_progress", false, false];
-export const waiting = ["blocked", "blocked", "blocked", false, false];
+export const running = ["in_progress", "in_progress", "in_progress", false, true];
+export const waiting = ["blocked", "blocked", "blocked", false, true];
 export const complete = ["review", "review", "review", true, true];
 
 const form = {

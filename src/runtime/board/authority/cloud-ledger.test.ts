@@ -645,7 +645,7 @@ for (const [view, origin] of views) {
             assert.equal(saved.note, "keep");
             assert.equal(saved.priority, "high");
             assert.equal(saved.manual, true);
-            assert.equal(saved.canArchive, false);
+            assert.equal(saved.canArchive, true);
             assert.equal(saved.canDefer, true);
             await assert.rejects(first.edit(card, { intent: "save-note", note: "stale" }));
         }
@@ -726,7 +726,7 @@ test("after restart a stored directory identity remains editable without a loade
     const [card] = view.sessions;
     assert.ok(card);
     assert.equal(card.id, initial.id);
-    assert.equal(card.canArchive, false);
+    assert.equal(card.canArchive, true);
     assert.equal(card.cloudExecution, undefined);
     const saved = await board.edit(base, {
         ...sessionRevision(card),
@@ -931,7 +931,7 @@ test("a user edit during directory sync survives page publication, resync and pr
     ).show();
     assert.equal(restored.state, "blocked");
     assert.equal(restored.note, "during sync");
-    assert.equal(restored.canArchive, false);
+    assert.equal(restored.canArchive, true);
 });
 
 for (const [name, origin] of views) {
@@ -1008,8 +1008,8 @@ for (const [name, origin] of views) {
                     known ? "review" : undefined,
                     version,
                     false,
-                    known,
-                    known,
+                    true,
+                    true,
                     conflict,
                     version,
                 ],
@@ -1136,7 +1136,7 @@ function pairedObservers(t: TestContext, origin: null | "tpp") {
                     crypto.randomUUID(),
                 );
                 if (card.canArchive) await request;
-                else await assert.rejects(request, /归档轮次/);
+                else await assert.rejects(request, /重新确认归档/);
                 assert.equal(card.version, record?.version);
                 assert.equal(!!card.cloudArchiveTurn, !!card.canArchive);
                 assert.deepEqual(
@@ -1211,7 +1211,7 @@ for (const [name, origin] of views) {
         const { left, right, set } = pairedObservers(t, origin);
         const { running, completed, dated } = phases();
         set({ activity: running, running: true });
-        const first = await left.verify(["in_progress", "in_progress", 1, false, false, 0, 1]);
+        const first = await left.verify(["in_progress", "in_progress", 1, false, true, 1, 1]);
         await right.place(await right.card());
         await assert.rejects(left.place(first.card), /已更新/);
         set({
@@ -1222,10 +1222,10 @@ for (const [name, origin] of views) {
                 checkingReply: true,
             },
         });
-        await left.verify(["deferred", undefined, 2, true, false, 0, 2]);
+        await left.verify(["deferred", undefined, 2, true, true, 1, 2]);
         set({ activity: completed });
         await Promise.all([left.card(), right.card()]);
-        const before = await left.verify(["deferred", "review", 3, true, false, 0, 3]);
+        const before = await left.verify(["deferred", "review", 3, true, true, 1, 3]);
         assert.equal(before.record?.execution?.at, null);
         assert.equal(before.card.cloudStatus, "本轮已结束");
         set({ activity: dated });
@@ -1239,15 +1239,15 @@ for (const [name, origin] of views) {
             assert.equal(after.record?.selectedAt, before.record?.selectedAt);
         }
         set({ activity: null });
-        await left.verify(["deferred", undefined, 4, true, false, 0, 4]);
+        await left.verify(["deferred", undefined, 4, true, true, 1, 4]);
         set({ activity: dated });
         await right.verify(["deferred", "review", 4, true, true, 1, 4]);
         set({ activity: null, phaseConflict: "optimistic" });
-        await right.verify(["deferred", undefined, 5, true, false, 0, 5]);
+        await right.verify(["deferred", undefined, 5, true, true, 1, 5]);
         set({ activity: dated });
-        const conflict = await left.verify(["deferred", undefined, 5, true, false, 0, 5]);
+        const conflict = await left.verify(["deferred", undefined, 5, true, true, 1, 5]);
         assert.equal(conflict.record?.cloudPhaseConflict, "optimistic");
-        assert.equal(conflict.card.cloudStatus, "执行记录不一致，暂不能归档");
+        assert.equal(conflict.card.cloudStatus, "执行记录不一致，待核对");
     });
 }
 
@@ -1256,11 +1256,11 @@ for (const [name, origin] of views) {
         const { left, right, set } = pairedObservers(t, origin);
         const { completed, dated } = phases();
         set({ activity: completed });
-        await left.verify(["review", "review", 1, false, false, 0, 1]);
+        await left.verify(["review", "review", 1, false, true, 1, 1]);
         set({ running: true, activity: null });
-        await right.verify(["review", undefined, 2, false, false, 0, 2]);
+        await right.verify(["review", undefined, 2, false, true, 1, 2]);
         set({ activity: dated });
-        const invalidated = await left.verify(["review", undefined, 2, false, false, 0, 2]);
+        const invalidated = await left.verify(["review", undefined, 2, false, true, 1, 2]);
         assert.equal(invalidated.record?.execution?.at, null);
         assert.equal(invalidated.record?.cloudPhaseConflict, "active");
         const next = phases();
@@ -1272,9 +1272,9 @@ for (const [name, origin] of views) {
             phase: { ...next.running.phase, at: 30 },
         };
         set({ activity: running, running: true });
-        await left.verify(["in_progress", "in_progress", 3, false, false, 0, 3]);
+        await left.verify(["in_progress", "in_progress", 3, false, true, 1, 3]);
         set({ activity: dated });
-        await right.verify(["in_progress", undefined, 3, false, false, 0, 3]);
+        await right.verify(["in_progress", undefined, 3, false, true, 1, 3]);
         const latest = {
             ...next.dated,
             ancestors,
@@ -1288,7 +1288,7 @@ for (const [name, origin] of views) {
         assert.equal(confirmed.record?.cloudPhaseConflict, undefined);
         assert.equal(confirmed.record?.inputVersion, 2);
         set({ activity: dated });
-        await left.verify(["review", undefined, 4, false, false, 0, 4]);
+        await left.verify(["review", undefined, 4, false, true, 1, 4]);
         set({ activity: latest });
         await left.verify(["review", "review", 4, false, true, 1, 4]);
     });
@@ -1299,7 +1299,7 @@ for (const [name, origin] of views) {
         const { left, right, set } = pairedObservers(t, origin);
         const { running, completed, dated } = phases();
         set({ activity: running, running: true });
-        await left.verify(["in_progress", "in_progress", 1, false, false, 0, 1]);
+        await left.verify(["in_progress", "in_progress", 1, false, true, 1, 1]);
         const pending = {
             turnId: running.turnId,
             promptAt: 10,
@@ -1309,22 +1309,14 @@ for (const [name, origin] of views) {
         };
         for (const activity of [pending, null, completed, dated, running]) {
             set({ activity });
-            const { record } = await right.verify([
-                "in_progress",
-                undefined,
-                2,
-                false,
-                false,
-                0,
-                2,
-            ]);
+            const { record } = await right.verify(["in_progress", undefined, 2, false, true, 1, 2]);
             assert.equal(record?.execution?.terminal, false);
         }
         const next = phases();
         set({ activity: { ...next.dated, ancestors: [running.turnId] } });
         await left.verify(["review", "review", 3, false, true, 1, 3]);
         set({ activity: pending, phaseConflict: "handoff" });
-        await right.verify(["review", undefined, 3, false, false, 0, 3]);
+        await right.verify(["review", undefined, 3, false, true, 1, 3]);
         set({ activity: { ...next.dated, ancestors: [running.turnId] } });
         await left.verify(["review", "review", 3, false, true, 1, 3]);
     });
@@ -1348,19 +1340,19 @@ for (const [name, origin] of views) {
             },
         };
         set({ activity: wait });
-        await right.verify(["blocked", "blocked", 2, false, false, 0, 2]);
+        await right.verify(["blocked", "blocked", 2, false, true, 1, 2]);
         set({ activity: dated });
-        await left.verify(["blocked", "blocked", 2, false, false, 0, 2]);
+        await left.verify(["blocked", "blocked", 2, false, true, 1, 2]);
         set({ activity: running, running: true });
-        await right.verify(["blocked", "blocked", 2, false, false, 0, 2]);
+        await right.verify(["blocked", "blocked", 2, false, true, 1, 2]);
         set({ activity: { ...running, resolvedRequests: [wait.phase.key] }, running: true });
-        await right.verify(["in_progress", "in_progress", 3, false, false, 0, 3]);
+        await right.verify(["in_progress", "in_progress", 3, false, true, 1, 3]);
         const reply = crypto.randomUUID();
         const key = JSON.stringify([running.turnId, "review", ["message", reply]]);
         set({
             activity: { ...completed, verifiedReply: reply, phase: { ...completed.phase, key } },
         });
-        await left.verify(["review", "review", 4, false, false, 0, 4]);
+        await left.verify(["review", "review", 4, false, true, 1, 4]);
         set({ activity: { ...dated, phase: { ...dated.phase, key } } });
         await left.verify(["review", "review", 5, false, true, 1, 5]);
     });

@@ -283,12 +283,14 @@ export function createCloudHost(
         const recordEvidence = proof.loaded(row.activity, row.origin)?.recordEvidence;
         observe(scope, [{ ...row, recordEvidence }]);
     }
-    function blocked(scope: string, id: ThreadId) {
-        const record = object<"cloudHandoffTurn" | "execution">(
+    function archiveIssue(scope: string, owner: DesktopAccount, id: ThreadId, version?: number) {
+        if (!allowed(accountKey(owner), scope)) return "此工作区的云端看板已停用";
+        const record = object<"version" | "cloudRecordInvalid">(
             object(records(scope))?.[encodeCloudCardId(scope, id)],
         );
-        const phase = object<"state" | "terminal">(record?.execution);
-        return record?.cloudHandoffTurn || (phase?.state === "blocked" && phase.terminal === false);
+        if (record?.cloudRecordInvalid || version !== (record?.version ?? 0))
+            return "会话已变更，请刷新后重新确认归档";
+        return;
     }
     async function desktop(command: unknown, execute: Execute, sender?: object) {
         if (sender && object<"kind">(command)?.kind === "context") {
@@ -303,9 +305,13 @@ export function createCloudHost(
                 const scope = cloudWorkspaceScope(accountKey(change));
                 if (change.change.kind === "archive" && change.change.archived) {
                     for (const read of blockers.pending(scope, change.id)) await read;
-                    requireEnabled(accountKey(change), scope);
-                    if (blocked(scope, change.id))
-                        return { status: "rejected", message: "会话仍在执行或等待交互" };
+                    const message = archiveIssue(
+                        scope,
+                        change,
+                        change.id,
+                        change.change.turn?.version,
+                    );
+                    if (message) return { status: "rejected", message };
                 }
                 refresh.invalidate(scope);
                 observations.invalidate(scope, change.id);

@@ -37,7 +37,7 @@ for (const source of ["chat", "work"]) {
         });
     }
 }
-const held = ["in_progress", null, "in_progress", false, false];
+const held = ["in_progress", null, "in_progress", false, true];
 for (const source of ["chat", "work"]) {
     for (const mode of ["restart", "peer", "closed"]) {
         for (const route of ["board", "sidebar"]) {
@@ -53,7 +53,6 @@ for (const source of ["chat", "work"]) {
                 if (mode === "closed") assert.deepEqual(facts(await view.read(success)), held);
                 const other = peer ?? window();
                 const result = await other.read(success, !!peer);
-                const attempt = await other.archive(route, result);
                 t.diagnostic(
                     JSON.stringify({
                         during: facts(cleared),
@@ -62,14 +61,13 @@ for (const source of ["chat", "work"]) {
                         sent: calls.length,
                     }),
                 );
-                assert.equal(calls.length, 0);
-                assert.equal(attempt.item.status, "rejected");
                 assert.equal(cleared.record.cloudHandoffTurn, turn);
                 assert.deepEqual(facts(cleared), running);
                 assert.equal(result.record.cloudHandoffTurn, turn);
                 assert.deepEqual(facts(result), held);
                 assert.deepEqual(facts(await other.read(success)), held);
-                assert.equal(calls.length, 0);
+                assert.equal((await other.archive(route, result)).item.status, "archived");
+                assert.deepEqual(calls, [session]);
             });
         }
     }
@@ -87,7 +85,6 @@ for (const source of ["chat", "work"]) {
                 const erased = await view.read(live(reply()));
                 const success = frame([reply()]);
                 const result = await view.read(success);
-                const attempt = await view.archive(route, result);
                 t.diagnostic(
                     JSON.stringify({
                         blocked: facts(blocked),
@@ -96,17 +93,15 @@ for (const source of ["chat", "work"]) {
                         sent: calls.length,
                     }),
                 );
-                assert.equal(calls.length, 0);
-                assert.equal(attempt.item.status, "rejected");
                 const other = window();
                 const replay = await other.read(success, true);
                 for (const snapshot of [erased, result, replay]) {
                     assert.deepEqual(facts(snapshot), waiting);
                     assert.deepEqual(snapshot.record, blocked.record);
-                    assert.equal(snapshot.card.cloudArchiveTurn, undefined);
+                    assert.ok(snapshot.card.cloudArchiveTurn);
                 }
-                assert.equal((await other.archive(route, replay)).item.status, "rejected");
-                assert.equal(calls.length, 0);
+                assert.equal((await other.archive(route, replay)).item.status, "archived");
+                assert.deepEqual(calls, [session]);
             });
         }
     }
@@ -128,7 +123,7 @@ for (const source of ["chat", "work"]) {
                     const wrong = await other.read(live(reply(), response(kind, action)));
                     assert.deepEqual(facts(wrong), waiting);
                     assert.equal(wrong.record.version, blocked.record.version);
-                    assert.equal((await other.archive(route, wrong)).item.status, "rejected");
+                    assert.ok(wrong.card.cloudArchiveTurn);
                 }
                 const path = [reply(), response(kind)];
                 const resumed = await other.read(live(...path));
@@ -136,9 +131,9 @@ for (const source of ["chat", "work"]) {
                 assert.doesNotMatch(JSON.stringify(resumed.record), /private reply|First|Second/);
                 const peer = other.peer();
                 const old = await peer.read(frame([reply()]), true);
-                assert.equal(old.card.canArchive, false);
+                assert.equal(old.card.canArchive, true);
                 assert.equal(old.record.execution.terminal, false);
-                assert.equal((await peer.archive(route, old)).item.status, "rejected");
+                assert.ok(old.card.cloudArchiveTurn);
                 const output = reply({}, next, 24);
                 const active = await other.read(live(...path, output));
                 assert.deepEqual(facts(active), running);
@@ -171,7 +166,6 @@ for (const source of ["chat", "work"]) {
         assert.deepEqual(facts(current), waiting);
         const stale = await window().read(frame([other, latest, reply({}, next, 24)]));
         assert.deepEqual(facts(stale), waiting);
-        await view.archive("sidebar", current);
         assert.equal(calls.length, 0);
         const again = await view.read(
             live(other, latest, response("question", "correct", crypto.randomUUID())),
@@ -194,12 +188,12 @@ for (const source of ["chat", "work"]) {
                 let done = await view.read(success);
                 if (time === null) {
                     assert.match(done.card.cloudStatus, /正在核对/);
-                    assert.equal(done.card.canArchive, false);
+                    assert.equal(done.card.canArchive, true);
                     assert.equal(done.record.execution.terminal, false);
                     if (end === "untimed") {
                         t.mock.timers.tick(1400);
                         done = await view.read(success);
-                        assert.deepEqual(facts(done), ["review", "review", "review", true, false]);
+                        assert.deepEqual(facts(done), ["review", "review", "review", true, true]);
                         assert.equal(done.record.execution.at, null);
                     }
                 } else assert.deepEqual(facts(done), complete);
@@ -208,12 +202,9 @@ for (const source of ["chat", "work"]) {
                 const blocked = await view.read(update);
                 const repeated = await view.read(update);
                 await view.archive(route, done);
-                await view.archive(route, repeated);
                 t.mock.timers.tick(1500);
                 const replay = await view.read(success);
-                await view.archive(route, replay);
                 const dated = await view.read(frame([reply()]));
-                await view.archive(route, dated);
                 t.diagnostic(
                     JSON.stringify({
                         done: facts(done),
@@ -253,7 +244,7 @@ for (const source of ["chat", "work"]) {
             const current = await view.read(hold);
             assert.equal(current.card.state, "deferred");
             assert.equal(current.record.execution.terminal, false);
-            assert.equal(current.card.canArchive, false);
+            assert.equal(current.card.canArchive, true);
             assert.equal(
                 current.card.cloudExecution,
                 origin === "handoff" ? "in_progress" : "blocked",
@@ -261,7 +252,7 @@ for (const source of ["chat", "work"]) {
             const other = window();
             const old = await other.read(frame([reply()]), true);
             assert.equal(old.card.state, "deferred");
-            assert.equal(old.card.canArchive, false);
+            assert.equal(old.card.canArchive, true);
             const following = { ...prompt, id: crypto.randomUUID(), create_time: 115 };
             const later = {
                 input: following.id,
@@ -281,14 +272,14 @@ for (const source of ["chat", "work"]) {
             assert.deepEqual(facts(done), complete);
             const delayed = await view.read(hold);
             assert.deepEqual(delayed.record, done.record);
-            assert.equal(delayed.card.canArchive, false);
-            await view.archive("board", delayed);
+            assert.equal(delayed.card.canArchive, true);
+            assert.ok(delayed.card.cloudArchiveTurn);
             assert.equal(calls.length, 0);
             assert.equal((await other.archive("sidebar", done)).item.status, "archived");
             assert.deepEqual(calls, [session]);
         });
     }
-    test(`${source} strict untimed completion needs its own dated backfill to archive`, async (t) => {
+    test(`${source} strict untimed completion preserves archive access across a dated backfill`, async (t) => {
         t.mock.timers.enable({ apis: ["Date"], now: 100000 });
         const { window, calls } = installation(t, source);
         const view = window();
@@ -298,9 +289,7 @@ for (const source of ["chat", "work"]) {
         await view.read(frame([message]));
         t.mock.timers.tick(1200);
         const checked = await view.read(frame([message]));
-        assert.deepEqual(facts(checked), ["review", "review", "review", true, false]);
-        for (const route of ["board", "sidebar"])
-            assert.equal((await view.archive(route, checked)).item.status, "rejected");
+        assert.deepEqual(facts(checked), ["review", "review", "review", true, true]);
         assert.equal(calls.length, 0);
         await view.defer(checked);
         const chosen = await view.read(frame([message]));
@@ -329,8 +318,8 @@ for (const source of ["chat", "work"]) {
             const replay = await view.read(success);
             assert.deepEqual(facts(replay), waiting);
             assert.deepEqual(replay.record, correction.record);
-            assert.equal((await view.archive(route, replay)).item.status, "rejected");
-            assert.equal(calls.length, 0);
+            assert.equal((await view.archive(route, replay)).item.status, "archived");
+            assert.deepEqual(calls, [session]);
         });
         test(`${source} ${route} continues a corrected closed request with a new attempt`, async (t) => {
             const { window, calls } = installation(t, source);
@@ -372,7 +361,7 @@ for (const source of ["chat", "work"]) {
             const other = window();
             const old = await other.read(frame([reply()]));
             await other.archive(route, old);
-            assert.equal(calls.length, 0);
+            assert.deepEqual(calls, [session]);
             assert.equal(lost.record.cloudHandoffTurn, turn);
             assert.deepEqual(facts(old), held);
         });
@@ -392,7 +381,7 @@ for (const source of ["chat", "work"]) {
             const stale = await other.read(success);
             assert.deepEqual(facts(stale), waiting);
             await other.archive(route, stale);
-            assert.equal(calls.length, 0);
+            assert.deepEqual(calls, [session]);
         });
     }
 }
@@ -407,7 +396,7 @@ for (const source of ["chat", "work"]) {
         const peer = first.peer();
         const unrelated = await peer.read(success, frame([reply(question, next)]));
         assert.equal(unrelated.record.execution.terminal, true);
-        assert.equal(unrelated.card.canArchive, false);
+        assert.equal(unrelated.card.canArchive, true);
         const corrected = await peer.read(success, frame([requests.question]));
         assert.deepEqual(facts(corrected), waiting);
         await first.archive("board", done);
@@ -416,7 +405,7 @@ for (const source of ["chat", "work"]) {
 }
 
 for (const source of ["chat", "work"]) {
-    test(`${source} verified sparse replies preserve manual choices and require exact backfill for archive`, async (t) => {
+    test(`${source} verified sparse replies preserve manual choices and preserve archive access across backfill`, async (t) => {
         t.mock.timers.enable({ apis: ["Date"], now: 100000 });
         let checks = 0;
         const { window, calls } = installation(t, source, (id, input, message, prior) => {
@@ -431,14 +420,12 @@ for (const source of ["chat", "work"]) {
         view.present(live(message));
         const first = await view.read(frame([message]), true);
         assert.equal(first.card.cloudExecution, undefined);
-        assert.equal(first.card.canArchive, false);
+        assert.equal(first.card.canArchive, true);
         t.mock.timers.tick(1200);
         const done = await view.read(frame([message]), true);
         assert.equal(checks, 2);
-        assert.deepEqual(facts(done), ["review", "review", "review", true, false]);
+        assert.deepEqual(facts(done), ["review", "review", "review", true, true]);
         assert.equal(done.record.execution.at, null);
-        for (const route of ["board", "sidebar"])
-            assert.equal((await view.archive(route, done)).item.status, "rejected");
         assert.equal(calls.length, 0);
         await view.defer(done);
         const chosen = await view.read(frame([message]));
@@ -471,8 +458,38 @@ for (const source of ["chat", "work"]) {
             "review",
             "review",
             true,
-            false,
+            true,
         ]);
         assert.equal(calls.length, 0);
     });
+}
+
+for (const source of ["work", "chat"]) {
+    for (const route of ["board", "sidebar"]) {
+        test(`${source} ${route} archives a historical summary manually placed in review without a single observed input`, async (t) => {
+            const { window, calls, feedback } = installation(t, source);
+            const view = window();
+            const initial = await view.read("summary");
+            assert.equal(initial.record, undefined);
+            await view.place(initial, "review");
+            const reopened = window();
+            const actual = await reopened.read("summary");
+            assert.deepEqual(facts(actual), ["review", null, null, null, true]);
+            assert.equal(actual.card.inputVersion, 0);
+            assert.equal(actual.card.manual, true);
+            assert.deepEqual(calls, []);
+            assert.equal((await reopened.archive(route, actual)).item.status, "archived");
+            assert.deepEqual(calls, [session]);
+            assert.deepEqual(feedback, [session]);
+            assert.deepEqual(await reopened.saved(), actual.record);
+        });
+        test(`${source} ${route} a new input after the click invalidates a summary at the same directory time`, async (t) => {
+            const { window, calls } = installation(t, source);
+            const view = window();
+            const initial = await view.read("summary");
+            view.present(live());
+            assert.equal((await view.archive(route, initial)).item.status, "rejected");
+            assert.deepEqual(calls, []);
+        });
+    }
 }

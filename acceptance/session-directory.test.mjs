@@ -483,7 +483,7 @@ for (const mode of ["chat", "work"]) {
         );
         assert.equal(partial.sessions[0].title, "current");
         assert.equal(partial.sessions[1].state, "in_progress");
-        assert.equal(partial.sessions[1].canArchive, false);
+        assert.equal(partial.sessions[1].canArchive, true);
         await board.verifyEdit(key(other));
         held.resolve([entry(third, mode)]);
         await assert.rejects(late, /工作区已变更/);

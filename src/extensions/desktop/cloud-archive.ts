@@ -44,6 +44,8 @@ export function clientArchive(
     ]);
     if (!q || !Ad || !V6 || !Vv || !eZ || !Kw || !MS) throw new Error(unavailable);
     const cached = archiveCandidate(Vv(scope, id), row, owner);
+    if (row.storedOnly && !cached)
+        throw new Error("请在官方客户端打开此会话，重新核实访问资格后归档");
     if (!eZ(cached ?? { id }, scope.get(Kw), scope.get(MS)))
         throw new Error("请使用会话所有者账号，临时会话无法归档");
     const lock = scope.get(V6, projectId?.startsWith("g-p-") ? projectId : undefined);
