@@ -896,6 +896,9 @@ test("the client launcher passes the argument array without a shell", (context) 
     const childProcess = require("node:child_process");
     const installation = require("../dist/installer/install.js");
     const detection = require("../dist/installer/detect.js");
+    const store = require("../dist/installer/release/store.js");
+    const readRelease = store.activeRelease;
+    context.mock.method(store, "activeRelease", () => readRelease(join(directory, "releases")));
     const paths = require("../dist/installer/paths.js");
     const startScript = join(directory, "start client");
     const resourcesDir = join(directory, "resources");
