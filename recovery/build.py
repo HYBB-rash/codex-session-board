@@ -8,7 +8,7 @@ from files import digest, present, require
 from snapshots import guarded_output, write_new
 
 
-MODULES = ('__main__.py', 'files.py', 'inventory.py', 'receipts.py', 'snapshots.py')
+MODULES = ('__main__.py', 'files.py', 'inventory.py', 'receipts.py', 'snapshots.py', 'isolation.py')
 
 
 def build(output):

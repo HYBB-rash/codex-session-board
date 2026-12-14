@@ -7,6 +7,7 @@ import sys
 
 from files import Refused, canonical, present
 from inventory import inventory, difference
+from isolation import isolate
 from receipts import discovered, inspect
 from snapshots import backup, restore, verify
 
@@ -29,6 +30,15 @@ def options():
         source.add_argument('--host', type=Path, help='Explicit CODEX_HOME for scoped session records only')
         if name == 'backup':
             source.add_argument('destination', type=Path)
+    for name in ('mac-plan', 'mac-isolate'):
+        mac = actions.add_parser(name)
+        mac.add_argument('state', type=Path)
+        mac.add_argument('snapshot', type=Path)
+        mac.add_argument('--sha256', required=True)
+        mac.add_argument('--host', type=Path)
+        if name == 'mac-isolate':
+            mac.add_argument('--confirm', required=True)
+            mac.add_argument('--writers-stopped', required=True, action='store_true')
     for name in ('verify', 'restore', 'diff'):
         source = actions.add_parser(name)
         source.add_argument('snapshot', type=Path)
@@ -59,6 +69,8 @@ def execute(args):
         return discovered(args.home, args.state, args.system)
     if action == 'inspect':
         return inspect(args.state)
+    if action in ('mac-plan', 'mac-isolate'):
+        return isolate(args.state, args.snapshot, args.sha256, args.host, getattr(args, 'confirm', None))
     if action == 'inventory':
         return inventory(args.state, args.host)
     if action == 'diff':
