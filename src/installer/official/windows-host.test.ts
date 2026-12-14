@@ -5,9 +5,9 @@ import {
     type WindowsRegistration,
     windowsBuild,
     windowsFamily,
-    windowsPackage,
 } from "./windows-host.js";
 
+const windowsPackage = "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0";
 const registration: WindowsRegistration = {
     name: windowsPackage,
     family: windowsFamily,
@@ -42,5 +42,30 @@ test("Windows rejects unregistered, sideloaded, redirected and unknown MSIX buil
         const other = { ...registration, ...mismatch };
         assert.ok(!supportedWindowsPackage(other));
         assert.throws(() => windowsBuild(other), /签名或版本/);
+    }
+});
+
+test("a Store upgrade requires the complete matching registration and a pinned build", () => {
+    const name = "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0";
+    const updated = {
+        ...registration,
+        name,
+        version: "26.1212.2500.0",
+        appDir: `C:\\Program Files\\WindowsApps\\${name}`,
+    };
+    assert.ok(supportedWindowsPackage(updated));
+    for (const mismatch of [
+        { version: registration.version },
+        { name: registration.name },
+        { appDir: registration.appDir },
+        { signature: "Developer" },
+        { publisher: "other" },
+        {
+            name: name.replace("2500", "2501"),
+            version: "26.1212.2501.0",
+            appDir: updated.appDir.replace("2500", "2501"),
+        },
+    ]) {
+        assert.throws(() => windowsBuild({ ...updated, ...mismatch }), /签名或版本/);
     }
 });

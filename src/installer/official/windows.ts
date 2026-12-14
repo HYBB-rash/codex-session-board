@@ -5,12 +5,7 @@ import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js
 import { debugArguments, officialEnvironment } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
 import { activatePackage } from "./windows-activation.js";
-import {
-    registrationProbe,
-    type WindowsRegistration,
-    windowsBuild,
-    windowsPackage,
-} from "./windows-host.js";
+import { registrationProbe, type WindowsRegistration, windowsBuild } from "./windows-host.js";
 
 interface WindowsInstance {
     pid: number;
@@ -216,7 +211,7 @@ export function windowsDebugInstance(
 }
 
 export function startWindows(installation: ReturnType<typeof locateWindows>) {
-    const child = windowsPowerShell<{ pid: number; created: string } | null>(`
+    const child = windowsPowerShell<{ pid: number; created: string } | "unverified" | null>(`
 $mutex = [Threading.Mutex]::new($false, 'Local\\CodexEnhancer.AppLaunch')
 try {
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
@@ -224,7 +219,7 @@ try {
     ${desktopProcesses}
     if ($processes.Count) { 'null'; exit }
     ${registrationProbe}
-    if (!$registration -or $registration.name -ne '${windowsPackage}' -or $registration.status -ne 'Ok' -or
+    if (!$registration -or $registration.name -cne ${powershellString(installation.packageName)} -or $registration.status -ne 'Ok' -or
         $registration.appDir -ne ${powershellString(installation.appDir)} -or $registration.signature -ne 'Store' -or
         $registration.development) { 'null'; exit }
     ${activatePackage}
@@ -232,6 +227,10 @@ try {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }`);
+    if (child === "unverified")
+        throw new Error(
+            "启动后无法核实 Windows 安装包。请保存工作并完全退出 Codex，确认调试端口已关闭，再从官方入口启动。",
+        );
     if (!child) throw new Error(windowsRunningMessage);
     if (!Number.isSafeInteger(child.pid) || child.pid <= 0 || !/^\d+$/.test(child.created))
         throw new Error("无法确认官方 Codex 启动进程");
