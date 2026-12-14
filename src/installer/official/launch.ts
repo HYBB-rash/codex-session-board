@@ -411,12 +411,3 @@ export async function officialStatus() {
 export async function stopOfficial(): Promise<boolean> {
     return false;
 }
-
-export async function stopProcess(pid: number, ownsProcess: () => boolean): Promise<void> {
-    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === readLaunch()?.pid || !ownsProcess())
-        return;
-    process.kill(pid, "SIGTERM");
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline && isRunning(pid)) await delay(200);
-    if (ownsProcess()) process.kill(pid, "SIGKILL");
-}

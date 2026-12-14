@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 import extension from "../../extensions/extension.js";
 import { createSidebarRegistry } from "../../runtime/registry.js";
 import { connect } from "./attach.js";
-import { codexPage, parseLaunch, parsePort, stopProcess } from "./launch.js";
+import { codexPage, parseLaunch, parsePort } from "./launch.js";
 
 const load = createRequire(__filename);
 const port = 59578;
@@ -66,25 +66,6 @@ test("the launch receipt requires every recorded identity", () => {
     assert.equal(parseLaunch(JSON.stringify({ ...launch, pid: "42" })), null);
     assert.equal(parseLaunch(JSON.stringify({ ...launch, pid: 0 })), null);
     assert.equal(parseLaunch(""), null);
-});
-
-test("a changed process identity prevents forced shutdown", async (context) => {
-    const kill = context.mock.method(process, "kill", () => true);
-    let now = 0;
-    context.mock.method(Date, "now", () => {
-        const current = now;
-        now += 5000;
-        return current;
-    });
-    await stopProcess(123, () => false);
-    assert.equal(kill.mock.callCount(), 0);
-    const original = context.mock.fn(() => kill.mock.callCount() === 0);
-    await stopProcess(123, original);
-    assert.equal(original.mock.callCount(), 2);
-    assert.deepEqual(
-        kill.mock.calls.map(({ arguments: args }) => args),
-        [[123, "SIGTERM"]],
-    );
 });
 
 function officialFixture(context: TestContext) {
@@ -401,7 +382,6 @@ test("the official board attaches new windows and retires only the closing windo
         assert.deepEqual(socket.closed, []);
 
         setTargets([nextPage]);
-        socket.emit(new Event("close"), first);
         await context.waitFor(() => assert.deepEqual(socket.closed, [first]), wait);
         assert.ok(fs.existsSync(receipt));
         assert.equal(bindings(second).length, 1);
@@ -532,8 +512,8 @@ test("a stale controller receipt cannot cause an official process to be terminat
     const service = { pid: unsupportedPid, appPid: process.pid, port, startedAt: "fixture" };
     fs.writeFileSync(board, JSON.stringify(service));
     assert.deepEqual(await app.boardStatus(), { service, running: false, injected: false });
-    assert.equal(await app.stopOfficialBoard(), true);
-    assert.equal(fs.existsSync(board), false);
+    assert.equal(await app.stopOfficialBoard(), false);
+    assert.equal(fs.existsSync(board), true);
     assert.equal(fs.existsSync(app.receipt), true);
     assert.equal(await app.stopOfficial(), false);
     assert.equal(fs.existsSync(app.receipt), true);
@@ -575,4 +555,33 @@ test("a running legacy window cannot be adopted or force-closed by the new servi
     fs.writeFileSync(board, receipt);
     await assert.rejects(app.startOfficialBoard(process.pid), /退出旧版/);
     assert.equal(fs.readFileSync(board, "utf8"), receipt);
+});
+
+test("the controller accepts only its own stop request and never signals a receipt PID", {
+    skip: process.platform === "win32",
+}, async (context) => {
+    const app = officialFixture(context);
+    app.writeReceipt(process.pid);
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
+    fakeEndpoint(context).setTargets([appPage]);
+    const socket = fakeSocket(context);
+    const kill = context.mock.method(process, "kill", (pid: number, signal?: string | number) => {
+        assert.equal(signal, 0);
+        return pid === process.pid;
+    });
+    const service = app.serveOfficialBoard();
+    const board = path.join(app.directory, "board.json");
+    await context.waitFor(() => assert.ok(fs.existsSync(board)));
+    const receipt = JSON.parse(fs.readFileSync(board, "utf8"));
+    fs.writeFileSync(
+        path.join(app.directory, "stop-request.json"),
+        JSON.stringify({ ...receipt, instance: "other" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1250));
+    assert.ok(fs.existsSync(board));
+    assert.equal(await app.stopOfficialBoard(), true);
+    await service;
+    assert.ok(kill.mock.calls.every(({ arguments: args }) => args[1] === 0));
+    assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
+    assert.ok(!fs.existsSync(board) && fs.existsSync(app.receipt));
 });

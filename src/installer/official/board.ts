@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { processStartIdentity } from "../../compat/service/process.js";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { createBoardAuthority } from "../../runtime/board/authority/ports/host.js";
@@ -23,6 +24,7 @@ import {
     sidebarContext,
     withOfficialAttachment,
 } from "./attach.js";
+import { requireTrustedDevice } from "./control.js";
 import {
     findCodexPages,
     isRunning,
@@ -32,10 +34,7 @@ import {
     pollOfficial,
     probeOfficial,
     readLaunch,
-    readPort,
-    stopProcess,
 } from "./launch.js";
-import { linuxProcess, ownsLinuxLaunch } from "./linux-process.js";
 import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
@@ -45,6 +44,8 @@ export interface BoardService {
     port: number;
     startedAt: string;
     created?: string;
+    instance?: string;
+    hostStartedAt?: string;
 }
 
 export interface BridgeRequest {
@@ -84,14 +85,21 @@ const {
     ({ appPid, port }) => typeof appPid === "number" && typeof port === "number",
 );
 
+const stopRequest = officialReceipt<BoardService>(
+    "stop-request.json",
+    ({ instance }) => typeof instance === "string",
+);
+
+function controllerBirth(pid: number) {
+    return process.platform === "win32" ? windowsProcessCreated(pid) : processStartIdentity(pid);
+}
+
 function boardRunning(service: BoardService): boolean {
-    if (!isRunning(service.pid)) return false;
-    if (process.platform === "linux")
-        return Boolean(service.created && linuxProcess(service.pid)?.created === service.created);
-    if (process.platform !== "win32") return true;
-    return (
-        typeof service.created === "string" &&
-        windowsProcessCreated(service.pid) === service.created
+    return Boolean(
+        service.created &&
+            service.instance &&
+            isRunning(service.pid) &&
+            controllerBirth(service.pid) === service.created,
     );
 }
 
@@ -225,12 +233,14 @@ async function inject(
     page: OfficialPage,
     channels: OfficialChannels,
     relay: OfficialRelay | undefined,
+    signal: AbortSignal,
 ): Promise<void> {
     const { connection, binding } = page;
     const added = await connection.call("Runtime.addBinding", { name: binding });
     if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
     connection.onEvent((method, params) => {
-        if (method === "Runtime.bindingCalled") receive(page, channels, relay, params);
+        if (!signal.aborted && method === "Runtime.bindingCalled")
+            receive(page, channels, relay, params);
     });
     const shim = readFileSync(path.join(outputDir, "official", "inject.js"), "utf8");
     await evaluate(
@@ -334,7 +344,7 @@ async function attachOnce(
         signal.throwIfAborted();
         const lease = monitorBridge(page, signal, attached.current);
         try {
-            await inject(page, channels, relay);
+            await inject(page, channels, relay, lease.ended);
             const actual = await sidebarContext(attached.connection);
             if (owner.accountId !== actual.accountId || owner.userId !== actual.userId)
                 throw new Error("官方账号已更换");
@@ -348,11 +358,12 @@ async function attachOnce(
         }
     } finally {
         channels.pages.delete(page);
-        await evaluate(
-            attached.connection,
-            `${ownsBridge(binding)} && window.__officialBridgeStop?.()`,
-            1000,
-        ).catch(() => undefined);
+        if (attached.current())
+            await evaluate(
+                attached.connection,
+                `${ownsBridge(binding)} && window.__officialBridgeStop?.()`,
+                1000,
+            ).catch(() => undefined);
         attached.connection.close();
         relay?.release(page);
     }
@@ -361,61 +372,56 @@ async function attachOnce(
 async function superviseOfficialWindows(
     launch: OfficialLaunch,
     controller: AbortController,
-    attach: (id: string, watches: WindowWatches) => Promise<void>,
-    ready: () => boolean,
+    attach: (id: string, watches: WindowWatches, signal: AbortSignal) => Promise<void>,
+    current: () => boolean,
+    mounted: () => boolean,
 ) {
     const { signal } = controller;
-    const windows = new Map<string, Promise<void>>();
-    const watches = new Map<string, WindowWatches>();
-    const readyDeadline = Date.now() + 30000;
-    const ownsApp = () =>
-        process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
+    const windows = new Map<string, { end: AbortController; done: Promise<void> }>();
+    let deadline = Date.now() + 30000;
     let port: number | null = null;
     function start(id: string) {
         if (signal.aborted || windows.has(id)) return;
-        const owner = watches.get(id) ?? createWindowWatches();
-        watches.set(id, owner);
-        windows.set(
-            id,
-            attach(id, owner)
-                .catch(async (error: unknown) => {
-                    if (signal.aborted) return;
-                    logBoard("board-attach-failed", { window: id, error: errorText(error) });
-                    await delay(2000, undefined, { signal }).catch(() => undefined);
-                })
-                .finally(() => windows.delete(id)),
-        );
+        const end = new AbortController();
+        const lifetime = AbortSignal.any([end.signal, signal]);
+        const done = attach(id, createWindowWatches(), lifetime)
+            .catch(async (error: unknown) => {
+                if (lifetime.aborted) return;
+                logBoard("board-attach-failed", { window: id, error: errorText(error) });
+                await delay(2000, undefined, { signal: lifetime }).catch(() => undefined);
+            })
+            .finally(() => windows.delete(id));
+        windows.set(id, { end, done });
     }
     function reconcile(pages: { id: string }[]) {
+        for (const [id, job] of windows) if (!pages.some((page) => page.id === id)) job.end.abort();
         for (const { id } of pages) start(id);
-        for (const id of watches.keys())
-            if (!windows.has(id) && !pages.some((page) => page.id === id)) watches.delete(id);
     }
     try {
-        while (!signal.aborted && ownsApp()) {
-            if (readPort(launch.dataDir) !== port) port = officialPort(launch);
-            reconcile(await findCodexPages(port));
-            if (!ready() && !signal.aborted && Date.now() >= readyDeadline)
-                throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
+        while (!signal.aborted && current()) {
+            const bound = officialPort(launch);
+            if (!bound || (port !== null && port !== bound)) break;
+            port = bound;
+            const pages = await findCodexPages(port);
+            if (!current() || officialPort(launch) !== port) break;
+            reconcile(pages);
+            if (mounted()) deadline = Date.now() + 30000;
+            if (Date.now() >= deadline) throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
             await delay(1000, undefined, { signal }).catch(() => undefined);
         }
     } finally {
         controller.abort();
-        await Promise.allSettled(windows.values());
+        await Promise.allSettled([...windows.values()].map(({ done }) => done));
     }
 }
 
 async function runOfficialBoard(expected: string | undefined): Promise<void> {
     const launch = readLaunch();
-    if (!launch || (expected && expected !== JSON.stringify(launch)))
+    if (!launch || (expected && expected !== JSON.stringify(launch)) || !officialPort(launch))
         throw new Error("请先通过看板启动器启动官方 Codex");
-    const created =
-        process.platform === "win32"
-            ? windowsProcessCreated(process.pid)
-            : process.platform === "linux"
-              ? linuxProcess(process.pid)?.created
-              : null;
-    if (process.platform !== "darwin" && !created) throw new Error("无法确认看板服务进程");
+    const created = controllerBirth(process.pid);
+    if (!created) throw new Error("无法确认看板控制器进程");
+    const instance = randomUUID();
     const directory = path.join(stateDir, "session-board");
     function publishBoardEvent(channel: string, value: unknown) {
         for (const page of channels.pages)
@@ -437,7 +443,6 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
           })
         : undefined;
     const controller = new AbortController();
-    const { signal } = controller;
     const stop = () => controller.abort();
     const server = await relay?.listen(logBoard).catch((error: unknown) => {
         if (process.platform === "linux") throw error;
@@ -461,7 +466,9 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
                 appPid: launch.pid,
                 port: boundPort,
                 startedAt: new Date().toISOString(),
-                ...(created ? { created } : {}),
+                created,
+                instance,
+                hostStartedAt: launch.startedAt,
             });
             ready = true;
         }
@@ -471,14 +478,24 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
         await superviseOfficialWindows(
             launch,
             controller,
-            (id, watches) =>
+            (id, watches, signal) =>
                 attachOnce(launch, id, watches, channels, signal, relay, (port) =>
                     mounted(id, port),
                 ),
-            () => ready,
+            () => {
+                if (expected) requireTrustedDevice();
+                return (
+                    JSON.stringify(readLaunch()) === JSON.stringify(launch) &&
+                    (!ready ||
+                        (readBoard()?.instance === instance &&
+                            stopRequest.read()?.instance !== instance))
+                );
+            },
+            () => channels.pages.size > 0,
         );
     } finally {
-        if (readBoard()?.pid === process.pid) clearBoard();
+        if (readBoard()?.instance === instance) clearBoard();
+        if (stopRequest.read()?.instance === instance) stopRequest.clear();
         process.removeListener("disconnect", abandoned);
         process.removeListener("SIGINT", stop);
         process.removeListener("SIGTERM", stop);
@@ -501,15 +518,24 @@ export async function serveOfficialBoard(expected?: string): Promise<void> {
 
 function currentService(appPid: number) {
     const service = readBoard();
-    if (!service || service.appPid !== appPid || !boardRunning(service)) return;
-    if (service.sessionProtocol !== sessionProtocol)
+    if (!service || !isRunning(service.pid)) return;
+    if (
+        service.sessionProtocol !== sessionProtocol ||
+        !boardRunning(service) ||
+        service.appPid !== appPid ||
+        service.hostStartedAt !== readLaunch()?.startedAt
+    )
         throw new Error("请先保存输入并退出旧版增强窗口，再启动当前版本。");
     return service;
 }
 
 export async function startOfficialBoard(appPid: number): Promise<BoardService> {
     const active = currentService(appPid);
-    if (active) return active;
+    if (active) {
+        if (!(await boardStatus()).injected)
+            throw new Error("当前控制器没有可核实的增强窗口，请稍后重试。");
+        return active;
+    }
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const launch = readLaunch();
     if (launch?.pid !== appPid || !officialPort(launch)) throw new Error("官方启动实例已失效");
@@ -552,7 +578,11 @@ export async function boardStatus() {
         const injected = await withOfficialAttachment(
             service.appPid,
             ({ connection }) =>
-                evaluate<boolean>(connection, "Boolean(window.__codexEnhancerHost)", 4000),
+                evaluate<boolean>(
+                    connection,
+                    `Boolean(window.__officialBridgeInstalled && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && document.querySelector('[data-codex-enhancer-item="session-board"], [data-codex-enhancer-product-mode]')?.isConnected)`,
+                    4000,
+                ),
             id,
         ).catch(() => false);
         if (injected) return { service, running, injected };
@@ -562,8 +592,11 @@ export async function boardStatus() {
 
 export async function stopOfficialBoard(): Promise<boolean> {
     const service = readBoard();
-    if (!service) return false;
-    await stopProcess(service.pid, () => boardRunning(service));
-    clearBoard();
+    if (!service || !boardRunning(service)) return false;
+    stopRequest.write(service);
+    const stopped = await pollOfficial(10000, () =>
+        readBoard()?.instance !== service.instance ? true : undefined,
+    );
+    if (!stopped) throw new Error("控制器没有确认退出。请从官方窗口完全退出 Codex。");
     return true;
 }
