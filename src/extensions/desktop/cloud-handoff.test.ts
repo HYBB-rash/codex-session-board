@@ -40,7 +40,7 @@ function messages(origin: string | null, update_time: number | null) {
     return { id, turn, reply, request, root, answer, mapping, detail };
 }
 
-function scenario(origin: string | null, update_time: number | null) {
+function scenario(origin: string | null, update_time: number | null, previouslyLoaded = false) {
     const { id, turn, reply, request, root, answer, mapping, detail } = messages(
         origin,
         update_time,
@@ -79,7 +79,11 @@ function scenario(origin: string | null, update_time: number | null) {
     const { bound } = loadedBranchSignals(scope, atoms);
     const row = detail();
     const read = () => readCurrentCloudActivity(scope, atoms, row.id);
+    const output = mapping[reply];
+    assert(output);
+    if (!previouslyLoaded) delete mapping[reply];
     assert(bound.check({ ...row, activity: null }, read() ?? undefined));
+    mapping[reply] = output;
     const signal = () => bound.signal(row.id, scope, true);
     root.children.push(reply);
     atoms.Od.value = reply;
@@ -311,3 +315,21 @@ for (const origin of [null, "tpp"]) {
         assert(!subscribed());
     });
 }
+
+test("a reply present before the acknowledged request cannot certify a new completion or archive", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    for (const origin of [null, "tpp"]) {
+        for (const time of [null, 20]) {
+            const trial = scenario(origin, time, true);
+            trial.signal();
+            close(trial);
+            for (let read = 0; read < 2; read++) {
+                const row = trial.detail();
+                assert(trial.bound.check(row));
+                assert.equal(row.activity?.phase?.terminal ?? false, false);
+                assert.equal(confirmedCloudArchiveTurn(row), undefined);
+                t.mock.timers.tick(1100);
+            }
+        }
+    }
+});

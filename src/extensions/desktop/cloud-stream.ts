@@ -197,6 +197,7 @@ export function resolveReply(
     if (
         read("Od") !== reply ||
         !stream ||
+        !isUuid(stream.attempt) ||
         stream.resumed ||
         !confirmedStream(read, stream, turnId, reply)
     )

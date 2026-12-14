@@ -37,6 +37,7 @@ interface Binding {
     terminal?: string;
     missingUntil?: number;
     stream?: StreamBinding | undefined;
+    priorMessages?: ReadonlySet<string>;
 }
 
 export function selectedPath(mapping: unknown, node: unknown, turn: string) {
@@ -76,8 +77,10 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity) {
         (projectId !== null && typeof projectId !== "string")
     )
         return;
-    const input = selectedPath(get("Jv"), get("Od"), turnId);
-    if (!input || input.at !== promptAt) return;
+    const tree = object(get("Jv"));
+    const input = selectedPath(tree, get("Od"), turnId);
+    if (!tree || !input || input.at !== promptAt) return;
+    const stream = startStream(get, turnId);
     return {
         turnId,
         promptAt,
@@ -85,7 +88,8 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity) {
         origin,
         projectId,
         ancestors: activity.ancestors ?? [],
-        stream: startStream(get, turnId),
+        stream,
+        ...(stream && { priorMessages: new Set(Object.keys(tree)) }),
         expires: Date.now() + 1800000,
     };
 }
@@ -211,7 +215,8 @@ function checkReply(get: Access, bound: Binding, current: CloudActivity, row: Cl
     const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
     if (bound.terminal && bound.terminal !== message) return;
     if (message) {
-        if (!settledBranch(get, row, message, bound.stream)) return;
+        if (bound.priorMessages?.has(message) || !settledBranch(get, row, message, bound.stream))
+            return;
         if (
             current.phase?.state !== "blocked" &&
             contradictsSuccess(get, bound.turnId, message, bound.stream)

@@ -7,7 +7,7 @@ import {
 } from "../cloud-activity.js";
 import { observeStream, resolveReply, startStream } from "./cloud-stream.js";
 
-function attempt() {
+function attempt(epoch: unknown = crypto.randomUUID()) {
     const turn = crypto.randomUUID(),
         reply = crypto.randomUUID(),
         id = crypto.randomUUID();
@@ -30,6 +30,7 @@ function attempt() {
         Jv: mapping,
         Od: turn,
         LT: id,
+        R1: epoch,
         fY: { promptMessageId: turn, requestId: turn, isTemporaryChat: false, retryPending: false },
         H: true,
         Dm: { [turn]: { isOptimistic: false, omittedErrorChildCount: 0 } },
@@ -111,4 +112,14 @@ test("a contradictory intermediate read restarts verification of the same untime
     assert.equal(resolve().checkingReply, true);
     t.mock.timers.tick(1100);
     assert(isUndatedCloudCompletion(resolve()));
+});
+
+test("absent or malformed attempt identity cannot establish undated success", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    for (const value of [null, "", {}, "not-an-attempt"]) {
+        const { resolve } = attempt(value);
+        resolve();
+        t.mock.timers.tick(1100);
+        assert.equal(resolve().phase, null);
+    }
 });

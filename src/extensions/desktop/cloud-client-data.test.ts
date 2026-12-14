@@ -406,6 +406,9 @@ function runningBranch() {
         children: [] as string[],
         message: { ...detail.mapping.reply.message, update_time: 27 },
     };
+    const tree: { reply?: typeof reply } & Record<string, typeof input | typeof reply> = {
+        [turnId]: input,
+    };
     const atoms = {
         jS: { value: id },
         fl: { value: true },
@@ -416,7 +419,7 @@ function runningBranch() {
         zn: { value: row.projectId },
         iU: { value: null as string | null },
         Dm: { value: { [turnId]: { isOptimistic: false } } },
-        Jv: { value: { [turnId]: input, reply } },
+        Jv: { value: tree },
     };
     let reads = 0;
     const scope = {
@@ -432,6 +435,7 @@ function runningBranch() {
         turnId,
         reads: () => reads,
         finish() {
+            tree.reply = reply;
             input.children.push("reply");
             atoms.Od.value = "reply";
             atoms.H.value = atoms.xG.value = false;
@@ -466,6 +470,7 @@ test("only a bound acknowledged Work turn can cross a missing or stale detail af
     assert.equal(expired.read(id).activity, undefined);
 });
 function disturbBranch(atoms: ReturnType<typeof runningBranch>["atoms"], kind: string) {
+    assert(atoms.Jv.value.reply);
     if (kind === "project") atoms.zn.value = "g-p-other";
     if (kind === "origin") atoms.uh.value = "other";
     if (kind === "fork") atoms.Jv.value.reply.children.push("next");
@@ -574,6 +579,7 @@ test("visible acknowledgement, current identity and branch order are required af
     ]) {
         assert.equal(readCurrentCloudActivity(scope, { ...atoms, ...extra }, id), null);
     }
+    assert(atoms.Jv.value.reply);
     atoms.Jv.value.reply.children.push("later");
     const conflict = await fixture([]);
     conflict.observeBackground(signals);
