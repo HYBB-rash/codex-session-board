@@ -3,6 +3,7 @@
 import { ipcRenderer, webFrame } from "electron";
 import { errorText } from "../error-text.js";
 import type { CloudTurnHint } from "../extensions/cloud-activity.js";
+import type { ArchiveReply } from "../extensions/desktop/archive-operation.js";
 import {
     cloudGeneration,
     cloudPage,
@@ -58,14 +59,19 @@ import { createWindowStops, stopButtonThread } from "./board/window-stop.js";
 import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
+import { windowArchive } from "./window-archive.js";
 import { type WindowRead, windowRpc } from "./window-rpc.js";
 import { bindWindowStop } from "./window-stop-marker.js";
 
 async function nativeRpc(request?: WindowRead, owner?: string): Promise<unknown> {
-    if (!webFrame) return windowRpc(request, owner, bindWindowStop);
+    if (!webFrame) return windowRpc(request, owner, bindWindowStop, windowArchive);
+    const archive =
+        typeof request === "object" && "kind" in request && request.kind === "archive"
+            ? windowArchive.toString()
+            : "undefined";
     const bind = request ? "undefined" : bindWindowStop.toString();
     return webFrame.executeJavaScript(
-        `(${windowRpc.toString()})(${JSON.stringify(request)},${JSON.stringify(owner)},${bind})`,
+        `(${windowRpc.toString()})(${JSON.stringify(request)},${JSON.stringify(owner)},${bind},${archive})`,
     );
 }
 
@@ -356,6 +362,15 @@ function startSessionServices(
     const desktop = createDesktopConnection(
         {
             bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
+            async nativeArchive(operation, client) {
+                if (!client || !usesWindowRpc() || signal.aborted)
+                    return { status: "rejected", message: "请打开目标会话，在官方客户端操作" };
+                return (await readWindow({
+                    ...operation,
+                    kind: "archive",
+                    client,
+                })) as ArchiveReply;
+            },
             windowRpc: () => (usesWindowRpc() ? readWindow : undefined),
             recordWatch: (host, id, action) =>
                 whileActive(signal, () => ipcRenderer.invoke(fileWatchChannel, host, id, action)),
