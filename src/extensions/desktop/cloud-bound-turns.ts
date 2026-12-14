@@ -8,6 +8,7 @@ import {
     resolvedCloudWait,
 } from "../cloud-activity.js";
 import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
+import { requestOnMessage } from "../cloud-requests.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
@@ -290,23 +291,41 @@ function watchSelectedReply(get: Access, bound: Binding) {
     if (reply && get("Od") === reply) get("Jv");
 }
 
-function observeHandoff(get: Access, bound: Binding) {
-    if (bound.handoff) return;
-    if (isCloudHandoffStatus(get("r4"))) bound.handoff = true;
+function selectedOutput(get: Access, bound: Binding) {
+    const { stream, turnId } = bound;
     const head = get("Od");
     if (
-        !bound.stream ||
-        get("LT") !== bound.stream.id ||
-        get("R1") !== bound.stream.attempt ||
+        !stream ||
+        stream.lost ||
+        get("LT") !== stream.id ||
+        get("R1") !== stream.attempt ||
         get("H") !== true ||
         typeof head !== "string" ||
-        head === bound.turnId
+        head === turnId
     )
         return;
     const tree = object(get("Jv"));
-    const node = object<"message">(tree?.[head]);
-    if (hasCloudHandoff(node?.message) && selectedPath(tree, head, bound.turnId))
-        bound.handoff = true;
+    const message = object(object<"message">(tree?.[head])?.message);
+    if (!message || (!hasCloudHandoff(message) && !requestOnMessage(message))) return;
+    const input = selectedPath(tree, head, turnId);
+    return (
+        input &&
+        input.parent === bound.parent &&
+        input.at === bound.promptAt &&
+        !bound.priorMessages?.has(head)
+    );
+}
+
+function sameBinding(get: Access, id: ThreadId, bound: Binding) {
+    return (
+        get("jS") === id &&
+        get("fl") === true &&
+        get("uh") === bound.origin &&
+        get("zn") === bound.projectId &&
+        get("Wb") !== true &&
+        get("HZ") == null &&
+        Date.now() < bound.expires
+    );
 }
 
 function holdHandoff(
@@ -400,6 +419,17 @@ export function boundCloudTurns(
         if (!ready) inherited.set(id, request);
         else if (inherited.get(id) !== request && get("H") === true) acknowledge(id, reader, get);
     }
+    function observeOutput(id: ThreadId, reader: Reader, bound: Binding) {
+        const snapshot = branchSnapshot(reader, atoms.Jv);
+        const get = access(id, snapshot);
+        if (!sameBinding(get, id, bound)) return;
+        if (isCloudHandoffStatus(get("r4"))) bound.handoff = true;
+        if (!selectedOutput(get, bound) || !acceptedInput(get, bound.turnId)) return;
+        const activity = read(id, snapshot);
+        if (activity?.turnId !== bound.turnId || activity.promptAt !== bound.promptAt) return;
+        if (activity.handoff) bound.handoff = true;
+        if (isCloudWait(activity)) rememberWait(get, bound, activity);
+    }
     function applyCheckedTurn(row: CloudConversation, bound: Binding, checked: CloudActivity) {
         row.running = checked.phase?.terminal === false;
         if (checked.phase?.state === "in_progress") row.checkingTurn = true;
@@ -452,10 +482,10 @@ export function boundCloudTurns(
             for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4, atoms.R1])
                 if (atom) reader.get(atom, id);
             const observed = access(id, reader);
-            observeHandoff(observed, binding);
-            watchSelectedReply(observed, binding);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
+            observeOutput(id, reader, binding);
+            watchSelectedReply(observed, binding);
         },
         handedOff(id: ThreadId, turnId: string) {
             const bound = turns.get(id);
