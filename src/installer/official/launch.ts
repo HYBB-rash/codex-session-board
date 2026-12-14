@@ -32,6 +32,7 @@ import {
     requireMacNetworkEvidence,
 } from "./mac-process.js";
 import { locateWindows, startWindows, windowsHostOwner, windowsRunningMessage } from "./windows.js";
+import { windowsProfile } from "./windows-host.js";
 
 export interface OfficialLaunch {
     appDir: string;
@@ -121,7 +122,7 @@ export function defaultDataDir(): string {
     if (process.platform === "win32") {
         const { APPDATA: appData } = process.env;
         if (!appData) throw new Error("找不到当前 Windows 用户的 APPDATA 目录");
-        return path.join(appData, "Codex", "web", "chatgpt-desktop");
+        return path.join(appData, windowsProfile);
     }
     return process.platform === "linux" ? linuxDataDir() : macDataDir();
 }

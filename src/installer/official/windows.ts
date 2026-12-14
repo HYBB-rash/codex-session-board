@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { release } from "node:os";
 import * as path from "node:path";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
-import { defaultDebugArguments, officialEnvironment } from "./host-integrity.js";
+import { debugArguments, officialEnvironment } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
 import { activatePackage } from "./windows-activation.js";
 import {
@@ -144,6 +144,12 @@ export function windowsOwnerMatches(current: WindowsOwner, owner: WindowsOwner) 
     );
 }
 
+function matchesActivation(command: string, binary: string) {
+    const match = /^(?:"([^"]+)"|([^"\s]+))[ \t]+(.+)$/.exec(command.trimEnd());
+    if (!match || (match[1] ?? match[2]) !== binary) return false;
+    return match[3] === debugArguments.join(" ");
+}
+
 export function windowsHostOwner(
     launch: OfficialLaunch,
     port?: number,
@@ -160,7 +166,7 @@ export function windowsHostOwner(
         !windowsOwnerMatches(snapshot, instance) ||
         instance.pid !== launch.pid ||
         instance.created !== launch.created ||
-        !defaultDebugArguments(instance.command.split(/\s+/)) ||
+        !matchesActivation(instance.command, installed.binary) ||
         !sameExecutable(instance.binary, installed.binary)
     )
         return false;

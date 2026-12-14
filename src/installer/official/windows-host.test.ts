@@ -19,7 +19,7 @@ const registration: WindowsRegistration = {
     version: "26.1120.6357.0",
     appDir: `C:\\Program Files\\WindowsApps\\${windowsPackage}`,
     alias: null,
-    dataDir: "C:\\Users\\sample\\AppData\\Roaming\\Codex\\web\\chatgpt-desktop",
+    dataDir: "C:\\Users\\sample\\AppData\\Roaming\\Codex\\web\\Codex",
 };
 
 test("Windows rejects unregistered, sideloaded, redirected and unknown MSIX builds before hashing", () => {
@@ -27,6 +27,8 @@ test("Windows rejects unregistered, sideloaded, redirected and unknown MSIX buil
     assert.throws(() => windowsBuild(null), /注册/);
     for (const mismatch of [
         { name: "other" },
+        { dataDir: "C:\\Users\\sample\\AppData\\Roaming\\Codex\\web\\chatgpt-desktop" },
+        { appDir: `C:\\WindowsApps\\subdirectory\\${windowsPackage}` },
         { family: "other" },
         { publisher: "other" },
         { signature: "Developer" },

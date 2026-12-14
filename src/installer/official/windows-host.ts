@@ -18,6 +18,7 @@ export interface WindowsRegistration {
 
 const verify = buildVerifier();
 const version = "26.1120.6357.0";
+export const windowsProfile = String.raw`Codex\web\Codex`;
 export const windowsFamily = "OpenAI.Codex_2p2nqsd0c76g0";
 export const windowsPackage = `OpenAI.Codex_${version}_x64__2p2nqsd0c76g0`;
 const fingerprints = [
@@ -47,7 +48,7 @@ if ($packages.Count -eq 1) {
         version = [string]$package.Version
         appDir = $package.InstallLocation
         alias = $activeAlias
-        dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Codex\web\chatgpt-desktop'
+        dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) '${windowsProfile}'
     }
 }`;
 
@@ -62,9 +63,11 @@ export function supportedWindowsPackage(registration: WindowsRegistration) {
         pkg.development === false &&
         pkg.architecture.toLowerCase() === "x64" &&
         pkg.version === version &&
-        /^[a-z]:\\(?:Program Files\\)?WindowsApps\\/i.test(pkg.appDir) &&
+        /^[a-z]:\\(?:Program Files\\)?WindowsApps$/i.test(win32.dirname(pkg.appDir)) &&
         win32.normalize(pkg.appDir) === pkg.appDir &&
-        win32.basename(pkg.appDir) === windowsPackage
+        win32.basename(pkg.appDir) === windowsPackage &&
+        win32.normalize(pkg.dataDir) === pkg.dataDir &&
+        pkg.dataDir.endsWith(`\\${windowsProfile}`)
     );
 }
 
