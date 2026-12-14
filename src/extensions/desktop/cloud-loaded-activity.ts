@@ -6,6 +6,7 @@ import {
     isLoadedCloudActivity,
     type LoadedCloudActivity,
 } from "../cloud-activity.js";
+import type { CloudPhaseConflict } from "../cloud-directory.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -162,6 +163,25 @@ export function reconcileLoadedBranch(
     return loaded;
 }
 
+export function loadedConflict(
+    scope: Reader,
+    atoms: LoadedConversationAtoms,
+    id: ThreadId,
+): CloudPhaseConflict | undefined {
+    const { iU, H, xG, jS, Jv, Od } = atoms;
+    if (!jS || scope.get(jS, id) !== id) return;
+    if (iU && scope.get(iU, id) != null) return "optimistic";
+    if ((H && scope.get(H, id) === true) || (xG && scope.get(xG, id) === true)) return "active";
+    if (!Jv || !Od) return;
+    const current = cloudActivity(
+        { mapping: scope.get(Jv, id), current_node: scope.get(Od, id) },
+        false,
+    );
+    if (current?.unattributedInterruptionAt !== undefined) return "interruption";
+    if (current?.turnId && !current.phase) return "branch";
+    return undefined;
+}
+
 export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversationAtoms) {
     const { mD, jS, H, Od, iU, fl, xG } = atoms;
     function ids(reader: Reader) {
@@ -186,10 +206,14 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
             });
         },
         check(id: ThreadId, cached: CloudActivity) {
-            if (!fl || !scope.get(fl, id)) return cached;
+            if (!fl || !scope.get(fl, id)) return { activity: cached };
             const loaded = readLoadedCloudActivity(scope, atoms, id);
-            if (loaded?.phase.terminal && xG && scope.get(xG, id) === true) return null;
-            return reconcileLoadedBranch(cached, loaded) ?? null;
+            if (loaded?.phase.terminal && xG && scope.get(xG, id) === true)
+                return { activity: null, conflict: "active" as const };
+            const activity = reconcileLoadedBranch(cached, loaded) ?? null;
+            if (activity) return { activity };
+            const conflict = loaded ? ("branch" as const) : loadedConflict(scope, atoms, id);
+            return { activity, conflict };
         },
     };
 }

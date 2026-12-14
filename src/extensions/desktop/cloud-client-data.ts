@@ -1,13 +1,9 @@
 import { object } from "../../object.js";
-import {
-    type CloudActivity,
-    cloudArchiveTranscript,
-    cloudTime,
-    type LoadedCloudActivity,
-} from "../cloud-activity.js";
+import { cloudArchiveTranscript, cloudTime, type LoadedCloudActivity } from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
+    type CloudPhaseConflict,
     type CloudProject,
     cloudConversation,
     isCloudProjectId,
@@ -21,6 +17,7 @@ import {
     readClientCatalog,
     validCloudOrigin,
 } from "./cloud-client-catalog.js";
+import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
 export const waitingForClient = "等待客户端加载最新一轮，加载后将自动核对";
@@ -226,15 +223,23 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
     return {
         directory,
         read,
-        observeBackground(check: (id: ThreadId, cached: CloudActivity) => CloudActivity | null) {
+        observeBackground(check: ReturnType<typeof loadedBranchSignals>["check"]) {
             for (const row of rows.values()) {
                 if (!row.activity?.phase || row.archived || unavailable.has(row.id)) continue;
-                row.activity = check(row.id, row.activity);
+                const result = check(row.id, row.activity);
+                row.activity = result.activity;
+                if (result.conflict) row.phaseConflict = result.conflict;
                 if (row.activity?.phase) row.running = !row.activity.phase.terminal;
             }
         },
         observeVisible(
-            visible: { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
+            visible:
+                | {
+                      id: ThreadId;
+                      activity: LoadedCloudActivity | null;
+                      conflict?: CloudPhaseConflict | undefined;
+                  }
+                | undefined,
         ) {
             if (!visible) return;
             const row = rows.get(visible.id);
@@ -243,6 +248,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             const stale =
                 phase?.terminal && (row.running || (row.activity?.phase?.at ?? 0) > phase.at);
             row.activity = stale ? null : visible.activity;
+            if (visible.conflict) row.phaseConflict = visible.conflict;
             if (row.activity?.phase) row.running = !row.activity.phase.terminal;
         },
         transcript(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {

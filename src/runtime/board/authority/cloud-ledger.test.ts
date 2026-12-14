@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { CloudConversation, CloudDirectory } from "../../../extensions/cloud-directory.js";
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
-import { accountKey, encodeCloudCardId } from "../../../extensions/desktop/identity.js";
+import { accountKey, encodeCloudCardId, isThreadId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
@@ -388,7 +388,8 @@ function simulatedDesktop(
     owner: () => Identity["owner"],
     conversation: () =>
         | ReturnType<typeof detailRow>
-        | Omit<ReturnType<typeof detailRow>, "activity">,
+        | Omit<ReturnType<typeof detailRow>, "activity">
+        | CloudConversation,
 ) {
     return createDesktopConnection({
         bootstrap: () => null,
@@ -931,3 +932,110 @@ test("a user edit during directory sync survives page publication, resync and pr
     assert.equal(restored.note, "during sync");
     assert.equal(restored.canArchive, false);
 });
+
+for (const [name, origin] of views) {
+    test(`${name} distinguishes unavailable detail from a conflicting terminal observation`, async (t) => {
+        const root = installation(t);
+        saveCloudWorkspace(root, current.scope, true);
+        let publications = 0;
+        const { cloud, storage } = createBoardAuthority(root, "desktop", {
+            confirmation() {},
+            recordsChanged() {
+                publications++;
+            },
+        });
+        const document = {};
+        const access = storage.get(channel);
+        assert(access);
+        const read = () =>
+            access(async () => current.owner, current.scope, undefined, document) as Promise<
+                Record<string, CardRecord>
+            >;
+        assert(isThreadId(thread));
+        const sample = detailRow(origin);
+        const complete = {
+            ...sample,
+            id: thread,
+            activity: {
+                ...sample.activity,
+                phase: { ...sample.activity.phase, state: "review" as const },
+            },
+        };
+        let row: CloudConversation = complete;
+        const desktop = simulatedDesktop(
+            cloud,
+            document,
+            () => current.owner,
+            () => row,
+        );
+        const board = createCloudBoard(desktop, {
+            owner: () => ({ ...current.owner, accountScope: current.scope }),
+            load: read,
+            save: async () => assert.fail("unexpected save"),
+        });
+        async function verify(
+            version: number,
+            known: boolean,
+            conflict?: CardRecord["cloudPhaseConflict"],
+        ) {
+            const [card] = (
+                await board.snapshot(
+                    {
+                        accountScope: current.scope,
+                        states: { review: "Review" },
+                        sessions: [] as BoardSession[],
+                    },
+                    true,
+                    true,
+                )
+            ).sessions;
+            assert(card);
+            const record = (await read())[current.id];
+            assert.deepEqual(
+                [
+                    card.state,
+                    card.cloudExecution,
+                    card.version,
+                    card.manual,
+                    card.canArchive,
+                    !!card.cloudArchiveTurn,
+                    record?.cloudPhaseConflict,
+                    publications,
+                ],
+                [
+                    "review",
+                    known ? "review" : undefined,
+                    version,
+                    false,
+                    known,
+                    known,
+                    conflict,
+                    version,
+                ],
+            );
+        }
+        await verify(1, true);
+        row = { ...complete, activity: null };
+        await verify(1, false);
+        row = complete;
+        await verify(1, true);
+        row = { ...complete, activity: null, phaseConflict: "optimistic" };
+        await verify(2, false, "optimistic");
+        row = complete;
+        await verify(2, false, "optimistic");
+        const next = crypto.randomUUID();
+        row = {
+            ...complete,
+            activity: {
+                ...complete.activity,
+                turnId: next,
+                ancestors: [thread],
+                replyAt: 42,
+                phase: { ...complete.activity.phase, key: "next", turnId: next, at: 42 },
+            },
+        };
+        await verify(3, true);
+        row = { ...complete, activity: null, running: true };
+        await verify(4, false, "active");
+    });
+}

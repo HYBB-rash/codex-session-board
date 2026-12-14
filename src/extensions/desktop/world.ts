@@ -12,6 +12,7 @@ import { historyCommand } from "./cloud-history.js";
 import {
     type LoadedConversationAtoms,
     loadedBranchSignals,
+    loadedConflict,
     readLoadedCloudActivity,
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
@@ -874,7 +875,11 @@ function currentClientTurn(modules: DesktopModules, scope: DesktopScope) {
     const activity = visible
         ? readLoadedCloudActivity(scope, native, id, undefined, visible.thread.draftId)
         : null;
-    return { id, activity };
+    return {
+        id,
+        activity,
+        conflict: visible && !activity ? loadedConflict(scope, native, id) : undefined,
+    };
 }
 
 async function desktopCloudCommand(

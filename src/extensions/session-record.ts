@@ -1,4 +1,5 @@
 import type { Phase } from "./activity.js";
+import type { CloudPhaseConflict } from "./cloud-directory.js";
 import type { WritableCloudOrigin } from "./desktop/cloud-mutation.js";
 import type { HistoricalPlacement } from "./placement.js";
 import type { Priority } from "./priority-types.js";
@@ -23,6 +24,7 @@ export interface CardRecord {
     cloudPhaseAt?: number;
     cloudObservedAt?: number;
     cloudPhaseInvalidated?: true;
+    cloudPhaseConflict?: CloudPhaseConflict;
     cloudOrigin?: WritableCloudOrigin;
     pendingPhaseKey?: string;
     previewTurnId?: string;

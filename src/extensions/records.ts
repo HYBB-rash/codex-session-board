@@ -4,7 +4,11 @@ import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-fil
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
-import { type CloudConversation, invalidatesCloudTerminal } from "./cloud-directory.js";
+import {
+    type CloudConversation,
+    cloudPhaseConflict,
+    isCloudPhaseConflict,
+} from "./cloud-directory.js";
 import { writableCloudOrigin } from "./desktop/cloud-mutation.js";
 import { encodeCloudCardId, isThreadId } from "./desktop/identity.js";
 import type { DraftRecord } from "./drafts.js";
@@ -99,12 +103,15 @@ function validLifecycle({
     decision,
     cloudChoice,
     cloudPhaseInvalidated,
+    cloudPhaseConflict,
     selectedAt,
     manual,
 }: CardRecord): boolean {
     return (
         (execution === undefined || isExecutionPhase(execution)) &&
         (cloudPhaseInvalidated === undefined || cloudPhaseInvalidated === true) &&
+        (cloudPhaseConflict === undefined ||
+            (cloudPhaseInvalidated === true && isCloudPhaseConflict(cloudPhaseConflict))) &&
         (decision === undefined || decision === "defer") &&
         (cloudChoice === undefined ||
             (manual === true &&
@@ -435,9 +442,15 @@ function mergeObservedRecord(
 }
 
 function observedRecord(before: CardRecord, key: string, row: CloudConversation) {
-    if (invalidatesCloudTerminal(row)) {
+    const conflict = cloudPhaseConflict(row);
+    if (conflict) {
         if (!before.execution?.terminal || before.cloudPhaseInvalidated) return;
-        return { ...before, cloudPhaseInvalidated: true as const, version: before.version + 1 };
+        return {
+            ...before,
+            cloudPhaseInvalidated: true as const,
+            cloudPhaseConflict: conflict,
+            version: before.version + 1,
+        };
     }
     const { recordEvidence, activity } = row;
     if (!recordEvidence || !activity?.phase) return;

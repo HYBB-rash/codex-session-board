@@ -7,6 +7,12 @@ import {
 } from "./cloud-activity.js";
 import { isThreadId, type ThreadId } from "./desktop/identity.js";
 
+const conflicts = ["active", "optimistic", "branch", "interruption"] as const;
+export type CloudPhaseConflict = (typeof conflicts)[number];
+export function isCloudPhaseConflict(value: unknown): value is CloudPhaseConflict {
+    return conflicts.some((reason) => reason === value);
+}
+
 export interface CloudConversation {
     id: ThreadId;
     title: string;
@@ -18,6 +24,7 @@ export interface CloudConversation {
     createdAt: number | null;
     updatedAt: number | null;
     running?: boolean;
+    phaseConflict?: CloudPhaseConflict;
     nativeReadOnly?: true;
     storedOnly?: true;
     activity?: CloudActivity | null;
@@ -26,7 +33,16 @@ export interface CloudConversation {
 }
 
 export function invalidatesCloudTerminal(row: CloudConversation) {
-    return !row.activity?.phase && (row.running === true || row.activity !== undefined);
+    return cloudPhaseConflict(row) !== undefined;
+}
+
+export function cloudPhaseConflict(row: CloudConversation): CloudPhaseConflict | undefined {
+    if (row.activity?.phase) return;
+    if (isCloudPhaseConflict(row.phaseConflict)) return row.phaseConflict;
+    if (row.running) return "active";
+    if (row.activity?.unattributedInterruptionAt !== undefined) return "interruption";
+    if (row.activity?.turnId) return "branch";
+    return undefined;
 }
 
 export interface CloudProject {

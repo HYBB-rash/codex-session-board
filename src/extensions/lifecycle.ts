@@ -144,6 +144,7 @@ const lifecycleKeys = [
     "cloudPhaseAt",
     "cloudObservedAt",
     "cloudPhaseInvalidated",
+    "cloudPhaseConflict",
     "selectedAt",
     "reason",
     "deferred",
@@ -451,7 +452,10 @@ export function observeCloudRecord(
 }
 
 function applyCloudPhase(next: CardRecord, placement: Phase, at: number | null) {
-    if (placement.key !== next.execution?.key) delete next.cloudPhaseInvalidated;
+    if (placement.key !== next.execution?.key) {
+        delete next.cloudPhaseInvalidated;
+        delete next.cloudPhaseConflict;
+    }
     if (at === null || at <= (next.selectedAt ?? Infinity)) {
         if (next.cloudChoice) return { ...next, execution: placement };
         if (next.decision === "defer" && next.selectedAt)
