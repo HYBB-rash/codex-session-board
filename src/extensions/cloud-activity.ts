@@ -1,6 +1,7 @@
 import { object } from "../object.js";
 import { type Phase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
+import { pendingRequest, requestOnMessage } from "./cloud-requests.js";
 
 export type CloudRecordEvidence = { id: string; since: number; at: number };
 
@@ -214,43 +215,12 @@ function interruption(entry: Message) {
     return finish?.type === "interrupted" ? finish : undefined;
 }
 
-function waitingFor(entry: Message): CloudActivity["waiting"] {
-    const data = object<
-        "codex_request_user_input_async" | "jit_plugin_data" | "elicitation_metadata"
-    >(entry.metadata);
-    const input = object<"item_id" | "questions">(data?.codex_request_user_input_async);
-    if (
-        visibleAssistant(entry) &&
-        typeof input?.item_id === "string" &&
-        input.item_id &&
-        Array.isArray(input.questions) &&
-        input.questions.length &&
-        input.questions.every((q) => typeof object<"title">(q)?.title === "string")
-    )
-        return "input";
-    if (role(entry) !== "tool") return;
-    const plugin = object<"from_server">(
-        data?.jit_plugin_data ?? object<"plugin_data">(data?.elicitation_metadata)?.plugin_data,
-    );
-    const request = object<"type" | "body">(plugin?.from_server);
-    const elicitation = object<"kind" | "status">(
-        object<"codex_mcp_elicitation">(request?.body)?.codex_mcp_elicitation,
-    );
-    if (
-        request?.type === "confirm_action" &&
-        elicitation?.kind === "mcpToolCall" &&
-        elicitation.status === "pending"
-    )
-        return "approval";
-    return undefined;
-}
-
 function finalReply(entry: Message): boolean {
     const content = object<"parts">(entry.content);
     return (
         visibleAssistant(entry) &&
         !interruption(entry) &&
-        !waitingFor(entry) &&
+        !requestOnMessage(entry) &&
         entry.status === "finished_successfully" &&
         entry.end_turn === true &&
         (entry.recipient == null || entry.recipient === "all") &&
@@ -350,9 +320,13 @@ export function cloudActivity(
         ancestors,
         replyAt,
     };
-    const leaf = messages[0];
-    const waiting = leaf && waitingFor(leaf);
-    if (waiting && leaf && typeof leaf.id === "string" && leaf.id && !interruption(leaf)) {
+    const turn = messages.slice(0, promptIndex);
+    const terminal = running ? undefined : latestTerminal(messages, promptIndex);
+    if (terminal && terminal.status !== "completed")
+        return observedCloudPhase(activity, terminal, false);
+    const request = pendingRequest(turn);
+    if (request && typeof request.message === "string" && request.message) {
+        const { waiting } = request;
         const reason = waiting === "approval" ? "等待你批准" : "等待你回复";
         return {
             ...activity,
@@ -363,13 +337,14 @@ export function cloudActivity(
                 terminal: false,
                 at: null,
                 reason,
-                key: JSON.stringify([prompt.id, "blocked", ["waiting", waiting, leaf.id]]),
+                key: JSON.stringify([prompt.id, "blocked", ["waiting", waiting, request.message]]),
             },
         };
     }
-    return observedCloudPhase(
-        activity,
-        running ? undefined : latestTerminal(messages, promptIndex),
-        running,
-    );
+    if (
+        !running &&
+        turn.some((entry) => object<"trigger_async_ux">(entry.metadata)?.trigger_async_ux === true)
+    )
+        return { ...activity, phase: null, replyAt: null };
+    return observedCloudPhase(activity, terminal, running);
 }
