@@ -537,6 +537,12 @@ export function createCloudBoard(
                         accept: (id, activity, requireNewTurn) =>
                             acceptLoadedObservation(active, id, activity, since, requireNewTurn),
                     },
+                    recheck(id, turnId) {
+                        const row = loadedObservationTarget(active, id)?.previous;
+                        if (row?.activity?.turnId === turnId && !row.activity.phase?.terminal)
+                            return refreshClient(active);
+                        return undefined;
+                    },
                     published: publish,
                 },
                 clock,
@@ -690,6 +696,8 @@ export function createCloudBoard(
         if (active.client.unavailable.has(row.id) || !observableClientRow(row)) return;
         if (!observationCanCommit(active, row.id, row.activity, record)) return;
         settleInterruption(active, row.id, row.activity, record);
+        if (record && currentExecution(row, record)?.terminal && row.activity.turnId)
+            active.observation.confirmed(row.id, row.activity.turnId);
         if (!row.activity.phase || !observeCloudRecord(record, row.activity, active.since)) return;
         return row.activity.phase.key;
     }

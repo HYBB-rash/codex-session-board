@@ -262,3 +262,77 @@ test("a late running read cannot displace a loaded terminal inspection", async (
         ["review"],
     );
 });
+
+test("an unanswered terminal DOM hint wakes a bound read and a matching directory confirmation retires only that hint", async () => {
+    const id = cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id;
+    const calls: string[] = [];
+    let now = 1000000;
+    const observer = createCloudObservation(
+        {
+            current() {},
+            loadedActivity: {
+                async read(_id, hint) {
+                    calls.push(`read-${hint.turnId}`);
+                    return null;
+                },
+                async accept() {
+                    assert.fail();
+                },
+            },
+            async recheck(thread, turn) {
+                assert.equal(thread, id);
+                calls.push(`check-${turn}`);
+            },
+            published: () => assert.fail("the directory publishes confirmed changes"),
+        },
+        () => now,
+    );
+    const hint = { turnId: "turn", terminal: true };
+    observer.followSubmission(id, hint);
+    await observer.runSubmissions();
+    observer.confirmed(id, "old");
+    now += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(calls, ["read-turn", "check-turn", "read-turn", "check-turn"]);
+    observer.confirmed(id, "turn");
+    now += 8000;
+    assert.equal(observer.followSubmission(id, hint), false);
+    await observer.inspectLoadedCompletion(id, "turn", true);
+    await observer.runSubmissions();
+    assert.equal(calls.length, 4);
+    observer.followSubmission(id, { turnId: "next", terminal: true });
+    await observer.runSubmissions();
+    assert.equal(calls.at(-1), "check-next");
+});
+
+test("concurrent completion hints share one pending read and publish one verified terminal", async () => {
+    const id = cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id;
+    const gate = latch();
+    let reads = 0,
+        writes = 0,
+        publications = 0;
+    const observer = createCloudObservation({
+        current() {},
+        loadedActivity: {
+            async read() {
+                reads++;
+                await gate.promise;
+                return { ...activity("turn", "review", 1010), replyAt: 1010 };
+            },
+            async accept() {
+                writes++;
+                return true;
+            },
+        },
+        published() {
+            publications++;
+        },
+    });
+    observer.followSubmission(id, { turnId: "turn", terminal: true });
+    const pending = Array.from({ length: 8 }, () =>
+        observer.inspectLoadedCompletion(id, "turn", true),
+    );
+    gate.resolve();
+    await Promise.all([...pending, observer.runSubmissions()]);
+    assert.deepEqual([reads, writes, publications], [1, 1, 1]);
+});
