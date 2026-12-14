@@ -1,10 +1,12 @@
 #!/usr/bin/bash
 set -euo pipefail
 if [[ ${1:-} != --isolated ]]; then
+    test_file=cloud-probe
+    if [[ ${1:-} == --completion ]]; then test_file=cloud-completion; shift; fi
     app=$(realpath "${1:-/usr/lib/chatgpt}")
     profile=$(mktemp -d)
     trap 'rm -rf -- "$profile"' EXIT
-    env -i PATH="$PATH" LANG=C.UTF-8 HOME="$profile" PROJECT="$PWD" \
+    env -i PATH="$PATH" LANG=C.UTF-8 HOME="$profile" PROJECT="$PWD" TEST_FILE="$test_file" \
         unshare --map-current-user --keep-caps --net --pid --fork --mount-proc \
         bash "$0" --isolated "$app" > "$profile/log" 2>&1 || { tail -n 30 "$profile/log" >&2; exit 1; }
     grep '^{"local":' "$profile/log"
@@ -33,5 +35,5 @@ exec xvfb-run -a dbus-run-session -- bash -eu -c '
     APP_CDP_PORT=$(head -1 profile/DevToolsActivePort)
     export APP_CDP_PORT
     cd "$PROJECT"
-    node acceptance/live/cloud-probe.mjs
+    node "acceptance/live/$TEST_FILE.mjs"
 '
