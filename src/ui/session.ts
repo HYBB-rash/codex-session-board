@@ -1,4 +1,4 @@
-import type { CloudArchiveTurn } from "../extensions/desktop/cloud-mutation.js";
+import type { CloudArchiveSelection } from "../extensions/desktop/cloud-mutation.js";
 import type { Card } from "../extensions/service.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import type { BoardSnapshot } from "./controller";
@@ -70,7 +70,7 @@ export interface BoardSession
     cloudManaged?: true;
     cloudStatus?: string | undefined;
     cloudExecution?: "in_progress" | "review" | "blocked";
-    cloudArchiveTurn?: CloudArchiveTurn;
+    cloudArchiveTurn?: CloudArchiveSelection;
     confirmedCloudTitle?: string;
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;
