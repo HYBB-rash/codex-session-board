@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { createConnection, createServer } from "node:net";
 import test from "node:test";
 import { debugArguments } from "./host-integrity.js";
 import {
-    macLoopbackOwner,
+    macDescriptorsMatch,
     macProcessStart,
     macSocketOwner,
     mappedExecutable,
+    netstatAgrees,
+    requireMacNetworkEvidence,
 } from "./mac-process.js";
 
 const binary = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
@@ -30,7 +33,7 @@ test("macOS checks every network family and both established socket owners", () 
     const netstat = "tcp4 0 0 127.0.0.1.10100 *.* LISTEN";
     const lsof = `p220\nu501\nf8\ntIPv4\nn127.0.0.1:10100\nTST=LISTEN\nf9\ntIPv4\nn127.0.0.1:10100->127.0.0.1:10200\nTST=ESTABLISHED\np${process.pid}\nu501\nf12\ntIPv4\nn127.0.0.1:10200->127.0.0.1:10100\nTST=ESTABLISHED`;
     const owns = (tcp = netstat, files = lsof) =>
-        macLoopbackOwner(tcp, files, 220, 501, 10100, true, 10200);
+        netstatAgrees(tcp, 10100) && macDescriptorsMatch(files, 220, 501, 10100, true, 10200);
     assert.ok(owns());
     for (const extra of ["tcp6 0 0 ::1.10100 *.* LISTEN", "tcp46 0 0 *.10100 *.* LISTEN"])
         assert.ok(!owns(`${netstat}\n${extra}`));
@@ -49,9 +52,10 @@ test("macOS reports actual loopback listener and connected peer ownership", {
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     assert.ok(macSocketOwner(process.pid, address.port, false));
+    const accepted = once(server, "connection");
     const client = createConnection(address.port, "127.0.0.1");
     t.after(() => client.destroy());
-    await once(client, "connect");
+    await Promise.all([once(client, "connect"), accepted]);
     assert.ok(macSocketOwner(process.pid, address.port, true, client.localPort));
 });
 
@@ -63,13 +67,66 @@ test("an empty macOS TCP report requires a full network table and cannot rely on
     ) as typeof import("node:child_process");
     const lsof = `p220\nu${process.getuid?.()}\nf8\ntIPv4\nn127.0.0.1:10100\nTST=LISTEN`;
     let network = "";
-    t.mock.method(commands, "execFileSync", (program: string, args: string[]) => {
+    let netstat = "";
+    t.mock.method(commands, "execFileSync", (program: string) => {
         if (program.endsWith("/lsof")) return lsof;
-        return args.includes("-p") ? "" : network;
+        return program.endsWith("/nettop") ? network : netstat;
     });
     assert.ok(!macSocketOwner(220, 10100, false));
-    network = "tcp4 0 0 127.0.0.1.10100 *.* LISTEN";
+    network = ",state,\nDesktop.220,,\ntcp4 127.0.0.1:10100<->*:*,Listen,\n";
     assert.ok(macSocketOwner(220, 10100, false));
-    network += "\ntcp6 0 0 ::1.10100 *.* LISTEN";
+    netstat = "tcp4 0 0 127.0.0.1.10100 *.* LISTEN\ntcp6 0 0 ::1.10100 *.* LISTEN";
     assert.ok(!macSocketOwner(220, 10100, false));
+    netstat = "";
+    network += "tcp6 ::1.10100<->*.*,Listen,\n";
+    assert.ok(!macSocketOwner(220, 10100, false));
+});
+
+test("Mac preflight can see both loopback families and refuses the second listener", {
+    skip: process.platform !== "darwin",
+}, async (t) => {
+    await requireMacNetworkEvidence();
+    const first = createServer().listen(0, "127.0.0.1");
+    t.after(() => first.close());
+    await once(first, "listening");
+    const address = first.address();
+    assert.ok(address && typeof address !== "string");
+    const { port } = address;
+    const other = createServer().listen({ host: "::1", ipv6Only: true, port });
+    t.after(() => other.close());
+    await once(other, "listening");
+    assert.ok(!macSocketOwner(process.pid, port, false));
+});
+
+test("Mac matches an independent host and refuses a different listener or client port", {
+    skip: process.platform !== "darwin",
+}, async (t) => {
+    const host = spawn(
+        process.execPath,
+        [
+            "-e",
+            `
+        const server = require('node:net').createServer(() => process.send('accepted'));
+        server.listen(0,'127.0.0.1',() => process.send(server.address().port));
+        process.on('disconnect', () => process.exit(0));
+    `,
+        ],
+        { stdio: ["ignore", "ignore", "inherit", "ipc"] },
+    );
+    t.after(() => {
+        if (host.connected) host.disconnect();
+    });
+    const [port] = await once(host, "message", { signal: AbortSignal.timeout(5000) });
+    const pid = host.pid;
+    assert.ok(pid && typeof port === "number");
+    assert.ok(macSocketOwner(pid, port, false));
+    assert.ok(!macSocketOwner(process.pid, port, false));
+    const accepted = once(host, "message", { signal: AbortSignal.timeout(5000) });
+    const client = createConnection(port, "127.0.0.1");
+    t.after(() => client.destroy());
+    await Promise.all([once(client, "connect"), accepted]);
+    assert.ok(client.localPort);
+    assert.ok(macSocketOwner(pid, port, true, client.localPort));
+    assert.ok(!macSocketOwner(pid, port, true, client.localPort + 1));
+    assert.ok(!macSocketOwner(pid, port, true));
 });

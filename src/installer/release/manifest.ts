@@ -22,6 +22,8 @@ export const officialRuntime = [
     "installer/official/host-integrity.js",
     "installer/official/linux-host.js",
     "installer/official/mac-host.js",
+    "installer/official/mac-network.js",
+    "installer/official/mac-process.js",
     "installer/official/windows-host.js",
 ] as const;
 

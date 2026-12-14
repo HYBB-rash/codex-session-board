@@ -13,6 +13,7 @@ OFFICIAL_RUNTIME = {
     "installer/official/attach.js", "installer/official/launch.js",
     "installer/official/control.js", "installer/official/document.js",
     "installer/official/connection-owner.js", "installer/official/host-integrity.js",
+    "installer/official/mac-network.js", "installer/official/mac-process.js",
     "installer/official/linux-host.js", "installer/official/mac-host.js", "installer/official/windows-host.js",
 }
 REQUIRED_FILES = {

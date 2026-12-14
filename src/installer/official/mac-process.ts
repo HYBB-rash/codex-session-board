@@ -4,6 +4,7 @@ import { statSync } from "node:fs";
 import { createServer } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { defaultDebugArguments } from "./host-integrity.js";
+import { macNetworkSample, matchMacNetwork } from "./mac-network.js";
 
 function query(file: string, args: string[]) {
     return execFileSync(file, args, {
@@ -83,8 +84,19 @@ function socketFields(listing: string) {
         });
 }
 
-export function macLoopbackOwner(
-    netstat: string,
+export function netstatAgrees(netstat: string, port: number) {
+    const listening = netstat
+        .split("\n")
+        .map((line) => line.trim().split(/\s+/))
+        .filter((columns) => columns[3]?.endsWith(`.${port}`) && columns[5] === "LISTEN");
+    return (
+        listening.length === 1 &&
+        listening[0]?.[0] === "tcp4" &&
+        listening[0][3] === `127.0.0.1.${port}`
+    );
+}
+
+export function macDescriptorsMatch(
     lsof: string,
     pid: number,
     uid: number,
@@ -92,16 +104,6 @@ export function macLoopbackOwner(
     connected: boolean,
     clientPort?: number,
 ) {
-    const listening = netstat
-        .split("\n")
-        .map((line) => line.trim().split(/\s+/))
-        .filter((columns) => columns[3]?.endsWith(`.${port}`) && columns[5] === "LISTEN");
-    if (
-        listening.length !== 1 ||
-        listening[0]?.[0] !== "tcp4" ||
-        listening[0][3] !== `127.0.0.1.${port}`
-    )
-        return false;
     const sockets = socketFields(lsof);
     const listeners = sockets.filter((socket) => socket.state === "LISTEN");
     const [listener] = listeners;
@@ -128,23 +130,42 @@ export function macLoopbackOwner(
 export function macSocketOwner(pid: number, port: number, connected: boolean, clientPort?: number) {
     const uid = process.getuid?.();
     if (!uid) return false;
-    const netstat =
-        query("/usr/sbin/netstat", ["-anW", "-p", "tcp"]).trim() ||
-        query("/usr/sbin/netstat", ["-anW"]);
+    if (!matchMacNetwork(networkListing(), pid, port, connected, clientPort)) return false;
+    const netstat = query("/usr/sbin/netstat", ["-anW", "-p", "tcp"]).trim();
+    if (netstat && !netstatAgrees(netstat, port)) return false;
     const lsof = query("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-FpuftnT"]);
-    return macLoopbackOwner(netstat, lsof, pid, uid, port, connected, clientPort);
+    return macDescriptorsMatch(lsof, pid, uid, port, connected, clientPort);
+}
+
+function networkListing() {
+    return query("/usr/bin/nettop", ["-m", "tcp", "-n", "-L", "1", "-J", "state"]);
 }
 
 export async function requireMacNetworkEvidence() {
-    const test = createServer((client) => client.destroy());
+    const v4 = createServer((client) => client.destroy());
+    const v6 = createServer((client) => client.destroy());
     try {
-        test.listen(0, "127.0.0.1");
-        await once(test, "listening", { signal: AbortSignal.timeout(2500) });
-        const found = test.address();
-        if (found && typeof found === "object" && macSocketOwner(process.pid, found.port, false))
-            return;
+        v4.listen(0, "127.0.0.1");
+        await once(v4, "listening", { signal: AbortSignal.timeout(2500) });
+        const found = v4.address();
+        if (found && typeof found === "object" && macSocketOwner(process.pid, found.port, false)) {
+            const { port } = found;
+            v6.listen({ host: "::1", port, ipv6Only: true });
+            await once(v6, "listening", { signal: AbortSignal.timeout(2500) });
+            const rows = macNetworkSample(networkListing())?.listeners.filter(
+                (row) => row.port === port,
+            );
+            if (
+                rows?.length === 2 &&
+                rows.every((row) => row.pid === process.pid) &&
+                rows.some((row) => row.family === "tcp4" && row.local === `127.0.0.1:${port}`) &&
+                rows.some((row) => row.family === "tcp6" && row.local === `::1.${port}`)
+            )
+                return;
+        }
     } finally {
-        test.close();
+        v6.close();
+        v4.close();
     }
     throw new Error("无法核实系统 TCP 监听表，未开启调试。请从官方图标启动。");
 }
