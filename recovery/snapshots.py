@@ -46,14 +46,14 @@ def move_exclusive(before, after):
 def guarded_output(path, protected):
     target = canonical(path)
     require(os.name != 'nt' or sys.version_info >= (3, 13), 'windows-private-output-requires-python-3.13')
-    parent = directory(target.parent)
+    parent = directory(target.parent, private=os.name == 'nt')
     if os.name == 'posix':
         require(not parent.st_mode & 0o022, 'shared-output-parent')
     for root in protected:
         require(not target.is_relative_to(root) and not root.is_relative_to(target), 'overlapping-roots')
     require(not any(p.lower().endswith('.app') or p.lower() in ('.codex', 'windowsapps', 'codex-home',
             'session-board', 'releases', 'state', 'keychains', 'codex', 'chatgpt', 'codex-session-board',
-            'user-data', 'xdg-config', 'in-place') for p in target.parts), 'reserved-output-path')
+            'user-data', 'xdg-config', 'in-place', 'window-v2') for p in target.parts), 'reserved-output-path')
     return target
 
 
@@ -82,6 +82,7 @@ def database_checks(root, members):
         if not item['name'].endswith('status.sqlite3'):
             continue
         with TemporaryDirectory() as temp:
+            directory(Path(temp), private=True)
             for candidate in members:
                 if candidate['name'] in (item['name'], item['name'] + '-wal', item['name'] + '-journal'):
                     path = root / candidate['name']

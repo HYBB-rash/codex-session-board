@@ -75,7 +75,7 @@ def discovered(home, extras, system):
         except (OSError, Refused):
             reviews.append(str(root))
     return {'candidates': candidates, 'preserveEntries': entries, 'reviewRoots': sorted(set(reviews)),
-            'coverage': 'known-paths-plus-explicit-roots'}
+            'coverage': 'known-paths-plus-explicit-roots', 'cutover': False}
 
 
 def verify_rpm(root):
@@ -102,6 +102,12 @@ def verify_metadata(backup):
     exe = receipt['executable']
     require(exe and exe not in ('.', '..') and Path(exe).name == exe, 'mac-executable')
     files = [base / 'Contents' / name for name in ('Info.plist', 'MacOS/' + exe, '_CodeSignature/CodeResources')]
+    for folder, allowed in ((base, {'receipt.json', 'Contents'}),
+                            (base / 'Contents', {'Info.plist', 'MacOS', '_CodeSignature'}),
+                            (base / 'Contents/MacOS', {exe}),
+                            (base / 'Contents/_CodeSignature', {'CodeResources'})):
+        directory(folder)
+        require({item.name for item in folder.iterdir()} == allowed, 'mixed-mac-signature-materials')
     require([f'{fingerprint(p)}:{plain(p).st_mode & 0o7777}' for p in files] == receipt['fingerprints'],
             'mac-metadata-digest')
 
@@ -192,6 +198,7 @@ def verify_release(store):
 
 def inspect(path):
     state = canonical(path)
+    require(not any(p.casefold() == 'window-v2' for p in state.parts), 'active-window-state')
     system = state.parts[-3:] == ('var', 'lib', 'codex-enhancer')
     info = directory(state, owned=not system)
     kind = 'unpacked'

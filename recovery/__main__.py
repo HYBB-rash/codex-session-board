@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from files import Refused, canonical, present
+from files import Refused, canonical, present, require
 from inventory import inventory, difference
 from isolation import isolate
 from receipts import discovered, inspect
@@ -13,7 +13,7 @@ from snapshots import backup, restore, verify
 from shortcut import shortcut
 
 
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 
 
 def options():
@@ -68,6 +68,9 @@ def review_destination(report, destination, host):
 
 
 def execute(args):
+    minimum = (3, 13) if sys.platform == 'win32' else (3, 10)
+    require(sys.version_info >= minimum, 'unsupported-python')
+    require(sqlite3.sqlite_version_info >= (3, 37, 0), 'unsupported-sqlite')
     action = args.action
     if action == 'discover':
         return discovered(args.home, args.state, args.system)
