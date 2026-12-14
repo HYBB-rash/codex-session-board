@@ -187,6 +187,20 @@ test("lost cloud writes persist, suppress redispatch, and settle only the matchi
     assert.deepEqual(await reopened.dispatch(command, allowed, stopped, persistConfirmation), {
         status: "pending",
     });
+    const late = cloudWriteJournal(directory, () => Number.MAX_SAFE_INTEGER);
+    const retry = { ...command, retryPending: true } as CloudWrite & {
+        accountId: string;
+        userId: string;
+    };
+    assert.deepEqual(
+        await late.dispatch(
+            retry,
+            allowed,
+            async () => assert.fail("pending archive retransmitted"),
+            persistConfirmation,
+        ),
+        { status: "pending" },
+    );
     const [first] = reopened.pending(scope);
     assert(first);
     assert(reopened.settle(scope, first, () => true));

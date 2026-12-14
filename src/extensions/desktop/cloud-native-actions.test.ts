@@ -3,7 +3,12 @@ import { test } from "node:test";
 import { sidebarDetached } from "../../sidebar/contract.js";
 import { cloudConversation } from "../cloud-directory.js";
 import { parseCloudRequest } from "./cloud.js";
-import { type CloudChange, confirmedCloudArchiveTurn, parseCloudWrite } from "./cloud-mutation.js";
+import {
+    type CloudChange,
+    cloudArchiveSelection,
+    confirmedCloudArchiveTurn,
+    parseCloudWrite,
+} from "./cloud-mutation.js";
 import { changeWithClient } from "./cloud-native-actions.js";
 import { withSidebarArchive } from "./sidebar-archive.js";
 
@@ -367,4 +372,92 @@ test("native ChatGPT archive checks ownership, locks, workspace, project and in-
         assert.equal(result.status, "rejected");
     }
     assert.equal(count, 0);
+});
+
+test("only a selected installation-only summary needs a fresh identity and access check before archive", async (t) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: { querySelector: () => ({ getAttribute: () => "visit" }) },
+    });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, "document", original);
+        else Reflect.deleteProperty(globalThis, "document");
+    });
+    const summary = { ...row, updatedAt: 20, activity: null };
+    const change = {
+        kind: "archive",
+        archived: true,
+        updatedAt: 20,
+        turn: cloudArchiveSelection(summary, 0),
+    } as const;
+    let reads = 0,
+        writes = 0;
+    const attempt = async (fields: object, storedOnly = true, lost = false) => {
+        let busy = false;
+        const result = await changeWithClient(
+            { ...command, id: row.id, change },
+            {
+                ...scope,
+                watch(observer) {
+                    observer(scope);
+                    return () => {};
+                },
+            },
+            () => ({
+                ...native,
+                Ad: () => !busy,
+                oi: { value: false },
+                Request: {
+                    async safeGet(path, options) {
+                        reads++;
+                        assert.equal(path, "/conversation/{conversation_id}");
+                        assert.equal(options.parameters.path.conversation_id, row.id);
+                        assert.deepEqual(options.expectedIdentity, {
+                            accountId: "account",
+                            userId: "user",
+                        });
+                        options.assertRequestCurrent();
+                        return {
+                            conversation_id: row.id,
+                            conversation_origin: "tpp",
+                            workspace_id: "account",
+                            update_time: 20,
+                            is_archived: false,
+                            ...fields,
+                        };
+                    },
+                },
+                q(_, id, feedback) {
+                    assert.equal(id, row.id);
+                    writes++;
+                    if (lost) busy = true;
+                    else feedback.onManualArchiveSuccess();
+                },
+            }),
+            async () => (storedOnly ? { ...summary, storedOnly: true } : summary),
+            () => {},
+        );
+        return result.status;
+    };
+    assert.equal(await attempt({}, false), "confirmed");
+    assert.equal(reads, 0);
+    for (const bad of [
+        { conversation_id: crypto.randomUUID() },
+        { workspace_id: "other" },
+        { conversation_origin: null },
+        { update_time: 21 },
+        { is_temporary_chat: true },
+        { is_read_only: true },
+        { is_accessible: false },
+        { context_scopes: ["LOCKED_CHATS"] },
+    ])
+        assert.equal(await attempt(bad), "rejected");
+    assert.equal(writes, 1);
+    assert.equal(await attempt({}), "confirmed");
+    assert.equal(writes, 2);
+    assert.equal(await attempt({ is_archived: true }, false, true), "confirmed");
+    assert.equal(await attempt({}, false, true), "rejected");
+    assert.equal(await attempt({ workspace_id: "other" }, false, true), "pending");
+    assert.equal(writes, 5);
 });

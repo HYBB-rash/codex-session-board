@@ -4,6 +4,7 @@ import { ipcRenderer, webFrame } from "electron";
 import { errorText } from "../error-text.js";
 import type { CloudTurnHint } from "../extensions/cloud-activity.js";
 import type { ArchiveReply } from "../extensions/desktop/archive-operation.js";
+import { cloudArchiveUndone } from "../extensions/desktop/cloud-archive.js";
 import {
     cloudGeneration,
     cloudPage,
@@ -435,6 +436,15 @@ function startSessionServices(
                 void desktop
                     .cloud({ action: "observed-blocker", id, watch }, owner)
                     .catch(() => {});
+        },
+        { signal },
+    );
+    window.addEventListener(
+        cloudArchiveUndone,
+        (event) => {
+            const detail = (event as CustomEvent<{ id?: unknown; generation?: unknown }>).detail;
+            if (isThreadId(detail?.id))
+                void cloud.observeArchiveUndo(detail.generation, detail.id).catch(() => {});
         },
         { signal },
     );

@@ -1,5 +1,6 @@
 import { object } from "../../object.js";
-import type { CloudConversation } from "../cloud-directory.js";
+import { type CloudConversation, cloudConversation, sameCloudTime } from "../cloud-directory.js";
+import { historyRequestMarkers } from "./cloud-history.js";
 import type { DesktopAccount, ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -10,6 +11,17 @@ interface Feedback {
 }
 
 export interface ArchiveModule {
+    Request?: {
+        safeGet(
+            path: string,
+            options: {
+                expectedIdentity: DesktopAccount;
+                parameters: { path: { conversation_id: ThreadId } };
+                signal: AbortSignal;
+                assertRequestCurrent: () => void;
+            },
+        ): Promise<unknown>;
+    };
     q?(scope: DesktopScope, id: ThreadId, options: Feedback): void;
     Vv?(scope: DesktopScope, id: ThreadId): unknown;
     Ad?(scope: DesktopScope, id: ThreadId): boolean;
@@ -20,6 +32,7 @@ export interface ArchiveModule {
     eZ?(row: object, user: string, mapped: boolean): boolean;
 }
 
+export const cloudArchiveUndone = "codex-enhancer:cloud-archive-undone";
 export const feedbackMarkers = [
     '"archiveChatgptConversationWithFeedback.undoArchive.unarchiveError"',
     "onManualArchiveSuccess",
@@ -27,12 +40,63 @@ export const feedbackMarkers = [
 ];
 const unavailable = "客户端归档入口不可用，请打开此会话并使用官方菜单";
 
+export async function readArchiveFact(
+    resolve: (markers: string[]) => ArchiveModule,
+    { accountId, userId }: DesktopAccount,
+    before: CloudConversation,
+    current: () => void,
+) {
+    const { Request } = resolve(historyRequestMarkers);
+    if (!Request?.safeGet) throw new Error(unavailable);
+    current();
+    const value = await Request.safeGet("/conversation/{conversation_id}", {
+        parameters: { path: { conversation_id: before.id } },
+        expectedIdentity: { accountId, userId },
+        assertRequestCurrent: current,
+        signal: AbortSignal.timeout(4500),
+    });
+    current();
+    const raw = object<
+        | "conversation_id"
+        | "conversation_origin"
+        | "workspace_id"
+        | "is_accessible"
+        | "is_deleted"
+        | "is_temporary_chat"
+    >(value);
+    if (
+        !raw ||
+        raw.conversation_id !== before.id ||
+        (raw.conversation_origin ?? null) !== before.origin ||
+        (raw.workspace_id != null && raw.workspace_id !== accountId) ||
+        raw.is_deleted ||
+        raw.is_accessible === false ||
+        raw.is_temporary_chat
+    )
+        throw new Error("客户端尚未确认会话身份或访问权限，请在官方会话中核对");
+    const row = cloudConversation({ ...raw, id: before.id });
+    return { row, raw };
+}
+
+type ArchiveFact = Awaited<ReturnType<typeof readArchiveFact>>;
+function checkedSummary(row: CloudConversation, fact?: ArchiveFact) {
+    if (!row.storedOnly) return;
+    if (
+        !fact ||
+        fact.row.nativeReadOnly ||
+        fact.row.projectId !== row.projectId ||
+        !sameCloudTime(row.updatedAt, fact.row.updatedAt)
+    )
+        throw new Error("会话或权限已变更，请同步历史会话后重试");
+}
+
 export function clientArchive(
     scope: DesktopScope,
     resolve: (markers: string[]) => ArchiveModule,
     { Ad, V6, oi }: ArchiveModule,
-    owner: DesktopAccount,
+    owner: DesktopAccount & { generation: string },
     row: CloudConversation,
+    fact?: ArchiveFact,
 ) {
     const { id, projectId } = row;
     const { q } = resolve(feedbackMarkers);
@@ -43,25 +107,32 @@ export function clientArchive(
         "chatGptAuthenticatedUserId$:()=>",
     ]);
     if (!q || !Ad || !V6 || !Vv || !eZ || !Kw || !MS) throw new Error(unavailable);
+    checkedSummary(row, fact);
     const cached = archiveCandidate(Vv(scope, id), row, owner);
-    if (row.storedOnly && !cached)
-        throw new Error("请在官方客户端打开此会话，重新核实访问资格后归档");
-    if (!eZ(cached ?? { id }, scope.get(Kw), scope.get(MS)))
-        throw new Error("请使用会话所有者账号，临时会话无法归档");
+    const candidate = archiveCandidate(fact?.raw, row, owner);
+    for (const value of [cached ?? { id }, candidate]) {
+        if (!value) continue;
+        if (!eZ(value, scope.get(Kw), scope.get(MS)))
+            throw new Error("请使用会话所有者账号，临时会话无法归档");
+    }
     const lock = scope.get(V6, projectId?.startsWith("g-p-") ? projectId : undefined);
     if (
         lock === "locked" ||
-        (Array.isArray(cached?.context_scopes) && cached.context_scopes.includes("LOCKED_CHATS"))
+        [cached, candidate].some(
+            (value) =>
+                Array.isArray(value?.context_scopes) &&
+                value.context_scopes.includes("LOCKED_CHATS"),
+        )
     )
         throw new Error("会话已锁定，请在客户端解锁后重试");
     if (lock !== "regular" && lock !== "unknown") throw new Error(unavailable);
     if (!Ad(scope, id)) throw new Error("客户端正在处理此会话，请稍后再试");
     return () =>
-        new Promise<"archived" | "undone" | "pending">((finish, reject) => {
+        new Promise<"archived" | "undone" | "pending" | "readback">((finish, reject) => {
             let stop: (() => void) | undefined;
             let idle: ReturnType<typeof setTimeout> | undefined;
             const timeout = setTimeout(() => settle("pending"), 10000);
-            function settle(result: "archived" | "undone" | "pending") {
+            function settle(result: "archived" | "undone" | "pending" | "readback") {
                 clearTimeout(timeout);
                 clearTimeout(idle);
                 stop?.();
@@ -71,12 +142,20 @@ export function clientArchive(
                 q(scope, id, {
                     optimistic: false,
                     onManualArchiveSuccess: () => settle("archived"),
-                    onArchiveUndoSuccess: () => settle("undone"),
+                    onArchiveUndoSuccess: () => {
+                        settle("undone");
+                        if (typeof window !== "undefined")
+                            window.dispatchEvent(
+                                new CustomEvent(cloudArchiveUndone, {
+                                    detail: { id, generation: owner.generation },
+                                }),
+                            );
+                    },
                 });
                 if (oi && !Ad(scope, id))
                     stop = scope.watch?.(({ get }) => {
                         if (get(oi, id)) return;
-                        idle ??= setTimeout(() => settle("pending"), 0);
+                        idle ??= setTimeout(() => settle("readback"), 0);
                     });
             } catch (error) {
                 clearTimeout(timeout);
@@ -106,7 +185,7 @@ function archiveCandidate(
         cached &&
         ((cached.conversation_id ?? cached.id) !== id ||
             (cached.workspace_id != null && cached.workspace_id !== owner.accountId) ||
-            cached.conversation_origin !== origin ||
+            (cached.conversation_origin ?? null) !== origin ||
             (cached.gizmo_id ?? null) !== projectId ||
             cached.is_archived ||
             cached.is_deleted ||

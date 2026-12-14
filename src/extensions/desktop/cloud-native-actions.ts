@@ -1,7 +1,6 @@
 import { errorText } from "../../error-text.js";
 import type { CloudConversation } from "../cloud-directory.js";
-import { type ArchiveModule, clientArchive } from "./cloud-archive.js";
-import { waitingForClient } from "./cloud-client-data.js";
+import { type ArchiveModule, clientArchive, readArchiveFact } from "./cloud-archive.js";
 import { requireCloudPage } from "./cloud-composer.js";
 import {
     type CloudWrite,
@@ -48,6 +47,7 @@ function nativeAction(
     command: CloudWrite & DesktopAccount,
     before: CloudConversation,
     current: () => void,
+    fact?: Awaited<ReturnType<typeof readArchiveFact>>,
 ) {
     const { change, id: conversationId, accountId, userId } = command;
     const target = { scope, conversationId };
@@ -66,7 +66,7 @@ function nativeAction(
         };
     }
     if (change.kind === "archive" && change.archived)
-        return clientArchive(scope, resolve, actions, command, before);
+        return clientArchive(scope, resolve, actions, command, before, fact);
     if (change.kind === "archive" && !change.archived && actions.iG) {
         const restore = actions.iG;
         return async () => {
@@ -96,27 +96,52 @@ export async function changeWithClient(
         check();
         const before = await read();
         check();
-        if (matchesCloudChange(change, before)) return { status: "confirmed", row: before };
-        if (change.kind === "archive" && change.archived && !change.turn)
-            throw new Error(waitingForClient);
+        if (before.id !== command.id) throw new Error("会话身份已变更，请刷新");
+        const fact = requiresReadback(change.kind, before)
+            ? await readArchiveFact(resolve, command, before, check)
+            : undefined;
+        const observed = fact?.row ?? before;
+        if (matchesCloudChange(change, observed)) return { status: "confirmed", row: observed };
+        if (fact?.row.nativeReadOnly) throw new Error("客户端已限制此会话的原生写入");
         const message = validateCloudChange(change, before);
         if (message) return { status: "rejected", message, row: before };
-        const apply = nativeAction(resolve, scope, command, before, check);
+        const apply = nativeAction(resolve, scope, command, before, check, fact);
         check();
         handedOff = true;
         const result = await apply();
         check();
+        return await reconcile(result, before).catch(() => ({ status: "pending" as const }));
+    } catch (error) {
+        if (handedOff && !rejectedByApp(error)) return { status: "pending" };
+        if (rejectedByApp(error))
+            return { status: "rejected", message: "客户端拒绝了操作，请在官方会话中核对访问权限" };
+        return { status: "rejected", message: errorText(error) };
+    }
+    async function reconcile(
+        result: Awaited<ReturnType<ReturnType<typeof nativeAction>>>,
+        before: CloudConversation,
+    ): Promise<CloudWriteResult> {
+        const { change } = command;
+        if (result === "readback") {
+            const { row } = await readArchiveFact(resolve, command, before, check);
+            return row.archived
+                ? { status: "confirmed", row }
+                : { status: "rejected", message: "客户端未归档此会话，请核对权限后重试", row };
+        }
         if (result === "pending") return { status: "pending" };
         if (result === "undone") return { status: "rejected", message: "客户端已撤销归档" };
         if (result === "archived")
             return { status: "confirmed", row: { ...before, archived: true } };
-        const row = await read();
+        let row = await read();
         check();
+        if (requiresReadback(change.kind, row))
+            row = (await readArchiveFact(resolve, command, before, check)).row;
         return matchesCloudChange(change, row)
             ? { status: "confirmed", row }
             : { status: "pending" };
-    } catch (error) {
-        if (handedOff && !rejectedByApp(error)) return { status: "pending" };
-        return { status: "rejected", message: errorText(error) };
     }
+}
+
+function requiresReadback(kind: CloudWrite["change"]["kind"], row: CloudConversation) {
+    return kind === "archive" && row.storedOnly;
 }

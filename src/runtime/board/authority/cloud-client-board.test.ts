@@ -691,3 +691,19 @@ test("cloud captions require explicit facts and keep pending replies separate fr
     const [ended] = (await snapshot()).sessions;
     assert.equal(ended?.cloudStatus, "本轮已结束");
 });
+
+test("native Undo wakes only its original visit and requires a matching live active row", async () => {
+    const { board, rows, snapshot, calls } = fixture();
+    rows({ ...summary, archived: true });
+    const [archive] = (await snapshot()).archivedSessions;
+    assert(archive);
+    const generation = board.generation();
+    await board.observeArchiveUndo("expired", summary.id);
+    assert.deepEqual(calls, []);
+    await board.observeArchiveUndo(generation, summary.id);
+    assert.equal((await board.snapshot(base, false, true)).archivedSessions[0]?.id, archive.id);
+    rows(summary);
+    await board.observeArchiveUndo(generation, summary.id);
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.id, archive.id);
+    assert.deepEqual(calls, ["read", "read"]);
+});

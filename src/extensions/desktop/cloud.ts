@@ -256,7 +256,11 @@ export async function cloudWorld(
         case "archive-transcript":
             return data.transcript(command.id, command.expectedOrigin);
         case "read":
-            return data.read(command.id, command.expectedOrigin, command.saved);
+            return data.read(
+                command.id,
+                command.expectedOrigin,
+                command.observe ? undefined : command.saved,
+            );
     }
     const row = data.read(command.id, command.expectedOrigin, command.saved);
     if (row.archived || row.projectId !== command.projectId) throw new Error(waitingForClient);

@@ -94,6 +94,7 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
 
 function canRetry(command: CloudWrite, pending: JournalWrite, now: number) {
     return (
+        pending.change.kind !== "archive" &&
         command.retryPending &&
         now >= (pending.retryAt ?? 0) &&
         sameCloudWriteTarget(command.change, pending.change) &&

@@ -185,7 +185,7 @@ function cloudWriteActions(
         ? cloudMutationAccessError({ kind: "archive" }, row)
         : "当前入口不支持原生写入";
     const canWrite = !accessError;
-    const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
+    const archive = canWrite && !pending;
     return {
         archiveBlock: accessError ?? (!archive ? "等待客户端确认上次操作" : undefined),
         canRestore: archive && row.archived,
@@ -193,8 +193,10 @@ function cloudWriteActions(
             writes &&
             !cloudMutationAccessError({ kind: "rename" }, row) &&
             (!pending || (retryable && pending.kind === "rename")),
-        ...(pending?.kind === "archive" && !retryable && { archivePending: true }),
-        ...(canWrite && retryable && { cloudWriteRetry: true as const }),
+        ...(pending?.kind === "archive" && { archivePending: true }),
+        ...(canWrite &&
+            retryable &&
+            pending?.kind === "rename" && { cloudWriteRetry: true as const }),
     };
 }
 
@@ -1363,7 +1365,7 @@ export function createCloudBoard(
                     boardRoute: request.boardRoute,
                     generation: active.generation,
                     change,
-                    retryPending: true,
+                    ...(change.kind === "rename" && { retryPending: true as const }),
                 },
                 active.owner,
             );
@@ -1503,6 +1505,26 @@ export function createCloudBoard(
             return clientSnapshot(active, active.client, base, force, writes);
         },
         archivedPage: recheckDirectory,
+        async observeArchiveUndo(generation: unknown, id: ThreadId) {
+            const active = current();
+            if (!active || active.generation !== generation || active.client.offline) return;
+            const { previous, available } = prepareObservation(active, id);
+            if (!previous?.archived || !available() || active.unsettled.has(id)) return;
+            const row = await desktop.cloud(
+                { action: "read", ...clientSelection(previous), observe: true },
+                active.owner,
+            );
+            assertVisit(active);
+            if (!available() || row.storedOnly || row.archived || !sameClientSession(previous, row))
+                return;
+            acceptExactRow(active, row);
+            ports.observeArchive?.(
+                active.owner.accountScope,
+                cardId(active.owner.accountScope, id),
+                false,
+            );
+            publish();
+        },
         async archivedEntry(scope: unknown, key: string) {
             const active = current();
             if (!active || active.owner.accountScope !== scope)
