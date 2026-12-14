@@ -427,6 +427,13 @@ export function createArchiveActions(ports: ActionPorts) {
 
     function finished(data: BoardSnapshot, id: string, entry: PendingArchive) {
         if (entry.owner && !ports.desktopResults?.owns(entry.owner)) return true;
+        if (
+            !entry.submitting &&
+            entry.session.cloudSource &&
+            entry.owner &&
+            !entry.owner.cloudArchives.has(id)
+        )
+            return true;
         const current = (entry.archived ? data.sessions : data.archivedSessions)?.find(
             (row) => row.id === id,
         );

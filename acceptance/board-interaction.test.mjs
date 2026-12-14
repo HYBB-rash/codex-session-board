@@ -3554,7 +3554,8 @@ function recentFixture(mount, connect) {
         notify: () => notify(),
         reconnect,
         cloudTargets: () => recent.cloudArchiveTargets(scope.value),
-        observeCloud: (id, archived) => recent.observeCloudArchive(scope.value, id, archived),
+        observeCloud: (id, archived, resolution) =>
+            recent.observeCloudArchive(scope.value, id, archived, resolution),
         open,
         receipt,
         account,
@@ -3769,6 +3770,55 @@ test("desktop recent results reconcile, deduplicate and stay with the originatin
         ],
         22000,
     ));
+
+async function cloudUndoFixture(mount, connect) {
+    const host = recentFixture(mount, connect);
+    const { sessions, writes, find, observeCloud, cloudTargets } = host;
+    const chat = {
+        ...initialCard(),
+        id: "chat-undo",
+        source: "cloud",
+        hostId: undefined,
+        cloudSource: "chat",
+        threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        cloudArchiveTurn: { snapshot: "summary", version: 0 },
+        canArchive: true,
+    };
+    sessions.push(chat);
+    const close = host.open();
+    const button = () => find('[data-id="chat-undo"] [data-action="archive"]:enabled');
+    (await until(button, "missing summary archive")).click();
+    const first = await until(() => writes[0], "missing archive action");
+    first.resolve({ item: { status: "awaiting" } });
+    await until(() => find("#feedback").textContent.includes("待核对"), "missing pending notice");
+    observeCloud(chat.id, false);
+    requireInBrowser(
+        cloudTargets().includes(chat.threadId),
+        "stale active list cleared pending archive",
+    );
+    observeCloud(chat.id, false, "settled");
+    find("#refresh").click();
+    requireInBrowser(
+        !cloudTargets().includes(chat.threadId),
+        "confirmed Undo left a pending result",
+    );
+    (await until(button, "confirmed Undo did not unlock the card")).click();
+    const second = await until(
+        () => writes[1],
+        "confirmed Undo blocked another deliberate archive",
+    );
+    requireInBrowser(
+        writes.length === 2 &&
+            first.body.attemptId !== second.body.attemptId &&
+            !find(".recent-bubble"),
+        "replayed the old attempt or invented a success",
+    );
+    second.resolve({ item: { id: chat.id, status: "archived" } });
+    close();
+}
+
+test("a verified native Undo releases both the pending card and its recent result", (context) =>
+    desktopBoardCheck(context, cloudUndoFixture, [recentFixture]));
 
 async function cloudRecentFixture(mount, connect) {
     const host = recentFixture(mount, connect);

@@ -175,12 +175,18 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         return [...account.cloudArchives.values()].map(({ threadId }) => threadId);
     }
 
-    function observeCloudArchive(scope: string, id: string, archived: boolean) {
+    function observeCloudArchive(
+        scope: string,
+        id: string,
+        archived: boolean,
+        resolution?: "settled",
+    ) {
         const account = results.active.value;
-        if (!account || account.scope !== scope) return;
+        if (!account || account.scope !== scope || !owns(account)) return;
         const attempt = account.cloudArchives.get(id);
         if (attempt?.archived === archived)
             settleCloud(account, attempt, { kind: archived ? "archived" : "restored" });
+        else if (attempt && resolution === "settled") account.cloudArchives.delete(id);
     }
 
     return {

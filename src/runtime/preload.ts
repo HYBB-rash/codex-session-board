@@ -409,7 +409,7 @@ function startSessionServices(
         },
         archiveResultTargets: (scope) =>
             recent?.cloudArchiveTargets(scope).filter(isThreadId) ?? [],
-        observeArchive: (scope, id, archived) => recent?.observeCloudArchive(scope, id, archived),
+        observeArchive: (...result) => recent?.observeCloudArchive(...result),
         readConfirmation: (scope, revision) =>
             ipcRenderer.invoke(cloudConfirmationChannel, scope, revision) as Promise<
                 CloudConfirmation | undefined

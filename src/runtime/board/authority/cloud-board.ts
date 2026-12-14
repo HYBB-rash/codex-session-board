@@ -105,7 +105,7 @@ export interface CloudBoardPorts {
     pendingWrites?(scope: string): Promise<PendingCloudWrite[]>;
     protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
     archiveResultTargets?(scope: string): ThreadId[];
-    observeArchive?(scope: string, id: string, archived: boolean): void;
+    observeArchive?(scope: string, id: string, archived: boolean, resolution?: "settled"): void;
     readClientDirectory(owner: DesktopAccount): Promise<ClientDirectory>;
     readConfirmation?(scope: string, revision: number): Promise<CloudConfirmation | undefined>;
     load(scope: string): Promise<Record<string, CardRecord>>;
@@ -825,7 +825,13 @@ export function createCloudBoard(
         const targets = new Set(ports.archiveResultTargets?.(scope));
         if (targets.size)
             for (const row of directory.conversations) {
-                if (targets.has(row.id) && !row.storedOnly && !unavailable.has(row.id))
+                if (
+                    targets.has(row.id) &&
+                    !row.storedOnly &&
+                    !unavailable.has(row.id) &&
+                    !active.writing.has(row.id) &&
+                    !active.unsettled.has(row.id)
+                )
                     ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
             }
     }
@@ -1067,15 +1073,20 @@ export function createCloudBoard(
                 const row = await readPending(expected, id, pending);
                 assertVisit(expected);
                 if (!row || newerRows.has(id) || expected.unsettled.get(id) !== pending) continue;
-                expected.unsettled.delete(id);
                 acceptRow(catalog.conversations, row);
-                const scope = expected.owner.accountScope;
-                ports.observeArchive?.(scope, cardId(scope, id), row.archived);
+                settlePending(expected, row, pending.change);
             } catch (error) {
                 assertVisit(expected);
                 noteCatalogueLimit(expected, error);
             }
         }
+    }
+
+    function settlePending(active: Visit, row: CloudConversation, change: CloudChange) {
+        active.unsettled.delete(row.id);
+        const scope = active.owner.accountScope;
+        if (change.kind === "archive")
+            ports.observeArchive?.(scope, cardId(scope, row.id), row.archived, "settled");
     }
 
     async function readPending(active: Visit, id: ThreadId, { change }: UnsettledWrite) {
@@ -1464,6 +1475,7 @@ export function createCloudBoard(
             active.owner.accountScope,
             cardId(active.owner.accountScope, id),
             false,
+            "settled",
         );
         publish();
         return true;
