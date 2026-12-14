@@ -439,7 +439,7 @@ for (const { change, archived } of lostWriteCases) {
             is_archived: archived,
         });
         const phase = {
-            key: "answer",
+            key: JSON.stringify([before.id, "review", ["message", "answer"]]),
             turnId: before.id,
             state: "review" as const,
             at: 20,
@@ -516,7 +516,10 @@ for (const { change, archived } of lostWriteCases) {
         const card = [...initial.sessions, ...initial.archivedSessions][0];
         assert(card);
         const request: CloudChange = archiving
-            ? { ...change, turn: { turnId: before.id, endedAt: 20 } }
+            ? {
+                  ...change,
+                  turn: { turnId: before.id, endedAt: 20, messageId: "answer", state: "review" },
+              }
             : change;
         const result = board.changeConversation(card, request, "fixture");
         if (change.kind === "rename") {

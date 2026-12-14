@@ -3732,7 +3732,12 @@ async function cloudRecentFixture(mount, connect) {
         hostId: undefined,
         cloudSource: "chat",
         threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        cloudArchiveTurn: { turnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", endedAt: 125 },
+        cloudArchiveTurn: {
+            turnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            endedAt: 125,
+            messageId: "reply",
+            state: "review",
+        },
         canArchive: true,
     };
     const work = {
@@ -3756,6 +3761,8 @@ async function cloudRecentFixture(mount, connect) {
     requireInBrowser(
         archive.body.cloudArchiveTurn?.turnId === chat.cloudArchiveTurn.turnId &&
             archive.body.cloudArchiveTurn.endedAt === chat.cloudArchiveTurn.endedAt &&
+            archive.body.cloudArchiveTurn.messageId === chat.cloudArchiveTurn.messageId &&
+            archive.body.cloudArchiveTurn.state === chat.cloudArchiveTurn.state &&
             archive.body.sectionVersion === chat.sectionVersion,
         "the archive click lost its card confirmation or terminal turn",
     );

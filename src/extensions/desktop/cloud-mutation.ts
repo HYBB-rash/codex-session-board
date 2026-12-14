@@ -1,12 +1,14 @@
 import { errorText } from "../../error-text.js";
 import { object } from "../../object.js";
-import { cloudTime } from "../cloud-activity.js";
+import { cloudTerminalMessage, cloudTime, isLoadedCloudActivity } from "../cloud-activity.js";
 import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 
 export interface CloudArchiveTurn {
     turnId: string;
     endedAt: number;
+    messageId: string;
+    state: "review" | "blocked";
 }
 
 export type CloudChange =
@@ -38,16 +40,50 @@ export type CloudWriteResult =
     | { status: "pending" };
 
 export function readCloudArchiveTurn(value: unknown): CloudArchiveTurn | undefined {
-    const turn = object<"turnId" | "endedAt">(value);
+    const turn = object<"turnId" | "endedAt" | "messageId" | "state">(value);
     if (!turn || !isUuid(turn.turnId) || typeof turn.endedAt !== "number") return;
+    const { messageId, state } = turn;
+    if (
+        typeof messageId !== "string" ||
+        !messageId.trim() ||
+        (state !== "review" && state !== "blocked")
+    )
+        return;
     const endedAt = cloudTime(turn.endedAt);
-    return endedAt === null ? undefined : { turnId: turn.turnId, endedAt };
+    return endedAt === null ? undefined : { turnId: turn.turnId, endedAt, messageId, state };
 }
 
-export function confirmedCloudArchiveTurn({ activity, running }: CloudConversation) {
+export function confirmedCloudArchiveTurn({
+    activity,
+    running,
+    phaseConflict,
+    storedOnly,
+}: CloudConversation) {
     const phase = activity?.phase;
-    if (running || !phase?.terminal || phase.turnId !== activity?.turnId) return;
-    return readCloudArchiveTurn({ turnId: phase.turnId, endedAt: phase.at });
+    if (
+        running ||
+        storedOnly ||
+        phaseConflict ||
+        !phase?.terminal ||
+        activity?.waiting ||
+        activity?.handoff ||
+        activity?.pendingReply ||
+        activity?.verifiedReply
+    )
+        return;
+    if (!isLoadedCloudActivity(activity ?? null, phase)) return;
+    const messageId = cloudTerminalMessage(phase);
+    if (
+        !messageId ||
+        phase.key !== JSON.stringify([phase.turnId, phase.state, ["message", messageId]])
+    )
+        return;
+    return readCloudArchiveTurn({
+        turnId: phase.turnId,
+        endedAt: phase.at,
+        messageId,
+        state: phase.state,
+    });
 }
 
 export function cloudConversationRunning({ activity, running }: CloudConversation) {
@@ -163,13 +199,18 @@ function archiveRejection(
     if (turn) {
         const current = confirmedCloudArchiveTurn(row);
         if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";
-        if (turn.turnId !== current.turnId || !sameCloudTime(turn.endedAt, current.endedAt))
+        if (
+            turn.turnId !== current.turnId ||
+            turn.messageId !== current.messageId ||
+            turn.state !== current.state ||
+            turn.endedAt !== current.endedAt
+        )
             return "会话在提交前有新一轮输入或回复，请核对后再归档";
         return;
     }
     if (row.updatedAt === null) return "App 尚未确认更新时间，请刷新后再归档";
     if (!sameCloudTime(row.updatedAt, updatedAt)) return "会话在提交前已经变更，请核对后再归档";
-    return undefined;
+    return "App 尚未确认最后一轮已结束，请核对后再归档";
 }
 
 export function rejectedByApp(error: unknown) {

@@ -130,14 +130,19 @@ for (const { value, reason } of archivePrechecks) {
     });
 }
 
-const turn = { turnId: "10000000-0000-4000-8000-000000000001", endedAt: 20 };
-const finishedActivity = ({ turnId, endedAt }: CloudArchiveTurn): CloudActivity => ({
+const turn: CloudArchiveTurn = {
+    turnId: "10000000-0000-4000-8000-000000000001",
+    endedAt: 20,
+    messageId: "answer",
+    state: "review",
+};
+const finishedActivity = ({ turnId, endedAt, messageId }: CloudArchiveTurn): CloudActivity => ({
     turnId,
     replyAt: endedAt,
     phase: {
         turnId,
         at: endedAt,
-        key: JSON.stringify([turnId, "review", []]),
+        key: JSON.stringify([turnId, "review", ["message", messageId]]),
         state: "review",
         terminal: true,
         reason: "",
@@ -168,6 +173,7 @@ test("archive readback refuses new input and regenerated replies at the same dir
     const cases = [
         { ...chat, activity: finishedActivity(laterInput) },
         { ...chat, activity: finishedActivity(regenerated) },
+        { ...chat, activity: finishedActivity({ ...turn, messageId: "regenerated" }) },
         { ...chat, activity: null },
     ];
     for (const value of cases) {
@@ -199,11 +205,12 @@ test("the native archive request preserves its validated terminal turn", () => {
 test("an archive with a lost reply is read back without resending it", async () => {
     let reads = 0;
     let writes = 0;
-    const archived = { ...chat, archived: true };
+    const current = { ...chat, activity: finishedActivity(turn) };
+    const archived = { ...current, archived: true };
     const result = await confirmCloudMutation(
-        { kind: "archive", archived: true, updatedAt: 20 },
+        { kind: "archive", archived: true, updatedAt: 20, turn },
         {
-            read: async () => (++reads === 3 ? archived : chat),
+            read: async () => (++reads === 3 ? archived : current),
             send: async () => {
                 writes++;
                 throw new Error("connection lost");
@@ -274,11 +281,11 @@ test("a stale project move cannot start a read or dispatch even on explicit retr
 test("a cloud write reply cannot deliver after the App workspace changes", async () => {
     let active = true;
     const mutation = confirmCloudMutation(
-        { kind: "archive", archived: true, updatedAt: 20 },
+        { kind: "archive", archived: true, updatedAt: 20, turn },
         {
             read: async () => {
                 assert(active, "readback in another workspace");
-                return chat;
+                return { ...chat, activity: finishedActivity(turn) };
             },
             send: async () => {
                 active = false;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cloudConversation } from "../cloud-directory.js";
-import type { CloudChange } from "./cloud-mutation.js";
+import { type CloudChange, confirmedCloudArchiveTurn, parseCloudWrite } from "./cloud-mutation.js";
 import { changeWithClient } from "./cloud-native-actions.js";
 
 const command = {
@@ -84,7 +84,8 @@ test("user actions use the native client and require an explicit archive receipt
             () => {},
         );
     const archive = { kind: "archive", archived: true, updatedAt: 20 } as const;
-    const turn = { turnId: "00000000-0000-4000-8000-000000000002", endedAt: 20 };
+    const turn = confirmedCloudArchiveTurn(row);
+    assert(turn);
     assert.equal((await mutate(archive)).status, "rejected");
     assert.equal((await mutate({ ...archive, turn: { ...turn, endedAt: 21 } })).status, "rejected");
     assert.deepEqual(calls, []);
@@ -102,3 +103,75 @@ test("user actions use the native client and require an explicit archive receipt
     );
     assert.deepEqual(calls, ["archive", "archive", "archive", "restore", "rename"]);
 });
+
+for (const origin of [null, "tpp"]) {
+    test(`${origin ?? "chat"} only dispatches the selected dated message through the native archive action`, async (t) => {
+        const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+        const boardRoute = crypto.randomUUID(),
+            generation = crypto.randomUUID();
+        Object.defineProperty(globalThis, "document", {
+            configurable: true,
+            value: { querySelector: () => ({ getAttribute: () => generation }) },
+        });
+        t.after(() => {
+            if (original) Object.defineProperty(globalThis, "document", original);
+            else Reflect.deleteProperty(globalThis, "document");
+        });
+        const turn = confirmedCloudArchiveTurn(row);
+        const activity = row.activity;
+        assert(turn && activity?.phase);
+        const phase = activity.phase;
+        const change = { kind: "archive", archived: true, updatedAt: 20, turn };
+        const commandWithTurn = parseCloudWrite(row.id, { boardRoute, generation, change });
+        let sent = 0;
+        const attempt = async (current: typeof row, retire = false) => {
+            let active = true;
+            const result = await changeWithClient(
+                { ...command, ...commandWithTurn },
+                scope,
+                () => ({
+                    tx() {
+                        sent++;
+                        return { promise: Promise.resolve("archived") };
+                    },
+                }),
+                async () => {
+                    active = !retire;
+                    return { ...current, origin };
+                },
+                () => {
+                    if (!active) throw Error("retired visit");
+                },
+            );
+            return result.status;
+        };
+        const other = JSON.stringify([phase.turnId, "review", ["message", "regenerated"]]);
+        const replaced = { ...row, activity: { ...activity, phase: { ...phase, key: other } } };
+        assert.equal(await attempt(replaced), "rejected");
+        assert.equal(await attempt(row, true), "rejected");
+        const wait = { ...phase, at: null, terminal: false, state: "blocked" as const };
+        assert.equal(
+            await attempt({ ...row, activity: { ...activity, phase: wait, waiting: "approval" } }),
+            "rejected",
+        );
+        assert.equal(
+            await attempt({ ...row, activity: { ...activity, handoff: true, phase: null } }),
+            "rejected",
+        );
+        assert.equal(
+            await attempt({
+                ...row,
+                activity: {
+                    ...activity,
+                    phase: { ...phase, at: null },
+                    replyAt: null,
+                    verifiedReply: "reply",
+                },
+            }),
+            "rejected",
+        );
+        assert.equal(sent, 0);
+        assert.equal(await attempt(row), "confirmed");
+        assert.equal(sent, 1);
+    });
+}

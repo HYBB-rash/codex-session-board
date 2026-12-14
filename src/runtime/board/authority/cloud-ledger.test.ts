@@ -159,7 +159,7 @@ function detailRow(origin: null | "tpp") {
             ancestors: [],
             replyAt: 20,
             phase: {
-                key: "done",
+                key: JSON.stringify([thread, "review", ["message", "answer"]]),
                 turnId: thread,
                 state: "review",
                 terminal: true,
@@ -1030,9 +1030,14 @@ for (const [name, origin] of views) {
             activity: {
                 ...complete.activity,
                 turnId: next,
-                ancestors: [thread],
+                ancestors: [thread, "answer"],
                 replyAt: 42,
-                phase: { ...complete.activity.phase, key: "next", turnId: next, at: 42 },
+                phase: {
+                    ...complete.activity.phase,
+                    key: JSON.stringify([next, "review", ["message", "next"]]),
+                    turnId: next,
+                    at: 42,
+                },
             },
         };
         await verify(3, true);
