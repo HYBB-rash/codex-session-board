@@ -1,0 +1,149 @@
+{
+    "date": "2026-12-15",
+    "timezone": "Asia/Shanghai",
+    "baselineTracking": "origin/codex-enhance-demo",
+    "previous": "official-window-login-recheck-20261215.json",
+    "previousSha256": "b382ae51c8a6401a4bed4f451b38ab8ba9cad3fe345d7c66db54691bf8644e83",
+    "releaseReady": false,
+    "p1Approved": false,
+    "scope": "Real signed-in desktop follow-up. Each observation is scoped to the listed candidate and host. Native tests do not establish a business result. Evidence directories are relative to state/acceptance/login-closure-20261215/.",
+    "candidates": [
+        {
+            "version": "1.1.42",
+            "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+            "manifestSha256": "dac68a38cc8fdd6f22ed54d016073762f2660dc74fed3a8ff7ded9e2ee59a086",
+            "builtAt": "2026-12-15T05:17:15.748+08:00",
+            "sourceSha256": "4ee7cc64322ae1504e62ccdb6be4e138d651c45d54b8b09af26a161f95076167",
+            "testRuntimeSha256": "d7f664a0245da9398d9593cdfa7818f6fd5cbbdc50fe03d308ab2856e0d8d3c7",
+            "windowsArchiveSha256": "86536a51928b76cec0962e442613bc3274d85cd15651d5872e9972e20cb7981c",
+            "gateSha256": "6b8b2f187a8424c76b3fb2195e4223d769a47694623ae0ab3cb568300a18cfd4",
+            "runtimeFiles": 348,
+            "macArchiveSha256": "91ea1543e3a78458b38aecc3c4b9cc69514313c4e56e62ec184956c1f8d01bc2",
+            "windowsMediumSha256": "83732d599740ab22dbdb4d2cedd63e6d56e971aab2d932213622595d8b86f745"
+        }
+    ],
+    "macos": {
+        "os": "27.2.1",
+        "osBuild": "26B131",
+        "arch": "arm64",
+        "model": "MacBookPro17,1",
+        "vm": false,
+        "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+        "node": "v24.21.0",
+        "version": "1.1.42",
+        "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+        "stock": {
+            "start": "2026-12-15T05:26:22.055+08:00",
+            "processSeenMs": 683,
+            "failedUpdateNoticeDismissedAt": "2026-12-15T05:34:00.398+08:00",
+            "normalQuit": true,
+            "entry": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "existingLauncherUnchanged": true,
+            "nativeSignoutEnabled": true,
+            "signedBackendAtDefaultHome": true,
+            "cliReportsChatGPTLogin": true,
+            "accountAndWorkspaceVerifiedTogether": false,
+            "projectPickerEnabled": true,
+            "selectedProjectMatched": false
+        },
+        "first": {
+            "start": "2026-12-15T05:35:32.738+08:00",
+            "launcherElapsedMs": 14065,
+            "verifiedOwnership": true,
+            "portGuardRejected": true,
+            "networkMs": [58, 54, 71, 56],
+            "nettopListeners": 1,
+            "listenerDescriptors": 2,
+            "directChildSigned": "com.openai.sky.CUAService",
+            "firstObservedFree": "2026-12-15T05:42:59.031+08:00",
+            "nativeReopenProcessMs": 591
+        },
+        "second": {
+            "consentAt": "2026-12-15T06:27:55.189+08:00",
+            "preflightMs": 80,
+            "launcherElapsedMs": 13146,
+            "samples": 25,
+            "sampleMsRange": [70, 346],
+            "observationsMs": {
+                "oneHolderVerified": 4939,
+                "boardListening": 6448,
+                "contextUnavailable": 8271,
+                "secondHolderAndDescriptorCheckFailed": 11699,
+                "boardStopped": 12433
+            },
+            "sameSignedChild": "com.openai.sky.CUAService",
+            "firstObservedFree": "2026-12-15T06:28:52.524+08:00",
+            "nativeReopenProcessMs": 631
+        },
+        "restoredAt": "2026-12-15T06:29:22.331+08:00",
+        "nativeWebArea": true,
+        "newConsentRevokedBoth": true,
+        "staleReceiptAccepted": false,
+        "legacyObservation": {
+            "observedAt": "2026-12-14T22:30:50.745930+00:00",
+            "directories": [
+                {
+                    "kind": "tasks",
+                    "version": 1,
+                    "files": 233,
+                    "jsonFiles": 168,
+                    "noOpenFilesObserved": true,
+                    "identityPresent": true
+                },
+                {
+                    "kind": "priorities",
+                    "version": 1,
+                    "files": 8,
+                    "jsonFiles": 7,
+                    "noOpenFilesObserved": true,
+                    "identityPresent": true
+                }
+            ],
+            "numberOfScopes": 1,
+            "accountMatched": null,
+            "writerRetired": null
+        },
+        "sidebarConfirmed": false,
+        "heartbeatObserved": false,
+        "sessionCreated": false,
+        "noteSaved": false,
+        "crashTest": "not-run",
+        "loop": "blocked",
+        "regression": {
+            "observedAt": "2026-12-14T22:19:08.221710+00:00",
+            "endedAt": "2026-12-14T22:19:08.767856+00:00",
+            "node": "v24.21.0",
+            "testCommit": "6a4777c4762399e398ea07f05077de69f60326f5",
+            "runtime": "448b7ea1",
+            "repeatListenerCase": true,
+            "files": {
+                "file-hash.js": "1c6f8cebdfacc8b226d1e73e919946160dec776ff856d2de732f0595ac48248c",
+                "system-files.js": "a4b41eec91777080cafeb88158a4d38690ec091917952f72a61c82b72c6a33a8",
+                "official/host-integrity.js": "f3a92736b8047613a57cb7bda5ddb8ce0045b879d7b41e2364e5b0e1c5b6c070",
+                "official/connection-owner.js": "7d802bb6e34ce33af5ac7ed5637afc89a2dd6cb65f033e139e6e1b6667427517",
+                "official/mac-network.js": "ecc64d79dbbe6aeaaf3c0d81d7c69c82fae824b6cfad690d7c0cf4626afb779a",
+                "official/mac-process.js": "877d2e20edab665b8fd7a27ba85915aa0e7494d820e5f027166a97389fcfc918",
+                "official/mac-network.test.js": "b5214b0ee7c5d03f1cddb5e0ad98dafffe6237cc48787aa2a7bf311e46f0d6cb",
+                "official/mac-process.test.js": "a9d637396186a62f9cd230e3e979d93842d6ef4c76d909a10ebcca286c125b3d"
+            },
+            "exitCode": 0,
+            "results": {
+                "tests": 9,
+                "pass": 9,
+                "fail": 0,
+                "skipped": 0
+            }
+        },
+        "evidence": {
+            "directory": "approved/macos",
+            "files": 55,
+            "indexSha256": "45b6c07e0ce4a8a56d3cf41ae19410377f1d91575374801bcac58f4f23bc5aad"
+        }
+    }
+}
