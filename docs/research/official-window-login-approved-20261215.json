@@ -285,7 +285,26 @@
         },
         "loop": "pending real session",
         "p1Approved": false,
-        "releaseReady": false
+        "releaseReady": false,
+        "draftCheck": {
+            "commit": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
+            "localDefaultSelectionAt": "2026-12-15T06:40:16.635+08:00",
+            "emptyComposerObserved": 5,
+            "additionalFiles": false,
+            "observedSendButtonsBeforeTyping": 0,
+            "observerStoppedBeforeInput": true,
+            "messageDispatched": false,
+            "restoredAt": "2026-12-15T06:41:45.794+08:00",
+            "evidence": {
+                "directory": "approved/windows-draft-check",
+                "files": 4,
+                "indexSha256": "f8fef4955b841440caf1bd855fc648739e0952e08e6f316977475cb77c98c3e3",
+                "firstAt": "2026-12-15T06:37:23.059+08:00",
+                "lastAt": "2026-12-15T06:41:45.794+08:00",
+                "guestMinusRecorderSeconds": [-1.415, -1.331],
+                "experimentCount": 1
+            }
+        }
     },
     "localValidation": {
         "candidate": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
