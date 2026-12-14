@@ -1,0 +1,551 @@
+{
+    "date": "2026-12-15",
+    "scope": "login preparation, original application observations only",
+    "releaseReady": false,
+    "branch": "main",
+    "upstream": "origin/codex-enhance-demo",
+    "upstreamAtFreeze": "0055bf4076a0044090f550f7fa897f66cb15a062",
+    "otherBranch": "origin/main",
+    "otherTipAtFreeze": "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc",
+    "candidate": {
+        "schemaVersion": 1,
+        "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+        "version": "1.1.21",
+        "builtAt": "2026-12-14T18:28:01.838265+00:00",
+        "candidate": {
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "testRuntimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2"
+        },
+        "archives": {
+            "linux-x86_64": {
+                "version": "1.1.21",
+                "archiveSha256": "97bcc38caf033a53d9c7611fd462363c6e81a8e536703868e8e927730b250804",
+                "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+                "deliveryChecks": {
+                    "delivery-archive-contents": "",
+                    "delivery-archive-exclusions": "",
+                    "delivery-archive-integrity": ""
+                },
+                "file": "session-board-1.1.21-linux-x86_64.tar.gz"
+            },
+            "macos-arm64": {
+                "version": "1.1.21",
+                "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+                "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+                "deliveryChecks": {
+                    "delivery-archive-contents": "",
+                    "delivery-archive-exclusions": "",
+                    "delivery-archive-integrity": ""
+                },
+                "file": "session-board-1.1.21-macos-arm64.tar.gz"
+            },
+            "windows-x64": {
+                "version": "1.1.21",
+                "archiveSha256": "e3d16015d2b5d230453c224a0635e36e3e4cc25c532e237888465516fc6950e4",
+                "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+                "deliveryChecks": {
+                    "delivery-archive-contents": "",
+                    "delivery-archive-exclusions": "",
+                    "delivery-archive-integrity": ""
+                },
+                "file": "session-board-1.1.21-windows-x64.tar.gz"
+            }
+        },
+        "checks": {
+            "dependencies": "pass",
+            "lint": "pass",
+            "node-and-build": "pass",
+            "public-tests": "pass",
+            "release-gate-tests": "pass",
+            "package:linux-x86_64": "pass",
+            "package:macos-arm64": "pass",
+            "package:windows-x64": "pass",
+            "automated-gate": "pass"
+        },
+        "buildLog": "build.log",
+        "buildLogSha256": "59683a644fd91cbe8c23547fbbc006797a2955cfe308d309ff616513b9d4bbc7",
+        "automatedReport": "release-gate.json",
+        "automatedReportSha256": "ffb28867ff73575ef825c05e4612a4ee44c9b31e78506b9a2f81b1eafd05eb5c"
+    },
+    "candidateSha256": "63b56837dc7ac42dadbaaa21cb4cdbc90d527ff7b134c1b781ad152c406a8eb4",
+    "preexistingManifestSha256": "3d0e5ff2f3da58947e2ef4679f6c9a9310a096b113b9f0c19a39bc262657e251",
+    "checks": {
+        "automated": {
+            "pass": 172
+        },
+        "field": {
+            "pending": 33
+        },
+        "installation": {
+            "pending": 24
+        }
+    },
+    "macos": {
+        "preflight": {
+            "scope": "macos-preflight-only",
+            "releaseApproval": false,
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "version": "1.1.21",
+            "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+            "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "observedAt": "2026-12-14T18:29:03.904311+00:00",
+            "os": "27.2.1",
+            "osBuild": "26B131",
+            "arch": "arm64",
+            "probeSha256": "2b7ca346b717d8dd8e3789509dc13f103c92634ab4281d9eea3f2a24540f4462",
+            "context": [
+                {
+                    "context": "Background",
+                    "nativePcbBytes": 48,
+                    "nativeCount": 97,
+                    "frameSizes": [24, 24],
+                    "procPidInfoSelf": true,
+                    "build": "26.1209.41427",
+                    "node": "v24.21.0",
+                    "existingDesktop": true,
+                    "current": [
+                        {
+                            "mapped": true,
+                            "profileLock": true,
+                            "portFilePresent": true,
+                            "hasDebug": false,
+                            "profileOverride": false,
+                            "sandboxDisabled": false,
+                            "recognizedAsEnhanced": false
+                        }
+                    ],
+                    "netstatBytes": 0,
+                    "pcbBytes": 48,
+                    "pcbCount": 100,
+                    "shellTcpRows": 0,
+                    "portComparison": null,
+                    "nativeSocketTests": 6,
+                    "listeners": 35,
+                    "ipv6": 8,
+                    "wildcards": 13,
+                    "preflight": true
+                },
+                {
+                    "context": "Aqua",
+                    "nativePcbBytes": 48,
+                    "nativeCount": 104,
+                    "frameSizes": [24, 24],
+                    "procPidInfoSelf": true,
+                    "build": "26.1209.41427",
+                    "node": "v24.21.0",
+                    "existingDesktop": true,
+                    "current": [
+                        {
+                            "mapped": true,
+                            "profileLock": true,
+                            "portFilePresent": true,
+                            "hasDebug": false,
+                            "profileOverride": false,
+                            "sandboxDisabled": false,
+                            "recognizedAsEnhanced": false
+                        }
+                    ],
+                    "netstatBytes": 0,
+                    "pcbBytes": 48,
+                    "pcbCount": 99,
+                    "shellTcpRows": 104,
+                    "portComparison": true,
+                    "nativeSocketTests": 6,
+                    "listeners": 35,
+                    "ipv6": 8,
+                    "wildcards": 13,
+                    "preflight": true
+                }
+            ],
+            "tests": {
+                "tests": 47,
+                "pass": 46,
+                "fail": 0,
+                "skipped": 1
+            }
+        },
+        "stockObserved": {
+            "observedAt": "2026-12-14T18:32:28.619Z",
+            "stage": "stock",
+            "releaseApproval": false,
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "version": "1.1.21",
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "manifestSha256": "63b56837dc7ac42dadbaaa21cb4cdbc90d527ff7b134c1b781ad152c406a8eb4",
+            "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+            "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "count": 344,
+            "scriptSha256": "8f9a357324436819d15a3c13920ef3195e41c0f94758ee41d2a81a7a95a74ec1",
+            "os": "27.2.1",
+            "osBuild": "26B131",
+            "arch": "arm64",
+            "model": "MacBookPro17,1",
+            "vm": false,
+            "node": "v24.21.0",
+            "verifyBuildMs": 1701.9,
+            "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+            "localConsentFile": false,
+            "instances": 1,
+            "desktop": true,
+            "original": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "launchReceipt": false,
+            "existingLauncherUnchanged": true,
+            "login": "requires-visual-confirmation",
+            "ok": true,
+            "endedAt": "2026-12-14T18:32:30.518Z"
+        },
+        "idleCheck": {
+            "observedAt": "2026-12-14T18:32:31.037Z",
+            "stage": "ready",
+            "releaseApproval": false,
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "version": "1.1.21",
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "manifestSha256": "63b56837dc7ac42dadbaaa21cb4cdbc90d527ff7b134c1b781ad152c406a8eb4",
+            "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+            "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "count": 344,
+            "scriptSha256": "8f9a357324436819d15a3c13920ef3195e41c0f94758ee41d2a81a7a95a74ec1",
+            "os": "27.2.1",
+            "osBuild": "26B131",
+            "arch": "arm64",
+            "model": "MacBookPro17,1",
+            "vm": false,
+            "node": "v24.21.0",
+            "verifyBuildMs": 1610.8,
+            "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+            "localConsentFile": false,
+            "instances": 1,
+            "desktop": true,
+            "original": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "launchReceipt": false,
+            "existingLauncherUnchanged": true,
+            "ok": false,
+            "error": "condition-not-met",
+            "endedAt": "2026-12-14T18:32:32.797Z"
+        },
+        "withoutConsent": {
+            "observedAt": "2026-12-14T18:35:01.094Z",
+            "mode": "repeat",
+            "releaseApproval": false,
+            "step": "local-consent",
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "version": "1.1.21",
+            "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "os": "27.2.1",
+            "arch": "arm64",
+            "vm": false,
+            "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+            "scriptSha256": "b013fb43fdf8e0cbec3f16a07abcb8de6a525583d74a2a7f2c4ba6722f7e0cdd",
+            "ok": false,
+            "endedAt": "2026-12-14T18:35:03.054Z"
+        },
+        "preparation": {
+            "observedAt": "2026-12-14T18:31:48.232Z",
+            "stage": "prepare",
+            "releaseApproval": false,
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "version": "1.1.21",
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "manifestSha256": "63b56837dc7ac42dadbaaa21cb4cdbc90d527ff7b134c1b781ad152c406a8eb4",
+            "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+            "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "count": 344,
+            "scriptSha256": "8f9a357324436819d15a3c13920ef3195e41c0f94758ee41d2a81a7a95a74ec1",
+            "os": "27.2.1",
+            "osBuild": "26B131",
+            "arch": "arm64",
+            "model": "MacBookPro17,1",
+            "vm": false,
+            "node": "v24.21.0",
+            "verifyBuildMs": 1528.8,
+            "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+            "localConsentFile": false,
+            "instances": 1,
+            "desktop": true,
+            "original": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "launchReceipt": false,
+            "existingLauncherUnchanged": true,
+            "networkPreflight": [
+                {
+                    "elapsedMs": 94,
+                    "timerMs": 95
+                },
+                {
+                    "elapsedMs": 78,
+                    "timerMs": 78
+                },
+                {
+                    "elapsedMs": 76,
+                    "timerMs": 76
+                }
+            ],
+            "nettopSyncMs": 15.6,
+            "listeners": 35,
+            "profileIsolation": true,
+            "ok": true,
+            "endedAt": "2026-12-14T18:31:50.200Z"
+        },
+        "entry": {
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+            "version": "1.1.21",
+            "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+            "runtimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "observedAt": "2026-12-14T18:31:50.203222+00:00",
+            "privateEntryStaged": true,
+            "entryCreatedMs": 1810,
+            "newEntrySha256": "501442a2647d6509eba5bf94863e23cb133fde8bb194fe23efb5ea9e5519b490",
+            "stageSha256": "009ffc44752fbf0eed6ecfe068fe4bbe069309f778489068d64dbd35ee172e17",
+            "officialLaunchRequested": false,
+            "releaseApproval": false
+        },
+        "identity": [
+            "2026-12-14T18:27:30Z",
+            "signature_verified",
+            "Identifier=com.openai.codex",
+            "CDHash=188b01c171d52d96a17b52921a8c208b680f1fb6",
+            "TeamIdentifier=2DC432GLL2",
+            "control False trustRegistration False oldEntry True oldEntrySigned True",
+            "file launcher canonical True privateOwner True links 1",
+            "file codex-board-launcher.log canonical True privateOwner True links 1",
+            "directory Codex canonical True privateOwner True links 0",
+            "ledgerNamespaceCounts {'enhancer-tasks-v1': 1, 'enhancer-priorities-v1': 1} legacyOverlaps 0",
+            "entryLogExists True",
+            "unlockedProbeAvailable True"
+        ],
+        "inventory": [
+            "2026-12-14T18:26:37Z",
+            "ProductName:\t\tmacOS",
+            "ProductVersion:\t\t27.2.1",
+            "BuildVersion:\t\t26B131",
+            "arm64",
+            "MacBookPro17,1",
+            "vv=0",
+            "own_console=true",
+            "v24.21.0",
+            "Python 3.13.5",
+            "Background",
+            "regularUsers 1 testCandidates 0",
+            "{\"name\": \"ChatGPT.app\", \"system\": true, \"build\": \"26.1209.41427\", \"app\": \"com.openai.codex\"}",
+            "stockExecutableInstances 1",
+            "profileDir True lockPresent True portFileExists True",
+            "{\"ownLock\": true, \"debug\": false, \"customProfile\": false, \"noSandbox\": false}",
+            "knownEnhancerControllers 0",
+            "knownEntry True",
+            "dedicatedFolderPresent False",
+            "legacyOrCurrentLedgerDirs 4"
+        ],
+        "status": "blocked-by-active-desktop",
+        "loginConfirmed": false,
+        "sessionTested": false
+    },
+    "windows": {
+        "vm": "KVM",
+        "network": "user-mode NAT, no host port forwarding",
+        "display": "local GTK",
+        "status": "awaiting authorized user login or confirmation",
+        "loginConfirmed": false,
+        "sessionTested": false,
+        "offline": {
+            "scriptSha256": "85b3868a87eca9a5bcaf0cd46f9cb93ea64d3c1a9b2f7b5a2b3b243f4827e2db",
+            "from": "2026-12-14T18:34:36.282Z",
+            "to": "2026-12-14T18:34:40.285Z",
+            "initialCount": 0,
+            "finalCount": 0,
+            "events": []
+        },
+        "network1": {
+            "scriptSha256": "85b3868a87eca9a5bcaf0cd46f9cb93ea64d3c1a9b2f7b5a2b3b243f4827e2db",
+            "from": "2026-12-15T02:35:21.581+08:00",
+            "to": "2026-12-15T02:35:29.110+08:00",
+            "initialCount": 0,
+            "finalCount": 0,
+            "events": [
+                {
+                    "observedAt": "2026-12-15T02:35:29.110+08:00",
+                    "guestAheadSeconds": -1.348,
+                    "stage": "network",
+                    "mode": "net",
+                    "guestClock": "2026-12-14T18:35:27.762Z",
+                    "auth.openai.com": {
+                        "dns": true,
+                        "status": 200,
+                        "errorType": ""
+                    },
+                    "www.microsoft.com": {
+                        "dns": true,
+                        "status": 403,
+                        "errorType": ""
+                    },
+                    "chatgpt.com": {
+                        "dns": true,
+                        "status": 200,
+                        "errorType": ""
+                    }
+                }
+            ]
+        },
+        "native1": {
+            "scriptSha256": "7508e4faa8315b7c50a4a4b3af4daca8ca1b33d77bd386cbd67c2f4a94083195",
+            "from": "2026-12-15T02:35:59.257+08:00",
+            "to": "2026-12-15T02:36:24.805+08:00",
+            "initialCount": 0,
+            "finalCount": 1,
+            "events": [
+                {
+                    "observedAt": "2026-12-15T02:36:05.985+08:00",
+                    "guestAheadSeconds": -1.354,
+                    "stage": "network",
+                    "mode": "stock",
+                    "guestClock": "2026-12-14T18:36:04.631Z",
+                    "auth.openai.com": {
+                        "dns": true,
+                        "status": 200,
+                        "errorType": ""
+                    },
+                    "www.microsoft.com": {
+                        "dns": true,
+                        "status": 403,
+                        "errorType": ""
+                    },
+                    "chatgpt.com": {
+                        "dns": true,
+                        "status": 200,
+                        "errorType": ""
+                    }
+                },
+                {
+                    "observedAt": "2026-12-15T02:36:24.805+08:00",
+                    "guestAheadSeconds": -1.376,
+                    "stage": "window",
+                    "mode": "stock",
+                    "guestClock": "2026-12-14T18:36:23.429Z",
+                    "unverified": true
+                }
+            ]
+        },
+        "native-ui": {
+            "scriptSha256": "288d6068e7f9cef48f4740955dcd637c18591ce63f429e29c89131380c786e8d",
+            "from": "2026-12-15T02:37:10.587+08:00",
+            "to": "2026-12-15T02:37:15.473+08:00",
+            "initialCount": 1,
+            "finalCount": 1,
+            "events": [
+                {
+                    "observedAt": "2026-12-15T02:37:15.473+08:00",
+                    "guestAheadSeconds": -1.349,
+                    "stage": "window",
+                    "mode": "check",
+                    "guestClock": "2026-12-14T18:37:14.124Z",
+                    "workspaceHint": true,
+                    "singleWindow": true,
+                    "retry": false,
+                    "signIn": false
+                }
+            ]
+        },
+        "lastObservation": {
+            "observedAt": "2026-12-15T02:37:12.349+08:00",
+            "guestAheadSeconds": -1.363,
+            "stage": "host",
+            "mode": "check",
+            "guestClock": "2026-12-14T18:37:10.987Z",
+            "admin": false,
+            "default": true,
+            "legacyRunning": 0,
+            "legacyProbe": true,
+            "edge": true,
+            "publisher": true,
+            "image": true,
+            "count": 1,
+            "privateUser": true,
+            "window": true,
+            "arch": "X64",
+            "desktop": true,
+            "zone": "Pacific Standard Time",
+            "store": true,
+            "debug": false,
+            "healthy": true,
+            "owner": true,
+            "version": "26.1120.6357.0",
+            "interactive": true,
+            "os": "10.0.26100",
+            "name": "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0",
+            "node": "v24.23.0",
+            "zoneName": "America/Los_Angeles"
+        },
+        "nodeSha256": "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25",
+        "fingerprints": {
+            "AppxManifest.xml": "bed3e533fb17f93b2116edb5953aeedf6bb36d649092df75b3d4b50a416b0887",
+            "AppxSignature.p7x": "51918b592c7184412c008b9cc792caa31254cabf51c73d82cd5130f501d14f87",
+            "app/ChatGPT.exe": "3faf2e19ac473cffee6b2b27199bd922b5aedeb3c9f5b7c73f2f488f3824bbb3",
+            "app/resources/app.asar": "c524092e7df40f372081771fe2afe1b2fdf4920c6df014c5432b4517a5330ba0",
+            "app/resources/codex.exe": "2a1ec3f1dd463fd30224be4c0c67d3fe83d3d863a3d7539ccad366952436d2aa"
+        },
+        "medium": {
+            "count": 344,
+            "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+            "version": "1.1.21",
+            "runtime": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+            "observedAt": "2026-12-15T02:39:05.092102+08:00",
+            "mediumSha256": "0b024f0d7275d87ae583a633272aae7c24ec9fa895039578afcc4f260949c51e",
+            "readback": 348,
+            "archiveSha256": "e3d16015d2b5d230453c224a0635e36e3e4cc25c532e237888465516fc6950e4",
+            "manifestSha256": "63b56837dc7ac42dadbaaa21cb4cdbc90d527ff7b134c1b781ad152c406a8eb4",
+            "nodeSha256": "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25",
+            "scriptSha256": "d022b30738aa5b485b248cf573844c1e1e22a7e56bfd654704320f9b6e3428b6",
+            "scope": "host-only",
+            "executedInWindows": false
+        }
+    },
+    "receipts": {
+        "identity.json": "5082b41592e663e74e4602d3e00947d1c923b88a26520ec1293605a6f12a0623",
+        "mac/observe.cjs": "8f9a357324436819d15a3c13920ef3195e41c0f94758ee41d2a81a7a95a74ec1",
+        "mac/bind.cjs": "b013fb43fdf8e0cbec3f16a07abcb8de6a525583d74a2a7f2c4ba6722f7e0cdd",
+        "mac/stage.py": "009ffc44752fbf0eed6ecfe068fe4bbe069309f778489068d64dbd35ee172e17",
+        "mac/read-mac.sh": "d6eb01d554821eb87261bdf043ac40844e3f9a9a4d49dc3ba2d4d75ce06f2e17",
+        "mac/stage.jsonl": "bad25322cd795c851b4c4b7be6aa0370655e37d7367b5c0378aa1d3801396096",
+        "mac/macos.json": "1d6cb8b47fcec0be78bfc79688de433690b7a63c02484b466f3374d38b00f05c",
+        "mac/readonly.txt": "2082a8c8fc93c10bbf67fa696014b401c83c7a50d6bc70fef78344a7df4a5e65",
+        "mac/identity.txt": "0fa79fd5aaf1e268c26f419d4736e9717d6a3c926bb10168369813bc49f16cab",
+        "mac/stock-before.json": "ef97809a65090ee4a2247ef4badeb069025f3a8005d8cf1b12a98d8b79f2924e",
+        "mac/ready-before.json": "aca22a38e5e38f2490113de926f5f5a821c7083d0d8d1b4bec3b5ecfdcabbfdd",
+        "mac/no-consent.json": "9d50b9fec628942867dbabab340f0f2353bd491ddf5bc36541b7da0c35583aaa",
+        "windows/offline.jsonl": "dff5b71b1f786caead54ae4169495b3dabff22c06563979483fc33db2c58fe05",
+        "windows/network1.jsonl": "72463f14d4cc6b0a42c0157f06c5bf65277493173134ce4d43357e692ee140a8",
+        "windows/native1.jsonl": "901cc65692c996c916b3469f909a6716a77fe49de8adef1d274d1c0edf4f44b9",
+        "windows/native-ui.jsonl": "2baa1f09e6d9400e2b34dd7617365038133598651fb0f1035044d63da4acb97e",
+        "windows/offline-network-v1.cjs": "85b3868a87eca9a5bcaf0cd46f9cb93ea64d3c1a9b2f7b5a2b3b243f4827e2db",
+        "windows/original-entry-v2.cjs": "7508e4faa8315b7c50a4a4b3af4daca8ca1b33d77bd386cbd67c2f4a94083195",
+        "windows/stock-only.cjs": "288d6068e7f9cef48f4740955dcd637c18591ce63f429e29c89131380c786e8d",
+        "windows/stock1-identity.json": "f974a65147510a894b7288c47521ed7b8f83239a84bcc8456622578a324acef8",
+        "windows/stock2-identity.json": "76b7dffb37fab8dd313968d8e1290f4637e049a2be7b2eff770ad063b6aac389",
+        "windows/stock3-identity.json": "ed92b956a11d9b49af9e81738f79b74b831cf98bb4a839797f64282c9d4c3cb1",
+        "win-entry/media.json": "c56a713319fb15409e3ee7007d92afb4e8e8e61c275e6ac112afd01851551c50",
+        "win-entry/prepare.cjs": "d022b30738aa5b485b248cf573844c1e1e22a7e56bfd654704320f9b6e3428b6",
+        "win-entry/pack.py": "abc87d44e32377bfae449826f9d6b1ace11c70bcfeb8b075cb8d5d2aef46894b"
+    },
+    "receiptIndexSha256": "9ed30cfe348f1313e10573441862fe1d328dab6458860818578be7f7f5b9c3f0"
+}
