@@ -2,6 +2,7 @@
 set -euo pipefail
 if [[ ${1:-} != --isolated ]]; then
     test_file=cloud-probe
+    if [[ ${1:-} == --native-archive ]]; then test_file=native-archive; shift; fi
     if [[ ${1:-} == --completion ]]; then test_file=cloud-completion; shift; fi
     if [[ ${1:-} == --obligations ]]; then test_file=cloud-obligations; shift; fi
     if [[ ${1:-} == --continuous ]]; then test_file=cloud-continuous; shift; fi
@@ -23,6 +24,17 @@ export CODEX_HOME="$HOME/codex" CODEX_ELECTRON_USER_DATA_PATH="$HOME/profile"
 export XDG_RUNTIME_DIR="$HOME/run" XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$CODEX_HOME"
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > "$CODEX_HOME/auth.json"
+if [[ $TEST_FILE == native-archive ]]; then
+    cat > "$CODEX_HOME/config.toml" <<'CONFIG'
+model_provider = "fixture"
+[model_providers.fixture]
+name = "Isolated test provider"
+base_url = "http://127.0.0.1:19741/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+CONFIG
+fi
 cd "$HOME"
 exec xvfb-run -a dbus-run-session -- bash -eu -c '
     setsid /usr/lib/chatgpt/ChatGPT --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
