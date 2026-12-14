@@ -4,6 +4,23 @@ import { type DesktopAccount, isUuid, localHostId } from "../desktop/identity.js
 import { sha256Hex } from "../encoding.js";
 
 const powershell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+
+export const sandboxHomeRead = `
+function Test-SandboxHomeRead($entry, $rule) {
+    $profileRoot = [Environment]::GetFolderPath('UserProfile')
+    if (!$profileRoot -or $entry.FullName -cne [IO.Path]::Combine($profileRoot, '.codex')) { return $false }
+    if ($rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or
+        $rule.InheritanceFlags -ne [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' -or
+        $rule.PropagationFlags -ne 'None' -or
+        $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize') { return $false }
+    $account = [Security.Principal.NTAccount]::new([Environment]::MachineName, 'CodexSandboxUsers')
+    $principal = $rule.IdentityReference
+    return $sid.AccountDomainSid.Equals($principal.AccountDomainSid) -and
+        $account.Translate([Security.Principal.SecurityIdentifier]).Equals($principal) -and
+        $principal.Translate([Security.Principal.NTAccount]).Value -ieq $account.Value
+}
+`;
+
 const privateDirectory = String.raw`
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -16,18 +33,23 @@ for ($parent = $cwd; $null -ne $parent; $parent = $parent.Parent) {
     if (!$parent.Exists -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'link' }
 }
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-function Assert-Private($entry) {
+${sandboxHomeRead}
+function Assert-Private($entry, [bool]$checkHome = $false) {
     $entry.Refresh()
     if (!$entry.Exists -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'entry' }
     $acl = $entry.GetAccessControl()
     $type = [Security.Principal.SecurityIdentifier]
     if ($acl.GetOwner($type).Value -cne $sid.Value) { throw 'owner' }
     $granted = $false
+    $sandboxRead = $false
     foreach ($rule in $acl.GetAccessRules($true, $true, $type)) {
         if ($rule.AccessControlType -ne 'Allow') { continue }
         $who = $rule.IdentityReference.Value
         if ($who -ceq $sid.Value) { $granted = $true }
-        elseif ($who -notin @('S-1-5-18','S-1-5-32-544')) { throw 'acl' }
+        elseif ($who -notin @('S-1-5-18','S-1-5-32-544')) {
+            if (!$checkHome -or $sandboxRead -or !(Test-SandboxHomeRead $entry $rule)) { throw 'acl' }
+            $sandboxRead = $true
+        }
     }
     if (!$granted) { throw 'permission' }
 }
@@ -35,7 +57,7 @@ $dir = [IO.DirectoryInfo]::new($request.directory)
 $old = $dir.Name.Replace('-v2-', '-v1-')
 if ($dir.Parent.GetFileSystemInfos($old).Length -ne 0) { throw 'legacy ledger requires independent recovery' }
 if ($request.mode -eq 'open') {
-    Assert-Private $cwd
+    Assert-Private $cwd $true
     if ($dir.Parent.FullName -cne $cwd.FullName) { throw 'parent' }
     if (!$dir.Exists) {
         $acl = [Security.AccessControl.DirectorySecurity]::new()
@@ -46,7 +68,7 @@ if ($request.mode -eq 'open') {
     }
 } else {
     if ($sid.Value -cne $request.sid -or $dir.FullName -cne $cwd.FullName) { exit 73 }
-    Assert-Private $dir.Parent
+    Assert-Private $dir.Parent $true
 }
 Assert-Private $dir
 if (!$dir.GetAccessControl().AreAccessRulesProtected) { throw 'inheritance' }

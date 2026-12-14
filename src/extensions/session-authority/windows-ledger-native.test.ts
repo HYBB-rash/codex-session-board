@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
 import { isTaskConflict } from "./task-store.js";
+import { sandboxHomeRead } from "./windows-ledger.js";
 import { controller, powershell } from "./windows-ledger-fixture.js";
 
 const skip =
@@ -33,6 +34,37 @@ async function prepare(t: TestContext) {
     });
     return join(root, "home");
 }
+
+test("only the exact local sandbox read grant on the default Windows home qualifies", {
+    skip,
+}, async (t) => {
+    const check = `
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+${sandboxHomeRead}
+$profileRoot = [Environment]::GetFolderPath('UserProfile')
+$parent = [IO.DirectoryInfo]::new([IO.Path]::Combine($profileRoot, '.codex'))
+$child = [IO.DirectoryInfo]::new([IO.Path]::Combine($parent.FullName, 'enhancer-tasks-v2-test'))
+$custom = [IO.DirectoryInfo]::new([IO.Path]::Combine($profileRoot, 'other', '.codex'))
+function Grant($principal, $rights = 'ReadAndExecute', $inherit = 'ContainerInherit,ObjectInherit', $flags = 'None') {
+    return [Security.AccessControl.FileSystemAccessRule]::new($principal,$rights,$inherit,$flags,'Allow')
+}
+$group = Get-LocalGroup -Name CodexSandboxUsers -ErrorAction SilentlyContinue
+if (!$group -or !$group.SID.AccountDomainSid.Equals($sid.AccountDomainSid)) { Write-Output 'no-group'; exit 0 }
+if (Test-SandboxHomeRead $parent (Grant $sid)) { throw 'unrelated user' }
+$reader = Grant $group.SID
+if (!(Test-SandboxHomeRead $parent $reader)) { throw 'default home' }
+if (Test-SandboxHomeRead $child $reader) { throw 'ledger' }
+if (Test-SandboxHomeRead $custom $reader) { throw 'other path' }
+if (Test-SandboxHomeRead $parent (Grant $group.SID 'Modify')) { throw 'write' }
+if (Test-SandboxHomeRead $parent (Grant $group.SID 'ReadAndExecute' 'None')) { throw 'inheritance' }
+if (Test-SandboxHomeRead $parent (Grant $group.SID 'ReadAndExecute' 'ContainerInherit,ObjectInherit' 'InheritOnly')) { throw 'propagation' }
+Write-Output 'pass'`;
+    const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-Command", check]);
+    if (stdout.trim() === "no-group") return t.skip("requires a local Codex sandbox group");
+    assert.equal(stdout.trim(), "pass");
+});
 
 test("native Windows NTFS and PowerShell preserve exactly one competing revision in each ledger", {
     skip,
