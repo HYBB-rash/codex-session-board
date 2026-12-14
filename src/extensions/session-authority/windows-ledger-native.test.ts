@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile, fork } from "node:child_process";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
-import { mkdtemp, readdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
-import { createDesktopConnection, localHostId } from "../desktop/connection.js";
-import { createHostStore, isTaskConflict } from "./task-store.js";
+import { isTaskConflict } from "./task-store.js";
+import { controller, powershell } from "./windows-ledger-fixture.js";
 
 const skip =
     (process.platform !== "win32" || process.arch !== "x64") &&
     "requires native Windows x64 NTFS and Windows PowerShell";
-const powershell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const exec = promisify(execFile);
-const account = { accountId: "a", userId: "u" };
-const scope = "a".repeat(64);
 const privateHome = `
 $ErrorActionPreference = 'Stop'
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -34,43 +32,6 @@ async function prepare(t: TestContext) {
         cwd: root,
     });
     return join(root, "home");
-}
-
-async function controller(home: string, namespace = "enhancer-tasks-v2") {
-    const desktop = createDesktopConnection({
-        bootstrap: () => ({ catalogHostIds: [localHostId] }),
-        async sidebar() {
-            return home;
-        },
-        async send() {
-            assert.fail("unexpected host request");
-        },
-    });
-    desktop.knownHosts();
-    const connection = desktop.capture(localHostId);
-    const directory = join(home, `${namespace}-${scope}`);
-    function inside(path: string) {
-        assert.ok(path.startsWith(`${directory}\\`) && !path.includes(".."));
-        return path;
-    }
-    desktop.taskFiles.read = (_, path) => readFile(inside(path), "utf8");
-    desktop.taskFiles.write = (_, path, data) => writeFile(inside(path), data, { flag: "wx" });
-    desktop.taskFiles.remove = (_, path) => unlink(inside(path));
-    desktop.taskCommand = async (_, cwd, [exe, ...args]) => {
-        assert.equal(exe, powershell);
-        assert.ok(cwd === home || cwd === directory);
-        try {
-            const { stdout } = await exec(powershell, args, { cwd, timeout: 5000 });
-            return { exitCode: 0, stdout };
-        } catch (error) {
-            const code = (error as { code?: unknown }).code;
-            if (typeof code !== "number") throw error;
-            return { exitCode: code };
-        }
-    };
-    const store = createHostStore(desktop, namespace, (value: string) => value);
-    const target = await store.open(connection, scope, account);
-    return { directory, target, store };
 }
 
 test("native Windows NTFS and PowerShell preserve exactly one competing revision in each ledger", {
@@ -124,4 +85,58 @@ test("native Windows rejects replaced ledger identity and inherited permissions 
     });
     await assert.rejects(controller(home), /未能核验/);
     await assert.rejects(controller(home), /未能核验/);
+});
+
+function writer(t: TestContext, home: string, key: string, mode: string) {
+    const worker = fork(join(__dirname, "windows-ledger-fixture.js"), [home, key, mode], {
+        timeout: 45000,
+    });
+    t.after(() => {
+        if (worker.exitCode === null && worker.signalCode === null) worker.kill();
+    });
+    return worker;
+}
+
+async function response(worker: ChildProcess) {
+    const signal = AbortSignal.timeout(30000);
+    const [value] = await Promise.race([
+        once(worker, "message", { signal }),
+        once(worker, "exit", { signal }).then(([code]) =>
+            assert.fail(`writer exited with ${code}`),
+        ),
+    ]);
+    return value;
+}
+
+test("independent Windows controllers read the sole NTFS winner and recover a lost publish receipt", {
+    skip,
+}, async (t) => {
+    const home = await prepare(t);
+    const { store, target, directory } = await controller(home);
+    const key = crypto.randomUUID();
+    const workers = [writer(t, home, key, "left"), writer(t, home, key, "right")];
+    const identities = await Promise.all(workers.map(response));
+    assert.equal(new Set(identities.map((i) => i.pid)).size, 2);
+    assert.ok(identities.every((i) => i.ledger === target.id));
+    const replies = Promise.all(workers.map(response));
+    for (const worker of workers) worker.send("commit");
+    const results = await replies;
+    assert.equal(results.filter((r) => r.committed).length, 1);
+    const winner = await store.revision(target, key, 1);
+    assert.equal(winner, results[0]?.committed ? "left" : "right");
+    assert.ok(results.every((r) => r.observed === winner));
+    const lost = crypto.randomUUID();
+    const crash = writer(t, home, lost, "lose");
+    assert.equal((await response(crash)).ledger, target.id);
+    const exit = once(crash, "exit");
+    crash.send("commit");
+    assert.equal((await exit)[0], 73);
+    const fresh = await controller(home);
+    assert.equal(await fresh.store.revision(fresh.target, lost, 1), "lose");
+    await assert.rejects(fresh.store.revision(fresh.target, lost, 1, "overwrite"), isTaskConflict);
+    assert.equal(await fresh.store.revision(fresh.target, lost, 1, "lose"), "lose");
+    assert.deepEqual(
+        (await readdir(directory)).sort(),
+        ["identity", `${key}.1.json`, `${lost}.1.json`].sort(),
+    );
 });
