@@ -1,4 +1,4 @@
-import { object } from "../object.js";
+import { object, sameJsonValue } from "../object.js";
 
 type Entry = {
     author?: unknown;
@@ -30,6 +30,15 @@ export interface RequestIdentity {
     message: string;
     ids: readonly string[];
     single?: string;
+}
+
+export function additionalRequests(
+    previous: readonly RequestIdentity[] | undefined,
+    current: readonly RequestIdentity[] | undefined,
+) {
+    return (current ?? []).filter(
+        (request) => !previous?.some((item) => sameJsonValue(item, request)),
+    );
 }
 
 export function validRequests(value: unknown): value is RequestIdentity[] {
