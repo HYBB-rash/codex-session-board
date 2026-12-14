@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 
-from files import digest, present, require
+from files import digest, opened, present, require
 from snapshots import guarded_output, write_new
 
 
@@ -23,7 +23,8 @@ def build(output):
             info = ZipInfo(name)
             info.create_system = 3
             info.external_attr = 0o100644 << 16
-            package.writestr(info, (base / name).read_bytes())
+            with opened(base / name, owned=False) as stream:
+                package.writestr(info, stream.read().replace(b'\r\n', b'\n'))
     data = buffer.getvalue()
     sha = digest(data)
     write_new(target, [data])
