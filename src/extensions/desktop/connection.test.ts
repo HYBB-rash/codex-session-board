@@ -29,13 +29,18 @@ test("stopping the renderer retires native requests and releases its file watche
     desktop.knownHosts();
     const connection = desktop.capture(localHostId);
     const watch = desktop.taskFiles.watch(connection, "/tmp/task", "watch");
-    const write = desktop.request(connection, "thread/archive", { threadId: thread }, 100);
+    const write = desktop.request(
+        connection,
+        "thread/metadata/update",
+        { threadId: thread, projectId: "fixture" },
+        100,
+    );
     const pendingContext = desktop.context();
     lifetime.abort();
     lifetime.abort();
     context.resolve({});
     try {
-        assert.deepEqual(methods, ["fs/watch", "thread/archive", "fs/unwatch"]);
+        assert.deepEqual(methods, ["fs/watch", "thread/metadata/update", "fs/unwatch"]);
         for (const work of [watch, write, pendingContext]) await assert.rejects(work);
         assert.throws(() => desktop.knownHosts());
         assert.throws(() => desktop.capture(localHostId));
@@ -218,7 +223,7 @@ test("native discovery and verified thread writes use the existing connection", 
             desktop.receive({ type: "mcp-response", hostId, message: { id: request.id, result } });
         },
         async sidebar() {
-            assert.fail("原生发现、读取与归档不需要打开侧栏");
+            assert.fail("原生发现、读取与元数据更新不需要打开侧栏");
         },
     });
     desktop.knownHosts();
@@ -228,8 +233,11 @@ test("native discovery and verified thread writes use the existing connection", 
     await desktop.turns(connection, thread, "summary");
     assert.deepEqual(methods.splice(0), ["thread/list", "project/list", "thread/turns/list"]);
     await desktop.read(connection, thread, false);
-    await desktop.writeThread(connection, "thread/archive", { threadId: thread });
-    assert.deepEqual(methods, ["thread/read", "thread/archive"]);
+    await desktop.writeThread(connection, "thread/metadata/update", {
+        threadId: thread,
+        projectId: "fixture",
+    });
+    assert.deepEqual(methods, ["thread/read", "thread/metadata/update"]);
 });
 
 test("SSH project write probes require the live connection to reject an absent required field", async (context) => {
@@ -445,7 +453,10 @@ test("a rejected native RPC is never retried through the old desktop channel", a
     });
     await desktop.discoverHosts();
     await assert.rejects(
-        desktop.writeThread(desktop.capture(localHostId), "thread/archive", { threadId: thread }),
+        desktop.writeThread(desktop.capture(localHostId), "thread/metadata/update", {
+            threadId: thread,
+            projectId: "fixture",
+        }),
         /native reply lost/,
     );
 });
@@ -645,10 +656,16 @@ test("replacing a native client under one host ID invalidates the previous edit 
     client = crypto.randomUUID();
     await desktop.discoverHosts();
     await assert.rejects(
-        desktop.writeThread(before, "thread/archive", { threadId: thread }),
+        desktop.writeThread(before, "thread/metadata/update", {
+            threadId: thread,
+            projectId: "fixture",
+        }),
         /连接已变更/,
     );
-    await desktop.writeThread(desktop.capture(localHostId), "thread/archive", { threadId: thread });
+    await desktop.writeThread(desktop.capture(localHostId), "thread/metadata/update", {
+        threadId: thread,
+        projectId: "fixture",
+    });
     assert.deepEqual(calls, [client]);
 });
 

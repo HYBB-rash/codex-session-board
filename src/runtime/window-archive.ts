@@ -10,7 +10,6 @@ type Schedule = { id: string; name: string; targetThreadId: string; status: stri
 type ThreadView = {
     threadRuntimeStatus?: { type: string };
     latestTurnId?: string;
-    latestTurnStatus?: string;
 };
 interface ArchiveModules {
     (
@@ -122,7 +121,7 @@ export async function windowArchive(
         const runtime =
             !status || status === "notLoaded" ? summary?.threadRuntimeStatus?.type : status;
         return {
-            running: active || runtime === "active" || summary?.latestTurnStatus === "inProgress",
+            running: active || runtime === "active",
             turn: summary?.latestTurnId ?? null,
             task: schedule(),
         };
@@ -159,11 +158,14 @@ export async function windowArchive(
             signal.addEventListener("abort", close, { once: true });
         });
     }
-    async function prepare(active: boolean, interactive: boolean): Promise<ArchiveReply> {
+    async function refreshSchedule() {
         const { Pu } = load("qKlE");
         const query = scope.get(Pu) as Schedules;
         await query.refetch({ throwOnError: true });
         check();
+    }
+    async function prepare(active: boolean, interactive: boolean): Promise<ArchiveReply> {
+        await refreshSchedule();
         const before = impact(active);
         if (before.running || before.task) {
             if (!interactive)
@@ -209,6 +211,7 @@ export async function windowArchive(
             sent = true;
             await client.unarchiveConversation(threadId, { useAppServerPins: pins });
         } else if (request.action === "archive") {
+            await refreshSchedule();
             if (JSON.stringify(impact(request.active)) !== JSON.stringify(request.approved))
                 return rejected("执行或定时任务已变化，请重新确认归档");
             const archive = load("PupU").Q;
