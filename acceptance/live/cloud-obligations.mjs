@@ -6,6 +6,7 @@ import { cloudArchiveUndone } from "../../dist/extensions/desktop/cloud-archive.
 import { cloudArchiveSelection } from "../../dist/extensions/desktop/cloud-mutation.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
+import { archiveRecovery } from "./cloud-archive-recovery.mjs";
 import { boardReader, prepare, reset, start, supplyTime } from "./cloud-completion.mjs";
 import { close } from "./cloud-scenarios.mjs";
 import { probeSignals } from "./cloud-signals.mjs";
@@ -181,19 +182,26 @@ async function sample(app, owner, origin, mode) {
     console.log(JSON.stringify(trace));
     grade(trace);
 }
+async function archiveInput(app, mode) {
+    if (["summary", "lost", "sync"].includes(mode)) return;
+    const first = await app.call(start, { mode, round: 0 });
+    assert(first.bound && first.accepted);
+    const pending =
+        mode === "running" ? undefined : await app.call(update, { mode, widget: heldQuestion });
+    if (mode === "ask") assert(pending.question);
+    if (mode === "transfer") assert(pending.handoff);
+    assert(await app.evaluate('!!window.lab.get("LT")'));
+    return pending;
+}
+
 async function probeNativeArchive(app, owner, origin, mode) {
     const id = await app.call(reset, origin);
-    let pending;
-    if (mode !== "summary") {
-        const first = await app.call(start, { mode, round: 0 });
-        assert(first.bound && first.accepted);
-        if (mode !== "running") pending = await app.call(update, { mode, widget: heldQuestion });
-        if (mode === "ask") assert(pending.question);
-        if (mode === "transfer") assert(pending.handoff);
-        assert(await app.evaluate('!!window.lab.get("LT")'));
-    }
+    const pending = await archiveInput(app, mode);
     const boardRoute = crypto.randomUUID();
-    const generation = crypto.randomUUID();
+    const recovery = ["lost", "sync"].includes(mode)
+        ? archiveRecovery(app, owner, id, mode)
+        : undefined;
+    const generation = recovery?.generation ?? crypto.randomUUID();
     const target = { kind: "cloud", ...owner, id, expectedOrigin: origin };
     const read = () => app.evaluate(desktopWorldSource({ ...target, action: "read" }));
     const row = await read();
@@ -239,17 +247,20 @@ async function probeNativeArchive(app, owner, origin, mode) {
             turn: cloudArchiveSelection(row, 0),
         };
         const archiveReceipt = crypto.randomUUID();
-        const result = await app.evaluate(
-            desktopWorldSource({
-                ...target,
-                action: "change",
-                boardRoute,
-                generation,
-                change,
-                archiveReceipt,
-            }),
-        );
-        assert.equal(result.status, "confirmed", JSON.stringify(result));
+        if (recovery) await recovery.submit(boardRoute);
+        else {
+            const result = await app.evaluate(
+                desktopWorldSource({
+                    ...target,
+                    action: "change",
+                    boardRoute,
+                    generation,
+                    change,
+                    archiveReceipt,
+                }),
+            );
+            assert.equal(result.status, "confirmed", JSON.stringify(result));
+        }
         assert.deepEqual(await app.evaluate("window.lab.writes"), [{ is_archived: true }]);
         await until(
             () =>
@@ -268,7 +279,8 @@ async function probeNativeArchive(app, owner, origin, mode) {
         assert.equal((await verify(crypto.randomUUID())).undoReceipt, undefined);
         const active = await verify(generation);
         assert.equal(active.archived, false);
-        assert.equal(active.undoReceipt, archiveReceipt);
+        if (recovery) await recovery.verify(undo);
+        else assert.equal(active.undoReceipt, archiveReceipt);
         assert.deepEqual(await app.evaluate("window.lab.writes"), [
             { is_archived: true },
             { is_archived: false },
@@ -281,9 +293,10 @@ async function probeNativeArchive(app, owner, origin, mode) {
                 origin,
                 mode,
                 dispatch: 1,
-                confirmed: result.row.archived,
+                confirmed: true,
+                ...(recovery && { droppedReply: true, pendingAfterReopen: 0, verifiedEdit: true }),
                 waiting: pending?.question,
-                active: mode !== "summary",
+                active: !["summary", "lost", "sync"].includes(mode),
                 handoff: pending?.handoff,
             }),
         );
@@ -309,7 +322,7 @@ try {
             await sample(app, owner, origin, mode);
     await probeSignals(app, owner, { update, answer, blocked });
     for (const origin of ["tpp", null])
-        for (const mode of ["summary", "running", "ask", "transfer"])
+        for (const mode of ["summary", "running", "ask", "transfer", "lost", "sync"])
             await probeNativeArchive(app, owner, origin, mode);
 } finally {
     app.close();
