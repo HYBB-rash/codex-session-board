@@ -26,11 +26,11 @@ import type {
 import {
     type CloudChange,
     type CloudWriteResult,
+    cloudArchiveSelection,
     cloudConversationRunning,
     cloudMutationAccessError,
     cloudWriteRetryDelayMs,
     concurrentCloudWrite,
-    confirmedCloudArchiveTurn,
     matchesCloudChange,
     nativeProjectOnly,
     readCloudArchiveTurn,
@@ -65,7 +65,6 @@ import {
     observeCloudRecord,
     resolvesCloudInterruption,
     resumedCloudWait,
-    wasCloudRunning,
 } from "../../../extensions/lifecycle.js";
 import { type CloudPriorityEdit, isPriority } from "../../../extensions/priority-types.js";
 import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
@@ -176,16 +175,8 @@ function projectTitle(row: CloudConversation, change?: CloudChange) {
         : { title: row.title };
 }
 
-function cloudArchiveBlock(row: CloudConversation, record: CardRecord, available: boolean) {
-    if (!available) return "等待客户端确认上次操作";
-    if (cloudConversationRunning(row)) return "会话仍在执行或等待交互";
-    if (wasCloudRunning(record)) return "尚未核实本轮终止";
-    return;
-}
-
 function cloudWriteActions(
     row: CloudConversation,
-    record: CardRecord,
     writes: boolean,
     pending?: CloudChange,
     retryable = false,
@@ -196,7 +187,7 @@ function cloudWriteActions(
     const canWrite = !accessError;
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
     return {
-        archiveBlock: accessError ?? cloudArchiveBlock(row, record, archive),
+        archiveBlock: accessError ?? (!archive ? "等待客户端确认上次操作" : undefined),
         canRestore: archive && row.archived,
         canRename:
             writes &&
@@ -212,12 +203,10 @@ function activeCloudActions(
     generation: string,
     id: string,
     version: number,
-    verified: boolean,
 ) {
     if (row.archived || !writableCloudOrigin(row.origin)) return {};
-    const archiveTurn = verified && confirmedCloudArchiveTurn(row);
     return {
-        ...(archiveTurn && { cloudArchiveTurn: archiveTurn }),
+        cloudArchiveTurn: cloudArchiveSelection(row, version),
         sessionLink: { url: cloudSessionLinkUrl(row.id) },
         priorityRevision: { editScope: generation, recordKey: id, version },
     };
@@ -242,16 +231,8 @@ function clientActions(
     row: CloudConversation,
     client: Visit["client"],
     actions: ReturnType<typeof cloudWriteActions>,
-    verified: boolean,
 ) {
-    const { archiveBlock, ...available } = actions;
-    const archiveReason =
-        archiveBlock ??
-        (!verified
-            ? "尚未核实当前轮次的终止事实"
-            : !confirmedCloudArchiveTurn(row)
-              ? "尚未核实本轮的官方结束时间"
-              : undefined);
+    const { archiveBlock: archiveReason, ...available } = actions;
     return {
         ...available,
         canRestore: actions.canRestore && !client.unavailable.has(row.id),
@@ -290,15 +271,15 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
 
 function projectedExecution(row: CloudConversation, record: CardRecord) {
     const phase = currentExecution(row, record);
-    if (phase) return { phase, verified: true };
+    if (phase) return phase;
     const { execution } = record;
     if (
         execution?.state === "blocked" &&
         !execution.terminal &&
         row.activity?.turnId === execution.turnId
     )
-        return { phase: execution, verified: false };
-    return { phase: undefined, verified: false };
+        return execution;
+    return;
 }
 
 function executionCaption(
@@ -311,7 +292,7 @@ function executionCaption(
     if (phase?.state === "review") return "本轮已结束";
     if (phase?.state === "blocked") return phase.reason;
     if (record.cloudPhaseInvalidated || record.cloudHandoffTurn || row.phaseConflict)
-        return "执行记录不一致，暂不能归档";
+        return "执行记录不一致，待核对";
     const activity = row.activity;
     if (
         activity?.pendingReply &&
@@ -340,7 +321,7 @@ function projectCard(
     const recentReplyAt = cloudReplyTime(row);
     const { version, note, inputVersion, manual } = record;
     const state = cloudManagementState(record);
-    const { phase, verified } = projectedExecution(row, record);
+    const phase = projectedExecution(row, record);
     const reason = phase?.reason;
     const cloudStatus = executionCaption(row, record, phase);
     return {
@@ -356,12 +337,7 @@ function projectCard(
             row.archiveConfirmedAt !== undefined && {
                 archiveConfirmedAt: row.archiveConfirmedAt,
             }),
-        ...clientActions(
-            row,
-            client,
-            cloudWriteActions(row, record, writes, pending, retryable),
-            verified,
-        ),
+        ...clientActions(row, client, cloudWriteActions(row, writes, pending, retryable)),
         cloudManaged: true,
         cloudStatus,
         ...(phase && { cloudExecution: phase.state }),
@@ -369,7 +345,7 @@ function projectCard(
         lifecycleManaged: true,
         readOnly: row.archived || !writableCloudOrigin(row.origin),
         priority: record.priority ?? undefined,
-        ...activeCloudActions(row, generation, id, version, verified),
+        ...activeCloudActions(row, generation, id, version),
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
@@ -1237,16 +1213,19 @@ export function createCloudBoard(
         const record = (await ports.load(active.owner.accountScope))[card.id] ?? emptyRecord;
         assertVisit(active);
         requireCloudCardVisit(active, card, record.version);
-        if (target(card.id).row !== row || !matchesClientRecord(row, record))
+        if (
+            target(card.id).row !== row ||
+            record.cloudRecordInvalid ||
+            !matchesClientRecord(row, record.version ? record : undefined)
+        )
             throw new Error("会话已变更，请重新核对");
         if (
             change.kind === "archive" &&
             change.archived &&
             (!change.turn ||
-                !currentExecution(row, record)?.terminal ||
-                !sameJsonValue(confirmedCloudArchiveTurn(row), change.turn))
+                !sameJsonValue(cloudArchiveSelection(row, record.version), change.turn))
         )
-            throw new Error("无法核对最新归档轮次");
+            throw new Error("会话已变更，请重新确认归档目标");
     }
 
     async function changeConversation(

@@ -450,6 +450,8 @@ for (const unavailable of ["archived", "interrupted"] as const) {
     });
 }
 
+const initialSelection = { version: 0, snapshot: "initial" };
+
 test("the official bridge journals uncertain cloud writes and rejects writes after disable", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-board-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -461,7 +463,7 @@ test("the official bridge journals uncertain cloud writes and rejects writes aft
         id: boardId,
         boardRoute: boardId,
         generation: boardId,
-        change: { kind: "archive", archived: true, updatedAt: 0 },
+        change: { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection },
     };
     assert.deepEqual(await request(desktop, write), {
         status: "rejected",
@@ -495,7 +497,7 @@ test("pending cloud writes remain in the journal until native readback", async (
         id: boardId,
         boardRoute: boardId,
         generation: boardId,
-        change: { kind: "archive", archived: true, updatedAt: 0 },
+        change: { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection },
     };
     native.push(account, { status: "pending" });
     await request(workspace, { accountScope: scope, enabled: true });
@@ -520,7 +522,7 @@ test("a confirmed native archive is recoverable when saving its catalogue result
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-recovery-save-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const first = fixture(directory);
-    const change = { kind: "archive", archived: true, updatedAt: 0 };
+    const change = { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection };
     const write = {
         ...account,
         kind: "cloud",
@@ -581,7 +583,10 @@ test("a window cannot reuse a pending cloud receipt for a different edit", async
     assert.equal(first.calls(), 2);
 
     const conflictingRename = { ...request, change: { ...request.change, title: "Other" } };
-    const archive = { ...request, change: { kind: "archive", archived: true, updatedAt: 0 } };
+    const archive = {
+        ...request,
+        change: { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection },
+    };
     const busy = { status: "rejected", message: "此会话正在处理另一项操作，请稍后重试" };
     assert.deepEqual(await second.request(desktop, conflictingRename), busy);
     dispatch.resolve({ status: "pending" });
@@ -639,7 +644,7 @@ test("cloud confirmation notifications contain a revision and only the current w
     first.native.push({ status: "confirmed", row: archived });
     await first.request(desktop, {
         ...request,
-        change: { kind: "archive", archived: true, updatedAt: 0 },
+        change: { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection },
     });
     assert.deepEqual(notifications, [1, 2]);
     identity.resolve(account);
@@ -746,7 +751,7 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         id: boardId,
         boardRoute: boardId,
         generation: boardId,
-        change: { kind: "archive", updatedAt: 10, archived: true },
+        change: { kind: "archive", updatedAt: 10, archived: true, turn: initialSelection },
     };
     const first = fixture(directory);
     first.native.push(account, { status: "confirmed", row: archived });
@@ -784,7 +789,10 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         checkedAt: 0,
         conversations: [confirmed],
     });
-    await reopened.request(desktop, { ...change, change: { ...change.change, archived: false } });
+    await reopened.request(desktop, {
+        ...change,
+        change: { kind: "archive", updatedAt: 10, archived: false },
+    });
     assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...incoming,
         checkedAt: 0,
@@ -828,7 +836,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     const restored = { ...work, archived: false };
     for (const [edit, row] of [
         [{ kind: "rename", previousTitle: chat.title, title: renamed.title }, renamed],
-        [{ kind: "archive", updatedAt: 0, archived: true }, archived],
+        [{ kind: "archive", updatedAt: 0, archived: true, turn: initialSelection }, archived],
         [{ kind: "archive", updatedAt: 0, archived: false }, restored],
     ] as const) {
         native.push({ status: "confirmed", row });
@@ -892,7 +900,7 @@ test("another window can confirm a pending cloud archive and immediately restore
         id: boardId,
         boardRoute: boardId,
         generation: boardId,
-        change: { kind: "archive", updatedAt: 0, archived: true },
+        change: { kind: "archive", updatedAt: 0, archived: true, turn: initialSelection },
     };
     const read = { ...account, kind: "cloud", action: "read", id: boardId };
     const channels = officialBoardChannels(directory);
@@ -934,7 +942,10 @@ test("another window can confirm a pending cloud archive and immediately restore
     const restore = { status: "confirmed", row: before };
     other.native.push(restore);
     assert.deepEqual(
-        await other.request(desktop, { ...write, change: { ...write.change, archived: false } }),
+        await other.request(desktop, {
+            ...write,
+            change: { kind: "archive", updatedAt: 0, archived: false },
+        }),
         restore,
     );
     delayed.resolve(archived);

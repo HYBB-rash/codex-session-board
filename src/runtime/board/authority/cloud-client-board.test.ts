@@ -172,9 +172,9 @@ test("client summaries are manageable before loading and after losing detail", a
     const { snapshot, board, calls, rows, records, offline } = fixture();
     const cold = await snapshot();
     assert.equal(cold.sessions[0]?.state, "review");
-    assert.equal(cold.sessions[0]?.canArchive, false);
+    assert.equal(cold.sessions[0]?.canArchive, true);
     assert.equal(cold.sessions[0]?.cloudStatus, undefined);
-    assert.match(cold.sessions[0]?.archiveReason ?? "", /尚未核实/);
+    assert.equal(cold.sessions[0]?.archiveReason, undefined);
     assert.deepEqual(cold.recoveringSessions, []);
     assert.deepEqual(calls, []);
     rows(complete);
@@ -192,7 +192,7 @@ test("client summaries are manageable before loading and after losing detail", a
     await board.verifyEdit(card.id);
     const stale = await snapshot();
     assert.equal(stale.sessions[0]?.state, "review");
-    assert.equal(stale.sessions[0]?.canArchive, false);
+    assert.equal(stale.sessions[0]?.canArchive, true);
     assert.deepEqual(stale.recoveringSessions, []);
     rows();
     assert.equal((await snapshot()).recoveringSessions.length, 1);
@@ -282,7 +282,7 @@ for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
     });
 }
 
-test("after client reconnect both sessions return but only current evidence permits archive", async () => {
+test("after client reconnect both sessions return and client summaries permit archive", async () => {
     const { snapshot, board, records, rows, offline } = fixture();
     const chat = completeChat();
     rows(complete, chat);
@@ -306,7 +306,7 @@ test("after client reconnect both sessions return but only current evidence perm
         [ready.id, work.id],
     );
     assert.deepEqual(partial.recoveringSessions, []);
-    assert.equal(partial.sessions[1]?.canArchive, false);
+    assert.equal(partial.sessions[1]?.canArchive, true);
     await board.verifyEdit(work.id);
     rows(complete, chat);
     const current = await snapshot();
@@ -397,7 +397,7 @@ test("an older detail cannot replace a newer displayed Work turn when the user l
     assert.equal(latest?.execution?.turnId, next);
     const stale = await observe(complete);
     assert.equal(stale.sessions[0]?.state, "in_progress");
-    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, false);
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, true);
     assert.ok(card.cloudArchiveTurn);
     await assert.rejects(
         board.changeConversation(
@@ -543,7 +543,7 @@ test("idle timer skips full directory reads, but native events and bounded recon
     t.mock.timers.tick(32000);
     await board.observeInBackground("timer");
     assert.equal(scans(), 3);
-    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, false);
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, true);
 });
 
 test("old management records without source evidence cannot attach to a matching Chat or Work id", async () => {
@@ -644,7 +644,7 @@ for (const origin of [null, "tpp"])
             ];
         };
         await board.observeInBackground();
-        assert.deepEqual(await view(), ["in_progress", "in_progress", 1, false, false, false, 1]);
+        assert.deepEqual(await view(), ["in_progress", "in_progress", 1, false, true, true, 1]);
         t.mock.timers.tick(121000);
         await board.observeInBackground("timer");
         rows({ ...complete, origin });
@@ -659,7 +659,7 @@ for (const origin of [null, "tpp"])
         assert.deepEqual(await view(), ["review", "review", 2, false, true, true, 2]);
     });
 
-test("cloud captions require explicit facts and never give a pending reply execution or archive authority", async () => {
+test("cloud captions require explicit facts and keep pending replies separate from archive access", async () => {
     const { rows, snapshot, records } = fixture();
     const turnId = crypto.randomUUID();
     const pending = { turnId, pendingReply: "final", phase: null, replyAt: null };
@@ -669,7 +669,7 @@ test("cloud captions require explicit facts and never give a pending reply execu
         [{ detailBehind: true }, "客户端尚未加载最新一轮"],
         [{ activity: pending }, "已收到回复，尚未确认本轮结束"],
         [{ activity: { ...pending, checkingReply: true } }, "已收到回复，正在核对执行状态"],
-        [{ phaseConflict: "branch" }, "执行记录不一致，暂不能归档"],
+        [{ phaseConflict: "branch" }, "执行记录不一致，待核对"],
     ];
     for (const [data, caption] of states) {
         rows({ ...summary, ...data });
@@ -684,7 +684,7 @@ test("cloud captions require explicit facts and never give a pending reply execu
                 card.version,
                 records[card.id],
             ],
-            [caption, undefined, false, false, 0, undefined],
+            [caption, undefined, true, false, 0, undefined],
         );
     }
     rows(complete);
