@@ -1,0 +1,101 @@
+{
+    "date": "2026-12-15",
+    "timezone": "Asia/Shanghai",
+    "previousEvidence": "official-window-login-1.1.21-20261215.json",
+    "previousSha256": "0e361c378113c4bf4145a6357ac061bf764cc696b0fbda59eed2517447d1c632",
+    "candidate": {
+        "version": "1.1.21",
+        "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
+        "manifestSha256": "63b56837dc7ac42dadbaaa21cb4cdbc90d527ff7b134c1b781ad152c406a8eb4",
+        "sourceSha256": "463e5d852462dcae16d19af64a43f88f380e130d4b3f65dcc770f55665db615e",
+        "testRuntimeSha256": "a0b6676817ec1ed84f51ac1dd046176b41ccd5b3eec0515887e1fd883f2bd5d2",
+        "runtimeFiles": 344
+    },
+    "releaseReady": false,
+    "p1Approved": false,
+    "macos": {
+        "os": "27.2.1",
+        "osBuild": "26B131",
+        "model": "MacBookPro17,1",
+        "arch": "arm64",
+        "vm": false,
+        "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+        "node": "v24.21.0",
+        "archiveSha256": "02b1193a59a227518d310ad7f500421c370ff70fc155e74bdb7d159ce72cb0cb",
+        "scriptSha256": "8f9a357324436819d15a3c13920ef3195e41c0f94758ee41d2a81a7a95a74ec1",
+        "inspectedAt": "2026-12-14T20:45:04Z",
+        "signatureVerified": true,
+        "team": "2DC432GLL2",
+        "independentEntryVerified": true,
+        "preflightAt": "2026-12-14T20:45:06.771Z",
+        "verifyBuildMs": 1458.9,
+        "networkPreflight": [
+            {
+                "elapsedMs": 82,
+                "timerMs": 82
+            },
+            {
+                "elapsedMs": 62,
+                "timerMs": 62
+            },
+            {
+                "elapsedMs": 61,
+                "timerMs": 61
+            }
+        ],
+        "nettopSyncMs": 12.2,
+        "observedAt": "2026-12-14T20:50:02.186Z",
+        "original": {
+            "profileLock": true,
+            "debug": false,
+            "alternate": false,
+            "sandboxOff": false,
+            "mapped": true
+        },
+        "defaultHomeOpenByAppServer": true,
+        "bundledCliLogin": {
+            "success": true,
+            "chatgpt": true,
+            "apiKeyMode": false,
+            "notLoggedIn": false
+        },
+        "idleCheckedAt": "2026-12-14T20:51:56.226Z",
+        "idleCheckPassed": false,
+        "lastScopeCheckAt": "2026-12-14T20:53:29.951576+00:00",
+        "screenLocked": true,
+        "persistedWorkspaceAndDraftCollectionsPresent": true,
+        "verifiedDesktopWorkspace": false,
+        "liveWorkAndDraftSafetyVerified": false,
+        "legacy": {
+            "v1Namespaces": 2,
+            "uniqueV1Suffixes": 1,
+            "validV1Suffixes": 2,
+            "oldLedgersOpenFiles": [0, 0],
+            "taskJsonFiles": 168,
+            "priorityJsonFiles": 7,
+            "currentScopeMatches": null,
+            "writersRetired": null,
+            "copiedOrMoved": false
+        },
+        "initialConsentFile": false,
+        "consentChanged": false,
+        "enhancedLaunch": "not-run",
+        "session": "not-run",
+        "noteAndReadback": "not-run",
+        "stopAndRestore": "not-run",
+        "controllerFailure": "not-run",
+        "blocker": "locked desktop with existing original profile owner, current work and workspace unconfirmed",
+        "evidence": {
+            "directory": "continuation/macos",
+            "files": 10,
+            "indexSha256": "2c92368be996ee873e255de6abb8f70785dbf7e20dcfed016f1ca5c735cbe8f3",
+            "receipts": {
+                "current.json": "d29e2127f2b18eb0c6f3b16ed46e49b4cb4a8d42ad6da4fb2c37e7a3f05dc4ee",
+                "inspect.log": "30b0f5cff33e7cd4bb6cc723b84ab07a0a37e4360e224b5204f53e7e78bea105",
+                "probe.json": "67b352214f5c8fba706d9fcd32f4fc43c6b5366134b5f70a0ff0a0ead387cd68",
+                "ready.json": "9dffffa35efca502a505fb417571207cfb9456ef006c8c4fc490afeae6768065",
+                "scope.json": "73f918d7609e563ed6b0a17488c2dfd123d9fc60b2ec65b56f51a694e18b7e07"
+            }
+        }
+    }
+}
