@@ -7,6 +7,7 @@ import type {
     HostId,
     SidebarContext,
 } from "../desktop/connection.js";
+import { ledgerPath } from "../desktop/host-path.js";
 import {
     encodeCardId,
     hostId,
@@ -301,7 +302,7 @@ export function createHostStore<Stored, Observed>(
     }
 
     function read({ connection, directory }: HostStoreDirectory, name: string, binary = false) {
-        return (binary ? files.readBase64 : files.read)(connection, `${directory}/${name}`);
+        return (binary ? files.readBase64 : files.read)(connection, ledgerPath(directory, name));
     }
 
     async function revision(
@@ -327,9 +328,9 @@ export function createHostStore<Stored, Observed>(
         beforeCommit?: () => void,
     ) {
         const { connection, directory, id } = target;
-        const destination = `${directory}/${name}`;
+        const destination = ledgerPath(directory, name);
         const draft = `.draft-${crypto.randomUUID()}`;
-        const temporary = `${directory}/${draft}`;
+        const temporary = ledgerPath(directory, draft);
         const command = id
             ? ["/bin/sh", "-c", publishOwnedFile, "enhancer-ledger-publication", id, draft, name]
             : ["/bin/ln", temporary, destination];
@@ -364,7 +365,8 @@ export function createHostStore<Stored, Observed>(
     ) {
         if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error("任务账号标识无效");
         const home = await desktop.dataHome(connection, identity);
-        return { home, directory: `${home}/${namespace}-${scope}`, connection, scope };
+        if (!home.startsWith("/")) throw new Error("无法核验 Windows 账本的私有权限和排他提交");
+        return { home, directory: ledgerPath(home, `${namespace}-${scope}`), connection, scope };
     }
 
     async function open(
@@ -432,7 +434,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         if (left.scope !== right.scope || left.id !== right.id) return false;
         const token = crypto.randomUUID();
         const name = `.route-${crypto.randomUUID()}`;
-        const path = `${left.directory}/${name}`;
+        const path = ledgerPath(left.directory, name);
         try {
             await files.write(left.connection, path, token);
             return (

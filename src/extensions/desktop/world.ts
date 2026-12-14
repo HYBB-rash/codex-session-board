@@ -28,6 +28,7 @@ import {
     watchConversationRoute,
     watchWorkspaceRoute,
 } from "./conversation-route.js";
+import { dataHomePath } from "./host-path.js";
 import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
 import {
@@ -763,9 +764,9 @@ async function executionDataHome(modules: DesktopModules, hostId: string) {
     );
     if (readers.length !== 1) throw new Error("当前 Codex 版本的主机数据路径接口不可用");
     const result = await readers[0]?.(hostId);
-    if (typeof result?.codexHome !== "string" || !result.codexHome.startsWith("/"))
-        throw new Error("目标主机未提供可用的 Codex 数据目录");
-    return result.codexHome;
+    const home = dataHomePath(result?.codexHome);
+    if (!home) throw new Error("目标主机未提供可用的 Codex 数据目录");
+    return home;
 }
 
 async function boundDraft(scope: DesktopScope, draftId: string) {

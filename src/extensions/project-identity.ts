@@ -1,3 +1,4 @@
+import { dataHomePath, hostPath } from "./desktop/host-path.js";
 import {
     type HostId,
     hostId,
@@ -46,17 +47,18 @@ export interface ProjectRouteAlias {
 }
 
 export function normalizedPath(path: string) {
-    return path.replace(/\/+$/, "") || "/";
+    return hostPath(path) ?? (path.replace(/\/+$/, "") || "/");
 }
 
-function dataHome(evidence: ProjectIdentityEvidence | undefined): string | undefined {
-    const path = evidence?.codexHome;
-    return path?.startsWith("/") ? normalizedPath(path) : undefined;
+function dataHome(evidence: ProjectIdentityEvidence | undefined) {
+    if (evidence?.codexHome === undefined) return;
+    return dataHomePath(evidence.codexHome) ?? false;
 }
 
 function sharedRoute(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
     const controlHome = dataHome(control);
     const sshHome = dataHome(ssh);
+    if (controlHome === false || sshHome === false) return false;
     if (controlHome && sshHome && controlHome !== sshHome) return false;
     const home = controlHome ?? sshHome;
     let alias: ProjectRouteAlias | undefined;
@@ -85,6 +87,7 @@ function previousRoute(
     const ssh = evidence.get(previous.ssh);
     for (const endpoint of [control, ssh]) {
         const home = dataHome(endpoint);
+        if (home === false) return;
         if (home && previous.codexHome && home !== previous.codexHome) return;
     }
     if (control && ssh && sharedRoute(control, ssh) === false) return;

@@ -56,6 +56,18 @@ test("different data directories prevent merging even when both project and thre
     assert.deepEqual(projectRouteAliases([changed], aliases), []);
 });
 
+test("Windows route evidence cannot merge different drives or UNC shares", () => {
+    const primary = route(ssh, { codexHome: "D:/user/.codex" });
+    const peer = route(control, { codexHome: "D:\\user\\.codex\\" });
+    const aliases = projectRouteAliases([primary, peer], []);
+    assert.equal(aliases.length, 1);
+    for (const codexHome of ["C:\\user\\.codex", "\\\\company\\user\\.codex", "D:relative"]) {
+        const other = route(control, { codexHome });
+        assert.deepEqual(projectRouteAliases([primary, other], []), []);
+        assert.deepEqual(projectRouteAliases([other], aliases), []);
+    }
+});
+
 test("contradictory common project memberships invalidate an alias", () => {
     const members = new Map([
         [threadId, projectId],
