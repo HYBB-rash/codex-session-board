@@ -14,7 +14,9 @@ The [window owner](../../src/runtime/board/file-watches.ts) retains unconfirmed 
 
 Host IDs survive reconnection. The [official bridge](../../src/ui/entry/official/inject.ts) can change within a document. Each [generation](../../src/extensions/desktop/connection.ts) releases its own resources. Dispatched writes can finish. Use [readback](recovery.md) after timeout or retirement.
 
-Official `26.1209` RPM builds bind calls to the [native client](../../src/runtime/window-rpc.ts) seen during discovery. Replacing the client changes the epoch even under the same host ID. Verify ownership before sending and before accepting a reply. Only the latest discovery can update hosts unchanged since it began. Never replay writes over legacy IPC. Older builds may probe missing startup metadata with reads. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
+Official `26.1209` RPM builds bind calls to the discovered [native client](../../src/runtime/window-rpc.ts). Replacements change epochs even under identical host IDs. Verify ownership before dispatch and on receipt. Only the latest discovery updates unchanged hosts. Never retry writes via legacy IPC. Older builds may probe missing startup metadata. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
+
+[Archive](../../src/runtime/window-archive.ts) checks refreshed schedules twice. The sidebar selector can lag creation. Changed impact invalidates approval. [Regression](../../src/runtime/window-archive.test.ts)
 
 The sidebar follows the main conversation displayed in its window. Navigation can be accepted before display. Chat and Work use [the board’s client data](session-board.md#client-data) without fetching missing cards by ID. The sidebar shows the pending count and the board hosts recovery. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
 

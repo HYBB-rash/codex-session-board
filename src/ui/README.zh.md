@@ -36,4 +36,4 @@
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)覆盖空答复、重试和旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)核对离开目标后再返回的情形。[挂载夹具](../../acceptance/verify-host-mount.mjs)检查卡片 DOM 替换后的还焦。真实桌面在此期间切换账号或重连的组合仍需现场核对。
 
-[归档控制](archive/controls.ts)在卡片、侧栏与已核实的恢复区目标间共用尝试。不可操作时隐藏入口或说明原因。
+[归档控制](archive/controls.ts)在卡片、侧栏与已核实的恢复区目标间共用尝试。刷新不能替换按下时的目标。说明拦截点击的原因和待核对的结果。不可操作时隐藏入口或说明原因。

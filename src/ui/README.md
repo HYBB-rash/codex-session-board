@@ -36,4 +36,4 @@ The editor, previews and board layout use one [card ID selector](session.ts) for
 
 [Browser cases](../../acceptance/board-interaction.test.mjs) exercise empty replies, retries and stale receipts. [Route tests](../extensions/desktop/conversation-route.test.ts) cover returning to a conversation. The [mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after DOM replacement. A simultaneous account or connection change still needs verification on a real desktop.
 
-[Archive controls](archive/controls.ts) bind attempts across cards, sidebar and verified recovery targets. Disabled controls explain their status or stay hidden.
+[Archive controls](archive/controls.ts) share attempts across cards, sidebar and verified recovery targets. Preserve the pressed target through refresh. Explain blocked clicks and pending results. Hide or explain unavailable controls.

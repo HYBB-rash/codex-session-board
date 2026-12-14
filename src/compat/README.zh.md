@@ -8,7 +8,7 @@
 
 服务端仅在 [MCP 应用私有字段](mcp-result.ts)传回回复预览和归档正文。内嵌看板先处理工具错误，成功时依次取本操作的真值私有结果、真值结构化结果或首个文本项的 JSON。[浏览器回归](../../acceptance/board-interaction.test.mjs)
 
-[看板契约](../../docs/subsystems/session-board.zh.md)规定实时会话操作由当前桌面执行。HTTP 和 MCP 共用[操作定义](operation-registry.ts)和[参数校验](operations.ts)。随包操作清单与运行时不一致时不能启动。旧版 MCP 模式用同一份筛选结果决定哪些工具可见、哪些可以调用。[MCP 分派](mcp.ts) · [传输层回归](entrypoints.test.ts)
+[桌面端](../../docs/subsystems/session-board.zh.md)负责实时会话操作。HTTP 和 MCP 共用[操作定义](operation-registry.ts)和[参数校验](operations.ts)。随包清单与运行时不一致时不能启动。旧版 MCP 用同一份筛选结果决定可见和可调用的工具。HTTP、CLI 和 MCP 均无权代用户通过[原生归档确认](../runtime/window-archive.ts)。[分派](mcp.ts) · [回归](entrypoints.test.ts)
 
 [HTTP 服务](server.ts)在分派前核对回环地址、Host 和请求来源。浏览器与 CLI 共用 [JSON 请求编码](http-request.ts)。浏览器 POST 使用当前请求令牌。HTTP 与 CLI 共用[迁移路由的方法定义](../extensions/migration-requests.ts)。停止服务和迁移操作（包括预览）需要私有凭证中的 bearer 令牌。已认证客户端可从 `/api/info` 取得进程和服务身份字段。[来源与写入验收](../../acceptance/public-operations.test.mjs) · [迁移权限回归](entrypoints.test.ts)
 
