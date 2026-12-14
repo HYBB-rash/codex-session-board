@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { boardLab, historicalThread, page } from "./board.mjs";
 
-function history(context, problem) {
+function history(context, problem, message = "private detail") {
     let now = Date.now();
     context.mock.method(Date, "now", () => now);
     const thread = historicalThread(1);
@@ -30,7 +30,7 @@ function history(context, problem) {
                     return page([{ turnId: turn.id, type: "item", position: 1, item: user }]);
                 case "thread/realtime/list":
                     if (typeof state.problem === "number")
-                        throw Object.assign(new Error("private detail"), { code: state.problem });
+                        throw Object.assign(new Error(message), { code: state.problem });
                     return {
                         ...page([]),
                         coverage: "ready",
@@ -60,17 +60,18 @@ function history(context, problem) {
     };
 }
 
-for (const [problem, text] of [
+for (const [problem, text, message] of [
     ["end", /终止/],
     ["review", /输入/],
     ["empty", /首轮/],
     ["index", /索引/],
     [-32601, /不支持/],
-    [-32600, /未启用/],
+    [-32600, /未启用/, "thread/realtime/list requires experimentalApi capability"],
+    [-32602, /拒绝/],
     [403, /拒绝/],
 ]) {
     test(`stable ${problem} gap retains native access without polling or repeating repair`, async (context) => {
-        const { service, state, calls, advance, resume } = history(context, problem);
+        const { service, state, calls, advance, resume } = history(context, problem, message);
         await service.refresh();
         const [row] = service.snapshot().recoveringSessions;
         assert.match(row.reason, text);

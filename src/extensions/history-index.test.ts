@@ -68,23 +68,26 @@ test("a controller coalesces the same repair across windows without sharing exec
     assert.equal(calls, 3);
 });
 
-for (const [expected, result] of [
+for (const [expected, result, message] of [
     ["unsupported", -32601],
-    ["disabled", -32600],
+    ["disabled", -32600, "thread/realtime/list requires experimentalApi capability"],
+    ["rejected", -32600, "thread/timeline/list requires experimentalApi capability"],
+    ["rejected", -32602],
     ["rejected", 403],
     ["invalid", { data: [] }],
     ["pending", { ...ready, coverage: "pending" }],
     ["timeout", "timeout"],
     ["failed", "failed"],
 ] as const) {
-    test(`historical projection handles ${expected} without exposing contents`, async () => {
+    const code = typeof result === "number" ? ` (${result})` : "";
+    test(`historical projection handles ${expected}${code} without exposing contents`, async () => {
         let calls = 0;
         const repair = createHistoryIndex(async (_connection, method, params) => {
             assert.equal(method, "thread/realtime/list");
             assert.deepEqual(params, { threadId: id, limit: 1 });
             calls++;
             if (typeof result === "number")
-                throw Object.assign(new Error("private"), { code: result });
+                throw Object.assign(new Error(message ?? "private"), { code: result });
             if (typeof result === "string") throw new Error(result);
             return result;
         });
