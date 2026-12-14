@@ -1,0 +1,97 @@
+# Bilingual-pair consistency record for unified-official-window-architecture-20261214.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/research/unified-official-window-architecture-20261214.md
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms:
+  en: f2cbad8631724118
+  zh: 8af3017a92866f96
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/1-executive-summary:
+  en: 0a328c7f8a4ecc57
+  zh: 2a2ad54da8b2bbe9
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/1-executive-summary/1-1-snapshot-and-evidence-conventions:
+  en: 3f88f5b6236c14c1
+  zh: 31d7c6a024a84440
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/2-inventory-of-the-current-architecture:
+  en: ad5932aff7bcb36a
+  zh: 62b11d151be3579a
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/2-inventory-of-the-current-architecture/2-1-entry-points-and-calls:
+  en: 0fbceed92ba1d003
+  zh: a1cac5e97c2f30b9
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/2-inventory-of-the-current-architecture/2-2-twelve-capabilities-by-platform:
+  en: f3ccab28ed0b118f
+  zh: 52900a91aa1fb578
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/2-inventory-of-the-current-architecture/2-3-ownership-after-injection:
+  en: 7503e956a84eb358
+  zh: dea437130e82c7ae
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/2-inventory-of-the-current-architecture/2-4-capabilities-that-can-fail-after-injection:
+  en: d681199aa891d1c1
+  zh: 030fa0a348ce98e3
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/3-unified-architecture-design:
+  en: 62d6b000bad90a5d
+  zh: 3f75b61f58dace86
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/3-unified-architecture-design/3-1-one-lifecycle-with-ten-checkpoints:
+  en: 75a47c70c0c82085
+  zh: 6ee3741642b8f106
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/3-unified-architecture-design/3-2-security-boundaries-and-failure-handling:
+  en: 59fb6c9ec485b737
+  zh: 2b24bf7cfffedfba
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/3-unified-architecture-design/3-3-conditions-for-reusing-the-release-store:
+  en: 0bc90686c7597e3c
+  zh: 67069c87d1152bbb
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff:
+  en: 4aaa2c2d99f2bdfa
+  zh: f733871e2c40e3c1
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff/4-1-a-remove:
+  en: 9fc440da4320c76b
+  zh: 092519f28fc828b3
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff/4-2-b-refactor:
+  en: 71b185231f65463c
+  zh: cd80ef56cf0c2725
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff/4-3-c-keep-shared-capabilities-d-limit-recovery-support:
+  en: 5c86709d9d5f9029
+  zh: c3d58d23bb66cfbf
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff/4-4-data-inventory-and-cutover-order:
+  en: f76b6ac83390b452
+  zh: e479ac9e52f315a9
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff/4-5-exit-paths-for-existing-users:
+  en: 273e0c44ff7ea0e7
+  zh: d566d77713e7094c
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/4-legacy-removal-and-data-handoff/4-6-move-tests-acceptance-and-guidance-together:
+  en: 389afa0e0fd2ddd3
+  zh: e1873d116399903e
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/5-feasibility-evidence-and-counterexamples:
+  en: 929932fe78b37bfb
+  zh: a7d64c4e496b7882
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/5-feasibility-evidence-and-counterexamples/5-1-read-only-checks-in-this-investigation:
+  en: 2e3bbc3493fbef77
+  zh: 26ffcb000c4f57e2
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/5-feasibility-evidence-and-counterexamples/5-2-scope-of-prior-evidence:
+  en: 51aefef9d991ccea
+  zh: e39e3020a31a6b2e
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/6-phased-migration-plan:
+  en: 0bede57739c89f2c
+  zh: 36adc0d58ab57657
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/6-phased-migration-plan/6-1-required-field-evidence-per-platform:
+  en: b56773fdeb9e7bfb
+  zh: abb787936e9d5262
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/6-phased-migration-plan/6-2-verifying-legacy-removal:
+  en: 178862f405e321fb
+  zh: aaef01e7373c21aa
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/7-commercial-installation-and-distribution:
+  en: e90a7d20e80a665a
+  zh: 8e3c63fe95e427b5
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/7-commercial-installation-and-distribution/7-1-user-journey:
+  en: d35972efc8bfb190
+  zh: debcd7b32e63c259
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/7-commercial-installation-and-distribution/7-2-shipping-node-native-code-and-size:
+  en: 188192c0ca75c911
+  zh: 737759074f07b52d
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/7-commercial-installation-and-distribution/7-3-trust-code-protection-and-license-core:
+  en: 7b0cb606a9d46d53
+  zh: 837c8bbf385bbdf6
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/8-recommendation-and-remaining-decisions:
+  en: 6335b51c3190d40c
+  zh: f6ca66191ff58f1a
+/codex-enhancer-official-window-integration-and-migration-plan-for-three-platforms/appendix-primary-sources-and-what-they-establish:
+  en: 118dac7bb572877b
+  zh: 813ce87dce62c23a
