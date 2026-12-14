@@ -67,6 +67,12 @@ import {
 } from "./drafts.js";
 import { sha256Hex } from "./encoding.js";
 import {
+    createHistoryIndex,
+    type IndexGate,
+    type IndexResult,
+    indexCandidate,
+} from "./history-index.js";
+import {
     type BoardLedger,
     createLedgerTransactions,
     emptyLedger,
@@ -134,6 +140,7 @@ import {
 } from "./side-chat.js";
 
 interface BoardPorts {
+    indexGate?: IndexGate;
     signal?: AbortSignal;
     load(account: string): Promise<LoadedBoardRecords>;
     loadLedger(account: string): Promise<BoardLedger>;
@@ -206,6 +213,7 @@ interface HistoryRead {
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
+    indexResult?: IndexResult;
     identityConflict?: boolean;
     phaseUncertain?: boolean;
     termination?: Phase["termination"];
@@ -674,6 +682,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         usage: projectUsage,
         changed: publishSnapshot,
     });
+    const indexHistory = createHistoryIndex(desktop.request, ports.indexGate);
     const taskStore = createTaskStore(desktop);
     const taskCacheFailed = reportFailure("board-task-cache-failed");
     const priorities = createPriorities(desktop, ports.proof);
@@ -2018,6 +2027,128 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    function independentHistory(connection: HostConnection, thread: Thread, id: string) {
+        const host = runtime.hosts.get(connection.hostId);
+        return (
+            host?.scanComplete &&
+            host.currentActive.has(thread.id) &&
+            !host.archived.has(thread.id) &&
+            !host.tasks?.claims.has(thread.id) &&
+            !runtime.records[id] &&
+            !runtime.taskCache.has(id) &&
+            !archive.pendingItem(id) &&
+            !runtime.ledger.archiveRestores?.[id] &&
+            !runtime.ledger.batches.some((batch) => batch.items.some((item) => item.id === id))
+        );
+    }
+
+    function checkIndexTarget(original: Thread, current: Thread | undefined) {
+        if (!current || current.id !== original.id || !sameBranchIdentity(original, current))
+            throw threadIdentityError("历史会话的所属身份已变化");
+        if (
+            !indexCandidate(current) ||
+            current.updatedAt !== original.updatedAt ||
+            current.preview !== original.preview
+        )
+            throw new Error("会话已有新的活动，请重新核对");
+    }
+
+    async function repairHistory(
+        connection: HostConnection,
+        thread: Thread,
+        id: string,
+        context: SidebarContext,
+        deadline: number,
+    ) {
+        const ledger = currentTaskTarget(connection, thread.id).id;
+        function check() {
+            signal?.throwIfAborted();
+            requireAccountVisit(context);
+            desktop.assertCurrent(connection);
+            if (
+                currentTaskTarget(connection, thread.id).id !== ledger ||
+                !independentHistory(connection, thread, id) ||
+                runtime.runtimeDirty.get(connection.hostId)?.ids.has(thread.id) ||
+                activeForArchive(connection, thread)
+            )
+                throw new Error("历史会话的访问或执行状态已变化");
+        }
+        const left = () => {
+            const ms = Math.floor(deadline - performance.now());
+            if (ms < 1) throw new Error("历史核对超时");
+            return ms;
+        };
+        async function confirm() {
+            const { data } = await desktop.list(
+                connection,
+                false,
+                null,
+                runtime.settings.pageSize,
+                thread.id,
+                left(),
+            );
+            checkIndexTarget(
+                thread,
+                data.find((row) => row.id === thread.id),
+            );
+            await verifyConnection(connection, context);
+            check();
+        }
+        check();
+        checkIndexTarget(thread, await desktop.read(connection, thread.id, false, left()));
+        await confirm();
+        const outcome = await indexHistory({
+            connection,
+            account: accountKey(context),
+            ledger,
+            thread,
+            deadline,
+            check,
+        });
+        check();
+        if (outcome === "waiting") throw new Error("正在核对历史索引");
+        const page = await desktop.turns(connection, thread.id, "summary", null, left());
+        await confirm();
+        return { page, outcome };
+    }
+
+    async function firstPage(
+        connection: HostConnection,
+        thread: Thread,
+        id: string,
+        context: SidebarContext,
+        known: boolean,
+        timeout?: number,
+    ) {
+        const deadline = performance.now() + (timeout ?? historyPollBudgetMs);
+        const page = await desktop.turns(connection, thread.id, "summary", null, timeout);
+        if (
+            page.data.length ||
+            known ||
+            !indexCandidate(thread) ||
+            !independentHistory(connection, thread, id)
+        )
+            return { page, outcome: undefined };
+        return repairHistory(connection, thread, id, context, deadline);
+    }
+
+    function failedHistory(
+        connection: HostConnection,
+        id: string,
+        sequence: number,
+        known: boolean,
+        error: unknown,
+    ) {
+        if (isCurrentConnection(desktop, connection))
+            runtime.historyReads.set(id, {
+                sequence,
+                epoch: connection.epoch,
+                ...(known && { knownTurn: true }),
+                identityConflict: identityConflict(error),
+                error: errorText(error),
+            });
+    }
+
     async function readObservedTurn(
         connection: HostConnection,
         thread: Thread,
@@ -2029,8 +2160,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const sequence = ++runtime.historySequence;
         const known = hasTurnHistory(current, currentHistoryRead(connection.hostId, id));
         try {
-            const page = await desktop.turns(connection, thread.id, "summary", null, timeout);
+            const { page, outcome } = await firstPage(
+                connection,
+                thread,
+                id,
+                context,
+                known,
+                timeout,
+            );
             const read = page.data[0];
+            if (!read && outcome) {
+                rememberTurnRead(
+                    connection,
+                    id,
+                    undefined,
+                    sequence,
+                    "unverified",
+                    undefined,
+                    outcome,
+                );
+                return;
+            }
             const check = initialTurnCheck(thread, page, timeout !== undefined, known, current);
             const inspected =
                 check === "verify"
@@ -2053,14 +2203,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return;
         } catch (error) {
             requireAccountVisit(context);
-            if (isCurrentConnection(desktop, connection))
-                runtime.historyReads.set(id, {
-                    sequence,
-                    epoch: connection.epoch,
-                    ...(known && { knownTurn: true }),
-                    identityConflict: identityConflict(error),
-                    error: errorText(error),
-                });
+            failedHistory(connection, id, sequence, known, error);
             throw error;
         }
     }
@@ -2072,6 +2215,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         sequence: number,
         phase?: Phase | "unverified",
         thread?: Thread,
+        indexResult?: IndexResult,
     ) {
         const stable =
             thread &&
@@ -2080,6 +2224,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const terminal =
             phase === undefined && thread ? runtimePhase(thread.status, latest) : phase;
         runtime.historyReads.set(id, {
+            ...(indexResult && { indexResult }),
             ...(latest && { knownTurn: true }),
             ...(typeof terminal === "object" &&
                 terminal?.termination && { termination: terminal.termination }),

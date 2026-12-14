@@ -209,6 +209,7 @@ function connectBoard(
     return createBoardService(desktop, {
         signal,
         load: (account) => boardCall<LoadedBoardRecords>("board-records", account),
+        indexGate: (account, operation) => boardCall("history-index", account, operation),
         loadTaskCache: (account) => boardCall<Card[]>("task-cache", account),
         saveTaskCache: (account, cards) => boardWrite("task-cache", account, cards),
         loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),

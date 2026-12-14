@@ -614,6 +614,13 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         ) {
             throw new Error(`Codex ${method} 分页回执无效`);
         }
+        if (
+            method === "thread/turns/list" &&
+            !reply.data.length &&
+            (reply.nextCursor !== null ||
+                ("backwardsCursor" in reply && reply.backwardsCursor != null))
+        )
+            throw new Error("宿主未返回已知的最新轮次，分页回执无效");
         return { data: reply.data, nextCursor: reply.nextCursor ?? null };
     }
 
@@ -900,18 +907,24 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             cursor: string | null,
             limit: number,
             threadId?: ThreadId,
+            timeoutMs?: number,
         ): Promise<Page<Thread>> {
-            return page(connection, "thread/list", {
-                cursor,
-                limit,
-                archived,
-                ...(threadId && { includedThreadIds: [threadId] }),
-                sortKey: "updated_at",
-                sortDirection: "desc",
-                sourceKinds: interactiveSources,
-                modelProviders: [],
-                useStateDbOnly: true,
-            });
+            return page(
+                connection,
+                "thread/list",
+                {
+                    cursor,
+                    limit,
+                    archived,
+                    ...(threadId && { includedThreadIds: [threadId] }),
+                    sortKey: "updated_at",
+                    sortDirection: "desc",
+                    sourceKinds: interactiveSources,
+                    modelProviders: [],
+                    useStateDbOnly: true,
+                },
+                timeoutMs,
+            );
         },
         loaded(
             connection: HostConnection,
