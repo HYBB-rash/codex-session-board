@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
 
+import type { ArchiveOperation } from "../extensions/desktop/archive-operation.js";
 import type { WindowRequest } from "../extensions/desktop/connection.js";
 import type { WindowStopRead } from "./board/window-stop.js";
+import type { windowArchive } from "./window-archive.js";
 import type { bindWindowStop } from "./window-stop-marker.js";
 
 declare global {
@@ -43,11 +45,16 @@ type NativeModules = {
     (key: "l00C"): { VN: unknown };
 };
 
-export type WindowRead = WindowRequest | WindowStopRead | "release-user-stop";
+export type WindowRead =
+    | WindowRequest
+    | WindowStopRead
+    | "release-user-stop"
+    | (ArchiveOperation & { kind: "archive"; client: string });
 export async function windowRpc(
     request?: WindowRead,
     stopOwner?: string,
     bind?: typeof bindWindowStop,
+    archive?: typeof windowArchive,
 ) {
     function release() {
         if (window.__codexEnhancerStopOwner === stopOwner) delete window.__codexEnhancerStopOwner;
@@ -110,7 +117,21 @@ export async function windowRpc(
     }
     const { hostId } = request;
     const host = connectedHost(hostId, request.client);
-    if ("kind" in request) return observeStop(request);
+    if ("kind" in request)
+        return request.kind === "archive" ? dispatchArchive(request) : observeStop(request);
+    function dispatchArchive(request: Extract<WindowRead, { kind: "archive" }>) {
+        if (!archive || !request.client || !binding) throw new Error("客户端未提供原生归档能力");
+        return archive(
+            modules as NativeModules & Parameters<typeof archive>[0],
+            scope,
+            request,
+            () =>
+                state(hostId).client === host.client &&
+                state(hostId).status === "ready" &&
+                modules("iDH4").lv()?.scope === scope,
+            binding.abortController.signal,
+        );
+    }
     function observeStop(probe: WindowStopRead) {
         const observation = window.__codexEnhancerLocalStop;
         if (

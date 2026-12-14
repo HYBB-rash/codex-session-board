@@ -7,6 +7,7 @@ import type {
     ProjectChange,
     ProjectValue,
 } from "../project-management-types.js";
+import type { ArchiveOperation, ArchiveReply } from "./archive-operation.js";
 import type { CloudReplies, CloudRequest } from "./cloud.js";
 import { dataHomePath } from "./host-path.js";
 import {
@@ -272,6 +273,7 @@ type WindowRpc = (request?: WindowRequest) => Promise<unknown>;
 
 export interface DesktopTransport {
     bootstrap(): unknown;
+    nativeArchive?(request: ArchiveOperation, client?: string): Promise<ArchiveReply>;
     windowRpc?(): WindowRpc | undefined;
     recordWatch?(host: HostId, id: string, action: "register" | "released"): Promise<string[]>;
     send(value: object): Promise<unknown>;
@@ -952,6 +954,24 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 },
                 timeoutMs,
             );
+        },
+        async nativeArchive(
+            connection: HostConnection,
+            operation: ArchiveOperation,
+        ): Promise<ArchiveReply> {
+            const { client } = currentHost(connection);
+            if (
+                !transport.nativeArchive ||
+                operation.hostId !== connection.hostId ||
+                isRemoteControl(connection.hostId)
+            )
+                return {
+                    status: "rejected",
+                    message: "此连接无法复用原生操作，请打开目标会话的官方菜单",
+                };
+            const result = await transport.nativeArchive(operation, client);
+            currentHost(connection);
+            return result;
         },
         async writeThread<Method extends keyof ThreadWriteFields>(
             connection: HostConnection,
