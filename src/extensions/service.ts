@@ -234,9 +234,10 @@ interface HistoryRead {
 
 const indexReasons: Record<IndexResult, string> = {
     ready: "官方索引核对后仍未返回历史轮次",
+    threadUnsupported: "此会话不支持历史索引补建",
     disabled: "当前连接未启用官方历史索引能力",
     unsupported: "当前宿主不支持历史索引补建",
-    rejected: "当前访问被拒绝补建历史索引",
+    rejected: "宿主拒绝了此会话的历史索引补建请求",
     pending: "官方索引仍在处理，稍后自动核对",
     failed: "历史索引请求失败，稍后自动核对",
     timeout: "历史索引请求超时，稍后自动核对",
@@ -2343,7 +2344,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         outcome: IndexResult,
     ) {
         rememberTurnRead(connection, id, undefined, sequence, "unverified", undefined, outcome);
-        if (["ready", "disabled", "unsupported", "rejected"].includes(outcome))
+        if (["ready", "threadUnsupported", "disabled", "unsupported", "rejected"].includes(outcome))
             waitForChange(connection, thread, id, indexReasons[outcome]);
         return undefined;
     }

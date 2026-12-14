@@ -26,6 +26,7 @@ export function indexCandidate(thread: Thread): boolean {
 
 const results = [
     "ready",
+    "threadUnsupported",
     "unsupported",
     "disabled",
     "rejected",
@@ -70,7 +71,7 @@ type Projection = {
     snapshotEnd: number;
     projectedThroughItemIndex: number;
 };
-function projection(value: unknown): IndexResult {
+function projection(value: unknown): "threadUnsupported" | "pending" | "ready" | "invalid" {
     const reply = value as Partial<Projection> | null;
     if (
         !Array.isArray(reply?.data) ||
@@ -82,6 +83,7 @@ function projection(value: unknown): IndexResult {
         return "invalid";
     switch (reply.coverage) {
         case "unsupported":
+            return "threadUnsupported";
         case "pending":
         case "ready":
             return reply.coverage;
@@ -94,8 +96,12 @@ function rejected(error: unknown): IndexResult {
     if (!(error instanceof Error)) return "failed";
     const code = "code" in error ? error.code : undefined;
     if (code === -32601) return "unsupported";
-    if (code === -32600 || code === -32602) return "disabled";
-    if (code === 401 || code === 403) return "rejected";
+    if (
+        code === -32600 &&
+        error.message === "thread/realtime/list requires experimentalApi capability"
+    )
+        return "disabled";
+    if (code === -32600 || code === -32602 || code === 401 || code === 403) return "rejected";
     if (/timeout|timed out|超时/i.test(error.message)) return "timeout";
     return "failed";
 }
@@ -115,12 +121,17 @@ export function createHistoryIndex(
     gate: IndexGate = createIndexGate(),
 ) {
     const queue = serialQueue();
-    const blocked = new Map<string, IndexResult>();
+    const blocked = new Map<string, "disabled" | "unsupported">();
     const attempted = new Map<string, IndexResult>();
     return (task: IndexTask) =>
         queue(async (): Promise<Exclude<Permission, "start">> => {
             const { account, ledger, thread, connection, deadline } = task;
-            const owner = JSON.stringify([account, task.visit, connection.epoch]);
+            const owner = JSON.stringify([
+                account,
+                task.visit,
+                connection.hostId,
+                connection.epoch,
+            ]);
             const key = await sha256Hex(
                 JSON.stringify([
                     ledger,

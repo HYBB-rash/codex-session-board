@@ -22,7 +22,8 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     if (!data.id) return start.resolve(data);
     const op = pending.get(data.id);
     pending.delete(data.id);
-    if (data.error) op.reject(Object.assign(new Error("native error"), { code: data.error }));
+    if (data.error)
+        op.reject(Object.assign(new Error(data.message ?? "native error"), { code: data.error }));
     else op.resolve(data.result);
 });
 child.once("exit", (code) => {

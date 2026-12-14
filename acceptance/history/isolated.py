@@ -122,8 +122,12 @@ class Server:
                 continue
             assert msg['id'] == 1
             if 'error' in msg:
-                self.errors[msg['error']['code']] += 1
-                raise ValueError(msg['error']['code'])
+                error = msg['error']
+                self.errors[error['code']] += 1
+                disabled = 'thread/realtime/list requires experimentalApi capability'
+                if error['code'] == -32600 and error.get('message') == disabled:
+                    raise ValueError(error['code'], disabled)
+                raise ValueError(error['code'])
             if method == 'thread/realtime/list':
                 self.millis.append(round((time.monotonic() - start) * 1000, 2))
             return msg['result']
@@ -246,6 +250,8 @@ class Lab:
                 if not isinstance(exc.args[0], int):
                     raise
                 response = dict(error=exc.args[0])
+                if len(exc.args) == 2:
+                    response['message'] = exc.args[1]
             print(json.dumps(dict(id=request['id'],**response)), flush=True)
 
 
