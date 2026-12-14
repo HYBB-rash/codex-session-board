@@ -1,12 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
     closeSync,
+    constants,
     existsSync,
+    fstatSync,
+    lstatSync,
     mkdirSync,
     openSync,
     readFileSync,
     rmSync,
-    writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
@@ -14,6 +16,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { findSystemApp, matchingMacPids } from "../detect.js";
 import { bundlePlist } from "../mac/plist.js";
 import { logs, stateDir } from "../paths.js";
+import { atomicWrite, withFileDescriptor } from "../system-files.js";
 import { linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
 import {
     locateWindows,
@@ -46,6 +49,26 @@ function optionalRead<Value>(read: () => Value | null): Value | null {
     }
 }
 
+function controlFile(file: string, startedAt?: string) {
+    const seen = lstatSync(file);
+    if (!seen.isFile() || seen.nlink !== 1 || seen.size > 16_384)
+        throw new Error("控制文件类型异常");
+    if (process.platform !== "win32" && (seen.uid !== process.getuid?.() || seen.mode & 0o022))
+        throw new Error("控制文件权限异常");
+    if (startedAt !== undefined && !(seen.mtimeMs >= Date.parse(startedAt)))
+        throw new Error("调试端口记录已过期");
+    const flags =
+        process.platform === "win32"
+            ? constants.O_RDONLY
+            : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+    return withFileDescriptor(file, flags, (fd) => {
+        const opened = fstatSync(fd);
+        if (opened.dev !== seen.dev || opened.ino !== seen.ino || opened.ctimeMs !== seen.ctimeMs)
+            throw new Error("控制文件已替换");
+        return readFileSync(fd, "utf8");
+    });
+}
+
 export function officialReceipt<Value extends { pid: number; startedAt: string }>(
     name: string,
     valid: (value: Partial<Value>) => boolean,
@@ -66,10 +89,9 @@ export function officialReceipt<Value extends { pid: number; startedAt: string }
         });
     return {
         parse: (text: string) => parse(() => text),
-        read: (from = directory) => parse(() => readFileSync(path.join(from, name), "utf8")),
+        read: (from = directory) => parse(() => controlFile(path.join(from, name))),
         write(value: Value) {
-            mkdirSync(directory, { recursive: true, mode: 0o700 });
-            writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+            atomicWrite(file, value);
         },
         clear: () => rmSync(file, { force: true }),
     };
@@ -98,14 +120,16 @@ export function defaultDataDir(): string {
 }
 
 export function parsePort(value: string): number | null {
-    const [line] = value.split("\n");
-    const port = Number(line);
-    return Number.isSafeInteger(port) && port > 0 && port < 65536 ? port : null;
+    const match = /^([1-9]\d{0,4})(?:\r?\n\/devtools\/browser\/[a-zA-Z0-9_-]+)?(?:\r?\n)?$/.exec(
+        value,
+    );
+    const port = Number(match?.[1]);
+    return port < 65536 ? port : null;
 }
 
-export function readPort(dataDir: string): number | null {
+export function readPort(dataDir: string, startedAt?: string): number | null {
     return optionalRead(() =>
-        parsePort(readFileSync(path.join(dataDir, "DevToolsActivePort"), "utf8")),
+        parsePort(controlFile(path.join(dataDir, "DevToolsActivePort"), startedAt)),
     );
 }
 
@@ -119,7 +143,7 @@ const launchReceipt = officialReceipt<OfficialLaunch>(
         (created === undefined || typeof created === "string"),
 );
 export const { parse: parseLaunch, read: readLaunch } = launchReceipt;
-const { write: writeLaunch, clear: clearLaunch } = launchReceipt;
+const { write: writeLaunch } = launchReceipt;
 
 export function isRunning(pid: number): boolean {
     try {
@@ -131,12 +155,27 @@ export function isRunning(pid: number): boolean {
 }
 
 export async function targets(port: number, timeoutMs = 1200): Promise<unknown[]> {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
     try {
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
             signal: AbortSignal.timeout(timeoutMs),
+            redirect: "error",
         });
-        if (!response.ok) return [];
-        const value: unknown = await response.json();
+        if (!response.ok || response.redirected || !response.body) return [];
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let bytes = 0;
+        for (;;) {
+            const next = await reader.read();
+            if (next.done) break;
+            bytes += next.value.length;
+            if (bytes > 1024 * 1024) {
+                await reader.cancel();
+                return [];
+            }
+            chunks.push(next.value);
+        }
+        const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         return Array.isArray(value) ? value : [];
     } catch {
         return [];
@@ -156,7 +195,7 @@ export function codexPage(
     if (typeof value !== "object" || value === null) return null;
     const page = value as DebugTarget;
     if (page.type !== "page") return null;
-    if (typeof page.id !== "string") return null;
+    if (typeof page.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(page.id)) return null;
     if (typeof page.url !== "string" || page.url.split(/[?#]/, 1)[0] !== targetUrl) return null;
     if (typeof page.webSocketDebuggerUrl !== "string") return null;
     return {
@@ -172,13 +211,10 @@ export async function findCodexPages(port: number | null) {
     for (const value of await targets(port)) {
         const page = codexPage(value);
         if (!page) continue;
-        const endpoint = URL.parse(page.webSocketDebuggerUrl);
-        if (
-            endpoint?.origin === `ws://127.0.0.1:${port}` &&
-            !endpoint.username &&
-            !endpoint.password
-        )
-            pages.push(page);
+        if (page.webSocketDebuggerUrl !== `ws://127.0.0.1:${port}/devtools/page/${page.id}`)
+            continue;
+        if (pages.some(({ id }) => id === page.id)) return [];
+        pages.push(page);
     }
     return pages;
 }
@@ -327,8 +363,6 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
         return isRunning(pid) ? undefined : false;
     });
     if (!ready) {
-        if (isRunning(pid)) process.kill(pid, "SIGTERM");
-        clearLaunch();
         throw new Error(`Codex 未在限定时间内提供看板入口，请查看日志：${logPath}`);
     }
     const launch = { appDir, binary, pid, dataDir, startedAt: new Date().toISOString() };
@@ -353,15 +387,7 @@ export async function officialStatus() {
 }
 
 export async function stopOfficial(): Promise<boolean> {
-    const launch = readLaunch();
-    if (!launch) return false;
-    if (process.platform === "win32") return false;
-    const owns = () =>
-        process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
-    const running = owns();
-    await stopProcess(launch.pid, owns);
-    clearLaunch();
-    return process.platform === "linux" ? running : true;
+    return false;
 }
 
 export async function stopProcess(pid: number, ownsProcess = () => isRunning(pid)): Promise<void> {
