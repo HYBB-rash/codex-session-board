@@ -41,7 +41,7 @@ function receipts(read: Read) {
     };
 }
 
-function activeRequest(read: Read, turn: string): StreamBinding | undefined {
+export function activeRequest(read: Read, turn: string): StreamBinding | undefined {
     const id = read("LT");
     if (!isUuid(id) || id === turn || read("H") !== true || !sameInput(read, turn)) return;
     const { end, result, message } = receipts(read);

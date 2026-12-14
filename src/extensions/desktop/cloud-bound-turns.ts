@@ -12,6 +12,7 @@ import { additionalRequests, requestOnMessage } from "../cloud-requests.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
+    activeRequest,
     confirmedStream,
     continuedRequest,
     contradictsSuccess,
@@ -41,15 +42,20 @@ interface Binding {
     expires: number;
     ancestors: readonly string[];
     handoff?: true;
+    handoffMessage?: string;
+    late?: { id: string; attempt: string };
+    output?: { path: string[]; at: unknown };
+    backgroundOnly?: true;
     wait?: { activity: CloudActivity; closed: boolean };
     terminal?: string;
     missingUntil?: number;
     stream?: StreamBinding | undefined;
-    priorMessages?: ReadonlySet<string>;
+    priorMessages?: ReadonlySet<string> | undefined;
 }
 
 export function selectedPath(mapping: unknown, node: unknown, turn: string) {
     const tree = object(mapping);
+    const path: string[] = [];
     let id = node;
     let child: string | undefined;
     for (let depth = 0; tree && depth < 500 && typeof id === "string"; depth++) {
@@ -57,7 +63,8 @@ export function selectedPath(mapping: unknown, node: unknown, turn: string) {
         const message = object<"id" | "create_time">(entry?.message);
         if (entry?.id !== id || message?.id !== id || !Array.isArray(entry.children)) return;
         if (entry.children.length !== (child ? 1 : 0) || entry.children[0] !== child) return;
-        if (id === turn) return { parent: entry.parent, at: message.create_time };
+        if (id === turn) return { parent: entry.parent, at: message.create_time, path };
+        path.push(id);
         child = id;
         id = entry.parent;
     }
@@ -69,7 +76,18 @@ function acceptedInput(get: Access, turnId: string) {
     return ack?.isOptimistic === false && !ack.omittedErrorChildCount && get("iU") === null;
 }
 
-function bind(get: Access, id: ThreadId, activity: CloudActivity) {
+function bindRequest(get: Access, turn: string, tree: object, inherited?: string) {
+    const atInput = get("Od") === turn;
+    const request = atInput ? startStream(get, turn) : activeRequest(get, turn);
+    if (!request) return;
+    const priorMessages = atInput ? new Set(Object.keys(tree)) : undefined;
+    if (atInput && request.id !== inherited) return { stream: request, priorMessages };
+    if (isUuid(request.attempt))
+        return { late: { id: request.id, attempt: request.attempt }, priorMessages };
+    return;
+}
+
+function bind(get: Access, id: ThreadId, activity: CloudActivity, inherited?: string) {
     const { turnId, promptAt } = activity;
     const origin = get("uh");
     const projectId = get("zn");
@@ -88,7 +106,6 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity) {
     const tree = object(get("Jv"));
     const input = selectedPath(tree, get("Od"), turnId);
     if (!tree || !input || input.at !== promptAt) return;
-    const stream = startStream(get, turnId);
     return {
         turnId,
         promptAt,
@@ -96,8 +113,7 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity) {
         origin,
         projectId,
         ancestors: activity.ancestors ?? [],
-        stream,
-        ...(stream && { priorMessages: new Set(Object.keys(tree)) }),
+        ...bindRequest(get, turnId, tree, inherited),
         expires: Date.now() + 1800000,
     };
 }
@@ -218,6 +234,7 @@ function followResponse(get: Access, bound: Binding, current: CloudActivity) {
         const resumed = continuedRequest(get, turnId, stream);
         if (current.phase?.state !== "in_progress" || !resumed) return wait.activity;
         bound.stream = resumed;
+        delete bound.output;
     }
     delete bound.wait;
     return;
@@ -306,29 +323,105 @@ function watchSelectedReply(get: Access, bound: Binding) {
     if (reply && get("Od") === reply) get("Jv");
 }
 
-function selectedOutput(get: Access, bound: Binding) {
-    const { stream, turnId } = bound;
-    const head = get("Od");
+type OutputField = "author" | "status" | "end_turn" | "update_time" | "create_time" | "metadata";
+
+function generating(get: Access, message: Partial<Record<OutputField, unknown>>) {
+    return (
+        get("xG") === true &&
+        (get("F1") === "streaming" || (get("uh") === "tpp" && get("F1") === "active-tpp-turn")) &&
+        object<"role">(message.author)?.role === "assistant" &&
+        message.status === "in_progress" &&
+        message.end_turn !== true &&
+        message.update_time == null
+    );
+}
+
+function outputRequest(get: Access, bound: Binding, head: string) {
+    const { stream, late, turnId, output } = bound;
+    const request = stream ?? late;
     if (
-        !stream ||
-        stream.lost ||
-        get("LT") !== stream.id ||
-        get("R1") !== stream.attempt ||
-        get("H") !== true ||
-        typeof head !== "string" ||
-        head === turnId
+        !request ||
+        stream?.lost ||
+        get("R1") !== request.attempt ||
+        head === turnId ||
+        bound.priorMessages?.has(head)
     )
         return;
+    if (get("LT") !== null)
+        return get("LT") === request.id && get("H") === true ? request : undefined;
+    if (bound.handoff || output?.path[0] !== head || !isUuid(request.attempt)) return;
+    const observed = stream ?? { ...request, selected: output.path[0] };
+    return confirmedStream(get, observed, turnId, head) ? request : undefined;
+}
+
+function currentOutput(get: Access, bound: Binding) {
+    const head = get("Od");
+    if (!isUuid(head)) return;
+    if (get("gh") != null || get("r4") != null) return;
+    const request = outputRequest(get, bound, head);
+    if (!request) return;
     const tree = object(get("Jv"));
-    const message = object(object<"message">(tree?.[head])?.message);
-    if (!message || (!hasCloudHandoff(message) && !requestOnMessage(message))) return;
+    const message = object<OutputField>(object<"message">(tree?.[head])?.message);
+    if (
+        !message ||
+        !acceptedInput(get, bound.turnId) ||
+        object<"clientOnlyMessage">(message.metadata)?.clientOnlyMessage
+    )
+        return;
+    const closed = get("LT") === null;
+    if (closed && !hasCloudHandoff(message)) return;
+    if (bound.late && !closed && !generating(get, message)) return;
+    return { head, tree, message, request, closed };
+}
+
+function extendsOutput(
+    path: readonly string[],
+    previous: NonNullable<Binding["output"]>,
+    at: unknown,
+) {
+    const offset = path.length - previous.path.length;
+    if (offset < 0 || (offset === 0 && previous.at !== at)) return false;
+    return previous.path.every((id, index) => path[offset + index] === id);
+}
+
+function selectedOutput(get: Access, bound: Binding) {
+    const { stream, turnId, output } = bound;
+    const selected = currentOutput(get, bound);
+    if (!selected) return;
+    const { head, tree, message, request, closed } = selected;
+    const pending = !!stream && !!requestOnMessage(message);
+    const handoff = hasCloudHandoff(message);
+    if (!pending && !handoff && output?.path[0] === head) return;
     const input = selectedPath(tree, head, turnId);
-    return (
-        input &&
-        input.parent === bound.parent &&
-        input.at === bound.promptAt &&
-        !bound.priorMessages?.has(head)
-    );
+    if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return;
+    if (output && !extendsOutput(input.path, output, message.create_time)) return;
+    if (!closed && activeRequest(get, turnId)?.id !== request.id) return;
+    bound.output = { path: input.path, at: message.create_time };
+    if (!pending && !handoff) return;
+    return { head, handoff: handoff && isUuid(request.attempt), pending };
+}
+
+function observeStatus(get: Access, bound: Binding) {
+    const request = bound.stream ?? bound.late;
+    if (
+        bound.late &&
+        ((get("LT") != null && get("LT") !== bound.late.id) || get("R1") !== bound.late.attempt)
+    )
+        delete bound.late;
+    if (
+        isCloudHandoffStatus(get("r4")) &&
+        request &&
+        get("R1") === request.attempt &&
+        (get("LT") === request.id || get("LT") === null)
+    )
+        bound.handoff = true;
+}
+
+function transfer(bound: Binding) {
+    return {
+        handoff: true as const,
+        ...(bound.handoffMessage && { handoffMessage: bound.handoffMessage }),
+    };
 }
 
 function sameBinding(get: Access, id: ThreadId, bound: Binding) {
@@ -343,18 +436,26 @@ function sameBinding(get: Access, id: ThreadId, bound: Binding) {
     );
 }
 
-function holdHandoff(
+function withoutHandoff(activity: CloudActivity) {
+    if (!activity.handoff) return activity;
+    const { handoff: _handoff, handoffMessage: _output, ...rest } = activity;
+    return rest;
+}
+
+function rejectUnboundHandoff(
     row: CloudConversation,
-    bound: Binding,
-    activity?: CloudActivity | null,
-    status?: unknown,
+    visible: CloudActivity | null | undefined,
+    get: Access,
 ) {
-    if (
-        (activity?.handoff && activity.turnId === bound.turnId) ||
-        (row.activity?.handoff && row.activity.turnId === bound.turnId) ||
-        isCloudHandoffStatus(status)
-    )
-        bound.handoff = true;
+    if (get("H") !== true || !(visible?.handoff || row.activity?.handoff)) return false;
+    if (visible && isCloudWait(visible)) {
+        row.activity = withoutHandoff(visible);
+        row.running = true;
+    } else dropConflict(row, get);
+    return true;
+}
+
+function holdHandoff(row: CloudConversation, bound: Binding, activity?: CloudActivity | null) {
     if (!bound.handoff || activity?.phase?.terminal === false) return false;
     row.phaseConflict = "handoff";
     row.activity = {
@@ -363,7 +464,7 @@ function holdHandoff(
         ancestors: bound.ancestors,
         phase: null,
         replyAt: null,
-        handoff: true,
+        ...transfer(bound),
     };
     return true;
 }
@@ -405,46 +506,82 @@ export function boundCloudTurns(
         const previous = turns.get(id);
         if (previous?.turnId === activity.turnId) return;
         turns.delete(id);
-        const binding: Binding | undefined = bind(get, id, activity);
-        if (binding?.stream && inherited.get(id) === binding.stream.id) delete binding.stream;
+        const binding: Binding | undefined = bind(get, id, activity, inherited.get(id));
         if (!binding || turns.size >= 16) return;
         const { stream, turnId, priorMessages } = binding;
         if (stream && nativeReply && priorMessages)
             stream.nativeSuccess = (reply) => nativeReply(id, turnId, reply, priorMessages);
         turns.set(id, binding);
     }
+    function currentBinding(
+        row: CloudConversation,
+        visible: CloudActivity | null | undefined,
+        reader: Reader,
+        get: Access,
+    ) {
+        const id = row.id;
+        if (visible) capture(id, visible, get);
+        else if (inherited.has(id) || row.activity?.handoff) watchInFlight(id, reader, get);
+        return turns.get(id);
+    }
+    function matchesRow(row: CloudConversation, get: Access) {
+        return (
+            row.origin === get("uh") &&
+            row.projectId === get("zn") &&
+            writableCloudOrigin(row.origin)
+        );
+    }
     function acknowledge(id: ThreadId, reader: Reader, get: Access) {
         const row = available(id);
         const turn = get("Od");
         if (!row || !isUuid(turn) || turns.get(id)?.turnId === turn || !atoms.Dm) return;
-        if (
-            row.origin !== get("uh") ||
-            row.projectId !== get("zn") ||
-            !writableCloudOrigin(row.origin)
-        )
-            return;
+        if (!matchesRow(row, get)) return;
         if (object<"promptMessageId">(get("fY"))?.promptMessageId !== turn) return;
         reader.get(atoms.Dm, id);
         if (!startStream(get, turn)) return;
         const snapshot = branchSnapshot(scope, atoms.Jv);
         capture(id, read(id, snapshot), access(id, snapshot));
     }
+    function watchInFlight(id: ThreadId, reader: Reader, get: Access) {
+        if (turns.has(id) || !atoms.Jv || get("H") !== true || !isUuid(get("R1"))) return;
+        const turn = object<"promptMessageId">(get("fY"))?.promptMessageId;
+        if (!isUuid(turn) || !activeRequest(get, turn)) return;
+        const row = available(id);
+        if (!row) {
+            reader.get(atoms.Jv, id);
+            return;
+        }
+        if (!matchesRow(row, get)) return;
+        capture(id, read(id, reader), access(id, reader));
+        const pending = turns.get(id);
+        if (pending) pending.backgroundOnly = true;
+    }
     function runningRequest(id: ThreadId, reader: Reader, get: Access, ready: boolean) {
         const request = get("LT");
         if (!isUuid(request)) return;
         if (!ready) inherited.set(id, request);
         else if (inherited.get(id) !== request && get("H") === true) acknowledge(id, reader, get);
+        watchInFlight(id, reader, get);
     }
-    function observeOutput(id: ThreadId, reader: Reader, bound: Binding) {
-        const snapshot = branchSnapshot(reader, atoms.Jv);
-        const get = access(id, snapshot);
+    function observeOutput(
+        id: ThreadId,
+        reader: Reader,
+        bound: Binding,
+        current?: CloudActivity | null,
+    ) {
+        const get = access(id, reader);
         if (!sameBinding(get, id, bound)) return;
-        if (isCloudHandoffStatus(get("r4"))) bound.handoff = true;
-        if (!selectedOutput(get, bound) || !acceptedInput(get, bound.turnId)) return;
-        const activity = read(id, snapshot);
+        observeStatus(get, bound);
+        const selected = selectedOutput(get, bound);
+        if (!selected) return;
+        const activity = current ?? read(id, reader);
         if (activity?.turnId !== bound.turnId || activity.promptAt !== bound.promptAt) return;
-        if (activity.handoff) bound.handoff = true;
-        if (isCloudWait(activity)) rememberWait(get, bound, activity);
+        if (selected.handoff && activity.handoff) {
+            bound.handoff = true;
+            bound.handoffMessage ??= selected.head;
+        }
+        if (selected.pending && current === undefined && isCloudWait(activity))
+            rememberWait(get, bound, withoutHandoff(activity));
     }
     function applyCheckedTurn(row: CloudConversation, bound: Binding, checked: CloudActivity) {
         row.running = checked.phase?.terminal === false;
@@ -453,7 +590,7 @@ export function boundCloudTurns(
             bound.missingUntil ??= Date.now() + 12000;
             if (Date.now() < bound.missingUntil) checked.checkingReply = true;
         }
-        row.activity = bound.handoff ? { ...checked, handoff: true } : checked;
+        row.activity = bound.handoff ? { ...checked, ...transfer(bound) } : checked;
     }
     function unverifiedTurn(row: CloudConversation, bound: Binding, get: Access) {
         if (holdHandoff(row, bound)) return;
@@ -466,7 +603,8 @@ export function boundCloudTurns(
         get: Access,
         activity: CloudActivity | null,
     ) {
-        if (holdHandoff(row, bound, activity, get("r4"))) return;
+        if (holdHandoff(row, bound, activity)) return;
+
         if (closingRequest(get, activity)) {
             row.activity = null;
             row.checkingTurn = true;
@@ -478,7 +616,7 @@ export function boundCloudTurns(
             return;
         }
         const pending = pendingOnSelectedMessage(row.activity, activity, get("Od"));
-        const checked = checkTurn(get, bound, pending ?? activity, row);
+        const checked = checkTurn(get, bound, withoutHandoff(pending ?? activity), row);
         if (checked) return applyCheckedTurn(row, bound, checked);
         unverifiedTurn(row, bound, get);
     }
@@ -492,16 +630,17 @@ export function boundCloudTurns(
     return {
         signal(id: ThreadId, reader: Reader, ready: boolean) {
             const get = access(id);
-            runningRequest(id, reader, get, ready);
+            const snapshot = branchSnapshot(reader, atoms.Jv);
+            runningRequest(id, snapshot, get, ready);
             const binding = turns.get(id);
             if (!binding) return;
             for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4, atoms.R1])
                 if (atom) reader.get(atom, id);
-            const observed = access(id, reader);
+            const observed = access(id, snapshot);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
             const { handoff, wait } = binding;
-            observeOutput(id, reader, binding);
+            observeOutput(id, snapshot, binding);
             if (
                 handoff !== binding.handoff ||
                 !sameJsonValue(wait?.activity.requests, binding.wait?.activity.requests)
@@ -533,7 +672,7 @@ export function boundCloudTurns(
                 phase: null,
                 replyAt: null,
                 ...waiting,
-                ...(bound.handoff && { handoff: true }),
+                ...(bound.handoff && transfer(bound)),
             };
             return { id, origin, projectId, activity };
         },
@@ -549,21 +688,23 @@ export function boundCloudTurns(
             available = () => undefined;
         },
         check(row: CloudConversation, visible?: CloudActivity | null) {
-            if (visible) capture(row.id, visible);
-            const bound = turns.get(row.id);
-            if (!bound) return false;
-            if (visible === null) {
-                resetUnverifiedRead(bound);
-                return keepHandoff(row, bound);
-            }
             const reader = branchSnapshot(scope, atoms.Jv);
             const get = access(row.id, reader);
+            const bound = currentBinding(row, visible, reader, get);
+            if (!bound) return rejectUnboundHandoff(row, visible, get);
             if (!eligible(row, bound, get)) {
                 if (keepHandoff(row, bound)) return true;
                 turns.delete(row.id);
                 return false;
             }
-            inspect(row, bound, get, visible ?? read(row.id, reader));
+            if (visible) delete bound.backgroundOnly;
+            const activity = visible === undefined ? read(row.id, reader) : visible;
+            observeOutput(row.id, reader, bound, activity);
+            if (visible === null || bound.backgroundOnly) {
+                resetUnverifiedRead(bound);
+                return keepHandoff(row, bound) || rejectUnboundHandoff(row, activity, get);
+            }
+            inspect(row, bound, get, activity);
             resetUnverifiedRead(bound, row.activity);
             return true;
         },

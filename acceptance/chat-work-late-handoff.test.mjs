@@ -215,3 +215,22 @@ for (const source of ["chat", "work"]) {
         assert.deepEqual(facts(await window().read(done, true)), held);
     });
 }
+
+for (const source of ["chat", "work"]) {
+    for (const change of ["same", "fork", "attempt", "input time"]) {
+        test(`${source} cached detail cannot bypass the background attempt check (${change})`, async (t) => {
+            const { window } = installation(t, source, undefined, { reactive: true });
+            const first = window();
+            await first.read(live());
+            const peer = first.peer();
+            await peer.read(live(output()), true);
+            const changed = structuredClone(live(output(true)));
+            if (change === "attempt") changed.R1 = crypto.randomUUID();
+            if (change === "input time") changed.Jv[turn].message.create_time++;
+            if (change === "fork") changed.Jv[turn].children.push(crypto.randomUUID());
+            await peer.read(changed, true);
+            const result = await window().read(done, true);
+            assert.deepEqual(facts(result), change === "same" ? held : complete);
+        });
+    }
+}

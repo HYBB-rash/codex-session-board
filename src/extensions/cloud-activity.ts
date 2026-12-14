@@ -18,6 +18,7 @@ export type CloudActivity = {
     replyAt: number | null;
     recordEvidence?: CloudRecordEvidence;
     handoff?: true;
+    handoffMessage?: string;
     resolvedRequests?: readonly string[];
     requests?: readonly RequestIdentity[];
     responses?: ResponsePath;
@@ -323,6 +324,10 @@ function observedCloudPhase(
           }
         : null;
     return { ...activity, phase };
+}
+
+export function runningCloudPhase(turnId: string, promptAt: number) {
+    return observedCloudPhase({ turnId, promptAt, replyAt: null }, undefined, true).phase;
 }
 
 export function hasCloudHandoff(entry: unknown) {
