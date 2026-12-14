@@ -12,7 +12,7 @@ The [CLI](../bin/codex-enhancer.ts) routes `install`, `start`, `status` and `sto
 
 A [launch receipt](official/launch.ts) requires a live process, listener checks and [connected endpoints](official/attach.ts). Loopback leaves debugging clients unauthenticated. The [main document](official/document.ts) scopes execution and messages. The [controller](official/board.ts) checks the account, actual mount and heartbeats. Switching windows grants no authority from a previous window. Unverifiable conditions leave the original application available.
 
-[Mac sampling](official/mac-network.ts) requires one IPv4 loopback listener and the client’s reverse tuple. `nettop` and `lsof` must agree, along with any available `netstat` rows. An empty table grants no trust. [Windows shortcuts](official/windows-shortcut.ts) are registered by file identity and digest. Updates stay in the original extraction directory. Conflicts preserve both files.
+[Mac sampling](official/mac-network.ts) requires one IPv4 loopback listener and the client’s reverse tuple. `nettop` and `lsof` must agree, along with any available `netstat` rows. An empty table grants no trust. Even a child with a matching signature prevents proof of exclusive ownership if it also holds a listening descriptor. [Windows shortcuts](official/windows-shortcut.ts) are registered by file identity and digest. Updates stay in the original extraction directory. Conflicts preserve both files. On a cold Windows launch the account and workspace can become available after the window appears. Only the first mount gets a longer wait. Reconnection deadlines and identity checks stay unchanged.
 
 ## Switching the board runtime
 
