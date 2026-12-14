@@ -183,7 +183,7 @@ async function sample(app, owner, origin, mode) {
     grade(trace);
 }
 async function archiveInput(app, mode) {
-    if (["summary", "lost", "sync"].includes(mode)) return;
+    if (["summary", "lost", "sync", "failed", "restore"].includes(mode)) return;
     const first = await app.call(start, { mode, round: 0 });
     assert(first.bound && first.accepted);
     const pending =
@@ -194,11 +194,30 @@ async function archiveInput(app, mode) {
     return pending;
 }
 
+async function checkSeparateRecovery(app, recovery, mode, origin) {
+    await recovery.verify();
+    const writes = await app.evaluate("window.lab.writes");
+    const expected = [{ is_archived: true }];
+    if (mode === "restore") expected.push({ is_archived: false });
+    assert.deepEqual(writes, expected);
+    console.log(
+        JSON.stringify({
+            local: "native-archive",
+            origin,
+            mode,
+            writes,
+            droppedReply: true,
+            pendingAfterReopen: 0,
+            verifiedEdit: true,
+        }),
+    );
+}
+
 async function probeNativeArchive(app, owner, origin, mode) {
     const id = await app.call(reset, origin);
     const pending = await archiveInput(app, mode);
     const boardRoute = crypto.randomUUID();
-    const recovery = ["lost", "sync"].includes(mode)
+    const recovery = ["lost", "sync", "failed", "restore"].includes(mode)
         ? archiveRecovery(app, owner, id, mode)
         : undefined;
     const generation = recovery?.generation ?? crypto.randomUUID();
@@ -206,7 +225,7 @@ async function probeNativeArchive(app, owner, origin, mode) {
     const read = () => app.evaluate(desktopWorldSource({ ...target, action: "read" }));
     const row = await read();
     await app.call(
-        ({ id, boardRoute, generation, undo }) => {
+        ({ id, boardRoute, generation, undo, mode }) => {
             const { lab } = window;
             const panel = document.createElement("div");
             panel.setAttribute("data-codex-enhancer-cloud-generation", generation);
@@ -214,6 +233,7 @@ async function probeNativeArchive(app, owner, origin, mode) {
             document.body.append(panel);
             const api = lab.load("Kwur").Request;
             lab.writes = [];
+            lab.archived = false;
             lab.undo = null;
             const observed = (event) => {
                 lab.undo = event.detail;
@@ -228,6 +248,10 @@ async function probeNativeArchive(app, owner, origin, mode) {
                     )
                         throw Error("unexpected target");
                     lab.writes.push(input.requestBody);
+                    if (mode === "failed")
+                        throw Object.assign(Error("mock denial"), { status: 403 });
+                    lab.archived = input.requestBody.is_archived;
+                    lab.revision++;
                     return { success: true };
                 },
             });
@@ -235,9 +259,10 @@ async function probeNativeArchive(app, owner, origin, mode) {
                 window.removeEventListener(undo, observed);
                 panel.remove();
                 delete api.safePatch;
+                delete api.safeGet;
             };
         },
-        { id, boardRoute, generation, undo: cloudArchiveUndone },
+        { id, boardRoute, generation, undo: cloudArchiveUndone, mode },
     );
     try {
         const change = {
@@ -261,6 +286,8 @@ async function probeNativeArchive(app, owner, origin, mode) {
             );
             assert.equal(result.status, "confirmed", JSON.stringify(result));
         }
+        if (mode === "restore" || mode === "failed")
+            return await checkSeparateRecovery(app, recovery, mode, origin);
         assert.deepEqual(await app.evaluate("window.lab.writes"), [{ is_archived: true }]);
         await until(
             () =>
@@ -296,7 +323,7 @@ async function probeNativeArchive(app, owner, origin, mode) {
                 confirmed: true,
                 ...(recovery && { droppedReply: true, pendingAfterReopen: 0, verifiedEdit: true }),
                 waiting: pending?.question,
-                active: !["summary", "lost", "sync"].includes(mode),
+                active: !["summary", "lost", "sync", "failed", "restore"].includes(mode),
                 handoff: pending?.handoff,
             }),
         );
@@ -323,6 +350,9 @@ try {
     await probeSignals(app, owner, { update, answer, blocked });
     for (const origin of ["tpp", null])
         for (const mode of ["summary", "running", "ask", "transfer", "lost", "sync"])
+            await probeNativeArchive(app, owner, origin, mode);
+    for (const origin of ["tpp", null])
+        for (const mode of ["failed", "restore"])
             await probeNativeArchive(app, owner, origin, mode);
 } finally {
     app.close();
