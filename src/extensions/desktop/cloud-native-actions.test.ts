@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sidebarDetached } from "../../sidebar/contract.js";
 import { cloudConversation } from "../cloud-directory.js";
+import { parseCloudRequest } from "./cloud.js";
 import { type CloudChange, confirmedCloudArchiveTurn, parseCloudWrite } from "./cloud-mutation.js";
 import { changeWithClient } from "./cloud-native-actions.js";
+import { withSidebarArchive } from "./sidebar-archive.js";
 
 const command = {
     kind: "cloud",
@@ -123,6 +126,7 @@ for (const origin of [null, "tpp"]) {
         const phase = activity.phase;
         const change = { kind: "archive", archived: true, updatedAt: 20, turn };
         const commandWithTurn = parseCloudWrite(row.id, { boardRoute, generation, change });
+        assert.equal(commandWithTurn.boardRoute, boardRoute);
         let sent = 0;
         const attempt = async (current: typeof row, retire = false) => {
             let active = true;
@@ -173,5 +177,132 @@ for (const origin of [null, "tpp"]) {
         assert.equal(sent, 0);
         assert.equal(await attempt(row), "confirmed");
         assert.equal(sent, 1);
+    });
+}
+
+function sidebarWrite(expectedOrigin: "tpp" | null) {
+    const turn = confirmedCloudArchiveTurn(row);
+    assert(turn);
+    const request = {
+        id: row.id,
+        action: "change",
+        expectedOrigin,
+        sidebarArchive: crypto.randomUUID(),
+        generation: crypto.randomUUID(),
+        change: { kind: "archive", archived: true, updatedAt: 20, turn },
+    };
+    const parsed = parseCloudRequest(request);
+    assert(parsed.action === "change" && parsed.sidebarArchive);
+    return { ...parsed, userId: "user", accountId: "workspace" };
+}
+
+test("the sidebar capability cannot authorize other cloud paths, retries, mixed owners or undated archives", () => {
+    const write = sidebarWrite("tpp");
+    for (const action of [
+        "new",
+        "open",
+        "read",
+        "client-directory",
+        "archive-transcript",
+        "loaded-activity",
+        "client-probe",
+    ]) {
+        assert.throws(() => parseCloudRequest({ ...write, action }), /sidebar/);
+    }
+    for (const invalid of [
+        { boardRoute: crypto.randomUUID() },
+        { generation: "bad" },
+        { sidebarArchive: "bad" },
+        { expectedOrigin: undefined },
+        { retryPending: true },
+        { change: { ...write.change, archived: false } },
+        { change: { ...write.change, turn: undefined } },
+        { change: { kind: "rename", title: "new", previousTitle: "old" } },
+    ])
+        assert.throws(() => parseCloudRequest({ ...write, ...invalid }), /sidebar|archive/);
+});
+
+for (const origin of [null, "tpp"] as const) {
+    test(`${origin ?? "chat"} requires the same mounted sidebar, identity and terminal message before and after native dispatch`, async (t) => {
+        const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+        const container = Object.assign(new EventTarget(), {
+            isConnected: true,
+            matches: () => true,
+            closest: () => null,
+            checkVisibility: () => true,
+        }) as unknown as HTMLElement;
+        let mounts = [container];
+        Object.defineProperty(globalThis, "document", {
+            configurable: true,
+            value: { querySelectorAll: () => mounts },
+        });
+        t.after(() => {
+            if (original) Object.defineProperty(globalThis, "document", original);
+            else Reflect.deleteProperty(globalThis, "document");
+        });
+        let active = true,
+            reads = 0,
+            writes = 0;
+        const write = sidebarWrite(origin);
+        const send = async (
+            request = write,
+            result = "archived",
+            after = () => {},
+            before = () => {},
+        ) => {
+            const response = await changeWithClient(
+                request,
+                scope,
+                () => ({
+                    tx(input) {
+                        assert.equal(input.optimistic, false);
+                        writes++;
+                        after();
+                        return { promise: Promise.resolve(result) };
+                    },
+                }),
+                async () => {
+                    reads++;
+                    before();
+                    return { ...row, origin };
+                },
+                () => {},
+            );
+            return response.status;
+        };
+        assert.equal(await send(), "rejected");
+        const attempt = (submit: () => Promise<string>) =>
+            withSidebarArchive(container, write, () => active, submit);
+        for (const wrong of [
+            { accountId: "other" },
+            { userId: "other" },
+            { generation: crypto.randomUUID() },
+            { sidebarArchive: crypto.randomUUID() },
+            { change: { ...write.change, turn: { ...write.change.turn, messageId: "other" } } },
+        ])
+            assert.equal(await attempt(() => send({ ...write, ...wrong })), "rejected");
+        mounts = [container, container];
+        assert.equal(await attempt(() => send()), "rejected");
+        mounts = [];
+        assert.equal(await attempt(() => send()), "rejected");
+        mounts = [container];
+        assert.equal(reads, 0);
+        const detach = () => container.dispatchEvent(new Event(sidebarDetached));
+        assert.equal(await attempt(() => send(write, "archived", undefined, detach)), "rejected");
+        assert.equal(writes, 0);
+        assert.equal(await attempt(() => send()), "confirmed");
+        assert.equal(await send(), "rejected");
+        assert.equal(await attempt(() => send(write, "undone")), "rejected");
+        assert.equal(await attempt(() => send(write, "unknown")), "pending");
+        assert.equal(await attempt(() => send(write, "archived", detach)), "pending");
+        assert.equal(
+            await attempt(() =>
+                send(write, "archived", () => {
+                    active = false;
+                }),
+            ),
+            "pending",
+        );
+        assert.equal(writes, 5);
     });
 }

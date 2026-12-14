@@ -12,6 +12,7 @@ import {
     validateCloudChange,
 } from "./cloud-mutation.js";
 import type { DesktopAccount, ThreadId } from "./identity.js";
+import { requireSidebarArchive } from "./sidebar-archive.js";
 import type { DesktopScope } from "./world.js";
 
 export const nativeCloudMarkers = [
@@ -93,7 +94,8 @@ export async function changeWithClient(
     let handedOff = false;
     const check = () => {
         current();
-        requireCloudPage(command.boardRoute, command.generation);
+        if (command.sidebarArchive !== undefined) requireSidebarArchive(command);
+        else requireCloudPage(command.boardRoute, command.generation);
     };
     try {
         const { change } = command;

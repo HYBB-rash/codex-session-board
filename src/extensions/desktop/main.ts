@@ -245,6 +245,7 @@ export function boardDesktopRequest(
         execute(desktopWorldSource(saved ? ({ ...command, saved } as DesktopCommand) : command));
     if (command.kind === "cloud" && command.action === "change") {
         if (!cloud) throw new Error("此桌面运行时未开放云端写入");
+        if (command.sidebarArchive !== undefined) return cloud.change(command, send);
         return cloud.change(command, (change) =>
             execute(desktopWorldSource({ ...command, change, ...(saved && { saved }) })),
         );

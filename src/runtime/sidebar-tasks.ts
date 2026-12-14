@@ -172,6 +172,8 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
             container,
             handle,
             show(active: boolean) {
+                if (!active && container.hasAttribute(taskView))
+                    container.dispatchEvent(new Event(sidebarDetached));
                 for (const listener of listeners) listener(active);
             },
             release() {

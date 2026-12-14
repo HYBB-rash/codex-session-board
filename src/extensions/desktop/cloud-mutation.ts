@@ -25,14 +25,28 @@ export function supportedCloudChange(input: unknown) {
 export const cloudWriteRetryDelayMs = 15000;
 export const cloudInterruptionPending = "本轮中断原因尚未确认，请重新核对";
 
-export interface CloudWrite {
+interface CloudWriteTarget {
     action: "change";
     id: ThreadId;
-    boardRoute: string;
     generation: string;
-    change: CloudChange;
-    retryPending?: true;
 }
+
+export interface SidebarArchiveWrite extends CloudWriteTarget {
+    sidebarArchive: string;
+    expectedOrigin: WritableCloudOrigin;
+    change: { kind: "archive"; archived: true; updatedAt: number; turn: CloudArchiveTurn };
+    retryPending?: never;
+    boardRoute?: never;
+}
+
+export type CloudWrite =
+    | SidebarArchiveWrite
+    | (CloudWriteTarget & {
+          boardRoute: string;
+          sidebarArchive?: never;
+          change: CloudChange;
+          retryPending?: true;
+      });
 
 export type CloudWriteResult =
     | { status: "confirmed"; row: CloudConversation; revision?: number }
@@ -104,7 +118,41 @@ function parseCloudArchiveChange(change: Record<string, unknown>): CloudChange {
     return { kind: "archive", archived, updatedAt, ...(turn && { turn }) };
 }
 
+function parseSidebarArchive(id: ThreadId, input: Record<string, unknown>): SidebarArchiveWrite {
+    const {
+        sidebarArchive,
+        generation,
+        boardRoute,
+        expectedOrigin,
+        retryPending,
+        change: raw,
+    } = input;
+    const change = object<"kind">(raw);
+    if (
+        !isUuid(sidebarArchive) ||
+        !isUuid(generation) ||
+        boardRoute !== undefined ||
+        retryPending !== undefined ||
+        (expectedOrigin !== null && expectedOrigin !== "tpp") ||
+        change?.kind !== "archive"
+    )
+        throw new Error("Invalid sidebar archive owner");
+    const parsed = parseCloudArchiveChange(change);
+    if (parsed.kind !== "archive" || !parsed.archived || !parsed.turn)
+        throw new Error("Invalid sidebar archive turn");
+    return {
+        action: "change",
+        id,
+        sidebarArchive,
+        generation,
+        expectedOrigin,
+        change: { kind: "archive", archived: true, updatedAt: parsed.updatedAt, turn: parsed.turn },
+    };
+}
+
 export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): CloudWrite {
+    const { sidebarArchive } = input;
+    if (sidebarArchive !== undefined) return parseSidebarArchive(id, input);
     const { boardRoute, generation, change: rawChange, retryPending } = input;
     const change = object(rawChange);
     if (!isThreadId(boardRoute) || !isThreadId(generation) || !change)

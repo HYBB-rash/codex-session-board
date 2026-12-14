@@ -79,7 +79,11 @@ function parseCloudRead(
 }
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
+    const { sidebarArchive, action } = value;
+    if (sidebarArchive !== undefined && action !== "change")
+        throw new Error("Invalid sidebar archive operation");
     const request = parseAction(value);
+    if (request.action === "change" && request.sidebarArchive !== undefined) return request;
     const { expectedOrigin } = value;
     if (expectedOrigin === undefined) return request;
     if (expectedOrigin !== null && (typeof expectedOrigin !== "string" || !expectedOrigin.trim()))
