@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createRequire } from "node:module";
 import { createConnection, createServer } from "node:net";
 import test from "node:test";
 import { debugArguments } from "./host-integrity.js";
@@ -52,4 +53,23 @@ test("macOS reports actual loopback listener and connected peer ownership", {
     t.after(() => client.destroy());
     await once(client, "connect");
     assert.ok(macSocketOwner(process.pid, address.port, true, client.localPort));
+});
+
+test("an empty macOS TCP report requires a full network table and cannot rely on lsof alone", {
+    skip: !process.getuid?.(),
+}, (t) => {
+    const commands = createRequire(__filename)(
+        "node:child_process",
+    ) as typeof import("node:child_process");
+    const lsof = `p220\nu${process.getuid?.()}\nf8\ntIPv4\nn127.0.0.1:10100\nTST=LISTEN`;
+    let network = "";
+    t.mock.method(commands, "execFileSync", (program: string, args: string[]) => {
+        if (program.endsWith("/lsof")) return lsof;
+        return args.includes("-p") ? "" : network;
+    });
+    assert.ok(!macSocketOwner(220, 10100, false));
+    network = "tcp4 0 0 127.0.0.1.10100 *.* LISTEN";
+    assert.ok(macSocketOwner(220, 10100, false));
+    network += "\ntcp6 0 0 ::1.10100 *.* LISTEN";
+    assert.ok(!macSocketOwner(220, 10100, false));
 });
