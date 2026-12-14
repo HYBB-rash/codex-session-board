@@ -16,7 +16,8 @@ interface ArchiveModules {
         key: "SPnB",
     ): { chatGptAuthenticatedAccountId$: unknown; chatGptAuthenticatedUserId$: unknown };
     (key: "Biv6"): { M5: unknown; ok: unknown };
-    (key: "qKlE"): { Pu: unknown; qd: unknown };
+    (key: "qKlE"): { Pu: unknown };
+    (key: "meUz"): { Qj8(item: unknown): item is Schedule; JXB(id: string): string };
     (key: "nu0B"): { P: object };
     (
         key: "X6Vn",
@@ -90,10 +91,12 @@ export async function windowArchive(
         )
             throw new Error("账号或原生连接已变更，请刷新后重试");
     }
-    function schedule() {
-        const { Pu, qd } = load("qKlE");
-        if (!Pu || !qd) throw new Error(unavailable);
-        const query = scope.get(Pu) as Schedules;
+    async function refreshSchedule() {
+        const { Pu } = load("qKlE");
+        const { Qj8, JXB } = load("meUz");
+        if (!Pu || !Qj8 || !JXB) throw new Error(unavailable);
+        const query = await (scope.get(Pu) as Schedules).refetch({ throwOnError: true });
+        check();
         const owner = query.data?.fetchedFor;
         if (
             query.status !== "success" ||
@@ -101,18 +104,14 @@ export async function windowArchive(
             (owner && (owner.accountId !== accountId || owner.userId !== userId))
         )
             throw new Error(unavailable);
-        const task = scope.get(qd, threadId) as Schedule | null;
-        if (
-            task &&
-            (task.targetThreadId !== threadId ||
-                task.status !== "ACTIVE" ||
-                typeof task.name !== "string" ||
-                !task.id)
-        )
-            throw new Error(unavailable);
+        const task = query.data.items.find(
+            (item): item is Schedule =>
+                Qj8(item) && item.status === "ACTIVE" && JXB(item.targetThreadId) === threadId,
+        );
+        if (task && (typeof task.name !== "string" || !task.id)) throw new Error(unavailable);
         return task ? { id: task.id, name: task.name } : null;
     }
-    function impact(active: boolean): ArchiveImpact {
+    function impact(active: boolean, task: ArchiveImpact["task"]): ArchiveImpact {
         const { M5, ok } = load("Biv6");
         if (!M5 || !ok) throw new Error(unavailable);
         const view = scope.get(M5, target) as ThreadView | undefined;
@@ -123,7 +122,7 @@ export async function windowArchive(
         return {
             running: active || runtime === "active",
             turn: summary?.latestTurnId ?? null,
-            task: schedule(),
+            task,
         };
     }
     function confirm(effect: ArchiveImpact) {
@@ -158,15 +157,8 @@ export async function windowArchive(
             signal.addEventListener("abort", close, { once: true });
         });
     }
-    async function refreshSchedule() {
-        const { Pu } = load("qKlE");
-        const query = scope.get(Pu) as Schedules;
-        await query.refetch({ throwOnError: true });
-        check();
-    }
     async function prepare(active: boolean, interactive: boolean): Promise<ArchiveReply> {
-        await refreshSchedule();
-        const before = impact(active);
+        const before = impact(active, await refreshSchedule());
         if (before.running || before.task) {
             if (!interactive)
                 return rejected("此操作需要确认停止执行或移除定时任务，请在桌面客户端归档");
@@ -211,8 +203,8 @@ export async function windowArchive(
             sent = true;
             await client.unarchiveConversation(threadId, { useAppServerPins: pins });
         } else if (request.action === "archive") {
-            await refreshSchedule();
-            if (JSON.stringify(impact(request.active)) !== JSON.stringify(request.approved))
+            const currentImpact = impact(request.active, await refreshSchedule());
+            if (JSON.stringify(currentImpact) !== JSON.stringify(request.approved))
                 return rejected("执行或定时任务已变化，请重新确认归档");
             const archive = load("PupU").Q;
             const feedback = load("H4Rl").W;

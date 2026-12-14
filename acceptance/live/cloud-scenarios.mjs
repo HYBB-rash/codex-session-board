@@ -30,7 +30,7 @@ export async function navigate(path) {
     for (let node = shell[key]; node; node = node.return) {
         const router = node.memoizedProps?.value?.router;
         if (!router?.navigate) continue;
-        await router.navigate(path);
+        if (path !== undefined) await router.navigate(path);
         return router.state.location.pathname;
     }
     throw Error("native router unavailable");

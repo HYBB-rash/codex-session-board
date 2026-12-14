@@ -11,6 +11,7 @@ const target = {
     threadId: crypto.randomUUID() as ThreadId,
 };
 const task = {
+    kind: "heartbeat",
     id: "original",
     name: "Scheduled sample",
     status: "ACTIVE",
@@ -37,6 +38,7 @@ function fixture() {
         SPnB: { chatGptAuthenticatedAccountId$: "account", chatGptAuthenticatedUserId$: "user" },
         Biv6: { M5: "view", ok: "summary" },
         qKlE: { Pu: "query", qd: "task" },
+        meUz: { Qj8: (item: typeof task) => item.kind === "heartbeat", JXB: (id: string) => id },
         nu0B: { P: {} },
         X6Vn: {
             O0: "open",
@@ -85,17 +87,18 @@ function fixture() {
             if (atom === "account") return owner.accountId;
             if (atom === "user") return state.user;
             if (atom === "open") return false;
-            if (atom === "task") {
-                assert.equal(key, target.threadId);
-                return state.task;
-            }
+            if (atom === "task") return null;
             if (atom === "query")
                 return {
                     status: "success",
-                    data: { items: state.task ? [state.task] : [], fetchedFor: owner },
+                    data: { items: [], fetchedFor: owner },
                     async refetch() {
                         state.reads++;
                         state.refresh();
+                        return {
+                            status: "success",
+                            data: { items: state.task ? [state.task] : [], fetchedFor: owner },
+                        };
                     },
                 };
             assert.deepEqual(key, { hostId: target.hostId, threadId: target.threadId });
@@ -164,5 +167,20 @@ test("direct native archive rechecks active work, turn, schedule, account and co
         Object.assign(state, initial, { refresh: () => Object.assign(state, delta) });
         assert.equal((await archive(approved.impact)).status, "rejected");
     }
+    assert.deepEqual(state.writes, []);
+});
+
+test("a fresh heartbeat must block a noninteractive archive while the derived sidebar lookup still returns null", async () => {
+    const { state, prepare } = fixture();
+    for (const ignored of [
+        { ...task, status: "PAUSED" },
+        { ...task, kind: "cron" },
+        { ...task, targetThreadId: crypto.randomUUID() as ThreadId },
+    ]) {
+        state.task = ignored;
+        assert.equal((await prepare(false)).status, "approved");
+    }
+    state.task = task;
+    assert.equal((await prepare(false)).status, "rejected");
     assert.deepEqual(state.writes, []);
 });
