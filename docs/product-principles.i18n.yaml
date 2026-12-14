@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/product-principles.md
 /codex-enhancer-product-principles-and-invariants:
-  en: e898e6f19edc95dd
+  en: e5710f5306f0483b
   zh: 52aef430135edb73
 /codex-enhancer-product-principles-and-invariants/1-product-boundaries:
   en: beb1eea0d9d921a9
   zh: c2151640135883fc
 /codex-enhancer-product-principles-and-invariants/2-session-identity-and-management-ownership:
-  en: 2c8541b1dea0cc52
-  zh: 6508d7f4681f4e3c
+  en: d6fe082e40481392
+  zh: 783d38dd56355867
 /codex-enhancer-product-principles-and-invariants/3-session-management-and-execution-facts:
   en: 8625f6187133572d
   zh: 33465b6243d841f9
@@ -24,8 +24,8 @@
   en: 7f6e4d9d5e02eec2
   zh: 02ccd5d5d039d11f
 /codex-enhancer-product-principles-and-invariants/6-capabilities-connectivity-and-recovery:
-  en: 9ebbfb1b7754567a
-  zh: cc83eb4565d6c3f1
+  en: 63478c24b36898f5
+  zh: cb0d96cf0d706e9c
 /codex-enhancer-product-principles-and-invariants/7-interaction-continuity:
   en: 467287e4ae0fd146
   zh: a6833450fe3a713b

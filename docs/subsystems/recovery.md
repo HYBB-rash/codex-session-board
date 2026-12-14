@@ -24,11 +24,11 @@ Reserve placement before native unarchive. Recheck the original visit and archiv
 
 ## Host session recovery
 
-Recheck ledger, versions and turns after reconnect or restart. Rechecks retain published placement and verify writes separately. Empty history allows opening and sending. [Native archive](../../src/runtime/window-archive.ts) rechecks persistent exec identity. Check known turns and inputs for races, otherwise verify the directory target. [Tests](../../acceptance/history/archive.test.mjs)
+Recheck versions and turns on reconnect or restart. Retain placement during verification. Verify writes independently. Empty drafts allow opening and sending. [Native archive](../../src/runtime/window-archive.ts) checks persistent exec identity and available concurrency evidence. [Tests](../../acceptance/history/archive.test.mjs)
 
-Missing known input, identity mismatch or unverified execution isolates that session. Confirmed unattributed interruption means Blocked. Refresh, reconnect, revisions and status changes reset backoff. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
+[Compatibility](../../src/extensions/history-index.ts) relies on experimental `thread/realtime/list` incidentally projecting unindexed history. Windows share attempts only. Recheck eligibility through ordinary reads. [Historical gaps](../../acceptance/history/gaps.test.mjs) follow the [recovery contract](../product-principles.md#connectivity-and-recovery). [Service](../../src/extensions/service.ts) · [Regression](../../src/extensions/discovery.test.ts)
 
-The [connection](../../src/extensions/desktop/connection.ts) pages past trailing tools and rechecks the head. Repair requires a confirmed boundary for the same branch, input and turn. Match ledger, operation and revision. Preserve decisions and receipts. Execution revisions use `schemaVersion: 2` with `session` to exclude legacy writers. Isolate old clients before downgrade.
+The [connection](../../src/extensions/desktop/connection.ts) checks past trailing tools and rereads the head. Corrections require matching branch, terminal boundary, input, turn, ledger, operation and revision. Preserve decisions and receipts. `schemaVersion: 2` with `session` excludes legacy writers. Isolate them before downgrade.
 
 ## Cloud turn verification
 

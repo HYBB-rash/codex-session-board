@@ -2,7 +2,7 @@
 
 English | [中文](product-principles.zh.md)
 
-This document and its Chinese translation are the project’s sole product definition. Architecture, development, and acceptance documents refer to this contract. It defines target behavior. Investigate divergences from the implementation as separate work.
+This bilingual contract alone defines target behavior for architecture, development and acceptance. Investigate deviations separately.
 
 ## 1. Product boundaries
 
@@ -22,8 +22,9 @@ This document and its Chinese translation are the project’s sole product defin
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
 - The owning host is authoritative for each Codex session’s single lifecycle record. The local host can operate independently. Verify whether local, SSH, and Remote Control routes reach that record. Disable relevant management writes wherever ownership is unproven.
 - Chat and Work use one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
-- For each supported operation, include accessible unarchived sessions that meet its requirements. Creation entry point, project, age, and previous viewing do not determine eligibility. Filters affect presentation.
-- Existing sessions and sessions created through the native UI or Enhancer follow the same management rules. A session must never acquire a second state record or a duplicate card.
+- Include every eligible accessible unarchived session per operation regardless of origin, project, age or prior viewing. Filters affect presentation only.
+- Discover every in-scope Codex session. Automatically manage eligible history, including sessions predating installation. Prefer official capabilities without requiring users to choose a range, open sessions or send messages.
+- Apply the same rules to existing, native and Enhancer-created sessions. Never duplicate cards or state.
 
 <a id="3-a-single-lifecycle-state"></a>
 
@@ -84,12 +85,13 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 - Respect management ownership. Enhancer may offer operations only after verifying its own current authorization and capability per session, source, route, operation, and target resource. Insufficient evidence means the capability is unknown. Absence requires confirmation, as does loss of a previously valid capability.
 - Routes without management writes may retain existing non-management uses. Discoverability is independent of normal management eligibility. Show sessions with missing prerequisites only at the level their verified capabilities support, without presenting them as fully managed.
 - Isolate temporary failures to the smallest possible scope. When permissions change or capabilities degrade, suspend affected operations, preserve data, and recheck eligibility before resuming. Other operations and hosts continue operating.
-- When the owning client is offline, show only its offline status and hide all its sessions. Do not show stale cached sessions or allow offline edits or state drafts. Preserve authoritative state and history. An online indicator alone does not establish that the data is available.
-- After the owning client reconnects, read the authoritative record and current facts, then reconcile unresolved operations. Restore normal display independently for each session so that one failure does not block the others.
+- Offline, show only client status. Hide its sessions, disallow edits and drafts, and preserve authoritative state and history. Connectivity alone cannot establish availability.
+- On reconnection, verify authoritative records and current facts, reconcile unresolved operations and restore each session independently.
 - Keep online sessions discoverable in recovery when Codex execution is unverifiable or identity, access, ledger or pending writes prevent reliable management. Unknown execution permits native archive. Unverified target or access blocks writes.
-- The recovery area is separate from lifecycle states and board columns. Hide its entry point when there are no failures. When needed, let the user expand "Recovering · N". Retain the title, identity, owning client, and last confirmed state and time. Mark historical information as such and show recovery progress. Reduce the retry frequency after automatic attempts fail, allow a manual retry, and show a lightweight failure notice.
-- Use a native read-only overlay only after verifying that every write entry point, including sending, state edits, and archiving, is reliably restricted. Otherwise, use a history viewer where safe, or show the session identity alone. A native read-only overlay is optional for each source. Once verification succeeds, return the session to its column automatically and lift any read-only restriction in an open native overlay.
-- When restarting through Enhancer, verify native changes that occurred while it was inactive. Persisted records alone do not establish current facts. Within the running app, switching modes or collapsing the board keeps existing observation and management mechanisms running without duplicate registration or interrupting the agent.
+- Outside lifecycle columns, offer expandable “Recovering · N” only for failures. Show progress, title, identity, owner and labeled historical state and time. Back off temporary failures, allow manual retries and report failures discreetly. Recheck lost eligibility while preserving decisions, execution, priorities, notes, pending operations and archive records.
+- When verified, never-managed history still lacks evidence after available compatibility checks, explain the gap. Preserve discovery and independent operations. Stop periodic rereads and repeated alerts. Recheck on relevant events, catalog or execution changes, opening, continuation, manual retry, access or capability changes and restart. Silent external repairs can wait until that next check. Never infer termination or borrow child input.
+- Optional native read-only overlays require verified restrictions on all writes, including sends, edits and archive. Otherwise show safe history or identity alone. Successful verification automatically restores placement and lifts restrictions in place.
+- Recheck native changes after restart. Persistence alone cannot prove current facts. Mode changes and drawer toggles preserve observation and management without duplicate registration or interrupting agents.
 
 ## 7. Interaction continuity
 
