@@ -24,7 +24,9 @@ Codex 会话由[账号和用户](../../src/extensions/desktop/identity.ts)、宿
 
 ## 宿主会话恢复
 
-重启或重连先核实账本身份和版本目录，再逐条读记录与轮次。同一连接复核期间保留已发布的归列，写前另核资格。确无首轮时可打开和首发，禁止搁置。已确认身份与写权限的会话可通过[窗口原生操作](../../src/runtime/window-archive.ts)归档。已有输入却读到空页、身份不符或终止证据不足时，单条进入恢复区。未归因的已证中断进入已阻塞。退避仅在原连接、记录版本和原生状态不变时有效。主动刷新跳过等待。查看方式见[恢复产品契约](../product-principles.zh.md#connectivity-and-recovery)。[宿主资格](../../src/extensions/service.ts) · [会话恢复回归](../../src/extensions/discovery.test.ts)
+重启或重连先核实账本身份和版本目录，再逐条读记录与轮次。同一连接复核期间保留已发布的归列，写前另核资格。确无首轮时可打开和首发，禁止搁置。[原生归档](../../src/runtime/window-archive.ts)按目标复验。独立执行会话以持久身份区分目标，已有轮次和输入用于检测并发变化，缺失时仍可核对目录。[回归](../../acceptance/history/archive.test.mjs)
+
+已有输入却读到空页、身份不符或终止证据不足时，单条进入恢复区。未归因的已证中断进入已阻塞。退避仅在原连接、记录版本和原生状态不变时有效。主动刷新跳过等待。查看方式见[恢复产品契约](../product-principles.zh.md#connectivity-and-recovery)。[宿主资格](../../src/extensions/service.ts) · [会话恢复回归](../../src/extensions/discovery.test.ts)
 
 [连接](../../src/extensions/desktop/connection.ts)按当前线程反查时间线，允许同轮工具尾项。分页后重读头部，没有正向边界时暂停更正。旧中断只在同一输入、同一轮被当前分支证实已完成时才可纠正，账本身份、操作和读回版本必须一致，保留人工决定与既有回执。含执行事实的新版本使用 `schemaVersion: 2` 和 `session`，旧写端无法解析成可覆盖的旧记录。降版前隔离旧端，保留全部版本。
 

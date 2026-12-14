@@ -12,7 +12,7 @@ Codex keys sessions by [account and user](../../src/extensions/desktop/identity.
 
 ## Archive and readback
 
-Record intent before native archive. After receipt loss, reopening only checks the target catalog. Each claim covers one attempt. Restored input can be archived again. Old IDs retrieve only their original outcome. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
+Record intent before native archive. Reopen checks lost receipts against the catalog. Each claim covers one attempt. Rearchiving restored input requires a fresh ID. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
 
 Archive uses the original visit and connection. Settle definite failures under lock against that reservation. Read back ambiguous results. Preserve placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
 
@@ -24,7 +24,9 @@ Reserve placement before native unarchive. Recheck the original visit and archiv
 
 ## Host session recovery
 
-Recheck ledger, versions and turns after reconnect or restart. Rechecks retain published placement and verify writes separately. Empty history allows opening and sending. [Native archive](../../src/runtime/window-archive.ts) checks access independently. Missing known input, identity mismatch or unverified execution isolates that session. Confirmed unattributed interruption means Blocked. Refresh, reconnect, revisions and status changes reset backoff. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
+Recheck ledger, versions and turns after reconnect or restart. Rechecks retain published placement and verify writes separately. Empty history allows opening and sending. [Native archive](../../src/runtime/window-archive.ts) rechecks persistent exec identity. Check known turns and inputs for races, otherwise verify the directory target. [Tests](../../acceptance/history/archive.test.mjs)
+
+Missing known input, identity mismatch or unverified execution isolates that session. Confirmed unattributed interruption means Blocked. Refresh, reconnect, revisions and status changes reset backoff. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
 
 The [connection](../../src/extensions/desktop/connection.ts) pages past trailing tools and rechecks the head. Repair requires a confirmed boundary for the same branch, input and turn. Match ledger, operation and revision. Preserve decisions and receipts. Execution revisions use `schemaVersion: 2` with `session` to exclude legacy writers. Isolate old clients before downgrade.
 

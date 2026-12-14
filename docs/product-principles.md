@@ -68,7 +68,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 ## 5. Archiving is separate from completion
 
 - Archiving removes a session from active management on a separate dimension. It does not add a lifecycle state, signal task success, or delete the session.
-- Only users initiate archive. Never auto-archive or clean up completed sessions. Follow native behavior for running, waiting, handed-off, unknown and scheduled sessions. Missing records, turns, details or end times alone never disqualify a session.
+- Only users initiate archive. Never auto-archive or clean up completed sessions. Follow native behavior for running, waiting, handed-off, unknown and scheduled sessions. Missing records, turns, ordinary user input, details or end times alone never disqualify a session.
 - Recheck target, access and concurrent changes before dispatch. Preserve native confirmations, execution and descendant handling, schedules, worktrees, navigation, drafts and undo. Cancellation sends nothing. Direct users to native controls when confirmation is unavailable. Verify archive and restore outcomes.
 - Checks and dispatch are separate. Native systems resolve external races. Verify our outcomes without inferring intent, arbitrating or compensating for external changes.
 - Board, sidebar and eligible recovery entries share eligibility and one attempt. Respond immediately. Keep sidebar progress visible. Verify uncertain outcomes before retrying. Explain failures and next steps. Hide or explain unavailable actions.
