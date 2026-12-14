@@ -65,6 +65,10 @@ def present(path):
     return True
 
 
+def read_stamp(info):
+    return (info.st_dev, info.st_ino, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 @contextmanager
 def opened(path, *, owned=True):
     directory(path.parent, owned=owned)
@@ -75,12 +79,15 @@ def opened(path, *, owned=True):
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0)
     with os.fdopen(os.open(path, flags), 'rb') as stream:
         start = os.fstat(stream.fileno())
-        require(os.path.samestat(info, start), 'replaced-before-read')
+        require(os.path.samestat(info, start) and start.st_nlink == 1 and
+                (info.st_size, info.st_mtime_ns) == (start.st_size, start.st_mtime_ns), 'replaced-before-read')
         yield stream
+        finish = os.fstat(stream.fileno())
         end = plain(path)
-        require(os.path.samestat(start, end) and start.st_nlink == end.st_nlink == 1 and
-                (start.st_size, start.st_mtime_ns, start.st_ctime_ns) ==
-                (end.st_size, end.st_mtime_ns, end.st_ctime_ns), 'changed-during-read')
+        require(read_stamp(start) == read_stamp(finish) and read_stamp(info) == read_stamp(end),
+                'changed-during-read')
+        if owned:
+            require(is_current(path, end), 'foreign-owner')
 
 
 def encode(data):
