@@ -66,7 +66,7 @@ test("Windows binds a launch to the same signed installation, session, TCP liste
     const instance = {
         ...owner,
         ...launch,
-        command: `${launch.binary} --remote-debugging-port=0 --remote-debugging-address=127.0.0.1`,
+        command: `"${launch.binary}" --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 `,
     };
     const listener = { pid: launch.pid, address: "127.0.0.1" };
     const client = { pid: process.pid, local: 32000, remote: 32001 };
@@ -89,6 +89,14 @@ test("Windows binds a launch to the same signed installation, session, TCP liste
         { sid: "S-1-5-21-1002" },
         { instances: [{ ...instance, created: "242" }] },
         { instances: [{ ...instance, command: `${instance.command} --no-sandbox` }] },
+        ...[
+            '"--user-data-dir=C:\\alternate"',
+            '"--no-sandbox"',
+            "--extra",
+            '"--remote-debugging-address=0.0.0.0"',
+        ].map((extra) => ({
+            instances: [{ ...instance, command: `${instance.command} ${extra}` }],
+        })),
         { listeners: [listener, { ...listener, address: "::1" }] },
         { listeners: [{ ...listener, address: "::" }] },
         { peers: [client, { ...server, pid: 5101 }] },

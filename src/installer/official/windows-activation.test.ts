@@ -18,7 +18,7 @@ test("Windows uses the registered application ID and ignores user-writable alias
     );
     const installation = {
         appDir: `C:\\Program Files\\WindowsApps\\${windowsPackage}`,
-        dataDir: "C:\\Users\\sample\\AppData\\Roaming\\Codex\\web\\chatgpt-desktop",
+        dataDir: "C:\\Users\\sample\\AppData\\Roaming\\Codex\\web\\Codex",
         binary: "C:\\Program Files\\WindowsApps\\ChatGPT.exe",
         alias: "C:\\Users\\sample\\malicious.exe",
         build: "fixture",
