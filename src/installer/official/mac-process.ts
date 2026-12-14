@@ -48,13 +48,16 @@ export function macCreated(pid: number, binary: string) {
     return mappedExecutable(mapping, binary, inode) ? created : null;
 }
 
-export function macHasDesktop() {
-    const listing = query("/bin/ps", ["-axww", "-o", "comm="]);
-    return listing
-        .split("\n")
-        .some((name) =>
-            /\/(?:ChatGPT|Codex)\.app\/Contents\/MacOS\/(?:ChatGPT|Codex)$/.test(name.trim()),
+export function macHasDesktop(exceptPid?: number) {
+    const listing = query("/bin/ps", ["-axww", "-o", "pid=,comm="]);
+    return listing.split("\n").some((row) => {
+        const [, pid, command] = /^\s*(\d+)\s+(.+)$/.exec(row) ?? [];
+        return (
+            command &&
+            Number(pid) !== exceptPid &&
+            /(?:^|\.app\/Contents\/MacOS\/)(?:ChatGPT|Codex)$/.test(command)
         );
+    });
 }
 
 function socketFields(listing: string) {

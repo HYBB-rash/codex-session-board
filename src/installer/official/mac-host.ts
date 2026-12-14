@@ -8,7 +8,7 @@ import { verifyMacSignature } from "../mac/signing.js";
 import { withFileDescriptor } from "../system-files.js";
 import { buildVerifier } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
-import { macCreated } from "./mac-process.js";
+import { macCreated, macHasDesktop } from "./mac-process.js";
 
 const verify = buildVerifier();
 const arm64 = 0x0100000c;
@@ -94,6 +94,7 @@ export function ownsMacLaunch(launch: OfficialLaunch) {
             launch.build &&
             launch.dataDir === macDataDir() &&
             launch.build === macBuild(launch.appDir, launch.binary) &&
-            macCreated(launch.pid, launch.binary) === launch.created,
+            macCreated(launch.pid, launch.binary) === launch.created &&
+            !macHasDesktop(launch.pid),
     );
 }
