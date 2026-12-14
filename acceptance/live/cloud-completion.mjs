@@ -132,6 +132,11 @@ function finish(mode) {
     const { input, event, load, get, scope, row, status } = lab;
     const { requestId, options } = lab.stream;
     const answer = lab.message("assistant", input.id, true);
+    if (mode === "sparse") {
+        delete answer.metadata.is_complete;
+        delete answer.metadata.finish_details;
+        delete answer.update_time;
+    }
     if (mode === "dated" || mode === "failure") answer.update_time = Date.now() / 1000;
     if (mode === "failure")
         answer.metadata.finish_details = { type: "interrupted", reason: "server_error" };
@@ -414,6 +419,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         const read = boardReader(app, owner);
         for (const origin of [null, "tpp"])
             for (const mode of [
+                "sparse",
                 "two",
                 "dated",
                 "detail",

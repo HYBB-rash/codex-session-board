@@ -15,6 +15,7 @@ export interface StreamBinding {
     resumed?: true;
     selected?: string;
     verifiedAt?: number;
+    nativeSuccess?: (reply: string) => boolean;
 }
 
 function sameInput(read: Read, turn: string) {
@@ -140,20 +141,27 @@ function idle(read: Read) {
     );
 }
 
-function normalReply(read: Read, reply: string) {
+function normalReply(read: Read, reply: string, stream: StreamBinding) {
     const node = object<"message">(object(read("Jv"))?.[reply]);
     const message = object<"id" | "metadata" | "channel" | "recipient" | "update_time">(
         node?.message,
     );
     const data = object<"is_complete" | "finish_details">(message?.metadata);
-    return (
-        message?.id === reply &&
-        message.channel === "final" &&
-        message.recipient === "all" &&
-        message.update_time === null &&
-        data?.is_complete === true &&
-        object<"type">(data.finish_details)?.type === "stop" &&
-        ![
+    if (
+        message?.id !== reply ||
+        message.channel !== "final" ||
+        message.recipient !== "all" ||
+        !data
+    )
+        return false;
+    const hasTimeField = Object.hasOwn(message, "update_time");
+    const hasCompleteFlag = Object.hasOwn(data, "is_complete");
+    const hasFinishDetails = Object.hasOwn(data, "finish_details");
+    if (
+        (hasTimeField && message.update_time !== null) ||
+        (hasCompleteFlag && data.is_complete !== true) ||
+        (hasFinishDetails && object<"type">(data.finish_details)?.type !== "stop") ||
+        [
             "async_source",
             "is_temporal_turn",
             "trigger_async_ux",
@@ -163,6 +171,11 @@ function normalReply(read: Read, reply: string) {
             "elicitation_metadata",
             "stopped_response",
         ].some((key) => Boolean(data[key]))
+    )
+        return false;
+    return (
+        (hasTimeField && hasCompleteFlag && hasFinishDetails) ||
+        stream.nativeSuccess?.(reply) === true
     );
 }
 
@@ -202,7 +215,7 @@ export function resolveReply(
         !confirmedStream(read, stream, turnId, reply)
     )
         return unconfirmed();
-    if (!normalReply(read, reply)) return unconfirmed();
+    if (!normalReply(read, reply, stream)) return unconfirmed();
     stream.verifiedAt ??= Date.now();
     if (Date.now() - stream.verifiedAt < 1000) return { ...activity, checkingReply: true };
     const key = JSON.stringify([turnId, "review", ["message", reply]]);

@@ -451,6 +451,14 @@
             "file": "src/extensions/desktop/cloud-stream.test.ts",
             "test": "only two matching readbacks of the bound input, request and selected final can confirm an undated reply"
         },
+        "cloud-prior-output": {
+            "file": "src/extensions/desktop/cloud-handoff.test.ts",
+            "test": "a reply present before the acknowledged request cannot certify a new completion or archive"
+        },
+        "cloud-native-undated-review": {
+            "file": "src/extensions/desktop/cloud-stream.test.ts",
+            "test": "missing optional completion fields need two successful native checks for the same bound output"
+        },
         "cloud-archive-evidence": {
             "file": "src/extensions/desktop/cloud-mutation.test.ts",
             "test": "a current summary timestamp cannot authorize a conflicted or undated reply even without a turn argument"
@@ -794,6 +802,8 @@
                 "terminal-time-readback",
                 "bound-cloud-turn",
                 "undated-cloud-reply",
+                "cloud-prior-output",
+                "cloud-native-undated-review",
                 "cloud-archive-evidence",
                 "cloud-resolved-request",
                 "cloud-manual-order",

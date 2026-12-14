@@ -123,3 +123,64 @@ test("absent or malformed attempt identity cannot establish undated success", (t
         assert.equal(resolve().phase, null);
     }
 });
+
+test("missing optional completion fields need two successful native checks for the same bound output", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    for (const fields of [
+        ["is_complete"],
+        ["finish_details"],
+        ["is_complete", "finish_details"],
+        ["update_time"],
+        ["is_complete", "finish_details", "update_time"],
+    ]) {
+        const { answer, bound, resolve } = attempt();
+        for (const key of fields)
+            Reflect.deleteProperty(key === "update_time" ? answer : answer.metadata, key);
+        assert.equal(resolve().phase, null);
+        t.mock.timers.tick(1200);
+        let selected = answer.id;
+        bound.nativeSuccess = (reply) => selected === reply;
+        assert.equal(resolve().checkingReply, true);
+        t.mock.timers.tick(1200);
+        selected = crypto.randomUUID();
+        assert.equal(resolve().phase, null);
+        selected = answer.id;
+        assert.equal(resolve().checkingReply, true);
+        t.mock.timers.tick(1200);
+        const confirmed = resolve();
+        assert(isUndatedCloudCompletion(confirmed));
+        assert.equal(confirmed.verifiedReply, answer.id);
+    }
+});
+
+test("native message success cannot override contradictory fields or missing request receipts", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    for (const patch of [
+        { metadata: { is_complete: false } },
+        { metadata: { is_complete: null } },
+        { metadata: { finish_details: { type: "interrupted" } } },
+        { metadata: { finish_details: { type: "length" } } },
+        { metadata: { finish_details: null } },
+        { metadata: { trigger_async_ux: true } },
+        { metadata: { async_source: "background" } },
+        { metadata: { clientOnlyMessage: true } },
+        { metadata: {}, update_time: "invalid" },
+        { metadata: {}, update_time: 0 },
+    ]) {
+        const { answer, bound, resolve } = attempt();
+        bound.nativeSuccess = () => true;
+        Object.assign(answer, patch);
+        assert.equal(resolve().checkingReply, undefined);
+        t.mock.timers.tick(1200);
+        assert.equal(resolve().phase, null);
+    }
+    for (const key of ["rG", "i4", "MS", "R1", "Dm", "fY"]) {
+        const { answer, values, bound, resolve } = attempt();
+        bound.nativeSuccess = () => true;
+        Object.assign(answer, { metadata: {} });
+        delete values[key];
+        assert.equal(resolve().checkingReply, undefined, key);
+        t.mock.timers.tick(1200);
+        assert.equal(resolve().phase, null, key);
+    }
+});

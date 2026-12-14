@@ -6,6 +6,7 @@ import type {
     NativeProjectValue,
 } from "../project-management-types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
+import type { NativeReplyCheck } from "./cloud-bound-turns.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
 import { historyCommand } from "./cloud-history.js";
@@ -166,6 +167,7 @@ interface Hook {
 interface DesktopModules {
     (key: string): Record<string, unknown>;
     m: Record<string, { toString(): string }>;
+    c?: Record<string, { exports?: Record<string, unknown> }>;
 }
 
 interface AuthModule {
@@ -802,6 +804,47 @@ export function isNativeDesktopWindow(): boolean {
     );
 }
 
+function loadedExport(modules: DesktopModules, markers: string[], name: string) {
+    const cache = modules.c;
+    if (!cache) return;
+    const keys = Object.keys(cache).filter((key) => {
+        const source = modules.m[key]?.toString() ?? "";
+        return markers.every((marker) => source.includes(marker));
+    });
+    const key = keys[0];
+    return key && keys.length === 1 ? cache[key]?.exports?.[name] : undefined;
+}
+
+function nativeReplyCheck(modules: DesktopModules, scope: DesktopScope): NativeReplyCheck {
+    let trail: unknown, classify: unknown;
+    return (id, turn, reply, prior) => {
+        try {
+            trail ??= loadedExport(
+                modules,
+                ["g4:()=>", "gd:()=>", "current_node:", "mapping:", "follow-up"],
+                "g4",
+            );
+            classify ??= loadedExport(
+                modules,
+                [
+                    "X:function(",
+                    "finished_partial_completion",
+                    "reasoning_cancelled",
+                    "merged_message_id",
+                ],
+                "X",
+            );
+            if (!trail || typeof classify !== "function") return false;
+            const path = scope.get(trail as DesktopAtom<unknown>, id);
+            if (!Array.isArray(path) || path.at(-1)?.id !== reply) return false;
+            const result = classify(path, turn, prior);
+            return result?.outcome === "success" && result.message === path.at(-1);
+        } catch {
+            return false;
+        }
+    };
+}
+
 function cloudActivityAtoms(modules: DesktopModules): LoadedConversationAtoms {
     const branch: LoadedConversationAtoms = exported(
         modules,
@@ -1008,7 +1051,7 @@ async function desktopCloudCommand(
             nativeServices(modules).appServices?.localThreadCatalog,
             () => navigator.onLine,
             () => currentClientTurn(activityAtoms, scope),
-            loadedBranchSignals(scope, activityAtoms),
+            loadedBranchSignals(scope, activityAtoms, nativeReplyCheck(modules, scope)),
         );
     } finally {
         lifetime.abort();

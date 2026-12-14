@@ -22,6 +22,13 @@ import {
 import { isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
+export type NativeReplyCheck = (
+    id: ThreadId,
+    turn: string,
+    reply: string,
+    prior: ReadonlySet<string>,
+) => boolean;
+
 type Reader = Pick<DesktopScope, "get">;
 type Access = (name: keyof LoadedConversationAtoms) => unknown;
 interface Binding {
@@ -327,6 +334,11 @@ function holdHandoff(
     return true;
 }
 
+function resetUnverifiedRead(bound: Binding, activity?: CloudActivity | null) {
+    if (bound.stream && !activity?.pendingReply && !activity?.verifiedReply)
+        delete bound.stream.verifiedAt;
+}
+
 function branchSnapshot(scope: Reader, tree: LoadedConversationAtoms["Jv"]): Reader {
     let mapping: unknown;
     return {
@@ -342,6 +354,7 @@ export function boundCloudTurns(
     scope: Reader,
     atoms: LoadedConversationAtoms,
     read: (id: ThreadId, reader: Reader) => CloudActivity | null,
+    nativeReply?: NativeReplyCheck,
 ) {
     const turns = new Map<ThreadId, Binding>();
     let available: (id: ThreadId) => CloudConversation | undefined = () => undefined;
@@ -359,7 +372,11 @@ export function boundCloudTurns(
         turns.delete(id);
         const binding: Binding | undefined = bind(get, id, activity);
         if (binding?.stream && inherited.get(id) === binding.stream.id) delete binding.stream;
-        if (binding && turns.size < 16) turns.set(id, binding);
+        if (!binding || turns.size >= 16) return;
+        const { stream, turnId, priorMessages } = binding;
+        if (stream && nativeReply && priorMessages)
+            stream.nativeSuccess = (reply) => nativeReply(id, turnId, reply, priorMessages);
+        turns.set(id, binding);
     }
     function acknowledge(id: ThreadId, reader: Reader, get: Access) {
         const row = available(id);
@@ -455,7 +472,10 @@ export function boundCloudTurns(
             if (visible) capture(row.id, visible);
             const bound = turns.get(row.id);
             if (!bound) return false;
-            if (visible === null) return keepHandoff(row, bound);
+            if (visible === null) {
+                resetUnverifiedRead(bound);
+                return keepHandoff(row, bound);
+            }
             const reader = branchSnapshot(scope, atoms.Jv);
             const get = access(row.id, reader);
             if (!eligible(row, bound, get)) {
@@ -464,6 +484,7 @@ export function boundCloudTurns(
                 return false;
             }
             inspect(row, bound, get, visible ?? read(row.id, reader));
+            resetUnverifiedRead(bound, row.activity);
             return true;
         },
         retain(current: (id: ThreadId) => CloudConversation | undefined) {

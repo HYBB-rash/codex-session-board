@@ -17,6 +17,7 @@ import {
 import {
     agreesWithDetail,
     boundCloudTurns,
+    type NativeReplyCheck,
     pendingOnSelectedMessage,
     selectedPath,
 } from "./cloud-bound-turns.js";
@@ -282,10 +283,17 @@ function datedPhase(current: CloudActivity | null) {
         : null;
 }
 
-export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversationAtoms) {
+export function loadedBranchSignals(
+    scope: DesktopScope,
+    atoms: LoadedConversationAtoms,
+    nativeReply?: NativeReplyCheck,
+) {
     const { mD, jS, H, Od, iU, fl, xG } = atoms;
-    const bound = boundCloudTurns(scope, atoms, (id, reader) =>
-        readCurrentCloudActivity(reader, atoms, id),
+    const bound = boundCloudTurns(
+        scope,
+        atoms,
+        (id, reader) => readCurrentCloudActivity(reader, atoms, id),
+        nativeReply,
     );
     function ids(reader: Reader) {
         const list = mD && reader.get(mD);

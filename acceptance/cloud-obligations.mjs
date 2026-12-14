@@ -125,7 +125,7 @@ function environment(t) {
         },
     };
 }
-function client(source, calls) {
+function client(source, calls, nativeReply) {
     const origin = source === "work" ? "tpp" : null;
     const key = {
         jS: session,
@@ -146,7 +146,7 @@ function client(source, calls) {
         get: (atom) => atom.value,
         queryClient: { getQueryCache: () => ({ getAll: () => (detail ? [detail] : []) }) },
     };
-    const branches = loadedBranchSignals(scope, atoms);
+    const branches = loadedBranchSignals(scope, atoms, nativeReply);
     const catalog = {
         readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
         async readPage(input) {
@@ -199,14 +199,14 @@ function client(source, calls) {
     }
     return { present, run, branches };
 }
-export function installation(t, source) {
+export function installation(t, source, nativeReply) {
     const { folder, container, activate } = environment(t);
     const calls = [];
     function window(host = createBoardAuthority(folder, "desktop")) {
         const doc = {};
         const records = host.storage.get("codex-enhancer:cloud-board-records");
         const access = (body) => records(async () => account, body, undefined, doc);
-        const { present, run, branches } = client(source, calls);
+        const { present, run, branches } = client(source, calls, nativeReply);
         const desktop = {
             context: async () => account,
             cloud(cmd, owner) {

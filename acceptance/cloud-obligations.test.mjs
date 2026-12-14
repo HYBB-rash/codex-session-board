@@ -414,3 +414,65 @@ for (const source of ["chat", "work"]) {
         assert.equal(calls.length, 0);
     });
 }
+
+for (const source of ["chat", "work"]) {
+    test(`${source} verified sparse replies preserve manual choices and require exact backfill for archive`, async (t) => {
+        t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+        let checks = 0;
+        const { window, calls } = installation(t, source, (id, input, message, prior) => {
+            assert.deepEqual([id, input, message], [session, turn, output]);
+            assert(prior.has(input) && !prior.has(message));
+            checks++;
+            return true;
+        });
+        const view = window();
+        await view.read(live());
+        const message = { ...reply({}, output, null), metadata: {} };
+        view.present(live(message));
+        const first = await view.read(frame([message]), true);
+        assert.equal(first.card.cloudExecution, undefined);
+        assert.equal(first.card.canArchive, false);
+        t.mock.timers.tick(1200);
+        const done = await view.read(frame([message]), true);
+        assert.equal(checks, 2);
+        assert.deepEqual(facts(done), ["review", "review", "review", true, false]);
+        assert.equal(done.record.execution.at, null);
+        for (const route of ["board", "sidebar"])
+            assert.equal((await view.archive(route, done)).item.status, "rejected");
+        assert.equal(calls.length, 0);
+        await view.defer(done);
+        const chosen = await view.read(frame([message]));
+        const dated = await view.read(frame([{ ...message, update_time: 21 }]));
+        assert.deepEqual(facts(dated), ["deferred", "review", "review", true, true]);
+        assert.equal(dated.record.version, chosen.record.version + 1);
+        assert.equal(dated.record.execution.key, done.record.execution.key);
+        assert.equal((await view.archive("sidebar", dated)).item.status, "archived");
+        assert.deepEqual(calls, [session]);
+    });
+    test(`${source} a negative intermediate read restarts sparse reply confirmation`, async (t) => {
+        t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+        const { window, calls } = installation(t, source, () => true);
+        const view = window();
+        const message = { ...reply({}, output, null), metadata: {} };
+        const result = frame([message]);
+        await view.read(live());
+        view.present(live(message));
+        assert.equal((await view.read(result)).card.cloudExecution, undefined);
+        t.mock.timers.tick(1000);
+        const partial = reply({ is_complete: false }, output, null);
+        assert.equal((await view.read(frame([partial]))).card.cloudExecution, undefined);
+        assert.equal((await view.read(result)).card.cloudExecution, undefined);
+        t.mock.timers.tick(1100);
+        assert.equal((await view.read(frame([partial]), true)).card.cloudExecution, undefined);
+        assert.equal((await view.read(result, true)).card.cloudExecution, undefined);
+        t.mock.timers.tick(1100);
+        assert.deepEqual(facts(await view.read(result)), [
+            "review",
+            "review",
+            "review",
+            true,
+            false,
+        ]);
+        assert.equal(calls.length, 0);
+    });
+}
