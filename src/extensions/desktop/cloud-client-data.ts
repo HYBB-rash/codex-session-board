@@ -1,5 +1,5 @@
 import { object } from "../../object.js";
-import { cloudArchiveTranscript, cloudTime, type LoadedCloudActivity } from "../cloud-activity.js";
+import { type CloudActivity, cloudArchiveTranscript, cloudTime } from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -236,7 +236,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             visible:
                 | {
                       id: ThreadId;
-                      activity: LoadedCloudActivity | null;
+                      activity: CloudActivity | null;
                       conflict?: CloudPhaseConflict | undefined;
                   }
                 | undefined,
@@ -246,7 +246,8 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             if (!row || row.archived || unavailable.has(visible.id)) return;
             const phase = visible.activity?.phase;
             const stale =
-                phase?.terminal && (row.running || (row.activity?.phase?.at ?? 0) > phase.at);
+                phase?.terminal &&
+                (row.running || (row.activity?.phase?.at ?? 0) > (phase.at ?? 0));
             row.activity = stale ? null : visible.activity;
             if (visible.conflict) row.phaseConflict = visible.conflict;
             if (row.activity?.phase) row.running = !row.activity.phase.terminal;

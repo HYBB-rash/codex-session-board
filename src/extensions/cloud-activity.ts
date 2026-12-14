@@ -10,6 +10,8 @@ export type CloudActivity = {
     ancestors?: readonly string[];
     replyAt: number | null;
     recordEvidence?: CloudRecordEvidence;
+    pendingReply?: string;
+    waiting?: "approval" | "input";
 } & (
     | { phase: Phase | null; unattributedInterruptionAt?: never }
     | { phase: null; unattributedInterruptionAt: number | null }
@@ -21,6 +23,17 @@ export interface CloudTurnHint {
 }
 
 export type LoadedCloudActivity = CloudActivity & { phase: Phase & { at: number } };
+
+export function isCloudWait(
+    activity: { waiting?: unknown; phase?: Phase | null; turnId?: unknown } | null | undefined,
+) {
+    return (
+        (activity?.waiting === "input" || activity?.waiting === "approval") &&
+        activity.phase?.state === "blocked" &&
+        !activity.phase.terminal &&
+        activity.phase.turnId === activity.turnId
+    );
+}
 
 export function isLoadedCloudActivity(
     activity: CloudActivity | null,
@@ -173,11 +186,43 @@ function interruption(entry: Message) {
     return finish?.type === "interrupted" ? finish : undefined;
 }
 
+function waitingFor(entry: Message): CloudActivity["waiting"] {
+    const data = object<
+        "codex_request_user_input_async" | "jit_plugin_data" | "elicitation_metadata"
+    >(entry.metadata);
+    const input = object<"item_id" | "questions">(data?.codex_request_user_input_async);
+    if (
+        visibleAssistant(entry) &&
+        typeof input?.item_id === "string" &&
+        input.item_id &&
+        Array.isArray(input.questions) &&
+        input.questions.length &&
+        input.questions.every((q) => typeof object<"title">(q)?.title === "string")
+    )
+        return "input";
+    if (role(entry) !== "tool") return;
+    const plugin = object<"from_server">(
+        data?.jit_plugin_data ?? object<"plugin_data">(data?.elicitation_metadata)?.plugin_data,
+    );
+    const request = object<"type" | "body">(plugin?.from_server);
+    const elicitation = object<"kind" | "status">(
+        object<"codex_mcp_elicitation">(request?.body)?.codex_mcp_elicitation,
+    );
+    if (
+        request?.type === "confirm_action" &&
+        elicitation?.kind === "mcpToolCall" &&
+        elicitation.status === "pending"
+    )
+        return "approval";
+    return undefined;
+}
+
 function finalReply(entry: Message): boolean {
     const content = object<"parts">(entry.content);
     return (
         visibleAssistant(entry) &&
         !interruption(entry) &&
+        !waitingFor(entry) &&
         entry.status === "finished_successfully" &&
         entry.end_turn === true &&
         (entry.recipient == null || entry.recipient === "all") &&
@@ -215,6 +260,13 @@ function promptOnBranch(messages: Message[], firstTurnOnly?: true) {
     return firstTurnOnly && messages.slice(index + 1).some(visiblePrompt) ? -1 : index;
 }
 
+function terminalTime(terminal: ReturnType<typeof latestTerminal>) {
+    return (
+        cloudTime(terminal?.entry.update_time) ??
+        (terminal?.status === "failed" ? cloudTime(terminal.entry.create_time) : null)
+    );
+}
+
 function observedCloudPhase(
     activity: Pick<CloudActivity, "promptAt" | "ancestors" | "replyAt"> & { turnId: string },
     terminal: ReturnType<typeof latestTerminal>,
@@ -222,13 +274,12 @@ function observedCloudPhase(
 ): CloudActivity {
     const { turnId, promptAt } = activity;
     const status = running ? "inProgress" : terminal?.status;
-    const at = running
-        ? (promptAt ?? null)
-        : (cloudTime(terminal?.entry.update_time) ??
-          (status === "failed" ? cloudTime(terminal?.entry.create_time) : null));
+    const at = running ? (promptAt ?? null) : terminalTime(terminal);
     if (at !== null && promptAt !== undefined && at < promptAt) return { ...activity, phase: null };
     if (status === "interrupted")
         return { ...activity, phase: null, unattributedInterruptionAt: at };
+    if (status === "completed" && at === null && typeof terminal?.entry.id === "string")
+        return { ...activity, phase: null, pendingReply: terminal.entry.id };
     const decision =
         status && runtimeState({ type: running ? "active" : "idle" }, { status, completedAt: at });
     const phase = decision
@@ -263,8 +314,31 @@ export function cloudActivity(
     const ancestors = messages
         .slice(promptIndex + 1)
         .flatMap(({ id }) => (typeof id === "string" && id ? [id] : []));
+    const activity = {
+        turnId: prompt.id,
+        ...(promptAt !== null && { promptAt }),
+        ancestors,
+        replyAt,
+    };
+    const leaf = messages[0];
+    const waiting = leaf && waitingFor(leaf);
+    if (waiting && leaf && typeof leaf.id === "string" && leaf.id && !interruption(leaf)) {
+        const reason = waiting === "approval" ? "等待你批准" : "等待你回复";
+        return {
+            ...activity,
+            waiting,
+            phase: {
+                turnId: prompt.id,
+                state: "blocked",
+                terminal: false,
+                at: null,
+                reason,
+                key: JSON.stringify([prompt.id, "blocked", ["waiting", waiting, leaf.id]]),
+            },
+        };
+    }
     return observedCloudPhase(
-        { turnId: prompt.id, ...(promptAt !== null && { promptAt }), ancestors, replyAt },
+        activity,
         running ? undefined : latestTerminal(messages, promptIndex),
         running,
     );

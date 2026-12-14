@@ -4,6 +4,7 @@ import {
     type CloudActivity,
     cloudTerminalMessage,
     cloudTime,
+    isCloudWait,
     isLoadedCloudActivity,
 } from "./cloud-activity.js";
 import type { BoardState } from "./placement.js";
@@ -245,7 +246,13 @@ export type CloudLifecycleWrite =
 
 function validCloudActivity(value: unknown): value is CloudActivity {
     const activity = object<
-        "phase" | "turnId" | "promptAt" | "replyAt" | "ancestors" | "unattributedInterruptionAt"
+        | "phase"
+        | "turnId"
+        | "waiting"
+        | "promptAt"
+        | "replyAt"
+        | "ancestors"
+        | "unattributedInterruptionAt"
     >(value);
     if (!activity || (activity.turnId !== null && typeof activity.turnId !== "string"))
         return false;
@@ -261,7 +268,8 @@ function validCloudActivity(value: unknown): value is CloudActivity {
     return (
         isExecutionPhase(phase) &&
         phase.turnId === activity.turnId &&
-        phase.terminal === (phase.state !== "in_progress")
+        (phase.terminal === (phase.state !== "in_progress") ||
+            isCloudWait({ turnId: activity.turnId, phase, waiting: activity.waiting }))
     );
 }
 

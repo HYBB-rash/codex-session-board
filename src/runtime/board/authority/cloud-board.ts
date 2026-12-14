@@ -5,6 +5,7 @@ import type {
     CloudTurnHint,
     LoadedCloudActivity,
 } from "../../../extensions/cloud-activity.js";
+import { isCloudWait } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -249,7 +250,9 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
         return;
     if (
         phase.key === record.execution.key &&
-        phase.at === record.execution.at &&
+        phase.state === record.execution.state &&
+        phase.terminal === record.execution.terminal &&
+        (phase.at === null ? isCloudWait(row.activity) : phase.at === record.execution.at) &&
         phase.turnId === record.execution.turnId
     )
         return phase;

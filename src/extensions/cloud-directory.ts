@@ -41,7 +41,7 @@ export function cloudPhaseConflict(row: CloudConversation): CloudPhaseConflict |
     if (isCloudPhaseConflict(row.phaseConflict)) return row.phaseConflict;
     if (row.running) return "active";
     if (row.activity?.unattributedInterruptionAt !== undefined) return "interruption";
-    if (row.activity?.turnId) return "branch";
+    if (row.activity?.turnId && !row.activity.pendingReply) return "branch";
     return undefined;
 }
 

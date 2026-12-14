@@ -198,3 +198,62 @@ test("newer unfinished output and inverted timestamps invalidate an older termin
     mapping.user.message.create_time = 30;
     assert.equal(cloudActivity({ current_node: "previous", mapping }, false)?.phase, null);
 });
+
+test("a final answer without a server timestamp remains a candidate until independent request verification", () => {
+    const detail = {
+        current_node: "reply",
+        mapping: {
+            user: { parent: null, message: prompt("user", 10) },
+            reply: {
+                parent: "user",
+                message: {
+                    ...answer,
+                    update_time: null,
+                    metadata: { is_complete: true, finish_details: { type: "stop" } },
+                },
+            },
+        },
+    };
+    const pending = cloudActivity(detail, false);
+    assert.equal(pending?.phase, null);
+    assert.equal(pending?.pendingReply, "reply");
+    assert.equal(pending?.replyAt, null);
+    assert.equal(cloudActivity(detail, true)?.phase?.state, "in_progress");
+});
+
+test("structured input and tool approval requests block the selected turn even after a stream marker", () => {
+    const input = {
+        ...answer,
+        metadata: {
+            codex_request_user_input_async: { item_id: "item", questions: [{ title: "Input" }] },
+        },
+    };
+    const approval = {
+        ...answer,
+        author: { role: "tool" },
+        metadata: {
+            jit_plugin_data: {
+                from_server: {
+                    type: "confirm_action",
+                    body: { codex_mcp_elicitation: { kind: "mcpToolCall", status: "pending" } },
+                },
+            },
+        },
+    };
+    for (const [waiting, message] of [
+        ["input", input],
+        ["approval", approval],
+    ] as const) {
+        const mapping = {
+            user: { parent: null, message: prompt("user", 10) },
+            reply: { parent: "user", message },
+        };
+        for (const running of [true, false]) {
+            const pending = cloudActivity({ current_node: "reply", mapping }, running);
+            assert.equal(pending?.waiting, waiting);
+            assert.equal(pending?.phase?.state, "blocked");
+            assert.equal(pending?.phase?.terminal, false);
+            assert.equal(pending?.phase?.at, null);
+        }
+    }
+});

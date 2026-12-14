@@ -13,7 +13,7 @@ import {
     type LoadedConversationAtoms,
     loadedBranchSignals,
     loadedConflict,
-    readLoadedCloudActivity,
+    readCurrentCloudActivity,
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
 } from "./cloud-loaded-activity.js";
@@ -873,7 +873,7 @@ function currentClientTurn(modules: DesktopModules, scope: DesktopScope) {
     const native = cloudActivityAtoms(modules);
     const visible = visibleCloudConversation(scope, native, id);
     const activity = visible
-        ? readLoadedCloudActivity(scope, native, id, undefined, visible.thread.draftId)
+        ? readCurrentCloudActivity(scope, native, id, visible.thread.draftId)
         : null;
     return {
         id,

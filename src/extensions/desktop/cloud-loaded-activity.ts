@@ -3,6 +3,7 @@ import {
     type CloudTurnHint,
     cloudActivity,
     cloudTerminalMessage,
+    isCloudWait,
     isLoadedCloudActivity,
     type LoadedCloudActivity,
 } from "../cloud-activity.js";
@@ -163,6 +164,36 @@ export function reconcileLoadedBranch(
     return loaded;
 }
 
+export function readCurrentCloudActivity(
+    scope: Reader,
+    atoms: LoadedConversationAtoms,
+    id: ThreadId,
+    draftId?: string,
+) {
+    const loaded = readLoadedCloudActivity(scope, atoms, id, undefined, draftId);
+    if (loaded)
+        return loaded.phase.terminal && atoms.xG && scope.get(atoms.xG, id) === true
+            ? null
+            : loaded;
+    const { Jv, Od, H, iU, jS } = atoms;
+    if (!Jv || !Od || !H || !iU || !jS || scope.get(jS, id) !== id || scope.get(iU, id) != null)
+        return null;
+    const node = scope.get(Od, id);
+    if (
+        draftId &&
+        (scope.get(jS, draftId) !== id ||
+            scope.get(Od, draftId) !== node ||
+            scope.get(iU, draftId) != null)
+    )
+        return null;
+    const activity = cloudActivity(
+        { mapping: scope.get(Jv, id), current_node: node },
+        scope.get(H, id) === true,
+    );
+    if (!activity || !isUuid(activity.turnId)) return null;
+    return isCloudWait(activity) || activity.pendingReply ? activity : null;
+}
+
 export function loadedConflict(
     scope: Reader,
     atoms: LoadedConversationAtoms,
@@ -178,7 +209,7 @@ export function loadedConflict(
         false,
     );
     if (current?.unattributedInterruptionAt !== undefined) return "interruption";
-    if (current?.turnId && !current.phase) return "branch";
+    if (current?.turnId && !current.phase && !current.pendingReply) return "branch";
     return undefined;
 }
 
@@ -207,9 +238,17 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
         },
         check(id: ThreadId, cached: CloudActivity) {
             if (!fl || !scope.get(fl, id)) return { activity: cached };
-            const loaded = readLoadedCloudActivity(scope, atoms, id);
-            if (loaded?.phase.terminal && xG && scope.get(xG, id) === true)
-                return { activity: null, conflict: "active" as const };
+            const current = readCurrentCloudActivity(scope, atoms, id);
+            if (current && (current.pendingReply || isCloudWait(current)))
+                return { activity: current };
+            const loaded =
+                current?.turnId &&
+                isLoadedCloudActivity(current, {
+                    turnId: current.turnId,
+                    terminal: current.phase?.terminal === true,
+                })
+                    ? current
+                    : null;
             const activity = reconcileLoadedBranch(cached, loaded) ?? null;
             if (activity) return { activity };
             const conflict = loaded ? ("branch" as const) : loadedConflict(scope, atoms, id);

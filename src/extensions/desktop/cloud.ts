@@ -1,6 +1,6 @@
 import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
-import type { CloudActivity, CloudTurnHint, LoadedCloudActivity } from "../cloud-activity.js";
+import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import type { ClientCatalog } from "./cloud-client-catalog.js";
 import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-client-data.js";
@@ -174,7 +174,7 @@ export async function cloudWorld(
     navigate: (path: string, route?: string) => Promise<unknown>,
     catalog?: ClientCatalog,
     online = () => navigator.onLine,
-    visible?: () => { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
+    visible?: () => { id: ThreadId; activity: CloudActivity | null } | undefined,
     branches?: ReturnType<typeof loadedBranchSignals>,
 ) {
     if (
