@@ -1,0 +1,417 @@
+{
+  "version": "0.9.95",
+  "chat": {
+    "records": [
+      {
+        "name": "defer-after-completion",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "late-old-receipt",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "new-descendant",
+        "later": true,
+        "permit": true,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "same-input-next-stage",
+        "later": true,
+        "permit": true,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "same-input-unordered",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "rewound-parent",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": false,
+        "dated": true
+      },
+      {
+        "name": "regeneration",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "edit-without-ancestry",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "second-window-stale-version",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "reconnect-previous-epoch",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "newer-update-not-newer-execution",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "review",
+        "changed": true,
+        "phase": "review",
+        "time": 40,
+        "terminal": true,
+        "dated": true
+      },
+      {
+        "name": "descendant-running",
+        "later": true,
+        "permit": true,
+        "accepted": true,
+        "column": "in_progress",
+        "changed": true,
+        "phase": "in_progress",
+        "time": 31,
+        "terminal": false,
+        "dated": true
+      }
+    ],
+    "rules": {
+      "A": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "B": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "C": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "D": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "E": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "X": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "F": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      }
+    },
+    "repeatVersion": 2,
+    "override": [
+      "newer-update-not-newer-execution"
+    ],
+    "suppressed": [
+      "new-descendant",
+      "same-input-next-stage"
+    ]
+  },
+  "work": {
+    "records": [
+      {
+        "name": "defer-after-completion",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "late-old-receipt",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "new-descendant",
+        "later": true,
+        "permit": true,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "same-input-next-stage",
+        "later": true,
+        "permit": true,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "same-input-unordered",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "rewound-parent",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": false,
+        "dated": true
+      },
+      {
+        "name": "regeneration",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "edit-without-ancestry",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": 21,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "second-window-stale-version",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "reconnect-previous-epoch",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "deferred",
+        "changed": false,
+        "phase": "review",
+        "time": null,
+        "terminal": true,
+        "dated": false
+      },
+      {
+        "name": "newer-update-not-newer-execution",
+        "later": false,
+        "permit": false,
+        "accepted": true,
+        "column": "review",
+        "changed": true,
+        "phase": "review",
+        "time": 40,
+        "terminal": true,
+        "dated": true
+      },
+      {
+        "name": "descendant-running",
+        "later": true,
+        "permit": true,
+        "accepted": true,
+        "column": "in_progress",
+        "changed": true,
+        "phase": "in_progress",
+        "time": 31,
+        "terminal": false,
+        "dated": true
+      }
+    ],
+    "rules": {
+      "A": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "B": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "C": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "D": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "E": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "X": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      },
+      "F": {
+        "tested": 9,
+        "hold": 7,
+        "arrivalOnlyErrors": 7,
+        "orderedErrors": 0,
+        "orderedMoves": 2
+      }
+    },
+    "repeatVersion": 2,
+    "override": [
+      "newer-update-not-newer-execution"
+    ],
+    "suppressed": [
+      "new-descendant",
+      "same-input-next-stage"
+    ]
+  }
+}
