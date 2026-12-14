@@ -1,0 +1,253 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cloudWorld } from "../dist/extensions/desktop/cloud.js";
+import {
+    loadedBranchSignals,
+    readCurrentCloudActivity,
+} from "../dist/extensions/desktop/cloud-loaded-activity.js";
+import { createBoardAuthority } from "../dist/runtime/board/authority/ports/host.js";
+import { createCloudBoard, withCloudBoard } from "../dist/runtime/board/authority/ports/window.js";
+import { saveCloudWorkspace } from "../dist/runtime/board/authority/storage.js";
+import { createTaskSidebarBoard } from "../dist/runtime/board/task-sidebar.js";
+import { entry, workspace } from "./session-directory.mjs";
+
+const account = workspace("test");
+const { accountScope } = account;
+const hostId = "chatgpt:test:user";
+const base = { accountScope, states: { in_progress: 1, review: 1, blocked: 1 }, sessions: [] };
+const unexpected = () => assert.fail("unexpected network or non-cloud action");
+export const [session, turn, output, request, attempt, answer, next] = Array.from(
+    { length: 7 },
+    () => crypto.randomUUID(),
+);
+export const prompt = {
+    id: turn,
+    author: { role: "user" },
+    create_time: 10,
+    status: "finished_successfully",
+};
+export function reply(metadata = {}, id = output, update_time = 21) {
+    return {
+        id,
+        author: { role: "assistant" },
+        status: "finished_successfully",
+        recipient: "all",
+        channel: "final",
+        end_turn: true,
+        create_time: 15,
+        update_time,
+        content: { parts: ["ok"] },
+        metadata: { is_complete: true, finish_details: { type: "stop" }, ...metadata },
+    };
+}
+export const question = {
+    codex_request_user_input: {
+        request_id: "q",
+        is_blocking: true,
+        status: "pending",
+        question_ids: ["a"],
+    },
+};
+export function frame(
+    messages = [],
+    { active = false, input = turn, stream = request, epoch = attempt } = {},
+) {
+    const path = [prompt, ...messages];
+    const Jv = Object.fromEntries(
+        path.map((message, i) => [
+            message.id,
+            {
+                id: message.id,
+                message,
+                parent: path[i - 1]?.id ?? null,
+                children: path[i + 1] ? [path[i + 1].id] : [],
+            },
+        ]),
+    );
+    return {
+        Jv,
+        Od: path.at(-1).id,
+        H: active,
+        xG: active,
+        F1: active ? "streaming" : "idle",
+        LT: active ? stream : null,
+        R1: epoch,
+        Dm: { [input]: { isOptimistic: false, omittedErrorChildCount: 0 } },
+        fY: {
+            requestId: input,
+            promptMessageId: input,
+            isTemporaryChat: false,
+            retryPending: false,
+        },
+        MS: active ? null : stream,
+        rG: active ? null : { status: "completed", streamRequestId: stream },
+        i4: active ? null : { result: "completed", requestId: stream },
+    };
+}
+export const live = (...messages) => frame(messages, { active: true });
+function environment(t) {
+    const folder = mkdtempSync(join(tmpdir(), "cloud-requests-"));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    saveCloudWorkspace(folder, accountScope, true);
+    const container = Object.assign(new EventTarget(), {
+        matches: () => true,
+        closest: () => null,
+        isConnected: true,
+        checkVisibility: () => true,
+        shadowRoot: { querySelector: () => container },
+    });
+    let generation;
+    const document = {
+        querySelector: () => ({ getAttribute: () => generation }),
+        querySelectorAll: () => [container],
+    };
+    for (const [name, value] of Object.entries({ document, CSS: { escape: String } })) {
+        const prior = Object.getOwnPropertyDescriptor(globalThis, name);
+        Object.defineProperty(globalThis, name, { value, configurable: true });
+        t.after(() =>
+            prior
+                ? Object.defineProperty(globalThis, name, prior)
+                : Reflect.deleteProperty(globalThis, name),
+        );
+    }
+    return {
+        folder,
+        container,
+        activate(value) {
+            generation = value;
+        },
+    };
+}
+function client(source, calls) {
+    const origin = source === "work" ? "tpp" : null;
+    const key = {
+        jS: session,
+        mD: [session],
+        fl: true,
+        iU: null,
+        zn: null,
+        uh: origin,
+        Wb: false,
+        HZ: null,
+        gh: null,
+        r4: null,
+        ...live(),
+    };
+    const atoms = Object.fromEntries(Object.entries(key).map(([k, value]) => [k, { value }]));
+    let detail;
+    const scope = {
+        get: (atom) => atom.value,
+        queryClient: { getQueryCache: () => ({ getAll: () => (detail ? [detail] : []) }) },
+    };
+    const branches = loadedBranchSignals(scope, atoms);
+    const catalog = {
+        readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+        async readPage(input) {
+            assert.equal(input.sourceHistory, false);
+            return { entries: [{ ...entry(session, source), hostId }], nextCursor: null };
+        },
+    };
+    const resolve = () => ({
+        tx(target) {
+            calls.push(target.conversationId);
+            assert.equal(target.optimistic, false);
+            return { promise: Promise.resolve("archived") };
+        },
+    });
+    function present(value, cached = false) {
+        for (const [name, v] of Object.entries(value)) atoms[name].value = v;
+        const data = {
+            conversation_id: session,
+            conversation_origin: origin,
+            update_time: 20,
+            is_archived: false,
+            mapping: value.Jv,
+            current_node: value.Od,
+        };
+        detail = cached
+            ? {
+                  queryKey: ["chatgpt-conversation", session],
+                  state: { status: "success", fetchStatus: "idle", isInvalidated: false, data },
+              }
+            : undefined;
+        branches.bound.signal(session, scope, true);
+    }
+    function run(command) {
+        const visible = () =>
+            detail
+                ? undefined
+                : { id: session, activity: readCurrentCloudActivity(scope, atoms, session) };
+        return cloudWorld(
+            command,
+            scope,
+            resolve,
+            () => {},
+            unexpected,
+            catalog,
+            () => true,
+            visible,
+            branches,
+        );
+    }
+    return { present, run, branches };
+}
+export function installation(t, source) {
+    const { folder, container, activate } = environment(t);
+    const calls = [];
+    function window(host = createBoardAuthority(folder, "desktop")) {
+        const doc = {};
+        const records = host.storage.get("codex-enhancer:cloud-board-records");
+        const access = (body) => records(async () => account, body, undefined, doc);
+        const { present, run, branches } = client(source, calls);
+        const desktop = {
+            cloud(cmd, owner) {
+                const command = { ...owner, ...cmd, kind: "cloud" };
+                return host.cloud.desktop(command, () => run(command), doc);
+            },
+        };
+        const board = createCloudBoard(desktop, {
+            owner: () => account,
+            load: access,
+            save: access,
+        });
+        const common = { accountScope: () => accountScope, cloudAccount: () => account };
+        const submit = withCloudBoard(board, common, unexpected, crypto.randomUUID());
+        const sidebar = createTaskSidebarBoard(common, board, undefined, container);
+        async function read(value, cache) {
+            present(value, cache);
+            const [card] = (await board.snapshot(base, true, true)).sessions;
+            assert.ok(card);
+            const record = (await access(accountScope))[card.id];
+            return { card, record };
+        }
+        async function archive(route, { card }) {
+            activate(board.generation());
+            const { id, updatedAt, sectionVersion, cloudArchiveTurn } = card;
+            const body = {
+                id,
+                updatedAt,
+                sectionVersion,
+                cloudArchiveTurn,
+                attemptId: crypto.randomUUID(),
+            };
+            if (route === "sidebar") return sidebar.archive(body, card);
+            return submit("/api/archive", body);
+        }
+        return { present, read, archive, observer: branches.bound, peer: () => window(host) };
+    }
+    return { window, calls };
+}
+export function facts({ card, record }) {
+    return [
+        card.state,
+        card.cloudExecution ?? null,
+        record?.execution?.state ?? null,
+        record?.execution?.terminal ?? null,
+        !!card.canArchive,
+    ];
+}
+export const running = ["in_progress", "in_progress", "in_progress", false, false];
+export const waiting = ["blocked", "blocked", "blocked", false, false];
+export const complete = ["review", "review", "review", true, true];

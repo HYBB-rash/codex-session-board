@@ -23,6 +23,7 @@ const tests = spawnSync(
             ? [
                   "acceptance/live/composer/native-composer-proof.test.mjs",
                   "acceptance/sidebar-archive.test.mjs",
+                  "acceptance/cloud-obligations.test.mjs",
               ]
             : []),
         "scripts/check-tsx-render.test.mjs",
