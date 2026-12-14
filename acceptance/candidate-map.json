@@ -329,7 +329,7 @@
         },
         "terminal-failure": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "only an independently confirmed system failure permits deferral and native archive"
+            "test": "deferral requires confirmed system failure while archive uses native approval"
         },
         "durable-stop": {
             "file": "src/extensions/discovery.test.ts",
@@ -361,7 +361,7 @@
         },
         "archive-latest": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "manual archive blocks waiting and stale turns and allows an explicit retry after a proven rejection"
+            "test": "noninteractive archive blocks waiting and stale turns and allows an explicit retry after a proven rejection"
         },
         "authority-partition": {
             "file": "src/extensions/discovery.test.ts",
