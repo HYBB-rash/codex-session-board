@@ -7,7 +7,10 @@ import { loadCliConfig, migrateSections } from "../compat/cli/config.js";
 import { connectBoard, stopBoard } from "../compat/client.js";
 import { serveMcp } from "../compat/mcp.js";
 import { assetsDirectory, object } from "../compat/operations.js";
-import { stateDir as defaultStateDir } from "../installer/paths.js";
+import {
+    windowStateDir as defaultStateDir,
+    stateDir as legacyStateDir,
+} from "../installer/paths.js";
 import { migrateLegacyBoard, rollbackLegacyMigration } from "../migration/legacy.js";
 import { reportCliFailure } from "./report-cli-failure.js";
 
@@ -106,7 +109,10 @@ async function execute(args: BoardArgs) {
     const configFile = config ? resolve(config) : undefined;
     const configured = command === "migrate-sections" ? {} : loadCliConfig(configFile);
     const stateDir = resolve(
-        values["state-dir"] ?? configured.stateDir ?? CODEX_ENHANCER_STATE_DIR ?? defaultStateDir,
+        values["state-dir"] ??
+            configured.stateDir ??
+            CODEX_ENHANCER_STATE_DIR ??
+            (command === "migrate" ? legacyStateDir : defaultStateDir),
     );
     if (command === "migrate") return migrate(values, stateDir);
     if (command === "migrate-sections") {

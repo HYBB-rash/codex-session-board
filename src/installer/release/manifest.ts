@@ -7,6 +7,7 @@ export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
 export type ReleasePlatform = (typeof releasePlatforms)[number];
 export const inPlaceReleaseProtocol = 1;
 export const sessionProtocol = 1;
+export const windowProtocol = 2;
 export const officialRuntime = [
     "bin/codex-enhancer.js",
     "runtime/preload.js",
@@ -15,6 +16,13 @@ export const officialRuntime = [
     "installer/official/board.js",
     "installer/official/attach.js",
     "installer/official/launch.js",
+    "installer/official/control.js",
+    "installer/official/document.js",
+    "installer/official/connection-owner.js",
+    "installer/official/host-integrity.js",
+    "installer/official/linux-host.js",
+    "installer/official/mac-host.js",
+    "installer/official/windows-host.js",
 ] as const;
 
 export function releaseManifestPath(directory: string): string {
@@ -32,6 +40,7 @@ export interface ReleaseManifest {
     platform: ReleasePlatform;
     inPlaceProtocol?: number;
     sessionProtocol?: number;
+    windowProtocol?: number;
     files: ReleaseFile[];
 }
 
@@ -80,6 +89,7 @@ export function versionManifest(
         version,
         platform,
         sessionProtocol,
+        windowProtocol,
         files: releaseFiles(directory),
     };
     requireSessionRuntime(manifest);
@@ -126,6 +136,8 @@ function verifiedContents(
     const files = releaseFiles(path.join(packageRoot, "dist"));
     if (!filesMatch(manifest.files, files))
         throw new Error("release files differ from their SHA-256 manifest");
+    if (target !== "in-place" && manifest.windowProtocol !== windowProtocol)
+        throw new Error("发行包的官方窗口协议不兼容，请保留旧版本并使用独立恢复工具。");
     const hasFile = (entry: string) => files.some((file) => file.path === entry);
     const required =
         target === "in-place"

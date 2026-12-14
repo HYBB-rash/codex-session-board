@@ -26,6 +26,7 @@ export const root = runningInstalledRelease ? path.resolve(parent, "../..") : re
 export const runtimeMain = path.join(outputDir, "runtime", "main.js");
 export const inPlaceRuntime = runningInstalledRelease && root === IN_PLACE_ROOT;
 export const stateDir = inPlaceRuntime ? inPlaceUserDirectory() : path.join(root, "state");
+export const windowStateDir = path.join(stateDir, "window-v2");
 export const testApp = path.join(
     stateDir,
     process.platform === "darwin" ? "Codex Enhancer.app" : "test-app",

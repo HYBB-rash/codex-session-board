@@ -13,7 +13,7 @@ import {
 import { userInfo } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { logs, stateDir } from "../paths.js";
+import { logs, windowStateDir } from "../paths.js";
 import { atomicWrite, withFileDescriptor } from "../system-files.js";
 import {
     checkDebugProfile,
@@ -43,7 +43,7 @@ export interface OfficialLaunch {
     group?: number;
 }
 
-const directory = path.join(stateDir, "official");
+const directory = path.join(windowStateDir, "official");
 const logPath = path.join(logs, "official.log");
 const targetUrl = "app://-/index.html";
 

@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sha256 } from "../file-hash.js";
 import { atomicWrite } from "../system-files.js";
@@ -72,4 +72,29 @@ export function requireTrustedDevice(root = controlRoot()) {
     throw new Error(
         "本机调试端口无客户端认证，其他本机进程也可能访问。共用或不可信设备请使用官方入口。仅在确认可信个人环境并了解风险后运行 official trust-local。",
     );
+}
+
+export function requireIsolatedState(directory: string) {
+    const root = dirname(directory);
+    for (const legacy of [
+        "session-board",
+        "install.json",
+        ".mac-copy",
+        "official",
+        "test-app",
+        "Codex Enhancer.app",
+    ]) {
+        if (lstatSync(join(root, legacy), { throwIfNoEntry: false }))
+            throw new Error(
+                "存在旧安装或旧写入端，请先保全原目录并使用独立恢复工具核对。增强未启动。",
+            );
+    }
+    for (const folder of [
+        root,
+        directory,
+        join(directory, "official"),
+        join(directory, "session-board"),
+    ]) {
+        if (lstatSync(folder, { throwIfNoEntry: false })) privatePath(folder, true);
+    }
 }

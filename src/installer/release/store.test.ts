@@ -309,3 +309,18 @@ test("even a matching manifest cannot activate an incomplete window runtime", (c
     );
     assert.equal(verifyRelease(root).version, "2.0.0");
 });
+
+test("a session-only release cannot roll back the window controller or ledger protocol", (t) => {
+    const root = scratch(t);
+    const store = path.join(root, "releases");
+    const selected = fixture(root, "2.0.0");
+    selectRelease(selected, store);
+    const old = fixture(root, "1.0.0");
+    const file = path.join(old, releaseManifestName);
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    delete manifest.windowProtocol;
+    writeFileSync(file, JSON.stringify(manifest));
+    const before = readFileSync(path.join(store, "active.json"));
+    assert.throws(() => selectRelease(old, store), /官方窗口协议/);
+    assert.deepEqual(readFileSync(path.join(store, "active.json")), before);
+});

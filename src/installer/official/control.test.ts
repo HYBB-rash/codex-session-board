@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { acknowledgeLocalDebug, exclusiveControl, requireTrustedDevice } from "./control.js";
+import {
+    acknowledgeLocalDebug,
+    exclusiveControl,
+    requireIsolatedState,
+    requireTrustedDevice,
+} from "./control.js";
 
 function directory(t: TestContext) {
     const root = realpathSync.native(mkdtempSync(join(tmpdir(), "official-control-")));
@@ -43,4 +48,21 @@ test("two independent entry processes cannot acquire the same controller and a c
     );
     assert.equal(attempt(), 19);
     assert.equal(await exclusiveControl("controller", async () => 42, root), 42);
+});
+
+test("a pre-existing installation is isolated before any official start or ledger access", (t) => {
+    for (const previous of [
+        "session-board",
+        "install.json",
+        "official",
+        ".mac-copy",
+        "test-app",
+        "Codex Enhancer.app",
+    ]) {
+        const root = directory(t);
+        const current = join(root, "window-v2");
+        requireIsolatedState(current);
+        mkdirSync(join(root, previous));
+        assert.throws(() => requireIsolatedState(current), /旧写入端/);
+    }
 });

@@ -13,7 +13,7 @@ import {
     cloudRecordsChangedChannel,
 } from "../../runtime/board/cloud-confirmation.js";
 import { createWindowWatches, fileWatchChannel } from "../../runtime/board/file-watches.js";
-import { logs, outputDir, stateDir } from "../paths.js";
+import { logs, outputDir, windowStateDir } from "../paths.js";
 import { sessionProtocol } from "../release/manifest.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
@@ -24,7 +24,7 @@ import {
     sidebarContext,
     withOfficialAttachment,
 } from "./attach.js";
-import { requireTrustedDevice } from "./control.js";
+import { requireIsolatedState, requireTrustedDevice } from "./control.js";
 import {
     findCodexPages,
     isRunning,
@@ -422,7 +422,7 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
     const created = controllerBirth(process.pid);
     if (!created) throw new Error("无法确认看板控制器进程");
     const instance = randomUUID();
-    const directory = path.join(stateDir, "session-board");
+    const directory = path.join(windowStateDir, "session-board");
     function publishBoardEvent(channel: string, value: unknown) {
         for (const page of channels.pages)
             void deliverBoardEvent(page, channel, value).catch(() => {});
@@ -483,7 +483,10 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
                     mounted(id, port),
                 ),
             () => {
-                if (expected) requireTrustedDevice();
+                if (expected) {
+                    requireTrustedDevice();
+                    requireIsolatedState(windowStateDir);
+                }
                 return (
                     JSON.stringify(readLaunch()) === JSON.stringify(launch) &&
                     (!ready ||

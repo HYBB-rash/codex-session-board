@@ -6,10 +6,11 @@ import { desktopWorldSource } from "../extensions/desktop/world-source.js";
 import {
     acknowledgeLocalDebug,
     exclusiveControl,
+    requireIsolatedState,
     requireTrustedDevice,
 } from "../installer/official/control.js";
 import { launchOfficial, officialStatus, readLaunch } from "../installer/official/launch.js";
-import { stateDir } from "../installer/paths.js";
+import { windowStateDir } from "../installer/paths.js";
 import { releasePlatform, releasePlatforms } from "../installer/release/manifest.js";
 import { packageRelease } from "../installer/release/package.js";
 import { reportCliFailure } from "./report-cli-failure.js";
@@ -43,7 +44,7 @@ async function officialCloudProbe(args: readonly string[]): Promise<object> {
         process.platform === "linux"
             ? resolve(
                   (await import("../installer/official/linux-install.js")).linuxOfficialRoot,
-                  "state/official",
+                  "state/window-v2/official",
               )
             : undefined;
     const { sidebarContext, withOfficialAttachment, evaluate } = await import(
@@ -90,6 +91,7 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
     async start() {
         requireTrustedDevice();
         return exclusiveControl("start", async () => {
+            requireIsolatedState(windowStateDir);
             const previous = readLaunch();
             const launch = await launchOfficial({});
             const { startOfficialBoard } = await officialBoard();
@@ -188,7 +190,7 @@ async function runMigration(command: "task-migration" | "archive-migration") {
             } <迁移确认值>`,
         );
     const { connectBoard } = await import("../compat/client.js");
-    const board = await connectBoard(stateDir);
+    const board = await connectBoard(windowStateDir);
     const result = await board.request(path, migration.method === "GET" ? undefined : { confirm });
     console.log(JSON.stringify(result, null, 2));
 }

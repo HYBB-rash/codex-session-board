@@ -11,6 +11,9 @@ OFFICIAL_RUNTIME = {
     "bin/codex-enhancer.js", "runtime/preload.js", "official/inject.js",
     "extensions/desktop/world.browser.js", "installer/official/board.js",
     "installer/official/attach.js", "installer/official/launch.js",
+    "installer/official/control.js", "installer/official/document.js",
+    "installer/official/connection-owner.js", "installer/official/host-integrity.js",
+    "installer/official/linux-host.js", "installer/official/mac-host.js", "installer/official/windows-host.js",
 }
 REQUIRED_FILES = {
     ".codex-plugin/plugin.json", ".mcp.json", "README.md", "INSTALL.md",

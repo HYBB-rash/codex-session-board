@@ -88,7 +88,7 @@ function officialFixture(context: TestContext) {
     fs.mkdirSync(path.dirname(binary), { recursive: true });
     fs.writeFileSync(binary, "");
     fs.mkdirSync(dataDir);
-    const directory = path.join(root, "state", "official");
+    const directory = path.join(root, "state", "window-v2", "official");
     const receipt = path.join(directory, "launch.json");
     const host = load(path.join(official, "mac-host.js")) as typeof import("./mac-host.js");
     const system = load(path.join(official, "mac-process.js")) as typeof import("./mac-process.js");
