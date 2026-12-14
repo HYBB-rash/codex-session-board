@@ -163,13 +163,14 @@ function client(source, calls) {
     });
     function present(value, cached = false) {
         for (const [name, v] of Object.entries(value)) atoms[name].value = v;
+        const snapshot = cached === true ? value : cached;
         const data = {
             conversation_id: session,
             conversation_origin: origin,
             update_time: 20,
             is_archived: false,
-            mapping: value.Jv,
-            current_node: value.Od,
+            mapping: snapshot.Jv,
+            current_node: snapshot.Od,
         };
         detail = cached
             ? {

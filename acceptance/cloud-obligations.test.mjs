@@ -359,3 +359,58 @@ for (const source of ["chat", "work"]) {
         });
     }
 }
+
+for (const source of ["chat", "work"]) {
+    for (const route of ["board", "sidebar"]) {
+        test(`${source} ${route} persists an observed handoff when the visible tree disappears before the coalesced check`, async (t) => {
+            const { window, calls } = installation(t, source);
+            const view = window();
+            await view.read(live());
+            view.present(live(reply({ trigger_async_ux: true })));
+            assert(view.observer.handedOff(session, turn));
+            const lost = await view.read({ ...live(), Jv: null, Od: null });
+            const other = window();
+            const old = await other.read(frame([reply()]));
+            await other.archive(route, old);
+            assert.equal(calls.length, 0);
+            assert.equal(lost.record.cloudHandoffTurn, turn);
+            assert.deepEqual(facts(old), held);
+        });
+        test(`${source} ${route} an exact detail can correct a stale selected message on the same branch`, async (t) => {
+            const { window, calls } = installation(t, source);
+            const view = window();
+            await view.read(live());
+            view.present(live(reply()));
+            const success = frame([reply()]);
+            const done = await view.read(success);
+            assert.deepEqual(facts(done), complete);
+            const corrected = await view.read(success, frame([requests.question]));
+            await view.archive(route, done);
+            assert.equal(calls.length, 0);
+            assert.deepEqual(facts(corrected), waiting);
+            const other = window();
+            const stale = await other.read(success);
+            assert.deepEqual(facts(stale), waiting);
+            await other.archive(route, stale);
+            assert.equal(calls.length, 0);
+        });
+    }
+}
+
+for (const source of ["chat", "work"]) {
+    test(`${source} only the selected message can inherit a detail correction in a fresh window`, async (t) => {
+        const { window, calls } = installation(t, source);
+        const first = window();
+        const success = frame([reply()]);
+        const done = await first.read(success);
+        assert.deepEqual(facts(done), complete);
+        const peer = first.peer();
+        const unrelated = await peer.read(success, frame([reply(question, next)]));
+        assert.equal(unrelated.record.execution.terminal, true);
+        assert.equal(unrelated.card.canArchive, false);
+        const corrected = await peer.read(success, frame([requests.question]));
+        assert.deepEqual(facts(corrected), waiting);
+        await first.archive("board", done);
+        assert.equal(calls.length, 0);
+    });
+}

@@ -300,7 +300,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             const row = rows.get(visible.id);
             if (!row || row.archived || unavailable.has(visible.id)) return;
             if (branches && identityConflict(row, branches)) return;
-            if (visible.activity && branches?.bound.check(row, visible.activity)) return;
+            if (branches?.bound.check(row, visible.activity)) return;
             applyVisible(row, visible);
         },
         transcript(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {

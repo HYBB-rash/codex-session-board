@@ -3,6 +3,7 @@ import {
     type CloudActivity,
     cloudTerminalMessage,
     hasCloudHandoff,
+    isCloudWait,
     isLoadedCloudActivity,
     resolvedCloudWait,
 } from "../cloud-activity.js";
@@ -221,6 +222,24 @@ function checkReply(get: Access, bound: Binding, current: CloudActivity, row: Cl
     return resolveReply(get, current, row.activity, bound.stream);
 }
 
+export function pendingOnSelectedMessage(
+    cached: CloudActivity | null | undefined,
+    current: CloudActivity,
+    selected: unknown,
+) {
+    return cached &&
+        isCloudWait(cached) &&
+        !current.waiting &&
+        current.phase?.state !== "blocked" &&
+        current.unattributedInterruptionAt === undefined &&
+        cached.turnId === current.turnId &&
+        cached.promptAt === current.promptAt &&
+        cached.requests?.some((request) => request.message === selected) &&
+        !resolvedCloudWait(cached, current)
+        ? cached
+        : undefined;
+}
+
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
     if (get("Wb") === true || get("HZ") != null || !agreesWithDetail(row.activity, current)) return;
     const input = selectedPath(get("Jv"), get("Od"), bound.turnId);
@@ -376,9 +395,17 @@ export function boundCloudTurns(
             if (row.phaseConflict) turns.delete(row.id);
             return;
         }
-        const checked = checkTurn(get, bound, activity, row);
+        const pending = pendingOnSelectedMessage(row.activity, activity, get("Od"));
+        const checked = checkTurn(get, bound, pending ?? activity, row);
         if (checked) return applyCheckedTurn(row, bound, checked);
         unverifiedTurn(row, bound, get);
+    }
+    function keepHandoff(row: CloudConversation, bound: Binding) {
+        return (
+            row.origin === bound.origin &&
+            row.projectId === bound.projectId &&
+            holdHandoff(row, bound)
+        );
     }
     return {
         signal(id: ThreadId, reader: Reader, ready: boolean) {
@@ -403,19 +430,15 @@ export function boundCloudTurns(
             inherited.clear();
             available = () => undefined;
         },
-        check(row: CloudConversation, visible?: CloudActivity) {
+        check(row: CloudConversation, visible?: CloudActivity | null) {
             if (visible) capture(row.id, visible);
             const bound = turns.get(row.id);
             if (!bound) return false;
+            if (visible === null) return keepHandoff(row, bound);
             const reader = branchSnapshot(scope, atoms.Jv);
             const get = access(row.id, reader);
             if (!eligible(row, bound, get)) {
-                if (
-                    row.origin === bound.origin &&
-                    row.projectId === bound.projectId &&
-                    holdHandoff(row, bound)
-                )
-                    return true;
+                if (keepHandoff(row, bound)) return true;
                 turns.delete(row.id);
                 return false;
             }
