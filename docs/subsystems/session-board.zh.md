@@ -26,7 +26,7 @@
 
 同一键在不同刷新中也可能出现相斥来源。窗口核对上次目录和已受理的首发，新管理写入随原版本保存来源，重启后可在[账本](../../src/extensions/records.ts)中核对。目录发现只更新摘要。缺来源的旧记录保留在原处，按身份冲突隔离。相同 ID、标题或当前来源无法证明旧记录的来源。
 
-有些查询键不含工作区。活动身份来自经核实的当前工作区目录。使用缓存详情时，还需本机目录核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后，已核实的在途输入仍可在[本次访问的绑定](../../src/extensions/desktop/cloud-bound-turns.ts)内定向核对。旧详情不能授权。缺少绑定时保留账本，等待有效读回。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
+有些查询键不含工作区。活动身份来自经核实的当前工作区目录。使用缓存详情时，还需本机目录核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。新输入使原选择过期。离开页面后，已核实的在途输入仍可在[本次访问的绑定](../../src/extensions/desktop/cloud-bound-turns.ts)内定向核对。旧详情不能授权。缺少绑定时保留账本，等待有效读回。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
 消息送达、请求完成和整轮终止可能发生在不同时间。[待答问题或批准](../../src/extensions/cloud-requests.ts)可以迟于成功回复。原请求收尾后，仍在本次访问中绑定的尝试与选中输出匹配时，继续订阅原位更新。同轮同消息的待答证据可以纠正先前的终态或中止无时间复读。自动管理转到已阻塞，人工决定保留。详情与当前树不同步时，只把相符消息的待答证据用于纠正。[跨窗口与归档回归](../../acceptance/cloud-obligations.test.mjs)
 
@@ -34,7 +34,7 @@
 
 [选中输出](../../src/extensions/desktop/cloud-bound-turns.ts)的标志可能在两次目录核对之间消失。订阅在原位更新时核对会话、来源、项目、受理输入、尝试、请求和分支。保留本次绑定内不同请求的标识。新确认的等待或移交立即通知[主进程](../../src/runtime/board/authority/cloud-host.ts)回读该窗口，通知只指定会话。主进程核对工作区访问和目录身份，沿用安装内账本。相同安装和工作区的目录及账本读写先等[在途核对](../../src/runtime/board/authority/cloud-blockers.ts)，归档提交只等目标会话。窗口或权威对象重建可复用已提交的记录。进程退出会丢失尚在内存中的核对，普通成功回复无法重建从未落盘的短暂事实。[竞争与强退回归](../../acceptance/cloud-blocker-race.test.mjs)
 
-用户等待与后台移交分别核对。全部请求有匹配回执且同轮恢复生成时，自动管理回到进行中，撤下已处理的提示。原请求结束和移交标志消失均不能证明后继任务已结束。现有证据只能让选中路径上可核实的后继轮次接管。原生反馈函数可用，也不能替代看板和侧栏对未处理请求与移交的复验。[双入口对照](../../acceptance/chat-work-review.test.mjs)
+用户等待与后台移交分别核对。全部请求有匹配回执且同轮恢复生成时，自动管理回到进行中，撤下已处理的提示。原请求结束和移交标志消失均不能证明后继任务已结束。现有证据只能让选中路径上可核实的后继轮次接管。等待与移交可改变管理记录版本。旧点击失效，新点击仍按客户端资格处理。[双入口对照](../../acceptance/chat-work-review.test.mjs)
 
 受理新请求时，窗口只记下当时已有的节点标识，不保存正文。即使稍后重新选中，已有节点也不能证明新请求完成。无时间判断还要核实本次尝试标识有效且未变化。缺少官方结束时间时，必须在输入已受理且仍在执行时建立[请求关联](../../src/extensions/desktop/cloud-stream.ts)，核对同一请求的结束回执与选中终态，排除等待、移交和冲突，再复读确认。完成与归档资格分别核实。同键补时保留人工决定。即使旧回复首次读回就带时间，更新时间也不能证明执行晚于人工决定。核对后继输入及其起点时，无须知道它何时结束。换代后不可从残留回执重新建立关联。[隔离验证和登录限制](../../acceptance/chat-work-completion-fix-20261214.zh.md)
 
@@ -42,7 +42,7 @@
 
 活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。临时缺读暂停当前资格。已确认的终态与原生活动冲突时，账本记下失效及原因。重放同一终态不能重新授权，新阶段按[顺序规则](../../src/extensions/lifecycle.ts)核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md) · [覆盖率与限制](../../acceptance/cloud-management.zh.md)
 
-用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。原生动作本身可以联网。同轮重新生成可能保留相同的时间。归档确认绑定卡片版本与原选择。有时间的终态还须核对轮次、消息、结果和结束时间，其余选择比较会话快照。[派发前](../../src/extensions/desktop/cloud-mutation.ts)逐项重验，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
+用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。[官方反馈操作](../../src/extensions/desktop/cloud-archive.ts)接管撤销、提示与当前会话导航。调用前核对归属、临时会话、项目锁及并发状态。原生动作本身可以联网。同轮重新生成可能保留相同的时间。归档确认绑定卡片版本与原选择。有时间的终态还须核对轮次、消息、结果和结束时间，其余选择比较会话快照。[派发前](../../src/extensions/desktop/cloud-mutation.ts)逐项重验，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
 
 归档历史合并当前账号已确认的目录与已加载归档页。活动与归档记录冲突时暂停管理。只有与归档记录匹配的已加载详情才提供[只读正文](../../src/ui/archive/ArchiveHistory.vue)。Codex 继续独立核对目录和正文。[隔离验证与真实登录窗口的覆盖范围](../../acceptance/cloud-client-probe-20261212.zh.md)
 

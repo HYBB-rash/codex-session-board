@@ -35,3 +35,5 @@ The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its curr
 The editor, previews and board layout use one [card ID selector](session.ts) for focus and scroll restoration. Dismissal and native navigation use different [focus rules](../../docs/subsystems/session-board.md#native-overlay-focus).
 
 [Browser cases](../../acceptance/board-interaction.test.mjs) exercise empty replies, retries and stale receipts. [Route tests](../extensions/desktop/conversation-route.test.ts) cover returning to a conversation. The [mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after DOM replacement. A simultaneous account or connection change still needs verification on a real desktop.
+
+[Archive controls](archive/controls.ts) bind attempts across cards, sidebar and verified recovery targets. Disabled controls explain their status or stay hidden.

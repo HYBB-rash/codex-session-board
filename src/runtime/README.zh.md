@@ -15,3 +15,5 @@
 官方窗口在心跳到期时[自主退役](../ui/entry/official/inject.ts)。
 
 取消时同步清除[超时定时器](requests.ts)。调用方仍需收回迟到的资源，包括尚未交付的[连接](../installer/official/attach.ts)。[回归](../installer/official/launch.test.ts)
+
+[窗口归档](window-archive.ts)复用官方影响判断、确认框与撤销记录。无交互请求遇到确认要求时返回桌面提示。

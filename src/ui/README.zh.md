@@ -35,3 +35,5 @@
 编辑器、预览和看板布局共用[卡片 ID 选择器](session.ts)还原焦点和滚动位置。桌面浮层的主动关闭与原生路由变化适用不同的[还焦规则](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)覆盖空答复、重试和旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)核对离开目标后再返回的情形。[挂载夹具](../../acceptance/verify-host-mount.mjs)检查卡片 DOM 替换后的还焦。真实桌面在此期间切换账号或重连的组合仍需现场核对。
+
+[归档控制](archive/controls.ts)在卡片、侧栏与已核实的恢复区目标间共用尝试。不可操作时隐藏入口或说明原因。

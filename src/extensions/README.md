@@ -14,7 +14,7 @@ Availability, navigation, links and priority use the current connection's direct
 
 [`turnInput`](activity.ts) binds edits to sorted, loaded user-message IDs. Production tests cover ordering, assistant updates and incomplete reads.
 
-See [recovery](../../docs/subsystems/recovery.md) for writes, claims, replay and restore, and [migration](../migration/README.md) for imports. Archive results and migration previews restore receipts after reconnect.
+[Native archive](../runtime/window-archive.ts) handles confirmations. See [recovery](../../docs/subsystems/recovery.md) for writes, claims, replay and restore, and [migration](../migration/README.md) for imports. Archive results and migration previews restore receipts after reconnect.
 
 [Priorities](session-authority/priority.ts) use session keys. [Legacy recovery](../../scripts/session-retirement.md) runs separately.
 

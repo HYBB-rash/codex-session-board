@@ -68,7 +68,7 @@ MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--s
 
 在增强版会话看板中点「详情」，勾选「在此工作区的看板管理 Chat 和 Work」。点顶部「同步历史会话」读取活动、归档和项目目录。进度显示已取得的去重数量，可停止、继续或从头同步。读到末页仍可能有漏项。平时直接搜索、排序和移卡即可。手动「刷新」只核对客户端已有的 Chat 和 Work 数据。
 
-没有执行详情的新导入活动会话默认放在待审阅。可改到任一列，修改备注和优先级。移卡不会停止 Agent，也不能解锁归档。标题修改和归档等操作会调用官方客户端。离线时隐藏会话并暂停编辑。管理决定仅保存在当前安装中。详见[验收范围](acceptance/cloud-management.zh.md)。
+没有执行详情的新导入活动会话默认放在待审阅。可改到任一列，修改备注和优先级。移卡不影响执行或归档权限。按来源使用官方归档和确认，执行未知时仍可发起。标题修改和归档等操作会调用官方客户端。离线时隐藏会话并暂停编辑。管理决定仅保存在当前安装中。详见[验收范围](acceptance/cloud-management.zh.md)。
 
 ### 升级与回退
 
@@ -110,6 +110,6 @@ Loopback CDP has no client authentication. Other local processes can connect. On
 
 The owning host holds Codex records. Enable ChatGPT Chat and ChatGPT Work per workspace. Start, pause or resume history sync explicitly. Daily browsing reuses the current client directory. Chat and Work management stays with this installation. The source label establishes neither execution location nor file or command permissions. Project moves, attachments, editing, approvals, stops, sending and worktrees stay with the official client.
 
-Running sessions are in progress. Waiting for approval or input blocks deferral and archive. Verified failure or an unattributed terminal interruption permits those actions while the session remains blocked. Completion or a confirmed stop by the current user enters review. Defer a session to pending and resume automatic management to recheck it. Archive is independent. Unverified facts require recovery. Legacy section mappings never establish active session identity.
+Running sessions are in progress. Approval and input requests block deferral. Verified failure or an unattributed terminal interruption permits deferral while the session remains blocked. Completion or a confirmed user stop enters review. Resume automatic management to recheck deferred sessions. Archive follows the source client independently of placement or missing execution details. Use Desktop for required confirmations. Recovery retains verified archive targets. Legacy section mappings never establish active session identity.
 
 Where the local relay is enabled, web, PWA, CLI and MCP share the authorized running instance. Disconnection withdraws the affected content and actions. Reconnect to verify them again. Use `npm test`, `npm run lint` and the [candidate checks](acceptance/candidate-map.json) for a source build. Release requires `releaseReady: true` for the same candidate on all three platforms.

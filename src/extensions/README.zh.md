@@ -14,7 +14,7 @@
 
 [`turnInput`](activity.ts)要求已加载并排序的用户消息 ID 及其轮次，避免普通刷新使编辑过期。对应行为由生产模块测试覆盖，包括顺序变化、助手输出和未完成读取。
 
-写入、归档认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。重连后，归档结果和迁移预览可再次读回账本保留的回执。
+[原生归档](../runtime/window-archive.ts)承担确认和执行，写入、认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。重连后，归档结果和迁移预览可再次读回账本保留的回执。
 
 [优先级](session-authority/priority.ts)按会话提交。旧数据见[保全工具](../../scripts/session-retirement.md)。
 

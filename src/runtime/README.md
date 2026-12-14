@@ -15,3 +15,5 @@ The [window observer](board/window-stop.ts) attributes local stops only when a t
 The [renderer](../ui/entry/official/inject.ts) retires on heartbeat expiry.
 
 Abort clears the [timeout](requests.ts) synchronously. Callers still own late resources, including [connections](../installer/official/attach.ts) awaiting handoff. [Tests](../installer/official/launch.test.ts)
+
+[Window archive](window-archive.ts) uses native impact checks, confirmation and undo. Noninteractive callers must defer required confirmation to Desktop.

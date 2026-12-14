@@ -40,6 +40,8 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 清单检查核对操作登记哈希、清单完整性、证据路径和测试名，并打印待核验项。真实宿主证据要从受测候选安装件复验并记录。Fedora 的原生移卡证据适用于记录中的检查点。
 
+[原生归档](../docs/product-principles.zh.md#archive)按来源复验。`bash acceptance/live/cloud-probe.sh --native-archive` 在断网 RPM 里用临时资料和回环模型检查本机会话取消、归档及恢复。`--obligations` 的 Chat 与 Work 原生操作使用模拟网络回执。历史报告中的等待、移交或缺少终态时一律禁归档不再作为门槛。
+
 [Chat 和 Work 本地管理验收](cloud-management.zh.md)分别统计管理、执行和原生操作覆盖。
 [Chat 和 Work 终态修复与验收](chat-work-completion-fix-20261214.zh.md)记录请求绑定、后台核对和 34 轮断网回放。12 月 14 日四次复验涵盖连续候选与登录限制、重启与跨窗口纠正、缺省字段的原生成功判定、首次核对前的瞬时信号、回执恢复与双入口模拟派发。
 [Chat 和 Work 回复终态识别调查](chat-work-completion-detection-20261214.zh.md)对照真实分支、官方日志与账本，复现回复时间缺失、后台漏读和同轮失效，并列出最小修复的验证条件。
