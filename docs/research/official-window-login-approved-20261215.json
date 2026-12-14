@@ -1,0 +1,307 @@
+{
+    "date": "2026-12-15",
+    "timezone": "Asia/Shanghai",
+    "baselineTracking": "origin/codex-enhance-demo",
+    "previous": "official-window-login-recheck-20261215.json",
+    "previousSha256": "b382ae51c8a6401a4bed4f451b38ab8ba9cad3fe345d7c66db54691bf8644e83",
+    "releaseReady": false,
+    "p1Approved": false,
+    "scope": "Real signed-in desktop follow-up. Each observation is scoped to the listed candidate and host. Native tests do not establish a business result. Evidence directories are relative to state/acceptance/login-closure-20261215/.",
+    "candidates": [
+        {
+            "version": "1.1.42",
+            "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+            "manifestSha256": "dac68a38cc8fdd6f22ed54d016073762f2660dc74fed3a8ff7ded9e2ee59a086",
+            "builtAt": "2026-12-15T05:17:15.748+08:00",
+            "sourceSha256": "4ee7cc64322ae1504e62ccdb6be4e138d651c45d54b8b09af26a161f95076167",
+            "testRuntimeSha256": "d7f664a0245da9398d9593cdfa7818f6fd5cbbdc50fe03d308ab2856e0d8d3c7",
+            "windowsArchiveSha256": "86536a51928b76cec0962e442613bc3274d85cd15651d5872e9972e20cb7981c",
+            "gateSha256": "6b8b2f187a8424c76b3fb2195e4223d769a47694623ae0ab3cb568300a18cfd4",
+            "runtimeFiles": 348,
+            "macArchiveSha256": "91ea1543e3a78458b38aecc3c4b9cc69514313c4e56e62ec184956c1f8d01bc2",
+            "windowsMediumSha256": "83732d599740ab22dbdb4d2cedd63e6d56e971aab2d932213622595d8b86f745"
+        },
+        {
+            "version": "1.1.55",
+            "commit": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
+            "manifestSha256": "d00c6d0dbbb8f37547845b129c661969906bac3734d22f5f4e0959ebf381978f",
+            "builtAt": "2026-12-15T06:27:54.082+08:00",
+            "sourceSha256": "8892631d50ed220217dd3ab1efd2008d5b98c03428c562eb6c627257aa92cf89",
+            "testRuntimeSha256": "8e42af777ea261a57a1de18a539ac0852c55a949fdc875965014a8b8109b98f7",
+            "windowsArchiveSha256": "fd9fcd081e5c5cd418faee9ebe1b76abac8a2741ce930d9609e625c7e661b16a",
+            "gateSha256": "48bf85a83d8a7b601eec719b81e4e85f5027df5d0652b939921843dac59a9e11",
+            "runtimeFiles": 348,
+            "windowsMediumSha256": "62490785c858099b90037bcdf61a4048c3d0c7f6b9da13670de895c994d5a8d6",
+            "archive": {
+                "directory": "approved/1.1.55",
+                "files": 13,
+                "indexSha256": "9514189c6a580ad3d8d9f1eccad638b98bc8e1bbd4ff26677461385c2abf0294"
+            }
+        }
+    ],
+    "macos": {
+        "os": "27.2.1",
+        "osBuild": "26B131",
+        "arch": "arm64",
+        "model": "MacBookPro17,1",
+        "vm": false,
+        "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+        "node": "v24.21.0",
+        "version": "1.1.42",
+        "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+        "stock": {
+            "start": "2026-12-15T05:26:22.055+08:00",
+            "processSeenMs": 683,
+            "failedUpdateNoticeDismissedAt": "2026-12-15T05:34:00.398+08:00",
+            "normalQuit": true,
+            "entry": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "existingLauncherUnchanged": true,
+            "nativeSignoutEnabled": true,
+            "signedBackendAtDefaultHome": true,
+            "cliReportsChatGPTLogin": true,
+            "accountAndWorkspaceVerifiedTogether": false,
+            "projectPickerEnabled": true,
+            "selectedProjectMatched": false
+        },
+        "first": {
+            "start": "2026-12-15T05:35:32.738+08:00",
+            "launcherElapsedMs": 14065,
+            "verifiedOwnership": true,
+            "portGuardRejected": true,
+            "networkMs": [58, 54, 71, 56],
+            "nettopListeners": 1,
+            "listenerDescriptors": 2,
+            "directChildSigned": "com.openai.sky.CUAService",
+            "firstObservedFree": "2026-12-15T05:42:59.031+08:00",
+            "nativeReopenProcessMs": 591
+        },
+        "second": {
+            "consentAt": "2026-12-15T06:27:55.189+08:00",
+            "preflightMs": 80,
+            "launcherElapsedMs": 13146,
+            "samples": 25,
+            "sampleMsRange": [70, 346],
+            "observationsMs": {
+                "oneHolderVerified": 4939,
+                "boardListening": 6448,
+                "contextUnavailable": 8271,
+                "secondHolderAndDescriptorCheckFailed": 11699,
+                "boardStopped": 12433
+            },
+            "sameSignedChild": "com.openai.sky.CUAService",
+            "firstObservedFree": "2026-12-15T06:28:52.524+08:00",
+            "nativeReopenProcessMs": 631
+        },
+        "restoredAt": "2026-12-15T06:29:22.331+08:00",
+        "nativeWebArea": true,
+        "newConsentRevokedBoth": true,
+        "staleReceiptAccepted": false,
+        "legacyObservation": {
+            "observedAt": "2026-12-14T22:30:50.745930+00:00",
+            "directories": [
+                {
+                    "kind": "tasks",
+                    "version": 1,
+                    "files": 233,
+                    "jsonFiles": 168,
+                    "noOpenFilesObserved": true,
+                    "identityPresent": true
+                },
+                {
+                    "kind": "priorities",
+                    "version": 1,
+                    "files": 8,
+                    "jsonFiles": 7,
+                    "noOpenFilesObserved": true,
+                    "identityPresent": true
+                }
+            ],
+            "numberOfScopes": 1,
+            "accountMatched": null,
+            "writerRetired": null
+        },
+        "sidebarConfirmed": false,
+        "heartbeatObserved": false,
+        "sessionCreated": false,
+        "noteSaved": false,
+        "crashTest": "not-run",
+        "loop": "blocked",
+        "regression": {
+            "observedAt": "2026-12-14T22:19:08.221710+00:00",
+            "endedAt": "2026-12-14T22:19:08.767856+00:00",
+            "node": "v24.21.0",
+            "testCommit": "6a4777c4762399e398ea07f05077de69f60326f5",
+            "runtime": "448b7ea1",
+            "repeatListenerCase": true,
+            "files": {
+                "file-hash.js": "1c6f8cebdfacc8b226d1e73e919946160dec776ff856d2de732f0595ac48248c",
+                "system-files.js": "a4b41eec91777080cafeb88158a4d38690ec091917952f72a61c82b72c6a33a8",
+                "official/host-integrity.js": "f3a92736b8047613a57cb7bda5ddb8ce0045b879d7b41e2364e5b0e1c5b6c070",
+                "official/connection-owner.js": "7d802bb6e34ce33af5ac7ed5637afc89a2dd6cb65f033e139e6e1b6667427517",
+                "official/mac-network.js": "ecc64d79dbbe6aeaaf3c0d81d7c69c82fae824b6cfad690d7c0cf4626afb779a",
+                "official/mac-process.js": "877d2e20edab665b8fd7a27ba85915aa0e7494d820e5f027166a97389fcfc918",
+                "official/mac-network.test.js": "b5214b0ee7c5d03f1cddb5e0ad98dafffe6237cc48787aa2a7bf311e46f0d6cb",
+                "official/mac-process.test.js": "a9d637396186a62f9cd230e3e979d93842d6ef4c76d909a10ebcca286c125b3d"
+            },
+            "exitCode": 0,
+            "results": {
+                "tests": 9,
+                "pass": 9,
+                "fail": 0,
+                "skipped": 0
+            }
+        },
+        "evidence": {
+            "directory": "approved/macos",
+            "files": 55,
+            "indexSha256": "45b6c07e0ce4a8a56d3cf41ae19410377f1d91575374801bcac58f4f23bc5aad"
+        }
+    },
+    "windows": {
+        "os": "10.0.26100",
+        "arch": "X64",
+        "environment": "Windows 11, KVM virtual machine",
+        "interactive": true,
+        "admin": false,
+        "guestZone": "America/Los_Angeles",
+        "node": "v24.23.0",
+        "host": "OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0:cced6e14f3c378ee87edd6dd946e6e88f228a6875bc65168ddce36c0b4fd8c52",
+        "storeFingerprints": {
+            "AppxManifest.xml": "bed3e533fb17f93b2116edb5953aeedf6bb36d649092df75b3d4b50a416b0887",
+            "AppxSignature.p7x": "51918b592c7184412c008b9cc792caa31254cabf51c73d82cd5130f501d14f87",
+            "app/ChatGPT.exe": "3faf2e19ac473cffee6b2b27199bd922b5aedeb3c9f5b7c73f2f488f3824bbb3",
+            "app/resources/app.asar": "c524092e7df40f372081771fe2afe1b2fdf4920c6df014c5432b4517a5330ba0",
+            "app/resources/codex.exe": "2a1ec3f1dd463fd30224be4c0c67d3fe83d3d863a3d7539ccad366952436d2aa"
+        },
+        "initialCandidate": {
+            "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+            "observations": [
+                {
+                    "file": "launch1.jsonl",
+                    "observedAt": "2026-12-15T05:37:39.211+08:00",
+                    "coldMounted": false,
+                    "restoredAt": "2026-12-15T05:38:27.107+08:00"
+                },
+                {
+                    "file": "second.jsonl",
+                    "observedAt": "2026-12-15T05:44:33.471+08:00",
+                    "coldMounted": false,
+                    "restoredAt": "2026-12-15T05:46:48.365+08:00"
+                },
+                {
+                    "file": "business-read.jsonl",
+                    "observedAt": "2026-12-15T06:07:57.490+08:00",
+                    "coldMounted": true,
+                    "restoredAt": "2026-12-15T06:09:14.543+08:00"
+                },
+                {
+                    "file": "ledger-read.jsonl",
+                    "observedAt": "2026-12-15T06:11:06.144+08:00",
+                    "coldMounted": true,
+                    "restoredAt": "2026-12-15T06:12:39.298+08:00"
+                },
+                {
+                    "file": "ledger-health.jsonl",
+                    "observedAt": "2026-12-15T06:17:18.565+08:00",
+                    "coldMounted": true,
+                    "restoredAt": "2026-12-15T06:18:42.912+08:00"
+                },
+                {
+                    "file": "policy-health.jsonl",
+                    "observedAt": "2026-12-15T06:21:23.785+08:00",
+                    "coldMounted": true,
+                    "restoredAt": "2026-12-15T06:23:18.166+08:00"
+                }
+            ],
+            "warmEntryMountedAt": "2026-12-15T05:45:48.039+08:00",
+            "aclFailureAt": "2026-12-15T06:22:30.349+08:00",
+            "scopeLedgerFound": false,
+            "workspaceWriteNoOp": {
+                "at": "2026-12-15T06:22:06.081+08:00",
+                "owner": true,
+                "elevated": false,
+                "extraReadGrant": true,
+                "machineQualifiedSidRoundTrip": true,
+                "oldAclWouldAccept": false
+            },
+            "evidence": {
+                "directory": "approved/windows-1.1.42",
+                "files": 50,
+                "indexSha256": "6f4488444d85606541168465c1026be8aeb5fd6b7c4312ae12a456eed225780d",
+                "firstAt": "2026-12-15T05:30:05.632+08:00",
+                "lastAt": "2026-12-15T06:23:18.166+08:00",
+                "guestMinusRecorderSeconds": [-1.426, -1.329],
+                "experimentCount": 15
+            }
+        },
+        "fixedCandidate": {
+            "commit": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
+            "version": "1.1.55",
+            "privateShortcutSha256": "c8865ee622636660e9d782c59886dae1107b1969d4948b1f8e8377f7c3ecb573",
+            "ntfsFixture": {
+                "observedAt": "2026-12-15T06:30:29.509+08:00",
+                "tests": 4,
+                "pass": 4,
+                "fail": 0,
+                "skipped": 0,
+                "ms": 59425
+            },
+            "firstDocumentVerifiedAt": "2026-12-15T06:32:17.669+08:00",
+            "firstObserverFailure": "MODULE_NOT_FOUND before helper checks, then restored and reran with the same verified observer embedded",
+            "firstNativeReopenAt": "2026-12-15T06:33:15.899+08:00",
+            "secondDocumentVerifiedAt": "2026-12-15T06:35:18.763+08:00",
+            "actualBoardLocalHealth": {
+                "observedAt": "2026-12-15T06:36:15.001+08:00",
+                "scopeAndDefaultHomeConfirmed": true,
+                "ledgerKinds": ["tasks", "priorities"],
+                "legacyScopes": 0,
+                "bothOwnedProtectedPrivateWithIdentity": true,
+                "sandboxGroupHasHomeRead": true,
+                "taskAclError": false,
+                "managementCommitProvedByHealth": false
+            },
+            "duplicateReusedAppAndController": true,
+            "controllerStopAcknowledged": true,
+            "bridgeAndSidebarRemoved": true,
+            "nativeStillVisible": true,
+            "afterQuitPortGone": true,
+            "trustWithdrawn": true,
+            "secondNativeReopenAt": "2026-12-15T06:37:02.982+08:00",
+            "evidence": {
+                "directory": "approved/windows-1.1.55",
+                "files": 20,
+                "indexSha256": "bbb75bad9a5e4cb790bad1792778d91d64e0ee6adbcc8f354234f172988e1da5",
+                "firstAt": "2026-12-15T06:25:00.586+08:00",
+                "lastAt": "2026-12-15T06:37:02.982+08:00",
+                "guestMinusRecorderSeconds": [-1.411, -1.333],
+                "experimentCount": 6
+            }
+        },
+        "loop": "pending real session",
+        "p1Approved": false,
+        "releaseReady": false
+    },
+    "localValidation": {
+        "candidate": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
+        "typecheck": "pass",
+        "lint": "pass with warnings",
+        "npmTest": {
+            "passed": 1316,
+            "skipped": 13,
+            "failed": 0
+        },
+        "automatedGatePassed": 187,
+        "releaseReady": false
+    },
+    "changes": {
+        "initialWindowsMount": "195168d94b32756974cc1e893e556f389eb3337e",
+        "macDescriptorRegression": "6a4777c4762399e398ea07f05077de69f60326f5",
+        "defaultHomeAcl": "cb9b3a5b2d28bc963683d36e6a083516fea7de45"
+    }
+}
