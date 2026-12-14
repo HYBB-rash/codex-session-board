@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { officialBinary } from "../official-rpm.js";
 import { allowErrno } from "../system-files.js";
+import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 
 export function linuxProcess(pid: number) {
     const directory = `/proc/${pid}`;
@@ -79,19 +80,60 @@ export function linuxLoopbackOwner(
     );
 }
 
+function kernelSockets(mode: "-Hnltpe" | "-Hntpe", filter: string) {
+    return execFileSync("/usr/bin/ss", [mode, filter], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 2000,
+        env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+    }).trim();
+}
+
+function verifiedSocket(row: string, pid: number) {
+    const inode = /\bino:(\d+)\b/.exec(row)?.[1];
+    if (!inode) return false;
+    let owned = false;
+    for (const [, owner, fd] of row.matchAll(/\bpid=(\d+),fd=(\d+)\b/g)) {
+        if (readlinkSync(`/proc/${owner}/fd/${fd}`) !== `socket:[${inode}]`) return false;
+        if (Number(owner) === pid) owned = true;
+        else if (linuxProcess(Number(owner))?.parent !== pid) return false;
+    }
+    return owned;
+}
+
 export function linuxOwnsPort(port: number, pid: number): boolean {
     try {
-        const listing = execFileSync("/usr/bin/ss", ["-Hnltp", `sport = :${port}`], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: 2000,
-        });
-        return linuxLoopbackOwner(
-            listing,
-            port,
-            pid,
-            (owner) => linuxProcess(owner)?.parent === pid,
+        const listing = kernelSockets("-Hnltpe", `sport = :${port}`);
+        return (
+            linuxLoopbackOwner(
+                listing,
+                port,
+                pid,
+                (owner) => linuxProcess(owner)?.parent === pid,
+            ) && verifiedSocket(listing, pid)
         );
+    } catch {
+        return false;
+    }
+}
+
+export function linuxConnectionOwner(pid: number, port: number, clientPort?: number) {
+    try {
+        const rows = kernelSockets("-Hntpe", `( sport = :${port} or dport = :${port} )`);
+        const peers: LoopbackPeer[] = [];
+        for (const row of rows.split("\n")) {
+            const match = /^ESTAB\s+\d+\s+\d+\s+127\.0\.0\.1:(\d+)\s+127\.0\.0\.1:(\d+)\s/.exec(
+                row,
+            );
+            if (!match) continue;
+            const local = Number(match[1]);
+            const remote = Number(match[2]);
+            const owner = local === port ? pid : process.pid;
+            if (remote === port && !row.includes(`pid=${process.pid},`)) continue;
+            if (!verifiedSocket(row, owner)) return false;
+            peers.push({ local, remote, pid: owner });
+        }
+        return ownsLoopbackConnection(peers, pid, port, clientPort);
     } catch {
         return false;
     }
