@@ -105,6 +105,17 @@ def verify_metadata(backup):
             'mac-metadata-digest')
 
 
+def historical_location(active, retired):
+    if present(retired):
+        require(not present(active), 'two-mac-materials')
+        return retired
+    return active
+
+
+def mac_storage(state):
+    return state / ('.retired-' + fingerprint(state / 'install.json'))
+
+
 def verify_copy(state):
     value = document(state / 'install.json')
     target = value['target']
@@ -113,6 +124,8 @@ def verify_copy(state):
     mac = target['path'] == str(state / MAC)
     root = state / (MAC if mac else 'test-app')
     require(target['path'] == str(root) and value['source']['path'] != str(root), 'copy-identity')
+    if mac:
+        root = historical_location(root, mac_storage(state) / 'copy')
     archive = value['files']['archive']
     name = MAC_ARCHIVE if mac else 'resources/app.asar'
     require(value['app']['archive'] == name == archive['path'], 'copy-archive')
@@ -129,6 +142,7 @@ def verify_copy(state):
         require(mac and re.fullmatch(r'[0-9a-f]{40}', code) and
                 re.fullmatch(r'[0-9a-f]{40}', value['mac']['patchedCodeHash']) and
                 backup == state / 'backups' / f'mac-{code}.app' / name, 'mac-backup-identity')
+        backup = historical_location(backup.parents[2], mac_storage(state) / 'original') / name
         kind = 'mac-bundle'
     else:
         version = value['app']['codexVersion']
@@ -136,6 +150,7 @@ def verify_copy(state):
                 backup.parent == state / 'backups' / version and
                 backup.name in ('app.asar', archive['originalSha256'] + '.asar'), 'backup-path')
         if mac:
+            backup = historical_location(backup.parent, mac_storage(state) / 'original') / backup.name
             verify_metadata(backup)
         kind = 'mac-metadata' if mac else 'fedora-preview'
     require(fingerprint(backup) == archive['originalSha256'], 'backup-digest')
@@ -202,10 +217,13 @@ def inspect(path):
             details['phase'] = verify_rpm(state)
             issues.append('verify-package-and-original-with-administrator')
         elif kind == 'copy':
+            details['receiptSha256'] = fingerprint(state / 'install.json')
             kind, receipt = verify_copy(state)
             details['status'] = receipt['status']
             if kind.startswith('mac'):
                 issues.append('verify-native-signatures-on-mac')
+                if present(mac_storage(state)):
+                    issues.append('check-mac-isolation-journal')
         elif present(state / 'official/launch.json'):
             verify_launcher(state)
         elif present(state / MAC) or present(state / 'test-app'):
