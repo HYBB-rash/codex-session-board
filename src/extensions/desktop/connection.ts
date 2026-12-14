@@ -307,6 +307,10 @@ export function cardThread(id: string): ThreadRef {
     throw new Error("看板会话 ID 无效");
 }
 
+export function threadIdentityError(message: string) {
+    return Object.assign(new Error(message), { name: "ThreadIdentityError" });
+}
+
 export function interactiveThread(thread: Thread): boolean {
     return isThreadId(thread?.id) && interactiveSource(thread);
 }
@@ -1011,7 +1015,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             )) as {
                 thread?: Thread;
             } | null;
-            if (reply?.thread?.id !== threadId) throw new Error("Codex 回执会话不一致");
+            if (reply?.thread?.id !== threadId) throw threadIdentityError("Codex 回执会话不一致");
             return reply.thread;
         },
         request,

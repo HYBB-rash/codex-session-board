@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { boardLab, historicalThread, page, remote } from "./board.mjs";
+
+function archiveCase(problem, host = "local") {
+    const thread = historicalThread(1);
+    const state = { thread, detail: thread, archived: false, writes: [], turns: [] };
+    if (problem === "input") state.turns.push({ id: "review", status: "failed", items: [] });
+    if (problem === "boundary")
+        state.turns.push({
+            id: "tail",
+            status: "interrupted",
+            items: [{ id: "user", type: "userMessage" }],
+        });
+    if (problem === "identity") state.detail = { ...thread, path: "other" };
+    const lab = boardLab({
+        hosts: [host],
+        rpc(method, params, route) {
+            switch (method) {
+                case "thread/list":
+                    return page(
+                        route === host && params.archived === state.archived ? [state.thread] : [],
+                    );
+                case "thread/loaded/list":
+                case "thread/timeline/list":
+                    return page([]);
+                case "thread/read":
+                    return { thread: state.detail };
+                case "thread/turns/list":
+                    if (problem === "unavailable") throw new Error("unavailable");
+                    return page(state.turns);
+                case "thread/realtime/list":
+                    return {
+                        ...page([]),
+                        coverage: "ready",
+                        snapshotEnd: 1,
+                        projectedThroughItemIndex: 1,
+                    };
+                default:
+                    assert.fail(method);
+            }
+        },
+        archive({ threadId, action }) {
+            state.writes.push([threadId, action]);
+            state.archived = action === "archive";
+        },
+    });
+    return { ...lab, state };
+}
+
+function click(service, card) {
+    const { id, updatedAt, version, inputVersion, sectionVersion, archiveTurnId, archiveInputKey } =
+        card;
+    return service.archiveBesideBoard(
+        {
+            id,
+            updatedAt,
+            version,
+            inputVersion,
+            sectionVersion,
+            turnId: archiveTurnId,
+            inputKey: archiveInputKey,
+            attemptId: crypto.randomUUID(),
+        },
+        "board",
+    );
+}
+
+for (const host of ["local", remote]) {
+    for (const problem of ["empty", "unavailable", "input", "boundary"]) {
+        test(`explicit native archive of ${host} exec with ${problem} evidence`, async () => {
+            const { service, state, journal } = archiveCase(problem, host);
+            await service.refresh();
+            const [row] = service.snapshot().recoveringSessions;
+            assert.equal(row?.archiveTarget?.canArchive, true);
+            assert.equal(journal.record(state.thread.id), undefined);
+            assert.deepEqual(state.writes, []);
+            assert.equal((await click(service, row.archiveTarget)).item.status, "archived");
+            assert.deepEqual(state.writes, [[state.thread.id, "archive"]]);
+        });
+    }
+}
+
+test("exec with contradictory persistent identity has no direct archive target", async () => {
+    const { service } = archiveCase("identity");
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions[0].archiveTarget, undefined);
+});
+
+for (const change of ["path", "sessionId", "turn"]) {
+    test(`recheck ${change} before archiving a recovery exec`, async () => {
+        const { service, state } = archiveCase("input");
+        await service.refresh();
+        const { archiveTarget } = service.snapshot().recoveringSessions[0];
+        assert.ok(archiveTarget);
+        if (change === "turn") state.turns.unshift({ id: "next", status: "completed", items: [] });
+        else state.thread = state.detail = { ...state.thread, [change]: "changed" };
+        assert.notEqual((await click(service, archiveTarget)).item.status, "archived");
+        assert.deepEqual(state.writes, []);
+    });
+}

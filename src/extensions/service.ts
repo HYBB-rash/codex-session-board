@@ -53,6 +53,7 @@ import {
     type Thread,
     type ThreadId,
     type Turn,
+    threadIdentityError,
     toProjectValue,
     validThreadSummary,
 } from "./desktop/connection.js";
@@ -205,6 +206,7 @@ interface HistoryRead {
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
+    identityConflict?: boolean;
     phaseUncertain?: boolean;
     termination?: Phase["termination"];
     knownTurn?: true;
@@ -362,6 +364,18 @@ function hasTurnHistory(record: CardRecord, observed?: HistoryRead) {
             record.manualTurnId ||
             record.previewTurnId ||
             observed?.knownTurn,
+    );
+}
+
+function identityConflict(error: unknown) {
+    return error instanceof Error && error.name === "ThreadIdentityError";
+}
+
+function persistentExec(thread: Thread) {
+    return (
+        thread.source === "exec" &&
+        interactiveThread(thread) &&
+        Boolean(thread.path && thread.sessionId)
     );
 }
 
@@ -2020,7 +2034,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const check = initialTurnCheck(thread, page, timeout !== undefined, known, current);
             const inspected =
                 check === "verify"
-                    ? await inspectLifecycle(connection, thread.id, current, timeout)
+                    ? await inspectLifecycle(connection, thread.id, current, timeout, true)
                     : undefined;
             requireAccountVisit(context);
             desktop.assertCurrent(connection);
@@ -2044,6 +2058,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     sequence,
                     epoch: connection.epoch,
                     ...(known && { knownTurn: true }),
+                    identityConflict: identityConflict(error),
                     error: errorText(error),
                 });
             throw error;
@@ -2192,7 +2207,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             writable &&
             !archived &&
             !thread.ephemeral &&
-            (thread.source !== "exec" || Boolean(baseline?.inputKey));
+            !baseline?.identityConflict &&
+            (thread.source !== "exec" || persistentExec(thread));
         return {
             ...executionAccess(status, record.execution, observed, live, canWrite),
             ...(baseline?.turnId !== undefined && { archiveTurnId: baseline.turnId }),
@@ -2586,6 +2602,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const thread = host.active.get(threadId);
         const id = encodeCardId(hostId, threadId);
         const record = runtime.records[id] ?? emptyRecord;
+        if (currentHistoryRead(hostId, id)?.identityConflict)
+            return "会话身份不一致，请在官方客户端核对";
         return hostLifecycleState(hostId, thread, record, id) ? undefined : "会话执行状态待核对";
     }
 
@@ -2687,6 +2705,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: ThreadId,
         current: CardRecord,
         timeout?: number,
+        observing = false,
     ) {
         const observedOn = {
             scope: requiredScope(),
@@ -2703,12 +2722,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             current.execution?.turnId,
             timeout,
         );
-        requireExecutionIdentity(connection, before, latest);
+        requirePersistentIdentity(connection, before);
+        if (before.source === "exec" && !turnInput(latest)) {
+            if (!observing) throw new Error("独立执行会话的输入尚未核实");
+            return { thread: before, latest, phase: "unverified" as const, orderedTurns };
+        }
         const correction = await verifyCorrection(connection, id, current, latest, timeout);
         const boundary = await readBoundary(connection, id, latest, before.status, timeout);
         const thread = await desktop.read(connection, id, false, timeout);
         desktop.assertCurrent(connection);
         if (observedOn.visit !== activeVisit()) throw new Error("Codex 账号已变更");
+        requirePersistentIdentity(connection, thread);
         const first = hostEditEvidence(before.status, latest, boundary);
         const last = hostEditEvidence(thread.status, latest, boundary);
         const evidence = bindPhase(last, observedOn, correction);
@@ -2721,18 +2745,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
     }
 
-    function requireExecutionIdentity(connection: HostConnection, actual: Thread, turn?: Turn) {
+    function requirePersistentIdentity(connection: HostConnection, actual: Thread) {
         const listed = runtime.hosts.get(connection.hostId)?.active.get(actual.id);
         if (listed?.source !== "exec" && actual.source !== "exec") return;
-        if (
-            listed?.source !== actual.source ||
-            !listed?.path ||
-            actual.path !== listed.path ||
-            actual.sessionId !== listed.sessionId ||
-            !interactiveThread(actual) ||
-            !turnInput(turn)
-        )
-            throw new Error("独立执行会话的持久身份或输入尚未核实");
+        if (!listed || !persistentExec(actual) || !sameBranchIdentity(listed, actual))
+            throw threadIdentityError("独立执行会话的持久身份不一致，请在官方客户端核对");
     }
 
     function sameHistoryBranch(before: Thread, after: Thread) {
@@ -3651,6 +3668,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (archived) throw new ArchivePreconditionError("宿主已确认此会话已归档");
         if (!thread || thread.ephemeral)
             throw new ArchivePreconditionError("宿主尚未确认此会话可归档");
+        requirePersistentIdentity(connection, thread);
         return thread;
     }
 
@@ -3661,12 +3679,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: BoardAccountContext,
     ) {
         const known = runtime.hosts.get(connection.hostId)?.active.get(card.threadId);
-        if (
-            !known ||
-            known.source === "exec" ||
-            item.turnId !== undefined ||
-            known.updatedAt !== item.updatedAt
-        )
+        if (!known || item.turnId !== undefined || known.updatedAt !== item.updatedAt)
             throw new ArchivePreconditionError("归档目标已变化，请刷新后重新确认");
         const record = runtime.records[item.id] ?? emptyRecord;
         const position = taskPlacement(card.hostId, known);
@@ -3708,7 +3721,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccountVisit(context);
         checkTurn(latest);
-        requireExecutionIdentity(connection, before, latest);
+        requirePersistentIdentity(connection, before);
         const position = taskPlacement(card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
         await verifyHostRevision(connection, card.threadId, record);
@@ -3724,7 +3737,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             throw new NewInputError("归档核对期间最新轮次已变更");
         const after = await desktop.read(connection, card.threadId, false);
-        requireExecutionIdentity(connection, after, confirmed);
+        requirePersistentIdentity(connection, after);
         verifyArchiveInput(item, confirmed);
         if (!sameHistoryBranch(before, after))
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
