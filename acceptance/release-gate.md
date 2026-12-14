@@ -75,6 +75,7 @@ python3 -B acceptance/release_gate.py \
 
 - 复核本机和 SSH 的执行证据、系统失败、停止归因、旧版 v2/v8/v7 更正和人工决定保护。等待期间复验来源客户端的归档资格。Codex 取消、影响变化和非交互确认均不得派发。冷启动、事件遗漏、同秒新轮、读取中再次通知和重连分别复验。
 - 以[官方归档说明](https://help.openai.com/en/articles/20001333-archiving-and-deleting-codex-chats-in-the-chatgpt-app)、[App Server](https://developers.openai.com/codex/app-server/) 和[工作树说明](https://developers.openai.com/codex/app/worktrees/)为核对线索。按构建区分静态调用链、合成回执、隔离窗口与真实登录证据。用专用会话核实定时任务刚创建即归档、确认期间任务变化、取消与恢复、子会话、受管工作树、当前页草稿及撤销。分别核实本机、SSH 与 Remote Control 归属和可用能力。无确认能力的入口不得代确认。
+- 用[八组撤销对照](archive-undo-receipt.test.mjs)交叉核对 Chat、Work、看板、侧栏和归档回执是否送达。检查恢复归列、再次管理、重开后持久化结清及写入次数。[历史同步回归](archive-reconciliation.test.mjs)覆盖旧凭据、恢复回执丢失、相反结果、写端占用、范围变化和迟到分页。`bash acceptance/live/cloud-probe.sh --obligations` 使用隔离官方渲染器和模拟云端请求。真实登录环境仍须用专用测试会话核对跨设备恢复与网络时序。
 - 记录 33 条正常会话与另有 3 条异常时的全部发布及侧栏和看板节点。账号、单主机和隐藏阅读器撤权须含迟到结果。保留原生草稿。目录和通知触发的阶段切换都要在账本发布点暂停，核对上次归列、写入拒绝和失败后的恢复。
 - 以[数据保全步骤](../scripts/session-retirement.zh.md)核对每个范围、原件和逐条回执。在线副本只证明取样时可取回。缺连接、未停写、待处置或未核实的数据不得切换。旧 HTTP 请求必须明确失败。
 - 从同一归档分平台复验全新安装、旧补丁升级、未知构建拒绝、回退及卸载。旧写端不可打开新账本。模拟宿主不能满足正式进程所有权条件。

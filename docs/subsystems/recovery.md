@@ -16,7 +16,7 @@ Record intent before native archive. After receipt loss, reopening only checks t
 
 Archive uses the original visit and connection. Settle definite failures under lock against that reservation. Read back ambiguous results. Preserve placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
 
-Pending cloud writes have one owner per conversation. After sender exit, recover by native readback. Merge confirmed results before clearing intent. [Cloud recovery](../../src/installer/official/cloud-board.test.ts) · [Concurrent writes](../../src/runtime/board/authority/cloud-write-journal.test.ts)
+Each pending cloud write has one owner per conversation. Persist verified results before clearing intent. [Chat and Work recovery](session-board.md#cloud-archive-recovery) · [Readback](../../src/installer/official/cloud-board.test.ts) · [Concurrent writes](../../src/runtime/board/authority/cloud-write-journal.test.ts)
 
 ## Restore and verification
 
