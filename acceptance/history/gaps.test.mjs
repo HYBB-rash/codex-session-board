@@ -117,3 +117,14 @@ for (const reason of ["event", "open", "catalog", "reconnect", "input"]) {
         assert.equal(service.snapshot().sessions[0]?.state, "review");
     });
 }
+
+test("a legacy exec with input evidence and a confirmed empty history does not poll an inapplicable projection", async (context) => {
+    const { state, calls, advance, service } = history(context, "index");
+    state.thread.historyMode = "legacy";
+    await service.refresh();
+    const start = calls.length;
+    await advance();
+    assert.equal(calls.filter((c) => c.method === "thread/realtime/list").length, 0);
+    assert.equal(calls.slice(start).filter((c) => c.method === "thread/turns/list").length, 0);
+    assert.match(service.snapshot().recoveringSessions[0]?.reason, /历史格式/);
+});

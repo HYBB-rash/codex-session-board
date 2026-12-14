@@ -16,7 +16,8 @@ export function indexCandidate(thread: Thread): boolean {
         !thread.parentThreadId &&
         !thread.attachedToThreadId &&
         thread.historyMode === "paginated" &&
-        Boolean(thread.path && thread.preview?.trim()) &&
+        typeof thread.path === "string" &&
+        Boolean(thread.path.trim() && thread.preview?.trim()) &&
         thread.status.type === "notLoaded" &&
         !thread.status.activeFlags?.length &&
         thread.turns?.length === 0

@@ -198,6 +198,9 @@ function observationHint(thread: Thread) {
     return JSON.stringify([
         thread.updatedAt,
         thread.recencyAt,
+        thread.name,
+        thread.cwd,
+        thread.createdAt,
         thread.preview,
         thread.historyMode,
         thread.projectId,
@@ -275,10 +278,17 @@ function historicalGap(
         observationHint(actual) !== observationHint(listed)
     )
         return;
-    if (!latest) return !actual.preview?.trim() ? "尚无可核对的首轮" : undefined;
+    if (!latest) {
+        if (!actual.preview?.trim()) return "尚无可核对的首轮";
+        if (actual.historyMode !== "paginated") return "未读到历史轮次，当前历史格式不能自动补建";
+        return;
+    }
     if (latest.itemsView !== "summary" && latest.itemsView !== "full") return;
     if (missingEnd && latest.status === "interrupted") return "历史轮次缺少同轮终止记录";
-    if (!turnInput(latest) && ["completed", "failed", "interrupted"].includes(latest.status))
+    if (
+        !latest.items.some((item) => item.type === "userMessage") &&
+        ["completed", "failed", "interrupted"].includes(latest.status)
+    )
         return "历史轮次缺少同轮用户输入";
     return;
 }
@@ -457,7 +467,9 @@ function persistentExec(thread: Thread) {
     return (
         thread.source === "exec" &&
         interactiveThread(thread) &&
-        Boolean(thread.path && thread.sessionId)
+        typeof thread.path === "string" &&
+        typeof thread.sessionId === "string" &&
+        Boolean(thread.path.trim() && thread.sessionId.trim())
     );
 }
 

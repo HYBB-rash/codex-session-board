@@ -208,3 +208,17 @@ test("two windows sharing a ledger never race projection or publish a failure wh
     assert.equal(second.service.snapshot().sessions[0]?.state, "review");
     assert.equal(calls, 1);
 });
+
+for (const userId of [null, "", 42]) {
+    test(`malformed user identity ${userId} cannot authorize a projected exec`, async () => {
+        const { service, state, journal } = setup({}, (source) => {
+            source.page = page([{ ...completed, items: [{ id: userId, type: "userMessage" }] }]);
+            return ready;
+        });
+        await service.refresh();
+        assert.deepEqual(service.snapshot().sessions, []);
+        assert.equal(journal.record(state.thread.id), undefined);
+        assert.equal(state.repairs, 1);
+        assert.ok(service.snapshot().recoveringSessions[0]?.archiveTarget);
+    });
+}
