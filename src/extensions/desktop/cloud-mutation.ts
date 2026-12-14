@@ -1,11 +1,6 @@
 import { errorText } from "../../error-text.js";
 import { object, sameJsonValue } from "../../object.js";
-import {
-    cloudTerminalMessage,
-    cloudTime,
-    isCloudWait,
-    isLoadedCloudActivity,
-} from "../cloud-activity.js";
+import { cloudTerminalMessage, cloudTime, isLoadedCloudActivity } from "../cloud-activity.js";
 import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 
@@ -127,14 +122,13 @@ export function cloudArchiveSelection(
     row: CloudConversation,
     version?: number,
 ): CloudArchiveSelection {
-    const { activity, origin, projectId, updatedAt, running, phaseConflict } = row;
+    const { activity, origin, projectId, updatedAt, running } = row;
     const selection = confirmedCloudArchiveTurn(row) ?? {
         snapshot: JSON.stringify([
             origin,
             projectId,
             updatedAt,
             !!running,
-            phaseConflict,
             activity?.turnId,
             activity?.phase?.key,
             activity?.phase?.at,
@@ -289,22 +283,10 @@ export function validateCloudChange(
     return undefined;
 }
 
-export function cloudArchiveBlock(row: CloudConversation | undefined, record?: unknown) {
-    const saved = object<"cloudHandoffTurn" | "execution">(record);
-    if (saved?.cloudHandoffTurn || row?.activity?.handoff || row?.phaseConflict === "handoff")
-        return "后台任务尚未确认结束，暂不能归档";
-    const phase = object<"state" | "terminal">(saved?.execution);
-    if (isCloudWait(row?.activity) || (phase?.state === "blocked" && phase.terminal === false))
-        return "会话仍在等待回复或批准，暂不能归档";
-    return;
-}
-
 function archiveRejection(
     { turn, updatedAt }: Extract<CloudChange, { kind: "archive" }>,
     row: CloudConversation,
 ) {
-    const blocked = cloudArchiveBlock(row);
-    if (blocked) return blocked;
     if (turn) {
         if (!sameJsonValue(turn, cloudArchiveSelection(row, turn.version)))
             return "会话在提交前有新一轮输入或回复，请核对后再归档";

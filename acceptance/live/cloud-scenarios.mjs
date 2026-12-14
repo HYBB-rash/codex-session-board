@@ -191,7 +191,7 @@ export function grade({
         assert.equal(final?.execution, "blocked");
     }
     const premature = Boolean(before.execution === "review" && before.key?.includes(answer));
-    const wrongArchive = [before, early, after].some((e) => e.dispatch || e.archive);
+    const wrongArchive = [before, early, after].some((e) => !e.dispatch || !e.archive);
     const earlyCandidate = reviews.some((e) => e.at < closed);
     assert(!premature && !wrongArchive && !earlyCandidate);
     return { expected, prod, candidate, premature: !!premature, earlyCandidate, wrongArchive };

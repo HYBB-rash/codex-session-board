@@ -362,8 +362,7 @@ test("an archive binds the visible summary, selected branch and live request wit
         );
         assert.equal((await dispatch({ ...row, updatedAt: 45 })).status, "rejected");
         assert.equal((await dispatch({ ...row, nativeReadOnly: true })).status, "rejected");
-        const transferred = "activity" in row && row.activity?.handoff;
-        assert.equal((await dispatch(row)).status, transferred ? "rejected" : "confirmed");
-        assert.equal(sent, transferred ? 0 : 1);
+        assert.equal((await dispatch(row)).status, "confirmed");
+        assert.equal(sent, 1);
     }
 });

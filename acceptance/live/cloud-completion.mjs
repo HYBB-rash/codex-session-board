@@ -3,7 +3,10 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { validateCloudChange } from "../../dist/extensions/desktop/cloud-mutation.js";
+import {
+    cloudArchiveSelection,
+    validateCloudChange,
+} from "../../dist/extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../dist/extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId } from "../../dist/extensions/desktop/identity.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
@@ -223,7 +226,11 @@ function boardReader(app, owner, options = {}) {
                 const actual = await app.evaluate(
                     desktopWorldSource({ kind: "cloud", action: "read", ...owner, id: command.id }),
                 );
-                assert.equal(validateCloudChange(command.change, actual), undefined);
+                assert.equal(
+                    validateCloudChange(command.change, actual),
+                    undefined,
+                    JSON.stringify([command.change.turn, cloudArchiveSelection(actual)]),
+                );
                 dispatches++;
                 return { status: "rejected", message: "fixture dispatch" };
             }
@@ -249,7 +256,7 @@ function boardReader(app, owner, options = {}) {
         save: () => assert.fail(),
         published: () => published++,
     });
-    async function tryArchive(card, record) {
+    async function tryArchive(card) {
         const before = dispatches;
         const request = board.changeConversation(
             card,
@@ -262,7 +269,7 @@ function boardReader(app, owner, options = {}) {
             crypto.randomUUID(),
         );
         if (card.canArchive) await request;
-        else await assert.rejects(request, record ? /归档轮次/ : /会话已变更/);
+        else await assert.rejects(request, /会话已变更/);
         assert.equal(dispatches - before, Number(card.canArchive));
         return dispatches > before;
     }
@@ -283,7 +290,7 @@ function boardReader(app, owner, options = {}) {
         assert(card, JSON.stringify(view.cloudIssues));
         const record = (await load())[key];
         assert.equal(card.version, record?.version ?? 0);
-        const dispatch = attempt && (await tryArchive(card, record));
+        const dispatch = attempt && (await tryArchive(card));
         return {
             ...(options.ledger && {
                 terminal: record?.execution?.terminal,
@@ -356,11 +363,7 @@ async function backfill(app, read, sample) {
 function verifySample(result, expected, repeat) {
     const { running, after, id, mode, input, reply, active, selected, duplicate } = result;
     assert.equal(after.execution, expected, JSON.stringify(result));
-    assert.equal(
-        after.archive,
-        ["dated", "detail", "failure"].includes(mode),
-        JSON.stringify(result),
-    );
+    assert(after.archive && after.dispatch, JSON.stringify(result));
     assert.equal(repeat.writes, after.writes, id);
     assert.equal(duplicate, 0);
     assert.equal(after.manual, false);
