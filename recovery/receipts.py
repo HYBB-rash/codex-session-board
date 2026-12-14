@@ -1,0 +1,181 @@
+"""Read evidence only. An installation receipt is never permission to mutate its targets."""
+import os
+from pathlib import Path, PurePosixPath
+import re
+from files import canonical, digest, directory, document, encode, fingerprint, plain, present, require, Refused
+
+
+MAC = 'Codex Enhancer.app'
+MAC_ARCHIVE = 'Contents/Resources/app.asar'
+LINK = '.codex-enhancer-link.json'
+HASH = r'[0-9a-f]{64}'
+UUID = r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
+
+
+def discovered(home, extras, system):
+    home = canonical(home)
+    directory(home)
+    known = [home / '.local/state/codex-enhancer/in-place',
+             home / '.local/share/codex-enhancer/preview-rpm/state',
+             home / '.local/share/codex-enhancer/official/state', canonical(system)]
+    if home == Path.home():
+        for var, suffix in [('XDG_STATE_HOME', 'in-place'), ('XDG_DATA_HOME', 'preview-rpm/state'),
+                            ('XDG_DATA_HOME', 'official/state')]:
+            base = os.environ.get(var)
+            if base and Path(base).is_absolute():
+                known.append(canonical(base) / 'codex-enhancer' / suffix)
+    entries = []
+    for base, pattern in [(home / 'Desktop', '.lnk'), (home / '.local/share/applications', '.desktop'),
+                          (home / 'Applications', 'Codex 看板.app')]:
+        if present(base):
+            directory(base)
+            entries.extend(str(p) for p in sorted(base.iterdir()) if p.name.lower().endswith(pattern.lower()))
+    roots = [p for p in dict.fromkeys(known) if present(p)]
+    return {'candidates': [inspect(p) for p in dict.fromkeys([*roots, *map(canonical, extras)])],
+            'preserveEntries': entries, 'coverage': 'known-paths-plus-explicit-roots'}
+
+
+def verify_rpm(root):
+    proof = document(root / 'installation.json', owned=False)
+    version = proof['version']
+    require(proof['schema'] == 1 and re.fullmatch(UUID, proof['transactionId']) and
+            re.fullmatch(r'\d+\.\d+\.\d+', version) and proof['package'] == f'chatgpt-{version}-1.x86_64'
+            and proof['entry'] == '.vite/build/early-bootstrap.js', 'rpm-identity')
+    require(proof['phase'] in ('preparing', 'prepared', 'installed', 'removing'), 'rpm-phase')
+    for key in ['original', 'patched', 'nextPatched']:
+        if (key == 'nextPatched' and key not in proof) or (key == 'patched' and proof['phase'] == 'preparing'):
+            continue
+        item = proof[key]
+        require(item['uid'] == item['gid'] == 0 and isinstance(item['mode'], int) and
+                re.fullmatch(r'\d+', item['mtimeNs']) and isinstance(item['attributes'], str)
+                and re.fullmatch(HASH, item['sha256']), 'rpm-proof')
+    require(fingerprint(root / 'original.asar', owned=False) == proof['original']['sha256'], 'rpm-backup-digest')
+    return proof['phase']
+
+
+def verify_metadata(backup):
+    base = Path(str(backup) + '.mac-signature')
+    receipt = document(base / 'receipt.json')
+    exe = receipt['executable']
+    require(exe and exe not in ('.', '..') and Path(exe).name == exe, 'mac-executable')
+    files = [base / 'Contents' / name for name in ('Info.plist', 'MacOS/' + exe, '_CodeSignature/CodeResources')]
+    require([f'{fingerprint(p)}:{plain(p).st_mode & 0o7777}' for p in files] == receipt['fingerprints'],
+            'mac-metadata-digest')
+
+
+def verify_copy(state):
+    value = document(state / 'install.json')
+    target = value['target']
+    require(value['schema'] == 1 and value['status'] in ('installed', 'removed') and
+            target['kind'] == 'test-copy', 'copy-receipt')
+    mac = target['path'] == str(state / MAC)
+    root = state / (MAC if mac else 'test-app')
+    require(target['path'] == str(root) and value['source']['path'] != str(root), 'copy-identity')
+    archive = value['files']['archive']
+    name = MAC_ARCHIVE if mac else 'resources/app.asar'
+    require(value['app']['archive'] == name == archive['path'], 'copy-archive')
+    expected = archive['originalSha256' if value['status'] == 'removed' else 'patchedSha256']
+    require(fingerprint(root / name) == expected, 'copy-digest')
+    if value['status'] == 'installed':
+        link = document((root / 'Contents/Resources' if mac else root) / LINK)
+        require(link['home'] == str(state.parent) and link['runtime'] == value['loader']['runtime']
+                and link['patchVersion'] == value['patchVersion'] and value['loader']['link'] == LINK
+                and value['loader']['sentinel'] == 'CODEX_ENHANCER_LOADER_V1', 'copy-loader')
+    backup = Path(value['backup']['archive'])
+    if 'mac' in value:
+        code = value['mac']['originalCodeHash']
+        require(mac and re.fullmatch(r'[0-9a-f]{40}', code) and
+                re.fullmatch(r'[0-9a-f]{40}', value['mac']['patchedCodeHash']) and
+                backup == state / 'backups' / f'mac-{code}.app' / name, 'mac-backup-identity')
+        kind = 'mac-bundle'
+    else:
+        version = value['app']['codexVersion']
+        require(re.fullmatch(r'\d+(?:\.\d+)+', version) and
+                backup.parent == state / 'backups' / version and
+                backup.name in ('app.asar', archive['originalSha256'] + '.asar'), 'backup-path')
+        if mac:
+            verify_metadata(backup)
+        kind = 'mac-metadata' if mac else 'fedora-preview'
+    require(fingerprint(backup) == archive['originalSha256'], 'backup-digest')
+    return kind, value
+
+
+def verify_launcher(state):
+    launch = document(state / 'official/launch.json')
+    require(isinstance(launch['pid'], int) and launch['pid'] > 0 and all(
+        isinstance(launch[k], str) and launch[k] for k in ('appDir', 'binary', 'dataDir', 'startedAt')
+    ), 'launcher-receipt')
+    if launch['binary'].lower().endswith('.exe'):
+        require(present(state / 'official/launch.ps1'), 'missing-script')
+
+
+def verify_release(store):
+    pointer = document(store / 'active.json')
+    for slot in ('current', 'previous'):
+        key = pointer[slot]
+        if slot == 'previous' and key is None:
+            continue
+        require(re.fullmatch(HASH, key), 'release-id')
+        root = store / key
+        file = root / 'release.json'
+        require(fingerprint(file) == key, 'release-manifest-digest')
+        manifest = document(file)
+        require(manifest['schema'] == 1 and isinstance(manifest['files'], list) and manifest['files'], 'release-schema')
+        names = set()
+        for item in manifest['files']:
+            name = item['path']
+            parts = PurePosixPath(name).parts
+            require(parts and not name.startswith('/') and '..' not in parts and not set(name) & set('\\:') and
+                    name == '/'.join(parts) and name not in names, 'release-path')
+            names.add(name)
+            require(fingerprint(root / 'dist' / name) == item['sha256'], 'release-file-digest')
+    return pointer['current']
+
+
+def inspect(path):
+    state = canonical(path)
+    system = state.name == 'codex-enhancer' and state.parent.name == 'lib'
+    info = directory(state, owned=not system)
+    kind = 'unpacked'
+    issues = []
+    details = {}
+    if system:
+        kind = 'fedora-system'
+    elif state.parts[-2:] == ('codex-enhancer', 'in-place'):
+        kind = 'fedora-user'
+    elif present(state / 'install.json'):
+        kind = 'copy'
+    elif present(state / 'official/launch.ps1'):
+        kind = 'windows-launcher'
+    elif state.parts[-3:] == ('codex-enhancer', 'official', 'state'):
+        kind = 'fedora-official'
+    elif present(state / 'official'):
+        kind = 'official-launcher'
+    try:
+        if system:
+            details['phase'] = verify_rpm(state)
+            issues.append('verify-package-and-original-with-administrator')
+        elif kind == 'copy':
+            kind, receipt = verify_copy(state)
+            details['status'] = receipt['status']
+            if kind.startswith('mac'):
+                issues.append('verify-native-signatures-on-mac')
+        elif present(state / 'official/launch.json'):
+            verify_launcher(state)
+        elif present(state / MAC) or present(state / 'test-app'):
+            issues.append('missing-copy-receipt')
+    except (Refused, OSError, TypeError, KeyError) as error:
+        issues.append(str(error) if isinstance(error, Refused) else 'missing-or-invalid-receipt-material')
+    if not system:
+        for name in ('.mac-copy', '.mac-copy-lock', 'official/board.json', 'session-board/board-service.json'):
+            if present(state / name):
+                issues.append('check:' + name)
+        if present(state / 'releases'):
+            try:
+                details['release'] = verify_release(state / 'releases')
+            except (Refused, OSError, TypeError, KeyError) as error:
+                issues.append(str(error) if isinstance(error, Refused) else 'missing-or-invalid-release')
+        if not present(state / 'session-board'):
+            issues.append('missing-session-board')
+    return {'root': str(state), 'kind': kind, 'issues': issues, 'cutover': False,
+            'sourceId': digest(encode([str(state), info.st_dev, info.st_ino, info.st_uid])), **details}
