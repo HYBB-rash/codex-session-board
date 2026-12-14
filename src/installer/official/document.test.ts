@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { CdpConnection } from "./attach.js";
+import { bindDocument } from "./document.js";
+
+function fixture(
+    overrides: { frame?: object; context?: object; target?: object; changeLoader?: boolean } = {},
+) {
+    let notify: Parameters<CdpConnection["onEvent"]>[0] = () => {};
+    const url = "app://-/index.html#one";
+    const targetInfo = { type: "page", url, targetId: "A", ...overrides.target };
+    const frame = { url, id: "main", loaderId: "document", ...overrides.frame };
+    const context = {
+        id: 7,
+        uniqueId: "generation",
+        auxData: { isDefault: true, frameId: "main" },
+        ...overrides.context,
+    };
+    const commands: object[] = [];
+    let enabled = false;
+    const socket: CdpConnection = {
+        onEvent(listener) {
+            notify = listener;
+            return () => {};
+        },
+        close() {
+            notify(null, undefined);
+        },
+        async call(method, params) {
+            if (method === "Runtime.enable") {
+                enabled = true;
+                notify("Runtime.executionContextCreated", { context });
+            }
+            if (method === "Target.getTargetInfo") return { result: { targetInfo } };
+            if (method === "Page.getFrameTree") {
+                const changed = enabled && overrides.changeLoader;
+                return {
+                    result: {
+                        frameTree: { frame: changed ? { ...frame, loaderId: "new" } : frame },
+                    },
+                };
+            }
+            if (params) commands.push(params);
+            return { result: {} };
+        },
+    };
+    return {
+        bind: () => bindDocument(socket, "A"),
+        emit: (name: string, params: object) => notify(name, params),
+        commands,
+    };
+}
+
+test("a valid page URL cannot bless another target, iframe, isolated world or replacement loader", async () => {
+    for (const override of [
+        { target: { targetId: "B" } },
+        { target: { type: "worker" } },
+        { frame: { parentId: "other" } },
+        { frame: { url: "https://example.com" } },
+        { context: { uniqueId: "" } },
+        { context: { auxData: { isDefault: false, frameId: "main" } } },
+        { context: { auxData: { isDefault: true, frameId: "other" } } },
+        { changeLoader: true },
+    ])
+        await assert.rejects(fixture(override).bind());
+});
+
+test("only the main world receives bindings, and a document change invalidates in-flight replies", async () => {
+    for (const [method, event] of [
+        ["Page.frameNavigated", { frame: { id: "replacement" } }],
+        ["Page.frameDetached", { frameId: "main" }],
+        ["Runtime.executionContextDestroyed", { executionContextId: 7 }],
+        ["Runtime.executionContextsCleared", {}],
+        ["Inspector.detached", {}],
+    ] as const) {
+        const { bind, emit, commands } = fixture();
+        const connection = await bind();
+        const seen: unknown[] = [];
+        connection.onEvent((method) => seen.push(method));
+        emit("Runtime.bindingCalled", { executionContextId: 8 });
+        emit("Runtime.bindingCalled", { executionContextId: 7 });
+        await connection.call("Runtime.addBinding", { name: "bridge" });
+        const pending = connection.call("Runtime.evaluate", { expression: "true" });
+        emit(method, event);
+        await assert.rejects(pending, /失效/);
+        await assert.rejects(connection.call("Runtime.evaluate"), /失效/);
+        emit("Runtime.bindingCalled", { executionContextId: 7 });
+        assert.deepEqual(seen, ["Runtime.bindingCalled", null]);
+        assert.deepEqual(commands, [
+            { name: "bridge", executionContextId: 7 },
+            { expression: "true", uniqueContextId: "generation" },
+        ]);
+    }
+});
