@@ -652,7 +652,7 @@ function watchMain(modules: DesktopModules, id: string) {
     const atoms = desktopAccountAtoms(modules);
     const mode: { lP?: DesktopAtom<unknown> } = exported(
         modules,
-        ["sidebarProductModeAccountKey:", "sidebarProductMode:", "lP:", "non_coding"],
+        ["sidebarProductModeAccountKey:", "sidebarProductMode:", "lP:", '?"work":"codex"'],
         false,
     );
     let serverId: DesktopAtom<unknown> | undefined;
