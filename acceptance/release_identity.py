@@ -3,7 +3,7 @@ import json
 import re
 import tarfile
 from pathlib import Path, PurePosixPath
-from delivery_checks import LIVE_ACCEPTANCE_PATH, delivery_checks
+from delivery_checks import LIVE_ACCEPTANCE_PATH, OFFICIAL_RUNTIME, delivery_checks
 
 
 PLATFORMS = {"linux-x86_64": ("linux", "x86_64"), "macos-arm64": ("darwin", "arm64")}
@@ -14,7 +14,6 @@ SOURCE_FILES = {
     PLUGIN_MANIFEST, ".mcp.json",
 }
 VERSION_FILE = "board-assets/version.txt"
-RUNTIME_REQUIRED = {"bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"}
 
 
 def need(value, reason):
@@ -140,7 +139,7 @@ def source_files(root):
 def candidate_files(root):
     source = source_files(root)
     runtime = tree_files(root / "dist", [Path(".")], lambda _: True)
-    need(RUNTIME_REQUIRED.issubset(runtime), "本地构建缺少运行入口，请先运行 npm run build")
+    need(OFFICIAL_RUNTIME.issubset(runtime), "本地构建缺少运行入口，请先运行 npm run build")
     return source, runtime
 
 

@@ -14,7 +14,6 @@ import { sha256File } from "../asar.js";
 import { outputDir, root } from "../paths.js";
 import { withTemporaryDirectorySync } from "../system-files.js";
 import {
-    inPlaceReleaseProtocol,
     type ReleasePlatform,
     releaseManifestPath,
     releasePlatform,
@@ -85,7 +84,6 @@ export function packageRelease(
         const installGuide = path.join(root, "scripts", "package-install.md");
         if (existsSync(installGuide)) cpSync(installGuide, path.join(directory, "INSTALL.md"));
         const manifest = versionManifest(path.join(directory, "dist"), version, platform);
-        if (platform === "linux-x86_64") manifest.inPlaceProtocol = inPlaceReleaseProtocol;
         writeFileSync(releaseManifestPath(directory), `${JSON.stringify(manifest, null, 2)}\n`);
         mkdirSync(output, { recursive: true });
         const archive = path.resolve(output, `${name}.tar.gz`);

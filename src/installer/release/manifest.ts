@@ -7,6 +7,15 @@ export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
 export type ReleasePlatform = (typeof releasePlatforms)[number];
 export const inPlaceReleaseProtocol = 1;
 export const sessionProtocol = 1;
+export const officialRuntime = [
+    "bin/codex-enhancer.js",
+    "runtime/preload.js",
+    "official/inject.js",
+    "extensions/desktop/world.browser.js",
+    "installer/official/board.js",
+    "installer/official/attach.js",
+    "installer/official/launch.js",
+] as const;
 
 export function releaseManifestPath(directory: string): string {
     return path.join(directory, releaseManifestName);
@@ -118,10 +127,14 @@ function verifiedContents(
     if (!filesMatch(manifest.files, files))
         throw new Error("release files differ from their SHA-256 manifest");
     const hasFile = (entry: string) => files.some((file) => file.path === entry);
-    for (const entry of ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"])
-        if (!hasFile(entry)) throw new Error(`release lacks ${entry}`);
+    const required =
+        target === "in-place"
+            ? ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"]
+            : officialRuntime;
+    for (const entry of required) if (!hasFile(entry)) throw new Error(`release lacks ${entry}`);
     if (
-        target === "linux-official" &&
+        target !== "in-place" &&
+        platform === "linux-x86_64" &&
         (!hasFile("installer/official/linux-command.js") || !hasFile("installer/official-rpm.js"))
     )
         throw new Error("此发行包不支持官方 chatgpt RPM 启动器。");

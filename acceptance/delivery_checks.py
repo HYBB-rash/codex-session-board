@@ -7,15 +7,19 @@ EXCLUSIONS = "delivery-archive-exclusions"
 INTEGRITY = "delivery-archive-integrity"
 DELIVERY_CHECKS = {CONTENTS, EXCLUSIONS, INTEGRITY}
 
+OFFICIAL_RUNTIME = {
+    "bin/codex-enhancer.js", "runtime/preload.js", "official/inject.js",
+    "extensions/desktop/world.browser.js", "installer/official/board.js",
+    "installer/official/attach.js", "installer/official/launch.js",
+}
 REQUIRED_FILES = {
     ".codex-plugin/plugin.json", ".mcp.json", "README.md", "INSTALL.md",
     "acceptance/board-fixture.mjs", "acceptance/candidate-map.json",
     "acceptance/check-candidate.mjs",
     "acceptance/public-operations.test.mjs", "acceptance/board-interaction.test.mjs", "acceptance/release_gate.py",
     "acceptance/release_identity.py", "acceptance/delivery_checks.py",
-    "scripts/package-install.md", "dist/bin/codex-enhancer.js",
-    "dist/bin/codex-session-board.js", "dist/runtime/main.js", "dist/runtime/preload.js",
-    "dist/extensions/desktop/world.browser.js",
+    "scripts/package-install.md", "dist/bin/codex-session-board.js",
+    *(f"dist/{entry}" for entry in OFFICIAL_RUNTIME),
     "dist/board-assets/board-operations.json", "dist/board-assets/board.js",
     "dist/board-assets/board.svg", "dist/board-assets/index.html",
     "dist/board-assets/manifest.webmanifest", "dist/board-assets/mcp.html",

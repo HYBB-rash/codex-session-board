@@ -15,6 +15,7 @@ import test, { type TestContext } from "node:test";
 import { sha256File } from "../asar.js";
 import {
     inPlaceReleaseProtocol,
+    officialRuntime,
     type ReleasePlatform,
     releaseManifestName,
     releasePlatform,
@@ -35,7 +36,12 @@ function fixture(
 ): string {
     const root = path.join(directory, version);
     const dist = path.join(root, "dist");
-    const files = ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"];
+    const files = [
+        ...officialRuntime,
+        "runtime/main.js",
+        "installer/official/linux-command.js",
+        "installer/official-rpm.js",
+    ];
     for (const file of files) {
         const target = path.join(dist, file);
         mkdirSync(path.dirname(target), { recursive: true });
@@ -213,7 +219,6 @@ test("updates and rollback never select a runtime predating session-only managem
 test("a retired native bridge cannot be included in a newly generated package manifest", (context) => {
     const root = fixture(scratch(context), "1.0.0");
     const dist = path.join(root, "dist");
-    mkdirSync(path.join(dist, "installer"));
     writeFileSync(path.join(dist, "installer/todo-native-bridge.js"), "obsolete");
     assert.throws(() => versionManifest(dist, "1.0.0", releasePlatform()), /session-only/);
 });
@@ -280,4 +285,27 @@ test("a session-only marker cannot bless a repackaged retired runtime", (context
         );
         rmSync(file);
     }
+});
+
+test("even a matching manifest cannot activate an incomplete window runtime", (context) => {
+    const directory = scratch(context);
+    for (const [index, file] of officialRuntime.entries()) {
+        const version = `1.0.${index}`;
+        const root = fixture(directory, version);
+        const dist = path.join(root, "dist");
+        rmSync(path.join(dist, file));
+        writeFileSync(
+            path.join(root, releaseManifestName),
+            JSON.stringify(versionManifest(dist, version, releasePlatform())),
+        );
+        assert.throws(() => selectRelease(root, path.join(directory, "releases")), /release lacks/);
+    }
+    const root = fixture(directory, "2.0.0");
+    const dist = path.join(root, "dist");
+    rmSync(path.join(dist, "runtime/main.js"));
+    writeFileSync(
+        path.join(root, releaseManifestName),
+        JSON.stringify(versionManifest(dist, "2.0.0", releasePlatform())),
+    );
+    assert.equal(verifyRelease(root).version, "2.0.0");
 });
