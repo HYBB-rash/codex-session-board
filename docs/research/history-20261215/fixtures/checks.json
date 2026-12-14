@@ -1,106 +1,106 @@
 {
-  "commit": "93434addb266795a2434b8c970f6796c60ed8349",
-  "version": "1.1.52",
-  "base": "131af78df996d4a3912aaac0eb956b659156a65e",
-  "node": "24.23.0",
-  "browser": "Google Chrome 158.0.8127.88",
-  "registry": "Mapped 22 operations, 7 CLI commands and 13 goal checks (0 fixture-covered). 41 entries have outstanding assertions.",
-  "lint": [
-    "Checked 636 files in 166ms. No fixes applied.",
-    "Found 329 warnings.",
-    "Found 6 infos."
-  ],
-  "typecheck": "passed",
-  "docSync": "passed",
-  "tests": [
-    "﹣ native Windows NTFS and PowerShell preserve exactly one competing revision in each ledger (1.322783ms) # requires native Windows x64 NTFS and Windows PowerShell",
-    "﹣ native Windows rejects replaced ledger identity and inherited permissions without changing them (0.236689ms) # requires native Windows x64 NTFS and Windows PowerShell",
-    "﹣ independent Windows controllers read the sole NTFS winner and recover a lost publish receipt (0.08273ms) # requires native Windows x64 NTFS and Windows PowerShell",
-    "﹣ a Mac copy restores its original signature after a failed install and on uninstall (0.445943ms) # SKIP",
-    "﹣ the launcher is a signed app bundle that runs the official start command (0.549455ms) # SKIP",
-    "﹣ a launcher never signs or edits a pre-existing app through a link (0.096912ms) # SKIP",
-    "﹣ Windows creates its own shortcut, reuses it and never overwrites an existing user file (0.055527ms) # SKIP",
-    "﹣ macOS reports actual loopback listener and connected peer ownership (0.094232ms) # SKIP",
-    "﹣ Mac preflight can see both loopback families and refuses the second listener (0.921465ms) # SKIP",
-    "﹣ Mac matches an independent host and refuses a different listener or client port (0.076826ms) # SKIP",
-    "﹣ Windows resolves the client and server halves of a real loopback connection (0.072114ms) # SKIP",
-    "﹣ Windows reports the real owner of an IPv4 loopback listener (0.082146ms) # SKIP",
-    "ℹ tests 1326",
-    "ℹ suites 0",
-    "ℹ pass 1314",
-    "ℹ fail 0",
-    "ℹ cancelled 0",
-    "ℹ skipped 12",
-    "ℹ todo 0",
-    "ℹ duration_ms 13424.270618"
-  ],
-  "chrome": [
-    "✔ cold history scan shows 0 healthy and 0 failures in board and sidebar (669.425158ms)",
-    "✔ cold history scan shows 5 healthy and 0 failures in board and sidebar (660.707474ms)",
-    "✔ cold history scan shows 27 healthy and 0 failures in board and sidebar (769.56839ms)",
-    "✔ cold history scan shows 63 healthy and 0 failures in board and sidebar (1142.803498ms)",
-    "✔ cold history scan shows 63 healthy and 6 failures in board and sidebar (1293.419669ms)",
-    "✔ the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with 0 independent failures (774.440975ms)",
-    "✔ the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with 3 independent failures (783.488463ms)",
-    "✔ the subscribed desktop board rechecks on notifications and bounds idle recovery reads across remounts (722.003306ms)",
-    "ℹ tests 76",
-    "ℹ suites 0",
-    "ℹ pass 76",
-    "ℹ fail 0",
-    "ℹ cancelled 0",
-    "ℹ skipped 0",
-    "ℹ todo 0",
-    "ℹ duration_ms 34366.728055"
-  ],
-  "before": {
-    "archive-before": [
-      "✖ explicit native archive of local exec with empty evidence (11.853882ms)",
-      "✖ explicit native archive of local exec with unavailable evidence (1.788913ms)",
-      "✖ explicit native archive of local exec with input evidence (1.096233ms)",
-      "✖ explicit native archive of remote-ssh-discovered:history exec with empty evidence (1.020829ms)",
-      "✖ explicit native archive of remote-ssh-discovered:history exec with unavailable evidence (0.828648ms)",
-      "✖ explicit native archive of remote-ssh-discovered:history exec with input evidence (0.909963ms)",
-      "✖ recheck path before archiving a recovery exec (2.533103ms)",
-      "✖ recheck sessionId before archiving a recovery exec (0.920906ms)",
-      "✖ recheck turn before archiving a recovery exec (0.920079ms)"
+    "commit": "93434addb266795a2434b8c970f6796c60ed8349",
+    "version": "1.1.52",
+    "base": "131af78df996d4a3912aaac0eb956b659156a65e",
+    "node": "24.23.0",
+    "browser": "Google Chrome 158.0.8127.88",
+    "registry": "Mapped 22 operations, 7 CLI commands and 13 goal checks (0 fixture-covered). 41 entries have outstanding assertions.",
+    "lint": [
+        "Checked 636 files in 166ms. No fixes applied.",
+        "Found 329 warnings.",
+        "Found 6 infos."
     ],
-    "repair-before": [
-      "✖ official projection followed by normal completed verification (11.564371ms)",
-      "✖ official projection followed by normal interrupted verification (1.382619ms)",
-      "✖ discard projection across new turn (0.644117ms)",
-      "✖ discard projection across archive (0.740245ms)",
-      "✖ discard projection across disconnect (0.615481ms)",
-      "✖ discard projection across account (0.766995ms)",
-      "✖ discard projection across window (0.806813ms)"
+    "typecheck": "passed",
+    "docSync": "passed",
+    "tests": [
+        "﹣ native Windows NTFS and PowerShell preserve exactly one competing revision in each ledger (1.322783ms) # requires native Windows x64 NTFS and Windows PowerShell",
+        "﹣ native Windows rejects replaced ledger identity and inherited permissions without changing them (0.236689ms) # requires native Windows x64 NTFS and Windows PowerShell",
+        "﹣ independent Windows controllers read the sole NTFS winner and recover a lost publish receipt (0.08273ms) # requires native Windows x64 NTFS and Windows PowerShell",
+        "﹣ a Mac copy restores its original signature after a failed install and on uninstall (0.445943ms) # SKIP",
+        "﹣ the launcher is a signed app bundle that runs the official start command (0.549455ms) # SKIP",
+        "﹣ a launcher never signs or edits a pre-existing app through a link (0.096912ms) # SKIP",
+        "﹣ Windows creates its own shortcut, reuses it and never overwrites an existing user file (0.055527ms) # SKIP",
+        "﹣ macOS reports actual loopback listener and connected peer ownership (0.094232ms) # SKIP",
+        "﹣ Mac preflight can see both loopback families and refuses the second listener (0.921465ms) # SKIP",
+        "﹣ Mac matches an independent host and refuses a different listener or client port (0.076826ms) # SKIP",
+        "﹣ Windows resolves the client and server halves of a real loopback connection (0.072114ms) # SKIP",
+        "﹣ Windows reports the real owner of an IPv4 loopback listener (0.082146ms) # SKIP",
+        "ℹ tests 1326",
+        "ℹ suites 0",
+        "ℹ pass 1314",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 12",
+        "ℹ todo 0",
+        "ℹ duration_ms 13424.270618"
     ],
-    "browser-before": [
-      "✖ cold history scan shows 27 healthy and 0 failures in board and sidebar (1161.827413ms)",
-      "    actual: 'scan 0, recovery 5, DOM recovery 5',"
+    "chrome": [
+        "✔ cold history scan shows 0 healthy and 0 failures in board and sidebar (669.425158ms)",
+        "✔ cold history scan shows 5 healthy and 0 failures in board and sidebar (660.707474ms)",
+        "✔ cold history scan shows 27 healthy and 0 failures in board and sidebar (769.56839ms)",
+        "✔ cold history scan shows 63 healthy and 0 failures in board and sidebar (1142.803498ms)",
+        "✔ cold history scan shows 63 healthy and 6 failures in board and sidebar (1293.419669ms)",
+        "✔ the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with 0 independent failures (774.440975ms)",
+        "✔ the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with 3 independent failures (783.488463ms)",
+        "✔ the subscribed desktop board rechecks on notifications and bounds idle recovery reads across remounts (722.003306ms)",
+        "ℹ tests 76",
+        "ℹ suites 0",
+        "ℹ pass 76",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 34366.728055"
     ],
-    "gaps-before": [
-      "✖ stable end gap retains native access without polling or repeating repair (11.47496ms)",
-      "✖ stable review gap retains native access without polling or repeating repair (1.379078ms)",
-      "✖ stable empty gap retains native access without polling or repeating repair (1.142559ms)",
-      "✖ stable index gap retains native access without polling or repeating repair (1.832654ms)",
-      "✖ stable -32601 gap retains native access without polling or repeating repair (1.513235ms)",
-      "✖ stable -32600 gap retains native access without polling or repeating repair (0.947563ms)",
-      "✖ stable 403 gap retains native access without polling or repeating repair (1.310493ms)",
-      "✖ a open rechecks a verified historical gap (0.896236ms)"
-    ],
-    "before-race": [
-      "✖ same-second turn during final detail read cannot publish stale completion (13.695695ms)",
-      "✖ same-second input during final detail read cannot publish stale completion (1.998025ms)",
-      "✖ same-second phase during final detail read cannot publish stale completion (1.857288ms)",
-      "✖ same-second empty during final detail read cannot publish stale completion (1.275237ms)"
-    ],
-    "before-scheduler": [
-      "✖ a slow first history does not withhold a healthy peer or turn it into recovery (207.503286ms)",
-      "✖ running and waiting sessions lead recent history on the first pass and the next tick (7.158154ms)",
-      "✖ an execution arriving during discovery preempts the remaining historical queue (6.365736ms)"
-    ],
-    "archive-race": [
-      "✖ the final exec detail read cannot hide a same-second change before dispatch (2.009356ms)",
-      "✖ a changed directory input invalidates an exec archive even without a readable turn (1.483581ms)"
-    ]
-  }
+    "before": {
+        "archive-before": [
+            "✖ explicit native archive of local exec with empty evidence (11.853882ms)",
+            "✖ explicit native archive of local exec with unavailable evidence (1.788913ms)",
+            "✖ explicit native archive of local exec with input evidence (1.096233ms)",
+            "✖ explicit native archive of remote-ssh-discovered:history exec with empty evidence (1.020829ms)",
+            "✖ explicit native archive of remote-ssh-discovered:history exec with unavailable evidence (0.828648ms)",
+            "✖ explicit native archive of remote-ssh-discovered:history exec with input evidence (0.909963ms)",
+            "✖ recheck path before archiving a recovery exec (2.533103ms)",
+            "✖ recheck sessionId before archiving a recovery exec (0.920906ms)",
+            "✖ recheck turn before archiving a recovery exec (0.920079ms)"
+        ],
+        "repair-before": [
+            "✖ official projection followed by normal completed verification (11.564371ms)",
+            "✖ official projection followed by normal interrupted verification (1.382619ms)",
+            "✖ discard projection across new turn (0.644117ms)",
+            "✖ discard projection across archive (0.740245ms)",
+            "✖ discard projection across disconnect (0.615481ms)",
+            "✖ discard projection across account (0.766995ms)",
+            "✖ discard projection across window (0.806813ms)"
+        ],
+        "browser-before": [
+            "✖ cold history scan shows 27 healthy and 0 failures in board and sidebar (1161.827413ms)",
+            "    actual: 'scan 0, recovery 5, DOM recovery 5',"
+        ],
+        "gaps-before": [
+            "✖ stable end gap retains native access without polling or repeating repair (11.47496ms)",
+            "✖ stable review gap retains native access without polling or repeating repair (1.379078ms)",
+            "✖ stable empty gap retains native access without polling or repeating repair (1.142559ms)",
+            "✖ stable index gap retains native access without polling or repeating repair (1.832654ms)",
+            "✖ stable -32601 gap retains native access without polling or repeating repair (1.513235ms)",
+            "✖ stable -32600 gap retains native access without polling or repeating repair (0.947563ms)",
+            "✖ stable 403 gap retains native access without polling or repeating repair (1.310493ms)",
+            "✖ a open rechecks a verified historical gap (0.896236ms)"
+        ],
+        "before-race": [
+            "✖ same-second turn during final detail read cannot publish stale completion (13.695695ms)",
+            "✖ same-second input during final detail read cannot publish stale completion (1.998025ms)",
+            "✖ same-second phase during final detail read cannot publish stale completion (1.857288ms)",
+            "✖ same-second empty during final detail read cannot publish stale completion (1.275237ms)"
+        ],
+        "before-scheduler": [
+            "✖ a slow first history does not withhold a healthy peer or turn it into recovery (207.503286ms)",
+            "✖ running and waiting sessions lead recent history on the first pass and the next tick (7.158154ms)",
+            "✖ an execution arriving during discovery preempts the remaining historical queue (6.365736ms)"
+        ],
+        "archive-race": [
+            "✖ the final exec detail read cannot hide a same-second change before dispatch (2.009356ms)",
+            "✖ a changed directory input invalidates an exec archive even without a readable turn (1.483581ms)"
+        ]
+    }
 }
