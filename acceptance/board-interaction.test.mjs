@@ -5285,3 +5285,12 @@ for (const origin of [null, "tpp"]) {
             "acceptance/board-interaction-sidebar.mjs",
         ));
 }
+
+test("sidebar information is local and expires with access, gestures and drag state", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebar",
+        undefined,
+        8500,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));

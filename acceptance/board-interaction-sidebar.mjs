@@ -221,3 +221,198 @@ export async function exerciseCloud(origin) {
         cloud.invalidate();
     }
 }
+
+function nativeFixture() {
+    const calls = [];
+    const card = {
+        id: "local-session",
+        threadId: "thread",
+        hostId: "local",
+        hostLabel: "本机",
+        source: "codex",
+        accountScope: "scope",
+        accessId: "first",
+        title: "Review 同名会话",
+        state: "review",
+        codexStatus: "本轮已结束",
+        presence: "present",
+        catalogCurrent: true,
+        projectId: null,
+        canOpen: true,
+        lifecycleManaged: true,
+        readOnly: false,
+        canArchive: true,
+        version: 1,
+        inputVersion: 1,
+        sectionVersion: "original",
+        archiveTurnId: "turn",
+        archiveInputKey: "input",
+        createdAt: 42,
+        updatedAt: 0,
+        sideChatActivity: {
+            items: [
+                { threadId: "child", title: "approval", state: "waitingApproval" },
+                { threadId: "more", title: "input", state: "waitingInput" },
+            ],
+        },
+    };
+    const ssh = {
+        ...card,
+        id: "ssh-session",
+        hostId: "remote-ssh:server",
+        hostLabel: "测试主机",
+        remote: true,
+        accessId: "second",
+        createdAt: 41,
+        projectId: "unknown",
+        sideChatActivity: undefined,
+    };
+    const unknown = {
+        ...card,
+        id: "other",
+        createdAt: 40,
+        title: "private preview",
+        titleFromPreview: true,
+        projectIssue: "pending",
+        canArchive: false,
+        archiveReason: "等待批准",
+        codexStatus: "等待批准",
+        sideChatActivity: undefined,
+    };
+    let snapshot = {
+        accountScope: "scope",
+        health: {},
+        states: labels,
+        projectCatalog: { items: [], loaded: true },
+        sessions: [card, ssh, unknown],
+    };
+    let publish;
+    const native = {
+        accountScope: () => snapshot.accountScope,
+        cloudAccount: () => undefined,
+        snapshot: () => snapshot,
+        subscribe(accept) {
+            publish = accept;
+            accept(snapshot);
+            return () => {};
+        },
+        async refresh() {
+            calls.push("refresh");
+            publish(snapshot);
+        },
+        async request(path, body) {
+            calls.push({ path, body });
+            return { item: { id: body.id, status: "rejected", message: "原生拒绝" } };
+        },
+    };
+    const update = (delta) => {
+        snapshot = { ...snapshot, sessions: [{ ...snapshot.sessions[0], ...delta }, ssh, unknown] };
+        publish(snapshot);
+    };
+    const ui = mount(native, { subscribe: () => () => {}, owns: () => false });
+    return { ...ui, update, calls };
+}
+
+export async function exerciseSidebar() {
+    const { q, dispose, update, calls } = nativeFixture();
+    const row = (id) => q(`[data-task-id="${id}"]`).parentElement;
+    const tip = () => q('[role="tooltip"]:popover-open');
+    const point = (el, type) =>
+        el.dispatchEvent(
+            new PointerEvent(type, {
+                bubbles: true,
+                pointerType: "mouse",
+                clientX: 110,
+                clientY: 202,
+            }),
+        );
+    const info = (id) => row(id).querySelector(".task-info");
+    const click = (button) =>
+        button.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail: 1, clientX: 110, clientY: 202 }),
+        );
+    try {
+        await until(() => q(".task-info"), "missing sidebar");
+        const count = calls.length;
+        const remote = row("ssh-session");
+        check(
+            remote.querySelector(".task-archive") && !remote.querySelector(".task-title").draggable,
+            "SSH archive depended on draggable",
+        );
+        check(!row("other").querySelector(".task-archive"), "ineligible action");
+        const child = q('[data-action="side-chat-activity"]');
+        child.focus();
+        child.click();
+        await wait(10);
+        check(
+            child.ariaExpanded === "true" && /待批准.*待输入/.test(child.textContent),
+            "side activity lost",
+        );
+        child.click();
+        point(info("ssh-session"), "pointermove");
+        await wait(100);
+        check(!tip(), "tip opened immediately");
+        window.dispatchEvent(new Event("scroll"));
+        await wait(280);
+        check(!tip(), "scroll left stale timer");
+        point(info("ssh-session"), "pointermove");
+        await wait(300);
+        check(
+            tip()?.innerText.includes("测试主机 · 项目名称暂不可读"),
+            "remote project confused with absent project",
+        );
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        check(!tip(), "Escape failed");
+        info("other").click();
+        await wait(20);
+        check(
+            tip()?.innerText.includes("未命名会话") &&
+                tip().innerText.includes("项目待确认") &&
+                !/private preview|最近更新/.test(tip().innerText),
+            "preview or unknown facts exposed",
+        );
+        point(info("other"), "pointerleave");
+        info("local-session").click();
+        await wait(20);
+        check(
+            tip()?.innerText.includes("无项目") && calls.length === count,
+            "unnecessary sidebar request",
+        );
+        update({ accessId: "new" });
+        await wait(20);
+        check(!tip(), "access retained a tooltip");
+        const title = q('[data-task-id="local-session"]');
+        title.focus();
+        await wait(70);
+        const button = title.parentElement.querySelector(".task-archive");
+        point(button, "pointerdown");
+        update({ archiveTurnId: "changed" });
+        await wait(30);
+        click(button);
+        await wait(60);
+        check(
+            calls.length === count && q(".task-toast")?.textContent.includes("变更"),
+            "old gesture submitted a new turn",
+        );
+        title.dispatchEvent(new DragEvent("dragstart", { dataTransfer: new DataTransfer() }));
+        await wait(20);
+        info("local-session").click();
+        await wait(10);
+        check(!tip() && !q(".task-archive"), "drag kept quick actions");
+        title.dispatchEvent(new DragEvent("dragend"));
+        await wait(30);
+        const archive = remote.querySelector(".task-archive");
+        remote.querySelector(".task-title").focus();
+        archive.focus();
+        archive.click();
+        await wait(70);
+        check(
+            calls[count]?.path === "/api/archive" &&
+                calls[count].body.id === "ssh-session" &&
+                q(".task-toast")?.textContent.includes("原生拒绝"),
+            "wrong host or missing recovery",
+        );
+    } finally {
+        dispose();
+    }
+}
