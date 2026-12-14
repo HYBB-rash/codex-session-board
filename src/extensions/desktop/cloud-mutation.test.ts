@@ -95,8 +95,9 @@ for (const origin of [null, "tpp"] as const) {
 }
 
 const archivePrechecks = [
-    { value: { ...chat, running: true }, reason: /正在执行/ },
+    { state: "running", value: { ...chat, running: true }, reason: /正在执行/ },
     {
+        state: "unresolved interruption",
         value: {
             ...chat,
             activity: {
@@ -108,13 +109,13 @@ const archivePrechecks = [
         },
         reason: /中断原因尚未确认/,
     },
-    { value: { ...chat, updatedAt: 30 }, reason: /已经变更/ },
-    { value: { ...chat, updatedAt: 15 }, reason: /已经变更/ },
-    { value: { ...chat, updatedAt: null }, reason: /尚未确认更新时间/ },
+    { state: "newer timestamp", value: { ...chat, updatedAt: 30 }, reason: /已经变更/ },
+    { state: "older timestamp", value: { ...chat, updatedAt: 15 }, reason: /已经变更/ },
+    { state: "missing timestamp", value: { ...chat, updatedAt: null }, reason: /尚未确认更新时间/ },
 ];
 
-for (const { value, reason } of archivePrechecks) {
-    test(`an archive from a saved card checks the current App state for ${reason.source}`, async () => {
+for (const { state, value, reason } of archivePrechecks) {
+    test(`an archive from a saved card checks the current App state for ${state}`, async () => {
         const result = await confirmCloudMutation(
             { kind: "archive", archived: true, updatedAt: 20 },
             {
