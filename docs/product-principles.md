@@ -68,9 +68,10 @@ Each active Codex session has one lifecycle state. Automatic placement follows c
 
 - Archiving removes a session from active management on a separate dimension. It does not add a lifecycle state, signal task success, or delete the session.
 - The user initiates archiving. Agent completion never triggers automatic archiving. Enhancer checks eligibility against the latest verifiable execution facts before dispatch. Archive and restore use the actual native operation and require reliable confirmation.
-- The eligibility check and native archive are separate, non-atomic steps. The native system decides the outcome of concurrent operations initiated by other native clients after the check. Enhancer is responsible for its own operations and their verifiable outcomes. It does not infer other clients’ user intent, arbitrate globally, or compensate for external operations on its own.
-- Retain the session identity, its pre-archive state, and other information needed for restoration. Archive history provides one entry point for archived sessions that the available routes can safely discover.
-- Opening an archived session is for viewing. Restore it to active management before continuing the conversation or operating on it. On restoration, preserve its prior valid state where possible, subject to the latest verifiable facts and any newer decisions.
+- Eligibility checks and native archiving are separate. The native system resolves concurrent external operations. Enhancer verifies its own outcomes without inferring external intent, arbitrating globally or compensating for external changes.
+- Sidebar and board share eligibility and one archive attempt. The board may remove rows optimistically. The sidebar shows progress or uncertainty until confirmation. Authoritative changes, recovery and revocation take precedence.
+- Retain identity, prior state and restoration data. History unifies safely discoverable archives.
+- Archived sessions allow viewing only. Restore before continuing or managing them. Preserve prior valid state where current evidence and newer decisions permit.
 
 <a id="connectivity-and-recovery"></a>
 
@@ -91,6 +92,7 @@ Each active Codex session has one lifecycle state. Automatic placement follows c
 ## 7. Interaction continuity
 
 - Enhancer mode replaces only the sidebar. On first entry, leave the board closed. On subsequent entries, the drawer defaults to collapsed. Mode changes preserve the main content and the current native session.
+- Prioritize single-line sidebar titles. Hover reveals snapshot details without requests. Offer direct archive only when eligible, recheck the original target before dispatch and preserve native navigation afterwards.
 - The board is an overlay drawer. Its unobtrusive handle is always visible, vertically centered on the sidebar's right edge. Close it with the handle or Escape. Clicking outside leaves it open. While open, freeze interaction beneath it and preserve mounted content and agent execution.
 - Reuse the existing session overlay, focus mode, and open and close animations. Keep interactions consistent and reuse native session content within each source’s verified capabilities. Only one session overlay may be open at a time. While an overlay or focus mode is open, prevent mode changes and closing the underlying drawer with either mouse or keyboard. Preserve the return path, filters, sort order, scroll position, and view state.
 - A session overlay can close on an outside click, its close button, or Escape. In focus mode, Escape first exits focus and a subsequent Escape closes the overlay. Inner popups and edits handle Escape first. Preserve unsaved edits until the user saves or cancels. Mode changes must respect that decision.
