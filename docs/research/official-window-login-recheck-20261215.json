@@ -3,6 +3,7 @@
     "timezone": "Asia/Shanghai",
     "previousEvidence": "official-window-login-1.1.21-20261215.json",
     "previousSha256": "0e361c378113c4bf4145a6357ac061bf764cc696b0fbda59eed2517447d1c632",
+    "scope": "Stock desktop evidence belongs to candidate 1.1.21. Only businessCandidate is staged for the next live run. No enhanced desktop was launched.",
     "candidate": {
         "version": "1.1.21",
         "commit": "0055bf4076a0044090f550f7fa897f66cb15a062",
@@ -180,7 +181,7 @@
             }
         }
     },
-    "nextCandidate": {
+    "intermediateCandidate": {
         "baseBuildFailure": {
             "commit": "c2d52a0e34f27b8abe91e275d081f5cc93a611cf",
             "version": "1.1.39",
@@ -295,6 +296,118 @@
                 "no-consent.json": "b206b9c2803adef6a4be31bb8082577c322a379b8ed624d1d641577fe83869f3",
                 "ready.json": "f734c4771fb582609e43120347be3e8776c431570777beeb93dd3e3c1c2953c0",
                 "stage.jsonl": "9ea264f13a3c73482ae945b352924d11a8de30c555a463dd6e1c9050e5c1514b"
+            }
+        }
+    },
+    "businessCandidate": {
+        "targetedRegression": {
+            "passed": 20,
+            "failed": 0,
+            "skipped": 0
+        },
+        "version": "1.1.42",
+        "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+        "manifestSha256": "dac68a38cc8fdd6f22ed54d016073762f2660dc74fed3a8ff7ded9e2ee59a086",
+        "builtAt": "2026-12-14T21:17:15.748619+00:00",
+        "sourceSha256": "4ee7cc64322ae1504e62ccdb6be4e138d651c45d54b8b09af26a161f95076167",
+        "runtimeSha256": "d7f664a0245da9398d9593cdfa7818f6fd5cbbdc50fe03d308ab2856e0d8d3c7",
+        "runtimeFiles": 348,
+        "buildLogSha256": "a66810964ce95533eef24af3ac728c9d96ad664cea7b433ff2e5da7e0c21f852",
+        "gateSha256": "6b8b2f187a8424c76b3fb2195e4223d769a47694623ae0ab3cb568300a18cfd4",
+        "npmTest": {
+            "passed": 1251,
+            "skipped": 12,
+            "failed": 0
+        },
+        "publicTestsPassed": 96,
+        "gateTestsPassed": 29,
+        "checks": {
+            "automated": {
+                "pass": 187
+            },
+            "field": {
+                "pending": 33
+            },
+            "installation": {
+                "pending": 24
+            }
+        },
+        "releaseReady": false,
+        "macos": {
+            "archiveSha256": "91ea1543e3a78458b38aecc3c4b9cc69514313c4e56e62ec184956c1f8d01bc2",
+            "observedAt": "2026-12-14T21:17:43.015Z",
+            "os": "27.2.1",
+            "osBuild": "26B131",
+            "model": "MacBookPro17,1",
+            "arch": "arm64",
+            "vm": false,
+            "host": "26.1209.41427:0ed51e96af9ad5b3b74bc876520d6fc917e2d961bfea466e16ab1c8d0faf8a30",
+            "node": "v24.21.0",
+            "verifyBuildMs": 1573.6,
+            "networkPreflight": [
+                {
+                    "elapsedMs": 73,
+                    "timerMs": 73
+                },
+                {
+                    "elapsedMs": 64,
+                    "timerMs": 64
+                },
+                {
+                    "elapsedMs": 63,
+                    "timerMs": 63
+                }
+            ],
+            "nettopSyncMs": 13,
+            "existingLauncherUnchanged": true,
+            "entryCreatedMs": 1682,
+            "entrySha256": "3a8acdd2bc7600900a6375b7970e7c4fbf38cf585b589a399622d85c93cf481e",
+            "entryVerified": true,
+            "screenLocked": true,
+            "stockCheckedAt": "2026-12-14T21:17:52.329701+00:00",
+            "cliChatGptLogin": true,
+            "original": {
+                "profileLock": true,
+                "debug": false,
+                "alternate": false,
+                "sandboxOff": false,
+                "mapped": true
+            },
+            "idleCheckedAt": "2026-12-14T21:17:52.764Z",
+            "idleCheckPassed": false,
+            "localConsentFile": false,
+            "withoutConsentStoppedAt": "local-consent",
+            "enhancedLaunch": "not-run"
+        },
+        "windowsMedia": {
+            "count": 348,
+            "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+            "version": "1.1.42",
+            "runtime": "d7f664a0245da9398d9593cdfa7818f6fd5cbbdc50fe03d308ab2856e0d8d3c7",
+            "observedAt": "2026-12-15T05:17:41.162954+08:00",
+            "mediumSha256": "83732d599740ab22dbdb4d2cedd63e6d56e971aab2d932213622595d8b86f745",
+            "readback": 352,
+            "archiveSha256": "86536a51928b76cec0962e442613bc3274d85cd15651d5872e9972e20cb7981c",
+            "manifestSha256": "dac68a38cc8fdd6f22ed54d016073762f2660dc74fed3a8ff7ded9e2ee59a086",
+            "nodeSha256": "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25",
+            "scriptSha256": "e402942cdd319134b9dd3e8cb997a35db2acc892b13837ef06358d26a7e7ddcd",
+            "scope": "host-only",
+            "executedInWindows": false
+        },
+        "windowsGuestRetestedWithNewBuild": false,
+        "evidence": {
+            "directory": "continuation/1.1.42/observations",
+            "files": 19,
+            "indexSha256": "e9510b0490db49e5eaffbf68a9b18e958920cf823b057aacc610ba416f1a6646",
+            "receipts": {
+                "business-regression.log": "3f2c372c2b120599708a8e5f91cbc0779f30e0b51dc6eb2d6f2d4edc3edd57f8",
+                "candidate-business.log": "0d567390939a84d03491ca7f288ab6cacb1a189ae14c7f6da6de3fb263a7af9a",
+                "current.json": "d1d57c5746a003392f7ee94151a93eba4db62a897106a8c76542429c309df4da",
+                "inspect.log": "f605f32a7d033624aac5bd2557e3ba460fee3d8348f1815d49ab579241ea4d72",
+                "medium.json": "0501e7be8e97bb69888a09a6697a9642112ba7581ec0ca0f27b31a620683191e",
+                "no-consent.json": "b06b9ba6ae2f2036eada1028c82c7678b3aed23345ea112bad430291a312edd9",
+                "ready.json": "420a57fdb4c9d06eb8b7a1c6017397886adb3ef48c6df35f0fa2225f2b78b1f0",
+                "stage.jsonl": "ee148647717c9f784314f3b9635d2d63839210930c3e04b71cedb0abf6c0896c"
             }
         }
     }
