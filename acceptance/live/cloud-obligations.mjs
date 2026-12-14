@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { cloudArchiveUndone } from "../../dist/extensions/desktop/cloud-archive.js";
 import { cloudArchiveSelection } from "../../dist/extensions/desktop/cloud-mutation.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
@@ -197,7 +198,7 @@ async function probeNativeArchive(app, owner, origin, mode) {
     const read = () => app.evaluate(desktopWorldSource({ ...target, action: "read" }));
     const row = await read();
     await app.call(
-        ({ id, boardRoute, generation }) => {
+        ({ id, boardRoute, generation, undo }) => {
             const { lab } = window;
             const panel = document.createElement("div");
             panel.setAttribute("data-codex-enhancer-cloud-generation", generation);
@@ -205,6 +206,11 @@ async function probeNativeArchive(app, owner, origin, mode) {
             document.body.append(panel);
             const api = lab.load("Kwur").Request;
             lab.writes = [];
+            lab.undo = null;
+            const observed = (event) => {
+                lab.undo = event.detail;
+            };
+            window.addEventListener(undo, observed);
             Object.defineProperty(api, "safePatch", {
                 configurable: true,
                 value: async (path, input) => {
@@ -218,11 +224,12 @@ async function probeNativeArchive(app, owner, origin, mode) {
                 },
             });
             lab.removeArchiveFixture = () => {
+                window.removeEventListener(undo, observed);
                 panel.remove();
                 delete api.safePatch;
             };
         },
-        { id, boardRoute, generation },
+        { id, boardRoute, generation, undo: cloudArchiveUndone },
     );
     try {
         const change = {
@@ -236,9 +243,26 @@ async function probeNativeArchive(app, owner, origin, mode) {
         );
         assert.equal(result.status, "confirmed", JSON.stringify(result));
         assert.deepEqual(await app.evaluate("window.lab.writes"), [{ is_archived: true }]);
+        await until(
+            () =>
+                app.evaluate(`(() => {
+            const buttons = [...document.querySelectorAll("button")].filter(b => /^(Undo|撤销)$/.test(b.textContent));
+            if (buttons.length !== 1) return false;
+            buttons[0].click();
+            return true;
+        })()`),
+            "native undo button",
+        );
+        const undo = await until(() => app.evaluate("window.lab.undo"), "native undo receipt");
+        assert.deepEqual(undo, { id, generation });
+        assert.deepEqual(await app.evaluate("window.lab.writes"), [
+            { is_archived: true },
+            { is_archived: false },
+        ]);
         console.log(
             JSON.stringify({
                 local: "native-archive",
+                undo: true,
                 origin,
                 mode,
                 dispatch: 1,

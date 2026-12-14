@@ -76,7 +76,18 @@ try {
         });
         assert.equal(result.status, "done", JSON.stringify(result));
         await until(() => listed(true), "native archive directory");
-        assert.equal((await action({ action: "restore" })).status, "done");
+        if (active) assert.equal((await action({ action: "restore" })).status, "done");
+        else
+            await until(
+                () =>
+                    app.evaluate(`(() => {
+            const buttons = [...document.querySelectorAll("button")].filter(b => /^(Undo|撤销)$/.test(b.textContent));
+            if (buttons.length !== 1) return false;
+            buttons[0].click();
+            return true;
+        })()`),
+                "native Codex undo button",
+            );
         await until(() => listed(false), "native active directory");
         console.log(
             JSON.stringify({
@@ -85,6 +96,7 @@ try {
                 approval: approved.impact,
                 archived: true,
                 restored: true,
+                undo: !active,
                 status: (await read()).turns.at(-1)?.status,
             }),
         );
