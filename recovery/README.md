@@ -1,4 +1,4 @@
-# Codex Enhancer legacy recovery kit 1.0.2
+# Codex Enhancer legacy recovery kit 1.0.4
 
 English | [中文](README.zh.md)
 
@@ -6,7 +6,7 @@ The [offline kit](__main__.py) handles legacy installations only. It has no prod
 
 ## Obtain the standalone kit
 
-**1.0.2 is for controlled delivery validation. It has no production signature or public release.** This [Python zipapp](https://docs.python.org/3/library/zipapp.html) uses only the CPython standard library and local SQLite 3.37 or newer. It requires no Node, npm, network, external Python packages, administrator rights or running Enhancer. Obtain the kit independently of the product. Neither loads the other. Windows requires Python 3.13 or newer. The declared minimum on Linux and macOS is 3.10. Use an installed trusted interpreter.
+**1.0.4 is for controlled delivery validation. It has no production signature or public release.** This [Python zipapp](https://docs.python.org/3/library/zipapp.html) uses only the CPython standard library and local SQLite 3.37 or newer. It requires no Node, npm, network, external Python packages, administrator rights or running Enhancer. Obtain the kit independently of the product. Neither loads the other. Windows requires Python 3.13 or newer. The declared minimum on Linux and macOS is 3.10. Use an installed trusted interpreter.
 
 ### Build offline from verified source
 
@@ -16,7 +16,7 @@ Maintainers only need the verified `recovery/` directory. Work from its parent. 
 umask 077
 WORK="$HOME/enhancer-preservation-01"
 mkdir -m 700 "$WORK"
-DELIVERY="$WORK/recovery-1.0.2"
+DELIVERY="$WORK/recovery-1.0.4"
 VERIFIER="$PWD/recovery/distribution.py"
 python3 -I -B -S "$VERIFIER" build "$DELIVERY"
 ```
@@ -40,13 +40,13 @@ $KIT = Join-Path $DELIVERY 'kit.pyz'
 py -3.13 -I -B -S "$KIT" --version
 ```
 
-Require a zero exit and expected version `1.0.2`. Stop otherwise. On Windows substitute `py -3.13` or a verified newer interpreter for `python3` in later examples. Verification covers bytes and structure and always reports `publisherAuthenticated=false`. The accompanying `.sha256` can detect transfer damage. Anyone who can replace the entire directory can also replace that checksum and the manifest. Neither those files alone nor a self-calculated digest establishes trust. Protect the working directory against replacement after verification.
+Require a zero exit and expected version `1.0.4`. Stop otherwise. On Windows substitute `py -3.13` or a verified newer interpreter for `python3` in later examples. Verification covers bytes and structure and always reports `publisherAuthenticated=false`. The accompanying `.sha256` can detect transfer damage. Anyone who can replace the entire directory can also replace that checksum and the manifest. Neither those files alone nor a self-calculated digest establishes trust. Protect the working directory against replacement after verification.
 
 ### Publisher identity and security updates
 
 Maintain a separate recovery release page listing immutable versions, source commits, manifest digests, revocations and support periods. Prefer a dedicated offline or hardware-protected key for [detached manifest signatures](https://docs.openssl.org/3.0/man1/openssl-dgst/). Provision the public key fingerprint and reviewed verifier through an independent trusted channel. Keep the signature outside the six-file directory. Validate the signature, key, product, approved version and revocation status before using the authenticated manifest digest. Automated builds can use [Sigstore](https://docs.sigstore.dev/cosign/verifying/verify/) with a pinned issuer and exact workflow identity, with additional trust roots and verification tooling. No publishing credentials are configured. `publisherSignature=null`. Source commit signatures cannot authenticate an artifact publisher by themselves.
 
-The kit accepts format, manifest and installation receipt version 1. Maintain it through the first unified release and at least two more stable releases, extending support while installations need review or recoverable failures remain. Increment the independent version for security fixes. Publish affected and fixed versions, digests and revocations. Authenticate key rotations separately. Refresh the approval list using a trusted device before offline use. Stop on expiry, revocation, rollback to a disallowed version or unknown keys. Keep existing data and historical evidence. Verify updates in fresh directories and rerun isolated checks before adoption. No online updates, licensing requests or implicit approval to switch ledgers occur.
+The kit accepts format, manifest and installation receipt version 1. We recommend maintaining it through the first unified release and at least two more stable releases, extending support while installations need review or recoverable failures remain. Increment the independent version for security fixes. Publish affected and fixed versions, digests and revocations. Authenticate key rotations separately. Refresh the approval list using a trusted device before offline use. Stop on expiry, revocation, rollback to a disallowed version or unknown keys. Keep existing data and historical evidence. Verify updates in fresh directories and rerun isolated checks before adoption. No online updates, licensing requests or implicit approval to switch ledgers occur.
 
 ## Inventory each user and installation
 
@@ -129,15 +129,17 @@ python3 -B -m unittest discover -s recovery -v
 python3 -B recovery/drill.py "$WORK/new-drill"
 ```
 
-The 2026-12-14 tool checkpoint is `ab98f848`. Version 1.0.2 produced a 52,838-byte `kit.pyz` with SHA-256 `9f5c2cb91728b98ff333ec805d454d20a769b1c212d299d16d27aa68b0944e79`. This observation cannot serve as a trust anchor. Python 3.15.2 on Fedora 45 x86_64 passed four layout tests and 42 kit tests, skipping one Windows check. Python 3.13.5 with SQLite 3.54.0 on macOS 27.2.1 arm64 passed four layout tests and 41 kit tests with two platform skips. The Xcode Python 3.9.6 is below the minimum. Some interpreter versions remain untested.
+Runtime checkpoint `fadc1c35` was tested on 2026-12-14. Version 1.0.4 produced a 53,657-byte `kit.pyz` with SHA-256 `27bfefd893994a95926019ecbb89652ac40647daa6820a4ca0e2029c7226308c`. This observation cannot serve as a trust anchor. Of 47 kit tests, Python 3.15.2 on Fedora 45 x86_64 passed 46 and skipped one Windows check. Python 3.13.5 on macOS 27.2.1 arm64 and Python 3.13.17 in an offline Windows 11 x64 guest each passed 45 with two platform skips. The Xcode Python 3.9.6 is below the minimum. Some interpreter versions remain untested.
 
-Version 1.0.1 refused `window-v2` as a legacy source and unknown signature metadata entries. It checked minimum Python and SQLite versions before operations. On a physical Mac the SQLite check rejected the `/var` link in the system temporary path, leading to six errors and one failure. Version 1.0.2 maps only the macOS `/var/folders` scratch prefix to `/private/var/folders` and rechecks privacy. Every component of input and output paths still rejects links. Choose a private workspace under the Mac user's home and check its physical path with `pwd -P`.
+Version 1.0.1 added checks for `window-v2`, mixed signature materials and minimum versions. Version 1.0.2 fixed an incorrect refusal during SQLite checks on Mac. It maps only the `/var/folders` scratch prefix to `/private/var/folders` and rechecks privacy. Every component of input and output paths still rejects links. On Mac choose a private workspace under the user’s home and check its physical path with `pwd -P`.
+
+Version 1.0.3 compares file handle and path timestamps separately before and after a read to account for different Windows change clocks. Version 1.0.4 checks private DACLs on Windows, shortens staging names and checks UTF-16 lengths for both staged and final members. If `shorter-private-output-required` appears, retry in a shorter private work directory. Never truncate member names or change system policy. Build from trusted source on local NTFS. Drills checked the native SID, junction refusal and preservation of a temporary `.lnk`.
 
 [Delivery tests](test_distribution.py) block networking and child processes during offline build, verification, backup and restore, and reject substitution of the archive, manifest and checksum. Each [drill](drill.py) makes 186 standalone CLI calls. Review `result.json`, manifests, staging material and restores in the new directory.
 
 |Exercise|Result and scope|
 |---|---|
 |Two in-place users, RPM preview, extracted build, Windows, both Mac types, previous preview, trial, official launcher and pre-RPM archive|Eleven synthetic installations held 168 files totaling 34,255 bytes. Checked original contents, business keys and one pending operation per source. Independently read a row committed only in the WAL. Names and contents of 454 source entries remained unchanged.|
-|Backup and restore for each source|Interrupted before writing the second file with 22 total `SIGKILL` terminations. Existing staging survived and no target was published. Retry, repeat readback, occupied targets, different installations, missing files, tampering and incorrect pins behaved as expected.|
+|Backup and restore for each source|Interrupted before writing the second file with 22 terminations via `SIGKILL` on POSIX or immediate process exit on Windows. Existing staging survived and no target was published. Retry, repeat readback, occupied targets, different installations, missing files, tampering and incorrect pins behaved as expected.|
 |Registration failures|System and copy fixtures covered missing files, corruption, mismatched digests, foreign identity and interruptions. Separate synthetic tests covered interruption between Mac moves and shortcut parsing. Invalid registration could never authorize changes.|
-|Blocked|No real user profiles, native Mac signatures or Windows SIDs, actual shortcuts, live RPM uninstall or physical power loss were exercised. Both user directories used the same test UID. Ownership rejection was tested separately. Native verification, signed distribution and proof of writer shutdown per scope remain outstanding. New ledger import remains disabled.|
+|Blocked|User retirement, stock Mac restoration, transfers between SIDs, personal desktops, system RPM removal and physical power loss remain untested. The user layouts shared one test identity. Native verification, signed distribution and proof of writer shutdown per scope remain outstanding. New ledger import remains disabled.|

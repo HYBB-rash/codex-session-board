@@ -1,4 +1,4 @@
-# Codex Enhancer 历史安装恢复工具 1.0.2
+# Codex Enhancer 历史安装恢复工具 1.0.4
 
 [English](README.md) | 中文
 
@@ -6,7 +6,7 @@
 
 ## 取得独立工具
 
-**1.0.2 当前仅供受控交付验证，未正式签名或发布。** 工具是独立的 [Python zipapp](https://docs.python.org/3/library/zipapp.html)，使用 CPython 标准库和本机 SQLite 3.37 以上，无需 Node、npm、网络、第三方 Python 包、管理员权限或运行中的 Enhancer。恢复工具和产品单独取用，互不加载。Windows 需 Python 3.13 以上，Linux 和 macOS 声明下限为 3.10。使用已经安装并受信的解释器。
+**1.0.4 当前仅供受控交付验证，未正式签名或发布。** 工具是独立的 [Python zipapp](https://docs.python.org/3/library/zipapp.html)，使用 CPython 标准库和本机 SQLite 3.37 以上，无需 Node、npm、网络、第三方 Python 包、管理员权限或运行中的 Enhancer。恢复工具和产品单独取用，互不加载。Windows 需 Python 3.13 以上，Linux 和 macOS 声明下限为 3.10。使用已经安装并受信的解释器。
 
 ### 从已核验源码离线构建
 
@@ -16,7 +16,7 @@
 umask 077
 WORK="$HOME/enhancer-preservation-01"
 mkdir -m 700 "$WORK"
-DELIVERY="$WORK/recovery-1.0.2"
+DELIVERY="$WORK/recovery-1.0.4"
 VERIFIER="$PWD/recovery/distribution.py"
 python3 -I -B -S "$VERIFIER" build "$DELIVERY"
 ```
@@ -40,7 +40,7 @@ $KIT = Join-Path $DELIVERY 'kit.pyz'
 py -3.13 -I -B -S "$KIT" --version
 ```
 
-必须得到零退出码和预期版本 `1.0.2`，否则停止。其余示例在 Windows 将 `python3` 换为本机 `py -3.13` 或已核验的更高版本。校验器只核实字节和结构，始终返回 `publisherAuthenticated=false`。随包 `.sha256` 可检测传输错误。若对方能替换整个目录，它也能替换清单和 `.sha256`。仅有这些文件或自行重算的摘要时不能建立信任。工作区须防止其他进程在核验后替换文件。
+必须得到零退出码和预期版本 `1.0.4`，否则停止。其余示例在 Windows 将 `python3` 换为本机 `py -3.13` 或已核验的更高版本。校验器只核实字节和结构，始终返回 `publisherAuthenticated=false`。随包 `.sha256` 可检测传输错误。若对方能替换整个目录，它也能替换清单和 `.sha256`。仅有这些文件或自行重算的摘要时不能建立信任。工作区须防止其他进程在核验后替换文件。
 
 ### 发布身份与安全更新
 
@@ -129,15 +129,17 @@ python3 -B -m unittest discover -s recovery -v
 python3 -B recovery/drill.py "$WORK/new-drill"
 ```
 
-2026-12-14 的工具检查点为 `ab98f848`。1.0.2 的 `kit.pyz` 共 52,838 字节，SHA-256 为 `9f5c2cb91728b98ff333ec805d454d20a769b1c212d299d16d27aa68b0944e79`。这是复验记录，不能作为信任根。Fedora 45 x86_64 的 Python 3.15.2 通过 4 项布局测试及 42 项工具测试，跳过 1 项 Windows 专项。macOS 27.2.1 arm64 的 Python 3.13.5 和 SQLite 3.54.0 通过 4 项布局测试和 41 项工具测试，按平台跳过 2 项。Xcode 自带的 Python 3.9.6 低于声明下限。声明下限不代表已实测所有解释器。
+2026-12-14，运行代码 `fadc1c35`。1.0.4 的 `kit.pyz` 共 53,657 字节，SHA-256 为 `27bfefd893994a95926019ecbb89652ac40647daa6820a4ca0e2029c7226308c`。这是复验记录，不能作为信任根。工具测试共 47 项。Fedora 45 x86_64 的 Python 3.15.2 通过 46 项，跳过 1 项 Windows 专项。macOS 27.2.1 arm64 的 Python 3.13.5 和 Windows 11 x64 离线来宾的 Python 3.13.17 各通过 45 项，按平台跳过 2 项。Xcode 自带的 Python 3.9.6 低于声明下限。最低版本声明不代表已实测所有解释器。
 
-1.0.1 已拒绝把 `window-v2` 当作旧数据，拒绝混入未知项的签名元数据，操作前核对 Python 和 SQLite 版本。该版本在真实 Mac 上校验 SQLite 时将系统临时目录的 `/var` 前缀识别为链接，出现 6 项错误和 1 项失败。1.0.2 只将 macOS 的 `/var/folders` 临时区映射到 `/private/var/folders` 并复核私有目录。安装来源和用户输出继续逐级拒绝链接。Mac 选择用户家目录中的私有工作区，使用 `pwd -P` 核对物理路径。
+1.0.1 增加 `window-v2`、混合签名材料及最低版本保护。1.0.2 修复 Mac 在 SQLite 检查中误拒绝系统临时路径的问题，仅将 `/var/folders` 临时区映射到 `/private/var/folders` 并复核私有目录。用户数据和输出路径逐级拒绝链接。Mac 请使用用户家目录中的私有工作区，以 `pwd -P` 核对物理路径。
+
+1.0.3 解决 Windows 的路径和文件句柄对变更时间定义不同造成的误拒绝，两组时间分别前后核验。1.0.4 在 Windows 使用私有 DACL 检查，缩短暂存目录名，提前检查目标和暂存成员的 UTF-16 路径长度。出现 `shorter-private-output-required` 时换用更短的私有工作路径重试，禁止截短成员名或更改系统策略。构建时先将可信源码放在本地 NTFS 上。演练中已检查原生 SID、目录联接拒绝和临时 `.lnk` 内容保留。
 
 [交付测试](test_distribution.py)在阻断网络及子进程后复验离线构建、校验、备份和恢复，拒绝替换归档、清单及侧车文件。[演练](drill.py)每轮调用 186 次独立 CLI，新目录中的 `result.json`、清单、暂存和恢复件可复查。
 
 |演练|结果与范围|
 |---|---|
 |两个原地用户、RPM 预览、解包、Windows、两类 Mac、旧预览、试用、官方入口、RPM 前存档|11 套合成安装共 168 文件、34,255 字节。逐套复核原始内容、业务键和一项未决操作。独立读取了仅 WAL 中提交的记录。源树 454 个条目名称与内容未变。|
-|每套备份和恢复|在第二个文件写入前强制终止，共 22 次 `SIGKILL`，旧暂存保留，目标未发布。重试、重复读回、占用、跨实例、缺件、篡改和错误摘要均按预期处理。|
+|每套备份和恢复|在第二个文件写入前强制终止，共 22 次，POSIX 使用 `SIGKILL`，Windows 使用进程立即退出，旧暂存保留，目标未发布。重试、重复读回、占用、跨实例、缺件、篡改和错误摘要均按预期处理。|
 |登记故障|系统与副本夹具覆盖缺件、损坏、摘要不符、异主及中断。Mac 双移动中断和快捷方式解析另有合成测试。未把异常登记作为写入依据。|
-|仍受阻|未接触真实用户资料、原生 Mac 签名或 Windows SID、实际快捷方式、真实 RPM 卸载及物理掉电。两个用户目录在同一测试 UID 下，所有权拒绝另作单测。尚需原机验证、签名交付和逐范围停写证明。未开放新账本导入。|
+|仍受阻|未演练真实用户退役、Mac 原件恢复、不同 SID 交接、真实用户桌面、RPM 系统卸载或物理掉电。用户布局在同一测试身份下生成。尚需原机验证、签名交付和逐范围停写证明。未开放新账本导入。|
