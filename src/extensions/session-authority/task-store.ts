@@ -23,6 +23,7 @@ import { decideHostWrite, type HostLifecycleWrite, sameLifecycle } from "../life
 import type { CardRevision } from "../placement.js";
 import type { CardRecord } from "../records.js";
 import type { SessionIntent } from "../session-intent.js";
+import { openWindowsLedger } from "./windows-ledger.js";
 
 const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
 const claimName = /^([0-9a-f-]{36})\.(\d+)\.archive$/;
@@ -51,6 +52,7 @@ export function isTaskConflict(error: unknown) {
 interface HostStoreDirectory {
     connection: HostConnection;
     directory: string;
+    windows?: Awaited<ReturnType<typeof openWindowsLedger>>;
     id?: string;
 }
 
@@ -295,7 +297,8 @@ export function createHostStore<Stored, Observed>(
 ) {
     const files = desktop.taskFiles;
 
-    async function fileNames({ connection, directory }: HostStoreDirectory) {
+    async function fileNames({ connection, directory, windows }: HostStoreDirectory) {
+        if (windows) await windows.inspect();
         return (await files.list(connection, directory)).flatMap(({ fileName, isFile }) =>
             isFile ? [fileName] : [],
         );
@@ -325,6 +328,21 @@ export function createHostStore<Stored, Observed>(
         name: string,
         data: string,
         binary = false,
+        beforeCommit?: () => void,
+    ) {
+        if (target.windows) {
+            if (binary || target.id !== target.windows.id) throw taskConflict();
+            return target.windows.publish(name, data, beforeCommit);
+        }
+        if (!target.directory.startsWith("/")) throw new Error("Windows 账本没有有效的权限回执");
+        return publishPosix(target, name, data, binary, beforeCommit);
+    }
+
+    async function publishPosix(
+        target: HostStoreDirectory,
+        name: string,
+        data: string,
+        binary: boolean,
         beforeCommit?: () => void,
     ) {
         const { connection, directory, id } = target;
@@ -365,7 +383,6 @@ export function createHostStore<Stored, Observed>(
     ) {
         if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error("任务账号标识无效");
         const home = await desktop.dataHome(connection, identity);
-        if (!home.startsWith("/")) throw new Error("无法核验 Windows 账本的私有权限和排他提交");
         return { home, directory: ledgerPath(home, `${namespace}-${scope}`), connection, scope };
     }
 
@@ -375,6 +392,16 @@ export function createHostStore<Stored, Observed>(
         identity: Pick<SidebarContext, "accountId" | "userId">,
     ) {
         const { home, ...target } = await locate(connection, scope, identity);
+        if (!home.startsWith("/")) {
+            const windows = await openWindowsLedger({
+                desktop,
+                home,
+                connection,
+                directory: target.directory,
+                owner: identity,
+            });
+            return { ...target, windows, id: windows.id };
+        }
         const result = await desktop.taskCommand(connection, home, [
             "/bin/sh",
             "-c",
@@ -395,6 +422,7 @@ export function createHostStore<Stored, Observed>(
         owner: SidebarContext,
     ) {
         const { home: _home, ...target } = await locate(connection, scope, owner);
+        if (!target.directory.startsWith("/")) throw new Error("不能通过远程控制认领 Windows 账本");
         return { ...target, id: storeIdentity(await read(target, "identity")) };
     }
 
@@ -431,7 +459,8 @@ export function createTaskStore(desktop: DesktopConnection) {
     }
 
     async function sharesLedger(left: HostStoreTarget, right: HostStoreTarget): Promise<boolean> {
-        if (left.scope !== right.scope || left.id !== right.id) return false;
+        if (left.windows || right.windows || left.scope !== right.scope || left.id !== right.id)
+            return false;
         const token = crypto.randomUUID();
         const name = `.route-${crypto.randomUUID()}`;
         const path = ledgerPath(left.directory, name);
