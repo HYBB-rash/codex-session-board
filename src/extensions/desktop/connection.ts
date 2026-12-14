@@ -131,15 +131,22 @@ async function matchTerminalBoundary(
         for (const entry of data.toReversed()) {
             if (!orderedTimelineEntry(entry, turn.id, previous)) return false;
             previous = entry.position;
-            if (entry.type === "turnCompleted") {
-                return (
-                    entry.status === turn.status &&
-                    head === timelineTail((await read(null)).data.at(-1))
-                );
-            }
-            if (!appendedItem(entry)) return false;
+            if (appendedItem(entry)) continue;
+            const result = terminalEntry(entry, turn);
+            if (!result || head !== timelineTail((await read(null)).data.at(-1))) return false;
+            return result;
         }
     }
+    return false;
+}
+
+function terminalEntry(entry: TimelineEntry, turn: Turn) {
+    if (entry.type === "turnCompleted") return entry.status === turn.status;
+    if (
+        entry.type === "turnStarted" ||
+        (entry.type === "item" && entry.item?.type === "userMessage")
+    )
+        return "missing" as const;
     return false;
 }
 
@@ -938,7 +945,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             return page(connection, "project/list", { cursor, limit: 100 });
         },
         projectRegistry,
-        async terminalBoundary(
+        async terminalEvidence(
             connection: HostConnection,
             threadId: ThreadId,
             turn: Turn,

@@ -588,7 +588,11 @@ function startSessionServices(
                 },
                 createTaskSidebarBoard(board, cloud, recent, container),
                 expand,
-                mainTurn.watch,
+                (listen) =>
+                    mainTurn.watch((current) => {
+                        if (current && "hostId" in current) board.opened(current);
+                        listen(current);
+                    }),
                 changes,
             );
             const stopMain = bindMainWatch(container, desktop);
