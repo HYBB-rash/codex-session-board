@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 import { installLauncher } from "./launcher.js";
+import { manageShortcut, windowsShortcut } from "./windows-shortcut.js";
 
 test("the launcher is a signed app bundle that runs the official start command", {
     skip: process.platform !== "darwin",
@@ -50,7 +51,7 @@ test("a launcher never signs or edits a pre-existing app through a link", {
 test("Windows creates its own shortcut, reuses it and never overwrites an existing user file", {
     skip: process.platform !== "win32",
 }, (t) => {
-    const destination = mkdtempSync(path.join(tmpdir(), "enhancer-shortcut-"));
+    const destination = mkdtempSync(path.join(realpathSync.native(tmpdir()), "enhancer-shortcut-"));
     t.after(() => rmSync(destination, { recursive: true, force: true }));
     const result = installLauncher({ destination });
     assert.equal(result.path, path.join(destination, "Codex 看板.lnk"));
@@ -58,7 +59,38 @@ test("Windows creates its own shortcut, reuses it and never overwrites an existi
     assert.ok(link.length);
     assert.deepEqual(installLauncher({ destination }), result);
     assert.deepEqual(readFileSync(result.path), link);
+    assert.deepEqual(windowsShortcut("update", destination), result);
+    assert.deepEqual(windowsShortcut("uninstall", destination), result);
+    assert.equal(existsSync(result.path), false);
+    assert.deepEqual(installLauncher({ destination }), result);
     writeFileSync(result.path, "custom user file");
     assert.throws(() => installLauncher({ destination }));
+    assert.throws(() => windowsShortcut("update", destination));
+    assert.throws(() => windowsShortcut("uninstall", destination));
     assert.equal(readFileSync(result.path, "utf8"), "custom user file");
+});
+
+test("shortcut publication binds the specific file, account store and installation before retiring it", (t) => {
+    const root = mkdtempSync(path.join(realpathSync.native(tmpdir()), "shortcut-case-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = path.join(root, "records");
+    const create = (staged: string) => writeFileSync(staged, "fresh", { flag: "wx" });
+    const { path: link } = manageShortcut("install", root, store, "first", create);
+    assert.throws(() => manageShortcut("update", root, store, "second", create));
+    assert.throws(() =>
+        manageShortcut("uninstall", root, path.join(root, "other"), "first", create),
+    );
+    manageShortcut("update", root, store, "first", (file) =>
+        writeFileSync(file, "updated", { flag: "wx" }),
+    );
+    assert.equal(readFileSync(link, "utf8"), "updated");
+    assert.throws(() =>
+        manageShortcut("update", root, store, "first", (file) => {
+            create(file);
+            writeFileSync(link, "edited during staging");
+        }),
+    );
+    assert.equal(readFileSync(link, "utf8"), "edited during staging");
+    assert.throws(() => manageShortcut("uninstall", root, store, "first", create));
+    assert.equal(readFileSync(link, "utf8"), "edited during staging");
 });

@@ -20,6 +20,7 @@ export const officialRuntime = [
     "installer/official/document.js",
     "installer/official/connection-owner.js",
     "installer/official/host-integrity.js",
+    "installer/official/windows-shortcut.js",
     "installer/official/linux-host.js",
     "installer/official/mac-host.js",
     "installer/official/mac-network.js",

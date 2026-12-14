@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { outputDir } from "../paths.js";
-import { powershellString, windowsPowerShell } from "./windows.js";
+import { windowsShortcut } from "./windows-shortcut.js";
 
 export interface LauncherInstall {
     path: string;
@@ -49,32 +49,8 @@ fi
 `;
 }
 
-function installWindowsLauncher(directory?: string): LauncherInstall {
-    const cli = path.join(outputDir, "bin", "codex-enhancer.js");
-    return windowsPowerShell<LauncherInstall>(`
-$desktop = ${directory ? powershellString(directory) : "[Environment]::GetFolderPath('DesktopDirectory')"}
-if (!$desktop -or !(Test-Path -LiteralPath $desktop -PathType Container)) { throw 'Desktop unavailable' }
-$destination = Join-Path $desktop 'Codex 看板.lnk'
-$program = ${powershellString(process.execPath)}
-$arguments = ${powershellString(`"${cli}" official start`)}
-$shell = New-Object -ComObject WScript.Shell
-if (Test-Path -LiteralPath $destination) {
-    $existing = $shell.CreateShortcut($destination)
-    if ($existing.TargetPath -ne $program -or $existing.Arguments -cne $arguments) { throw 'Existing shortcut preserved' }
-} else {
-    $temp = Join-Path $desktop (([guid]::NewGuid().ToString()) + '.lnk')
-    $shortcut = $shell.CreateShortcut($temp)
-    $shortcut.TargetPath = $program
-    $shortcut.Arguments = $arguments
-    $shortcut.Description = 'Launch Codex with the Enhancer session board'
-    $shortcut.Save()
-    [IO.File]::Move($temp, $destination)
-}
-@{ path = $destination } | ConvertTo-Json -Compress`);
-}
-
 export function installLauncher(options: { destination?: string } = {}): LauncherInstall {
-    if (process.platform === "win32") return installWindowsLauncher(options.destination);
+    if (process.platform === "win32") return windowsShortcut("install", options.destination);
     if (process.platform !== "darwin") throw new Error("此入口仅用于 Apple Silicon");
     const destination =
         options.destination ?? path.join(homedir(), "Applications", "Codex 看板.app");

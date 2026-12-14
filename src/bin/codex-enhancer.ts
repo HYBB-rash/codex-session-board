@@ -117,6 +117,17 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
         const { installLauncher } = await import("../installer/official/launcher.js");
         return exclusiveControl("installation", async () => installLauncher());
     },
+    async "update-launcher"() {
+        if (process.platform !== "win32") throw new Error("此操作仅适用于 Windows 快捷方式。");
+        await officialHost();
+        const { windowsShortcut } = await import("../installer/official/windows-shortcut.js");
+        return exclusiveControl("installation", async () => windowsShortcut("update"));
+    },
+    async "uninstall-launcher"() {
+        if (process.platform !== "win32") throw new Error("请仅移除已核实属于自己的增强入口。");
+        const { windowsShortcut } = await import("../installer/official/windows-shortcut.js");
+        return exclusiveControl("installation", async () => windowsShortcut("uninstall"));
+    },
     async status() {
         const { boardStatus } = await officialBoard();
         return { app: await officialStatus(), board: await boardStatus() };
