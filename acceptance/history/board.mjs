@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
 const load = createRequire(resolve(process.env.HISTORY_BUILD ?? ".", "dist/index.js"));
+export const { observeBoardChanges } = load("./runtime/board/observation.js");
 const { createBoardService } = load("./extensions/service.js");
 const { createDesktopConnection } = load("./extensions/desktop/connection.js");
 const { fixtureHost } = load("./extensions/fixture-host.js");
@@ -98,11 +99,13 @@ export function boardLab({
             return { status: "done" };
         },
     });
-    const service = createBoardService(desktop, {
+    const ports = {
         indexGate,
         signal,
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         loadLedger: async () => ledger,
+        loadTaskCache: async () => [],
+        saveTaskCache: async () => {},
         writeLedger: async (_account, { next }) => {
             ledger = next;
             return { committed: true, ledger };
@@ -114,7 +117,15 @@ export function boardLab({
         authority() {},
         proof() {},
         closePage() {},
-    });
+    };
+    for (const [key, fn] of Object.entries(ports)) {
+        if (typeof fn !== "function" || key === "proof" || key === "closePage") continue;
+        ports[key] = (...args) => {
+            count(`controller/${key}`);
+            return fn(...args);
+        };
+    }
+    const service = createBoardService(desktop, ports);
     return { service, desktop, account, calls, journal };
 }
 
@@ -127,6 +138,18 @@ export function totals(calls) {
         detail = count("read"),
         timeline = count("timeline/list"),
         repair = count("realtime/list");
-    const other = calls.length - directory - turns - detail - timeline - repair - ledger;
-    return { directory, turns, detail, timeline, repair, ledger, other, total: calls.length };
+    const controller = methods.filter((m) => m.startsWith("controller/")).length;
+    const other =
+        calls.length - directory - turns - detail - timeline - repair - ledger - controller;
+    return {
+        directory,
+        turns,
+        detail,
+        timeline,
+        repair,
+        ledger,
+        other,
+        controller,
+        total: calls.length,
+    };
 }

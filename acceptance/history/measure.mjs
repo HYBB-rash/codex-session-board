@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createIndexGate } from "../../dist/extensions/history-index.js";
 import { boardLab, historicalThread, page, remote, totals } from "./board.mjs";
 
 function samples(kind, count, mixedHosts) {
@@ -32,6 +33,7 @@ function samples(kind, count, mixedHosts) {
 function sample(kind, count, mixedHosts) {
     const data = samples(kind, count, mixedHosts);
     return boardLab({
+        indexGate: createIndexGate(),
         hosts: mixedHosts ? ["local", remote] : ["local"],
         rpc(method, { archived, threadId, includedThreadIds, limit, cursor }, host) {
             const row = data.get(threadId);

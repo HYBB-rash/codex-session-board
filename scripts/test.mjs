@@ -21,6 +21,7 @@ const tests = spawnSync(
         "acceptance/window-interaction.test.mjs",
         ...(sourceBuild
             ? [
+                  "acceptance/history/*.test.mjs",
                   "acceptance/live/composer/native-composer-proof.test.mjs",
                   "acceptance/sidebar-archive.test.mjs",
                   "acceptance/cloud-obligations.test.mjs",
