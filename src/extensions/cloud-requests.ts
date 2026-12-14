@@ -26,13 +26,39 @@ function needsApproval(data: unknown) {
     return Array.isArray(body?.actions) && body.actions.length > 0;
 }
 
-function blockingRequest(value: unknown) {
-    const request = object<"request_id" | "is_blocking" | "status">(value);
-    if (request?.status === "pending" && request.is_blocking === true) return request.request_id;
-    return undefined;
+export interface RequestIdentity {
+    message: string;
+    ids: readonly string[];
+    single?: string;
 }
 
-function questionId(data: unknown) {
+export interface ResponsePath {
+    messages: readonly string[];
+    answers: readonly [string, number][];
+}
+
+const key = (...parts: unknown[]) => JSON.stringify(parts);
+function identifier(value: unknown): value is string | number {
+    return (
+        (typeof value === "string" && value.length > 0) ||
+        (typeof value === "number" && Number.isFinite(value))
+    );
+}
+
+function blockingRequest(value: unknown) {
+    const request = object<"request_id" | "is_blocking" | "status" | "question_ids">(value);
+    if (request?.status !== "pending" || request.is_blocking !== true) return;
+    const { request_id: id, question_ids: questions } = request;
+    if (!identifier(id)) return;
+    if (!Array.isArray(questions) || !questions.length) return { ids: [key("request", id)] };
+    if (!questions.every(identifier)) return { ids: [key("unverified", id)] };
+    return {
+        ids: questions.map((q) => key("input", id, q)),
+        ...(questions.length === 1 && { single: key("single", id) }),
+    };
+}
+
+function question(data: unknown) {
     const metadata = object<"codex_request_user_input" | "content_references">(data);
     const request = blockingRequest(metadata?.codex_request_user_input);
     if (request != null) return request;
@@ -64,7 +90,7 @@ function asyncRequest(data: unknown) {
         input.questions.every((q) => typeof object<"title">(q)?.title === "string")
     )
         return input.questions.map((_, index) =>
-            JSON.stringify(["request_user_input_async", input.item_id, index]),
+            key("async", key("request_user_input_async", input.item_id, index)),
         );
     return undefined;
 }
@@ -72,13 +98,13 @@ function asyncRequest(data: unknown) {
 export function requestOnMessage(entry: Entry) {
     const author = object<"role" | "name">(entry.author);
     if (author?.role === "tool" && needsApproval(entry.metadata))
-        return { kind: "approval" as const, ids: [entry.id] };
+        return { kind: "approval" as const, ids: [key("approval", entry.id)] };
     if (
         author?.role === "assistant" ||
         (author?.role === "tool" && author.name === "request_user_input")
     ) {
-        const id = questionId(entry.metadata);
-        if (id != null) return { kind: "input" as const, ids: [id] };
+        const input = question(entry.metadata);
+        if (input) return { kind: "input" as const, ...input };
         const ids = asyncRequest(entry.metadata);
         if (ids) return { kind: "async" as const, ids };
     }
@@ -97,8 +123,11 @@ function answeredQuestions(content: unknown) {
         const value: unknown = JSON.parse(match[1]);
         return (Array.isArray(value) ? value : [value]).flatMap((item) => {
             const reply = object<"questionItemId" | "answer" | "question">(item);
-            return typeof reply?.answer === "string" && typeof reply.question === "string"
-                ? [reply.questionItemId]
+            return typeof reply?.answer === "string" &&
+                reply.answer.trim() &&
+                typeof reply.question === "string" &&
+                typeof reply.questionItemId === "string"
+                ? [key("async", reply.questionItemId)]
                 : [];
         });
     } catch {
@@ -106,52 +135,93 @@ function answeredQuestions(content: unknown) {
     }
 }
 
+function answeredInputs(value: unknown) {
+    const input = object<"request_id" | "answers">(value);
+    if (!input || !identifier(input.request_id)) return [];
+    const id = input.request_id;
+    if (!Object.hasOwn(input, "answers")) return [key("request", id), key("single", id)];
+    const questions = Object.entries(object(input.answers) ?? {}).flatMap(([question, entry]) => {
+        const answers = object<"answers">(entry)?.answers;
+        return Array.isArray(answers) && answers.some((a) => typeof a === "string" && a.trim())
+            ? [key("input", id, question)]
+            : [];
+    });
+    return questions.length ? [key("request", id), ...questions] : [];
+}
+
 function acceptedResponse(entry: Entry) {
-    if (object<"role">(entry.author)?.role !== "user" || entry.status !== "finished_successfully")
-        return;
+    if (entry.status !== "finished_successfully" || typeof entry.id !== "string" || !entry.id)
+        return [];
     const data = object<
         | "codex_request_user_input_response"
         | "codex_mcp_elicitation_response"
         | "codex_optimistic_steering_user"
         | "clientOnlyMessage"
     >(entry.metadata);
-    if (data?.codex_optimistic_steering_user || data?.clientOnlyMessage) return;
-    return {
-        approval: object<"target_message_id">(
-            pluginData(data)?.from_client ?? data?.codex_mcp_elicitation_response,
-        )?.target_message_id,
-        input: object<"request_id">(data?.codex_request_user_input_response)?.request_id,
-        async: answeredQuestions(entry.content),
-    };
+    if (data?.codex_optimistic_steering_user || data?.clientOnlyMessage) return [];
+    const author = object<"role" | "name">(entry.author);
+    const inputs = answeredInputs(data?.codex_request_user_input_response);
+    if (author?.role === "tool" && author.name === "request_user_input") return inputs;
+    if (author?.role !== "user") return [];
+    const target = object<"target_message_id">(
+        pluginData(data)?.from_client ?? data?.codex_mcp_elicitation_response,
+    )?.target_message_id;
+    return [
+        ...inputs,
+        ...answeredQuestions(entry.content),
+        ...(typeof target === "string" ? [key("approval", target)] : []),
+    ];
 }
 
 function openRequest(entry: Entry, turn: string) {
     const request = requestOnMessage(entry);
     if (!request || typeof entry.id !== "string" || !entry.id) return;
-    const waiting = request.kind === "async" ? ("input" as const) : request.kind;
+    const { kind, ...ids } = request;
+    const waiting = kind === "async" ? ("input" as const) : kind;
     return {
-        ...request,
+        identity: { message: entry.id, ...ids },
         waiting,
-        key: JSON.stringify([turn, "blocked", ["waiting", waiting, entry.id]]),
+        key: key(turn, "blocked", ["waiting", waiting, entry.id]),
     };
+}
+
+function answered(request: RequestIdentity, receipts: Map<string, number>, position: number) {
+    const received = (id: string) => (receipts.get(id) ?? Infinity) < position;
+    return (
+        (request.single !== undefined && received(request.single)) || request.ids.every(received)
+    );
+}
+
+export function answersRequests(requests: readonly RequestIdentity[], path?: ResponsePath) {
+    if (!path) return false;
+    const receipts = new Map(path.answers);
+    const positions = new Map(path.messages.map((message, index) => [message, index]));
+    return requests.every((request) =>
+        answered(request, receipts, positions.get(request.message) ?? -1),
+    );
 }
 
 export function turnRequests(messages: Entry[], turn: string) {
     const resolved: string[] = [];
-    const handled = {
-        approval: new Set<unknown>(),
-        input: new Set<unknown>(),
-        async: new Set<unknown>(),
-    };
-    for (const entry of messages) {
+    const handled = new Map<string, number>();
+    const pending = [];
+    for (const [position, entry] of messages.entries()) {
         const request = openRequest(entry, turn);
-        if (request?.ids.some((id) => !handled[request.kind].has(id))) return { request, resolved };
-        if (request) resolved.push(request.key);
-        const response = acceptedResponse(entry);
-        if (!response) continue;
-        if (response.approval) handled.approval.add(response.approval);
-        if (response.input != null) handled.input.add(response.input);
-        for (const id of response.async) handled.async.add(id);
+        if (request) {
+            if (answered(request.identity, handled, position)) resolved.push(request.key);
+            else pending.push(request);
+        }
+        for (const id of acceptedResponse(entry)) if (!handled.has(id)) handled.set(id, position);
     }
-    return { request: undefined, resolved };
+    const evidence = {
+        ...(pending.length && { requests: pending.map((item) => item.identity) }),
+        ...(resolved.length && { resolvedRequests: resolved }),
+        ...(handled.size && {
+            responses: {
+                messages: messages.map((entry) => (typeof entry.id === "string" ? entry.id : "")),
+                answers: [...handled],
+            },
+        }),
+    };
+    return { request: pending[0], evidence };
 }

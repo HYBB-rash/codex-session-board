@@ -98,7 +98,12 @@ function branch(origin: string | null, update_time: number | null, role: string,
         assert.equal(row.activity?.pendingReply, activity?.pendingReply);
         return row;
     }
-    return { read, append, turn, answer };
+    function clearRequest() {
+        const { wait } = mapping;
+        assert(wait);
+        wait.message = { ...answer, id: "wait" };
+    }
+    return { read, append, turn, answer, clearRequest };
 }
 
 function response(name: string) {
@@ -219,7 +224,68 @@ test("a stale wait can be superseded only by its matching response and subsequen
             );
             assert(agreesWithDetail(waiting, final));
             assert.equal(reconcileLoadedBranch(waiting, final), final);
-            assert(!agreesWithDetail(waiting, { ...final, resolvedRequests: [] }));
+            const { responses, ...withoutResponses } = final;
+            assert(responses);
+            assert(!agreesWithDetail(waiting, { ...withoutResponses, resolvedRequests: [] }));
         }
     }
+});
+
+test("a response must follow its request and cover every question on the selected branch", () => {
+    const many = { codex_request_user_input: { ...question, question_ids: ["a", "b"] } };
+    const answer = (request_id: string, ...ids: string[]) => ({
+        ...response("question"),
+        metadata: {
+            is_visually_hidden_from_conversation: true,
+            codex_request_user_input_response: {
+                request_id,
+                answers: Object.fromEntries(ids.map((id) => [id, { answers: ["done"] }])),
+            },
+        },
+    });
+    for (const first of [
+        answer("q", "a"),
+        answer("other", "a", "b"),
+        response("question"),
+        answer("q"),
+    ]) {
+        const { read, append } = branch(null, 21, "assistant", many);
+        append("first", first);
+        append("duplicate", first);
+        assert.equal(read().activity?.waiting, "input");
+        append("complete", answer("q", "a", "b"));
+        assert.equal(read(true).activity?.phase?.state, "in_progress");
+    }
+});
+
+test("a cached question can be answered after its metadata disappears only by a later matching response", () => {
+    const metadata = { ...cases.question };
+    const { append, read, answer, clearRequest } = branch("tpp", 21, "assistant", metadata);
+    const cached = read().activity;
+    assert(cached);
+    clearRequest();
+    const wrong = response("question");
+    const different = {
+        ...wrong,
+        metadata: { ...wrong.metadata, codex_request_user_input_response: { request_id: "other" } },
+    };
+    append("wrong", different);
+    append("old", answer);
+    const ignored = read().activity;
+    assert(ignored?.phase?.terminal);
+    assert(!agreesWithDetail(cached, ignored));
+    append("correct", response("question"));
+    append("result", answer);
+    const final = read().activity;
+    assert(final);
+    assert(agreesWithDetail(cached, final));
+    assert(
+        !agreesWithDetail(cached, {
+            ...final,
+            responses: {
+                messages: ["wait", "correct"],
+                answers: [[JSON.stringify(["single", "q"]), 1]],
+            },
+        }),
+    );
 });

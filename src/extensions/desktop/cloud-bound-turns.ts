@@ -32,7 +32,7 @@ interface Binding {
     expires: number;
     ancestors: readonly string[];
     handoff?: true;
-    closedWait?: string;
+    closedWait?: CloudActivity;
     terminal?: string;
     missingUntil?: number;
     stream?: StreamBinding | undefined;
@@ -177,13 +177,13 @@ function followResponse(get: Access, bound: Binding, current: CloudActivity) {
     const { stream, turnId } = bound;
     if (!stream || bound.handoff) return;
     if (current.waiting && current.phase && confirmedStream(get, stream, turnId, get("Od"))) {
-        bound.closedWait = current.phase.key;
+        bound.closedWait = current;
         return;
     }
     if (
         current.phase?.state !== "in_progress" ||
         !bound.closedWait ||
-        !current.resolvedRequests?.includes(bound.closedWait)
+        !resolvedCloudWait(bound.closedWait, current)
     )
         return;
     const resumed = continuedRequest(get, turnId, stream);
