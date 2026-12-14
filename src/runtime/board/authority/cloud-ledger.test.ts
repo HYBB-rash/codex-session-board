@@ -1350,8 +1350,10 @@ for (const [name, origin] of views) {
         set({ activity: wait });
         await right.verify(["blocked", "blocked", 2, false, false, 0, 2]);
         set({ activity: dated });
-        await left.verify(["blocked", undefined, 2, false, false, 0, 2]);
+        await left.verify(["blocked", "blocked", 2, false, false, 0, 2]);
         set({ activity: running, running: true });
+        await right.verify(["blocked", "blocked", 2, false, false, 0, 2]);
+        set({ activity: { ...running, resolvedRequests: [wait.phase.key] }, running: true });
         await right.verify(["in_progress", "in_progress", 3, false, false, 0, 3]);
         const reply = crypto.randomUUID();
         const key = JSON.stringify([running.turnId, "review", ["message", reply]]);

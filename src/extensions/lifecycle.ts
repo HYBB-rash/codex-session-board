@@ -26,9 +26,15 @@ function sameWaitingMessage(wait: Phase, terminal: Phase) {
     );
 }
 
-function staleCloudExecution(phase: Phase, previous?: Phase): boolean {
-    if (previous && sameWaitingMessage(previous, phase)) return true;
-    if (!previous?.terminal || previous.turnId !== phase.turnId) return false;
+function staleCloudExecution(phase: Phase, activity: CloudActivity, previous?: Phase): boolean {
+    if (!previous || previous.turnId !== phase.turnId) return false;
+    if (!previous.terminal) {
+        if (previous.state !== "blocked" || phase.state === "blocked") return false;
+        return (
+            Boolean(sameWaitingMessage(previous, phase)) ||
+            !activity.resolvedRequests?.includes(previous.key)
+        );
+    }
     if (!phase.terminal) return !sameWaitingMessage(phase, previous);
     const message = cloudTerminalMessage(previous);
     if (message && message !== cloudTerminalMessage(phase)) return true;
@@ -426,7 +432,7 @@ export function cloudEditEvidence(
 ): EditEvidence {
     const phase = activity?.phase;
     if (!phase || !activity || phase.terminal === running) return running ? "busy" : "unverified";
-    if (staleCloudExecution(phase, before.execution) || supersededPhase(before, activity))
+    if (staleCloudExecution(phase, activity, before.execution) || supersededPhase(before, activity))
         return "unverified";
     if (
         phase.key === before.phaseKey &&
@@ -485,7 +491,7 @@ function observeCloudPhase(
     const at = cloudTime(phase?.at);
     if (
         supersededPhase(before, activity) ||
-        (phase && staleCloudExecution(phase, before.execution))
+        (phase && staleCloudExecution(phase, activity, before.execution))
     )
         return;
     const dated = completeTerminalTime(before, activity);

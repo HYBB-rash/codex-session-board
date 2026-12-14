@@ -286,6 +286,19 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
     return;
 }
 
+function projectedExecution(row: CloudConversation, record: CardRecord) {
+    const phase = currentExecution(row, record);
+    if (phase) return { phase, verified: true };
+    const { execution } = record;
+    if (
+        execution?.state === "blocked" &&
+        !execution.terminal &&
+        row.activity?.turnId === execution.turnId
+    )
+        return { phase: execution, verified: false };
+    return { phase: undefined, verified: false };
+}
+
 function executionCaption(
     row: CloudConversation,
     record: CardRecord,
@@ -325,7 +338,7 @@ function projectCard(
     const recentReplyAt = cloudReplyTime(row);
     const { version, note, inputVersion, manual } = record;
     const state = cloudManagementState(record);
-    const phase = currentExecution(row, record);
+    const { phase, verified } = projectedExecution(row, record);
     const reason = phase?.reason;
     const cloudStatus = executionCaption(row, record, phase);
     return {
@@ -345,7 +358,7 @@ function projectCard(
             row,
             client,
             cloudWriteActions(row, record, writes, pending, retryable),
-            Boolean(phase),
+            verified,
         ),
         cloudManaged: true,
         cloudStatus,
@@ -354,7 +367,7 @@ function projectCard(
         lifecycleManaged: true,
         readOnly: row.archived || !writableCloudOrigin(row.origin),
         priority: record.priority ?? undefined,
-        ...activeCloudActions(row, generation, id, version, Boolean(phase)),
+        ...activeCloudActions(row, generation, id, version, verified),
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
