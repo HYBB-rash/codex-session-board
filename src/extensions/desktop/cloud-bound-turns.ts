@@ -234,13 +234,16 @@ function observeHandoff(get: Access, bound: Binding) {
     if (
         !bound.stream ||
         get("LT") !== bound.stream.id ||
+        get("R1") !== bound.stream.attempt ||
         get("H") !== true ||
         typeof head !== "string" ||
         head === bound.turnId
     )
         return;
-    const node = object<"message">(object(get("Jv"))?.[head]);
-    if (hasCloudHandoff(node?.message)) bound.handoff = true;
+    const tree = object(get("Jv"));
+    const node = object<"message">(tree?.[head]);
+    if (hasCloudHandoff(node?.message) && selectedPath(tree, head, bound.turnId))
+        bound.handoff = true;
 }
 
 function holdHandoff(
@@ -250,7 +253,7 @@ function holdHandoff(
     status?: unknown,
 ) {
     if (
-        activity?.handoff ||
+        (activity?.handoff && activity.turnId === bound.turnId) ||
         (row.activity?.handoff && row.activity.turnId === bound.turnId) ||
         isCloudHandoffStatus(status)
     )
@@ -324,12 +327,19 @@ export function boundCloudTurns(
         if (!ready) inherited.set(id, request);
         else if (inherited.get(id) !== request && get("H") === true) acknowledge(id, reader, get);
     }
-    function checkSoon(row: CloudConversation, bound: Binding, checked: CloudActivity) {
+    function applyCheckedTurn(row: CloudConversation, bound: Binding, checked: CloudActivity) {
+        row.running = checked.phase?.terminal === false;
         if (checked.phase?.state === "in_progress") row.checkingTurn = true;
         if (checked.pendingReply && !checked.checkingReply) {
             bound.missingUntil ??= Date.now() + 12000;
             if (Date.now() < bound.missingUntil) checked.checkingReply = true;
         }
+        row.activity = bound.handoff ? { ...checked, handoff: true } : checked;
+    }
+    function unverifiedTurn(row: CloudConversation, bound: Binding, get: Access) {
+        if (holdHandoff(row, bound)) return;
+        dropConflict(row, get);
+        if (!bound.stream) turns.delete(row.id);
     }
     function inspect(
         row: CloudConversation,
@@ -349,14 +359,8 @@ export function boundCloudTurns(
             return;
         }
         const checked = checkTurn(get, bound, activity, row);
-        if (!checked) {
-            dropConflict(row, get);
-            if (!bound.stream) turns.delete(row.id);
-            return;
-        }
-        checkSoon(row, bound, checked);
-        row.activity = checked;
-        row.running = checked.phase?.terminal === false;
+        if (checked) return applyCheckedTurn(row, bound, checked);
+        unverifiedTurn(row, bound, get);
     }
     return {
         signal(id: ThreadId, reader: Reader, ready: boolean) {

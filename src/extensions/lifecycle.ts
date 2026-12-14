@@ -8,6 +8,7 @@ import {
     isLoadedCloudActivity,
     isUndatedCloudCompletion,
 } from "./cloud-activity.js";
+import { isUuid } from "./desktop/identity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 import { type CloudState, isCloudState, type SessionIntent } from "./session-intent.js";
@@ -369,15 +370,15 @@ export function resolvesCloudInterruption(pending: CloudInterruption, activity: 
     return laterCloudTurn(activity, pending.turnId, pending.at ?? 0);
 }
 
-export function recordCloudHandoff(before: CardRecord, activity: CloudActivity) {
-    if (
-        !activity.handoff ||
-        !activity.turnId ||
-        activity.phase ||
-        supersededPhase(before, activity)
-    )
-        return;
-    return { ...before, cloudHandoffTurn: activity.turnId, version: before.version + 1 };
+export function recordCloudHandoff(before: CardRecord, activity: CloudActivity, since?: number) {
+    const { turnId, phase } = activity;
+    if (!activity.handoff || !isUuid(turnId) || supersededPhase(before, activity)) return;
+    const active =
+        phase && !phase.terminal && since !== undefined
+            ? observeCloudPhase(before, activity, since)
+            : undefined;
+    if (!active && before.cloudHandoffTurn === turnId) return;
+    return { ...(active ?? before), cloudHandoffTurn: turnId, version: before.version + 1 };
 }
 
 function supersededPhase(before: CardRecord, activity: CloudActivity) {
@@ -470,6 +471,15 @@ export function observeCloudRecord(
 ): CardRecord | undefined {
     if (activity.unattributedInterruptionAt !== undefined) return;
     const before = saved ?? emptyRecord;
+    if (activity.handoff) return recordCloudHandoff(before, activity, since);
+    return observeCloudPhase(before, activity, since);
+}
+
+function observeCloudPhase(
+    before: CardRecord,
+    activity: CloudActivity,
+    since: number,
+): CardRecord | undefined {
     const { turnId, phase } = activity;
     const freshInput = turnId !== null && turnId !== before.inputKey;
     const at = cloudTime(phase?.at);
