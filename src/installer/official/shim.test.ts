@@ -137,3 +137,34 @@ test("official renderer retirement can release native watches after the service 
         page.dispatchEvent(new Event("pagehide"));
     }
 });
+
+test("a silent controller expires even without pagehide and cannot revive its old IPC", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const host = { stop: context.mock.fn() };
+    const page = Object.assign(new EventTarget(), {
+        __officialBridgeSend: context.mock.fn(),
+        __officialBridgeHost: host,
+        __codexEnhancerHost: host,
+        __officialBridgePulse: undefined as (() => boolean) | undefined,
+        __officialRequire: undefined as ((name: string) => typeof import("electron")) | undefined,
+    });
+    const sandbox = createContext({ window: page, setTimeout, clearTimeout, Date });
+    const shim = new Script(readFileSync(join(__dirname, "../../official/inject.js"), "utf8"));
+    shim.runInContext(sandbox);
+    const ipc = page.__officialRequire?.("electron").ipcRenderer;
+    const renew = page.__officialBridgePulse;
+    assert.ok(ipc && renew);
+    const pending = assert.rejects(ipc.invoke("fixture:read"), /已关闭/);
+    context.mock.timers.tick(12000);
+    assert.equal(renew(), true);
+    context.mock.timers.tick(12000);
+    assert.equal(host.stop.mock.callCount(), 0);
+    context.mock.timers.tick(3001);
+    await pending;
+    assert.equal(renew(), false);
+    assert.equal(host.stop.mock.callCount(), 1);
+    assert.equal(page.__officialRequire, undefined);
+    assert.equal(page.__officialBridgeSend, undefined);
+    assert.equal(getEventListeners(page, "pagehide").length, 0);
+    await assert.rejects(ipc.invoke("fixture:write"), /尚未连接/);
+});

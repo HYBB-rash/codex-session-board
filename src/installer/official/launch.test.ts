@@ -151,7 +151,12 @@ function fakeSocket(context: TestContext, autoOpen = true) {
                 const request = JSON.parse(body) as SocketCall;
                 calls.push(request);
                 commands.push(request);
-                const result = { id: request.id, result: { result: { value: true } } };
+                const value = request.params?.expression?.includes(
+                    'desktopWorld({"kind":"context"})',
+                )
+                    ? { accountId: "fixture", userId: "user", sections: [] }
+                    : true;
+                const result = { id: request.id, result: { result: { value } } };
                 queueMicrotask(() =>
                     socket.dispatchEvent(
                         new MessageEvent("message", { data: JSON.stringify(result) }),

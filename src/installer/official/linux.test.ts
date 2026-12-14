@@ -100,6 +100,11 @@ function linuxRpmFixture(context: TestContext) {
     const processes = load("./linux-process.js") as typeof import("./linux-process.js");
     context.mock.method(inPlace, "inPlaceStatus", () => ({ kind: "not-installed" }));
     context.mock.method(target, "requireCompatibleRpm", () => {});
+    context.mock.method(
+        load("./linux-host.js") as typeof import("./linux-host.js"),
+        "linuxBuild",
+        () => "fixture",
+    );
     const running = context.mock.method(processes, "linuxDesktopProcesses", () => []);
     const files = load("node:fs") as typeof import("node:fs");
     const read = files.readFileSync;

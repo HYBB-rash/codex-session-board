@@ -16,7 +16,13 @@ import { logs, outputDir, stateDir } from "../paths.js";
 import { sessionProtocol } from "../release/manifest.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
-import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
+import {
+    attachOfficial,
+    type CdpConnection,
+    evaluate,
+    sidebarContext,
+    withOfficialAttachment,
+} from "./attach.js";
 import {
     findCodexPages,
     isRunning,
@@ -30,7 +36,6 @@ import {
     stopProcess,
 } from "./launch.js";
 import { linuxProcess, ownsLinuxLaunch } from "./linux-process.js";
-import { installSessionNotices, prepareSessionNotices } from "./notice-loader.js";
 import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
@@ -168,14 +173,26 @@ function receive(
     const { connection, binding } = page;
     if (typeof value !== "object" || value === null) return;
     const params = value as { name?: unknown; payload?: unknown };
-    if (params.name !== binding || typeof params.payload !== "string") return;
+    if (
+        params.name !== binding ||
+        typeof params.payload !== "string" ||
+        params.payload.length > 8 * 1024 * 1024
+    )
+        return;
     let request: BridgeRequest;
     try {
         request = JSON.parse(params.payload) as BridgeRequest;
     } catch {
         return;
     }
-    if (!request || !Number.isSafeInteger(request.id) || !Array.isArray(request.args)) return;
+    if (
+        !request ||
+        !Number.isSafeInteger(request.id) ||
+        request.id < 1 ||
+        typeof request.channel !== "string" ||
+        !Array.isArray(request.args)
+    )
+        return;
     if (process.env.CODEX_ENHANCER_DEBUG_BRIDGE === "1")
         logBoard("bridge-call", {
             method: request.method,
@@ -210,8 +227,6 @@ async function inject(
     relay: OfficialRelay | undefined,
 ): Promise<void> {
     const { connection, binding } = page;
-    await connection.call("Runtime.enable");
-    await connection.call("Page.enable");
     const added = await connection.call("Runtime.addBinding", { name: binding });
     if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
     connection.onEvent((method, params) => {
@@ -220,7 +235,7 @@ async function inject(
     const shim = readFileSync(path.join(outputDir, "official", "inject.js"), "utf8");
     await evaluate(
         connection,
-        `window.__officialBridgeSend = window[${JSON.stringify(binding)}];\n${shim}`,
+        `window.__officialPlatform = ${JSON.stringify(process.platform)}; window.__officialBridgeSend = window[${JSON.stringify(binding)}];\n${shim}`,
         10000,
     );
     const installed = await evaluate<boolean>(
@@ -251,9 +266,7 @@ async function inject(
         30000,
     );
     const entry = `document.querySelector('[data-codex-enhancer-item="session-board"], [data-codex-enhancer-product-mode]')`;
-    const workspace = `document.querySelector('[data-app-shell-workspace]')`;
-    const readyWithoutWorkspace = process.platform === "linux" ? ` || !${workspace}` : "";
-    const mounted = `Boolean(${ownsBridge(binding)} && (${entry}${readyWithoutWorkspace}))`;
+    const mounted = `Boolean(${ownsBridge(binding)} && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && ${entry}?.isConnected)`;
     const ready = await pollOfficial(
         10000,
         async () => (await evaluate<boolean>(connection, mounted, 5000)) || undefined,
@@ -261,23 +274,34 @@ async function inject(
     if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
-function waitForDisconnect(connection: CdpConnection, signal: AbortSignal): Promise<void> {
-    if (signal.aborted) return Promise.resolve();
-    return new Promise((resolve) => {
-        const finish = (): void => {
-            offEvent();
-            signal.removeEventListener("abort", finish);
-            resolve();
-        };
-        const offEvent = connection.onEvent((method) => {
-            const pageEnded =
-                method === "Inspector.targetCrashed" ||
-                method === "Inspector.detached" ||
-                method === "Page.loadEventFired";
-            if (method === null || pageEnded) finish();
-        });
-        signal.addEventListener("abort", finish, { once: true });
+function monitorBridge(page: OfficialPage, signal: AbortSignal) {
+    const { connection, binding } = page;
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    const off = connection.onEvent((method) => {
+        if (method === null || method === "Page.loadEventFired") stop();
     });
+    const ended = AbortSignal.any([signal, controller.signal]);
+    const done = (async () => {
+        try {
+            while (!ended.aborted) {
+                await delay(3000, undefined, { signal: ended });
+                const renewed = await evaluate<boolean>(
+                    connection,
+                    `${ownsBridge(binding)} && window.__officialBridgePulse?.()`,
+                    5000,
+                );
+                if (renewed !== true) break;
+            }
+        } catch {
+            return;
+        } finally {
+            off();
+            if (!ended.aborted) connection.close();
+            stop();
+        }
+    })();
+    return { stop, done, ended };
 }
 
 async function attachOnce(
@@ -286,7 +310,6 @@ async function attachOnce(
     watches: WindowWatches,
     channels: OfficialChannels,
     signal: AbortSignal,
-    notices: ReturnType<typeof prepareSessionNotices>,
     relay: OfficialRelay | undefined,
     ready: (port: number) => void,
 ) {
@@ -300,17 +323,27 @@ async function attachOnce(
             '!Object.hasOwn(window,"__codexEnhancerTodoNative")',
         );
         if (!fresh) throw new Error("旧版编辑器仍在运行，请先保存输入并退出旧窗口。");
-        if (notices) {
-            await installSessionNotices(attached.connection, notices).catch((error: unknown) => {
-                logBoard("session-notices-failed", { error: errorText(error) });
-            });
+        const available = await evaluate<boolean>(
+            attached.connection,
+            'window.top === window && typeof window.electronBridge?.sendMessageFromView === "function" && !window.__officialBridgeInstalled && !window.__codexEnhancerHost',
+        );
+        if (!available) throw new Error("当前窗口已有增强能力或原生桥接尚未就绪。");
+        const owner = await sidebarContext(attached.connection);
+        if (!owner.accountId || !owner.userId) throw new Error("请先在官方窗口中完成登录");
+        signal.throwIfAborted();
+        const lease = monitorBridge(page, signal);
+        try {
+            await inject(page, channels, relay);
+            const actual = await sidebarContext(attached.connection);
+            if (owner.accountId !== actual.accountId || owner.userId !== actual.userId)
+                throw new Error("官方账号已更换");
+            lease.ended.throwIfAborted();
+            channels.pages.add(page);
+            ready(attached.port);
+            await lease.done;
+        } finally {
+            lease.stop();
         }
-        signal.throwIfAborted();
-        await inject(page, channels, relay);
-        signal.throwIfAborted();
-        channels.pages.add(page);
-        ready(attached.port);
-        await waitForDisconnect(attached.connection, signal);
     } finally {
         channels.pages.delete(page);
         await evaluate(
@@ -320,15 +353,6 @@ async function attachOnce(
         ).catch(() => undefined);
         attached.connection.close();
         relay?.release(page);
-    }
-}
-
-function noticesForLaunch(appDir: string) {
-    try {
-        return prepareSessionNotices(appDir);
-    } catch (error) {
-        logBoard("session-notices-unavailable", { error: errorText(error) });
-        return undefined;
     }
 }
 
@@ -399,7 +423,6 @@ async function runOfficialBoard(): Promise<void> {
         recordsChanged: () => publishBoardEvent(cloudRecordsChangedChannel, null),
     });
     const supportsRelay = process.platform !== "win32";
-    const notices = process.platform === "darwin" ? noticesForLaunch(launch.appDir) : undefined;
     const relay = supportsRelay
         ? createBoardRelay<OfficialPage>(directory, async (page, request) => {
               const delivered = await deliverBoardEvent(
@@ -439,7 +462,7 @@ async function runOfficialBoard(): Promise<void> {
             launch,
             controller,
             (id, watches) =>
-                attachOnce(launch.pid, id, watches, channels, signal, notices, relay, (port) =>
+                attachOnce(launch.pid, id, watches, channels, signal, relay, (port) =>
                     mounted(id, port),
                 ),
             () => ready,

@@ -10,6 +10,8 @@ declare global {
         electronBridge?: { sendMessageFromView(value: unknown): unknown };
         __officialBridgeSend?: (value: string) => void;
         __officialBridgeInstalled?: boolean;
+        __officialBridgePulse?: () => boolean;
+        __officialPlatform?: string;
         __officialBootstrap?: unknown;
         __officialRequire?: (name: string) => unknown;
         __officialBridgeReply?: (id: number, ok: boolean, value: unknown) => void;
@@ -23,13 +25,33 @@ const requestTimeoutMs = 60000;
 const pending = pendingRequests<number, unknown>();
 const binding = window.__officialBridgeSend;
 let sequence = 0;
+const lifetime = 15000;
+let deadline = Date.now() + lifetime;
+let timer: ReturnType<typeof setTimeout>;
+let retiring = false;
+
+function active() {
+    if (window.__officialBridgeStop !== stop) return false;
+    if (retiring) return true;
+    if (Date.now() < deadline) return true;
+    stop();
+    return false;
+}
+
+function pulse() {
+    if (retiring || !active()) return false;
+    deadline = Date.now() + lifetime;
+    clearTimeout(timer);
+    timer = setTimeout(stop, lifetime);
+    return true;
+}
 
 const scope = window as unknown as {
     process?: { env: Record<string, string | undefined>; platform: string; versions: object };
 };
 scope.process ??= {
     env: { NODE_ENV: "production" },
-    platform: "darwin",
+    platform: window.__officialPlatform ?? "unknown",
     versions: {},
 };
 async function forwardNative(packet: unknown) {
@@ -42,8 +64,7 @@ function request(
     channel: string,
     args: unknown[],
 ): Promise<unknown> {
-    if (!binding || window.__officialBridgeStop !== stop)
-        return Promise.reject(new Error("看板桥接尚未连接"));
+    if (!binding || !active()) return Promise.reject(new Error("看板桥接尚未连接"));
     if (method === "invoke" && channel === "codex_desktop:message-from-view")
         return forwardNative(args[0]);
     const id = ++sequence;
@@ -79,7 +100,9 @@ const ipcRenderer = {
 };
 
 function stop(): void {
-    if (window.__officialBridgeStop !== stop) return;
+    if (retiring || window.__officialBridgeStop !== stop) return;
+    retiring = true;
+    clearTimeout(timer);
     window.removeEventListener("pagehide", stop);
     const host = window.__officialBridgeHost;
     delete window.__officialBridgeHost;
@@ -92,6 +115,10 @@ function stop(): void {
             delete window.__officialBridgeStop;
             window.__officialBridgeInstalled = false;
             delete window.__officialBridgeReply;
+            delete window.__officialBridgePulse;
+            delete window.__officialBootstrap;
+            delete window.__officialPlatform;
+            if (window.__officialBridgeSend === binding) delete window.__officialBridgeSend;
             delete window.__officialBridgeReceive;
             delete window.__officialRequire;
         }
@@ -101,8 +128,12 @@ function stop(): void {
 function install(): void {
     window.__officialBridgeStop?.();
     window.__officialBridgeStop = stop;
+    if (binding) window.__officialBridgeSend = binding;
+    window.__officialBridgePulse = pulse;
+    pulse();
     window.__officialBridgeInstalled = true;
     window.__officialBridgeReply = (id, ok, value) => {
+        if (!active()) return;
         const job = pending.take(id);
         if (!job) return;
         if (ok) job.resolve(value);
@@ -110,7 +141,7 @@ function install(): void {
     };
     window.__officialBridgeReceive = (channel, value) => {
         const listeners = channels.get(channel);
-        if (window.__officialBridgeStop !== stop || !listeners?.size) return false;
+        if (!active() || !listeners?.size) return false;
         for (const listener of listeners) listener(undefined, value);
         return true;
     };
