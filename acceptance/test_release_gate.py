@@ -80,12 +80,12 @@ class ReleaseGateTests(unittest.TestCase):
         result = self.evaluate(self.evidence)
         self.assertTrue(result["releaseReady"], result)
         self.assertEqual([row["status"] for row in result["checks"]], ["pass", "pass"])
-        self.assertEqual([row["status"] for row in result["installations"]], ["pass"] * 4)
+        self.assertEqual([row["status"] for row in result["installations"]], ["pass"] * 3)
 
-    def test_release_requires_macos_in_place_evidence(self):
+    def test_release_requires_every_platform_including_native_windows(self):
         runs = self.evidence["installationRuns"]
-        mac_in_place = next(run for run in runs if (run["mode"], run["platform"]) == ("in-place", "macos-arm64"))
-        runs.remove(mac_in_place)
+        windows = next(run for run in runs if (run["mode"], run["platform"]) == ("official-window", "windows-x64"))
+        runs.remove(windows)
         result = self.evaluate(self.evidence)
         self.assertFalse(result["releaseReady"])
         self.assertTrue(all(row["status"] == "pass" for row in result["checks"]))
@@ -103,10 +103,23 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn("SHA256", result["installations"][-1]["assertions"][0]["detail"])
         run["assertions"][0]["status"] = "fail"
         self.assertEqual(self.evaluate(self.evidence)["installations"][-1]["status"], "fail")
-        run["mode"] = "copy"
+        for mode in ("copy", "in-place"):
+            run["mode"] = mode
+            result = self.evaluate(self.evidence)
+            self.assertFalse(result["releaseReady"])
+            self.assertIn("范围错误", result["errors"][0])
+
+    def test_delivery_goals_and_shared_checks_have_distinct_platform_scopes(self):
+        self.checks = ("windows-delivery", "cross-platform")
+        self.evidence["runs"] = [run for run in self.evidence["runs"]
+                                 if run["check"] == "cross-platform" or run["platform"] == "windows-x64"]
+        self.evidence["runs"][0]["check"] = "windows-delivery"
         result = self.evaluate(self.evidence)
-        self.assertFalse(result["releaseReady"])
-        self.assertIn("重复", result["errors"][0])
+        self.assertTrue(result["releaseReady"], result)
+        self.assertEqual(set(result["checks"][0]["live"]), {"windows-x64"})
+        self.assertEqual(set(result["checks"][1]["live"]), set(PLATFORMS))
+        self.evidence["runs"][0]["platform"] = "linux-x86_64"
+        self.assertFalse(self.evaluate(self.evidence)["releaseReady"])
 
     def test_automated_success_without_live_evidence_is_pending(self):
         result = self.evaluate(None)
@@ -383,9 +396,11 @@ class DeliveryChecksTests(unittest.TestCase):
             "归档含有意外或禁止的路径 src/ui/assets/preview.webp, src/ui/move-dragon.webp",
         )
 
-    def test_delivery_needs_both_candidate_archives_and_keeps_failed_clause(self):
+    def test_delivery_needs_three_candidate_archives_and_keeps_failed_clause(self):
         valid = {CONTENTS: "", EXCLUSIONS: "", INTEGRITY: ""}
         identity = {"archives": {"linux-x86_64": {"deliveryChecks": valid}}, "archiveErrors": {}}
+        self.assertEqual(delivery_results(identity), {})
+        identity["archives"]["windows-x64"] = {"deliveryChecks": valid}
         self.assertEqual(delivery_results(identity), {})
         identity["archives"]["macos-arm64"] = {"deliveryChecks": {**valid, EXCLUSIONS: "leaked data"}}
         self.assertEqual(delivery_results(identity), {

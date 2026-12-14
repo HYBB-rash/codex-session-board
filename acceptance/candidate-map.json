@@ -128,11 +128,11 @@
         },
         "launcher-deployment-paths": {
             "file": "src/installer/launch.test.ts",
-            "test": "relocated installations use their own Codex profile and desktop socket"
+            "test": "legacy deployments cannot use relocated copies, standalone profiles or a custom desktop socket"
         },
-        "launcher-configured-paths": {
-            "file": "src/installer/launch.test.ts",
-            "test": "the installer and launcher resolve configured source, command and socket paths"
+        "launcher-control": {
+            "file": "src/installer/official/control.test.ts",
+            "test": "two independent entry processes cannot acquire the same controller and a crash releases the lock"
         },
         "history-rotation": {
             "file": "src/extensions/discovery.test.ts",
@@ -411,21 +411,25 @@
             "file": "src/migration/retirement-evidence.test.ts",
             "test": "a matching paged read resolves a missing send receipt and never replays any native operation"
         },
-        "mac-notice-resume": {
-            "file": "src/installer/official/notice-loader.test.ts",
-            "test": "Mac resume notices keep each renderer bound to the originating host and thread"
+        "window-host-mac": {
+            "file": "src/installer/official/mac-launch.test.ts",
+            "test": "macOS never probes a stale page after the newly launched PID has exited"
         },
-        "mac-notice-draft": {
-            "file": "src/installer/official/notice-loader.test.ts",
-            "test": "attaching session notices leaves an active native draft in place"
+        "window-host-win": {
+            "file": "src/installer/official/windows-host.test.ts",
+            "test": "Windows rejects unregistered, sideloaded, redirected and unknown MSIX builds before hashing"
         },
-        "mac-notice-reload": {
-            "file": "src/installer/official/notice-loader.test.ts",
-            "test": "notice installation reloads once and releases the debugger on failure"
+        "window-sidebar": {
+            "file": "src/installer/official/launch.test.ts",
+            "test": "a ready page or a product-mode marker cannot stand in for the mounted sidebar"
         },
-        "mac-notice-native": {
-            "file": "src/installer/official/notice-loader.test.ts",
-            "test": "Mac session notices patch only the exact lazy factory and never intercept native submission"
+        "window-lease": {
+            "file": "src/installer/official/shim.test.ts",
+            "test": "a silent controller expires even without pagehide and cannot revive its old IPC"
+        },
+        "window-world": {
+            "file": "src/installer/official/document.test.ts",
+            "test": "only the main world receives bindings, and a document change invalidates in-flight replies"
         },
         "scope-dispatch": {
             "file": "src/migration/retirement-evidence.test.ts",
@@ -692,24 +696,18 @@
         },
         "linux-delivery": {
             "status": "partial",
-            "evidence": [
-                "release-rollback",
-                "native-move",
-                "fedora-package",
-                "fedora-signed-package"
-            ],
-            "remaining": "复验当前 RPM 的独立副本、原地与官方入口，含升级失败、远程新建、重连、更新回退和卸载。"
+            "evidence": ["launcher-control", "window-world", "window-sidebar", "window-lease"],
+            "remaining": "在官方 RPM 实测默认资料、双栈、原生入口、Wayland 与 X11、SELinux、升级、恢复及退出。"
         },
         "macos-delivery": {
             "status": "partial",
-            "evidence": [
-                "macos-package",
-                "mac-notice-resume",
-                "mac-notice-draft",
-                "mac-notice-reload",
-                "mac-notice-native"
-            ],
-            "remaining": "复验 arm64 独立副本签名及回滚，官方双入口、原地安装、实际窗口权限、通知适配、更新与卸载均须当前版本实测。"
+            "evidence": ["window-host-mac", "window-world", "window-sidebar", "window-lease"],
+            "remaining": "在 Apple Silicon 原件上解决 TCP 证据可见性，验证原生权限、启动、完整挂载及 N 到 N+1。"
+        },
+        "windows-delivery": {
+            "status": "partial",
+            "evidence": ["window-host-win", "window-world", "window-sidebar", "window-lease"],
+            "remaining": "在 Windows 11 x64 实测包注册、原生沙箱、快捷方式、SID、端口、完整挂载、账本竞争及升级。"
         },
         "session-lifecycle": {
             "status": "partial",

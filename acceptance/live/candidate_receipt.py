@@ -30,7 +30,7 @@ def candidate_identity(state, version, manifest=None):
         log = source.parent / "build.log"
         need(identity.get("buildLog") == log.name and log.is_file() and not log.is_symlink()
              and sha256(log) == identity.get("buildLogSha256"), "构建日志与候选清单的摘要不符")
-    need(set(identity["archives"]) == set(PLATFORMS), "候选需要双平台归档")
+    need(set(identity["archives"]) == set(PLATFORMS), "候选需要三平台归档")
     paths = {}
     for platform, entry in identity["archives"].items():
         name = f"session-board-{version}-{platform}.tar.gz"

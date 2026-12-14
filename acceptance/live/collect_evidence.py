@@ -1,92 +1,18 @@
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tarfile
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from candidate_receipt import candidate_identity
-from release_gate import evidence_entries, live_results, live_scope
-from release_identity import PLATFORMS, evidence_file, json_file, need, sha256
-
-
-TURNS = (
-    "trusted_approval_and_confirmed_resume",
-    "native_retry_preserved_running_and_note",
-    "native_clarification_reviewed",
-)
-TURN_EVENTS = set(TURNS) | {
-    "native_approval_wait_observed", "native_running_confirmed", "fixture_archived", "config_restored",
-}
+from release_gate import INSTALLATION_ASSERTIONS, check_platforms, evidence_entries, live_results, live_scope
+from release_identity import json_file, need
 
 
 def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def native_events(log, version):
-    events = {}
-    for line in log.read_text(encoding="utf-8").splitlines():
-        if line.startswith("{"):
-            row = json.loads(line)
-            event = row.get("event")
-            if row.get("version") == version and event in TURN_EVENTS:
-                need(event not in events, f"同一次运行出现重复原生观察：{event}")
-                events[event] = row
-    need(events.keys() == TURN_EVENTS, "原生轮次缺少观察或清理回执")
-    return events
-
-
-def native_receipts(root, status_path, status, release):
-    need(status["scenario"] == "native-turns" and status["mode"] == "copy"
-         and status["status"] == "passed" and status["candidate"] == release["version"]
-         and status["archiveSha256"] == release["archiveSha256"]
-         and all(status.get(key) is True for key in ("archiveVerified", "cleanupVerified", "probePassed")),
-         "Mac 原生轮次缺少同一归档的成功及清理回执")
-    paths = [status_path, status_path.with_name("run.log")]
-    need(status["runId"] == status_path.parent.name, "运行 ID 与记录目录不符")
-    artifacts = []
-    for path in paths:
-        name = path.relative_to(root).as_posix()
-        artifacts.append({"path": name, "sha256": sha256(evidence_file(root, name))})
-    events = native_events(paths[-1], release["version"])
-    approval = events["native_approval_wait_observed"]
-    resume = events["trusted_approval_and_confirmed_resume"]
-    retry = events["native_retry_preserved_running_and_note"]
-    start = events["native_running_confirmed"]
-    completed = events["native_clarification_reviewed"]
-    restored = events["config_restored"]
-    window = [timestamp(status["startedAt"]), *(timestamp(event["at"]) for event in events.values())]
-    need(all(moment.utcoffset() is not None for moment in window) and window == sorted(window),
-         "原生观察时间不属于同一次有序运行")
-    need(start["state"] == "in_progress" and start["sameNativeSection"] is True
-         and approval["reason"] and approval["notePreserved"] is True
-         and approval["approvedTurn"] == resume["approvedTurn"]
-         and all(resume[key] is True for key in ("actualCommandCompleted", "sameTurnResumed", "durableNote"))
-         and retry["willRetry"] is True and retry["finalState"] == "review"
-         and completed["boardState"] == "review" and start["clarifiedTurn"] == completed["clarifiedTurn"]
-         and all(completed[key] is True for key in (
-             "sameNativeSectionAfterObservation", "assistantReplyMatched", "notePreserved"))
-         and "fixture_archived" in events
-         and restored["exactBytes"] is True and restored["codexExactBytes"] is True, "原生轮次断言不完整")
-    host = status.get("hostInfo") or {
-        "os": "darwin", "arch": "arm64", "machine": status["host"], "codexBuild": status["codexBuild"],
-    }
-    observation = "；".join((
-        "原生轮次开始后进入进行中，独立读回原生分区",
-        "批准后同一轮确实继续执行，自动重试保留备注",
-        "澄清结束后进入待审阅，读回同轮完整原生答复",
-    ))
-    return [{
-        "check": "macos-delivery", "platform": "macos-arm64", "host": host,
-        "operator": status.get("operator", "board-accept"), "observedAt": completed["at"],
-        **{field: release[field] for field in ("version", "archiveSha256", "runtimeSha256")},
-        "assertions": [
-            {"index": 1, "status": "pass", "observation": observation, "artifacts": artifacts}
-        ],
-    }]
 
 
 def merge(entries, incoming, conflicts):
@@ -134,24 +60,23 @@ def collect(project, root, version, manifest, imports, gate):
             rejected.append({"source": str(origin), "check": check, "platform": platform,
                              "reason": str(error)})
 
-    historical = root / f"live-{version}.json"
-    for source in imports or ([historical] if historical.is_file() else []):
-        imported, _ = evidence_entries(json_file(source), identity, checks)
+    installations = {}
+    for source in imports or ():
+        imported, installed = evidence_entries(json_file(source), identity, checks)
         for row in imported.values():
             accept(row, source)
-    for path in sorted((root / "cli-runs").glob("*/status.json")):
-        try:
-            status = json_file(path)
-            if status.get("candidate") != version or status.get("status") != "passed":
-                continue
-            for row in native_receipts(root, path, status, identity["archives"]["macos-arm64"]):
-                accept(row, path)
-        except (KeyError, ValueError, TypeError, AttributeError, OSError) as error:
-            rejected.append({"source": str(path), "reason": str(error)})
+        for scope, row in installed.items():
+            need(scope not in installations, f"安装凭证重复 {scope}")
+            results = live_results(row, scope[1], identity["archives"][scope[1]], root, now,
+                                   len(INSTALLATION_ASSERTIONS[scope]))
+            if any(state != "pass" for state, _ in results):
+                rejected.append({"source": str(source), "reason": f"安装凭证未通过 {scope}"})
+            else:
+                installations[scope] = row
     missing, failed = [], []
     passed = 0
     for check, count in counts.items():
-        for platform in sorted(PLATFORMS):
+        for platform in check_platforms(check):
             assertions = entries.get((check, platform), {}).get("assertions", [])
             by_index = {item["index"]: item for item in assertions}
             for index in range(1, count + 1):
@@ -163,6 +88,7 @@ def collect(project, root, version, manifest, imports, gate):
                     passed += 1
                 else:
                     failed.append({**scope, "status": item["status"], "observation": item.get("observation")})
+    missing.extend({"mode": mode, "platform": platform} for mode, platform in INSTALLATION_ASSERTIONS if (mode, platform) not in installations)
     output = root / f"collected-{version}.json"
     report = {"candidate": version, "observations": len(entries), "passed": passed, "missing": missing, "failed": failed,
               "conflicts": conflicts, "rejected": rejected}
@@ -170,7 +96,7 @@ def collect(project, root, version, manifest, imports, gate):
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1
     evidence = {"schemaVersion": 1, "sourceSha256": identity["candidate"]["sourceSha256"],
-                "runs": [entries[scope] for scope in sorted(entries)]}
+                "runs": [entries[scope] for scope in sorted(entries)], "installationRuns": list(installations.values())}
     root.mkdir(parents=True, exist_ok=True)
     write_json(output, evidence)
     report["evidence"] = str(output)

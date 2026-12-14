@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "state/acceptance/candidates"
-PLATFORMS = ("linux-x86_64", "macos-arm64")
+PLATFORMS = ("linux-x86_64", "macos-arm64", "windows-x64")
 
 
 def build(ref, version, output, offline):

@@ -14,32 +14,33 @@ from release_identity import (
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_AGE = timedelta(days=30)
-COPY_ASSERTIONS = (
-    "从发行包安装并重启独立副本，沿用副本已有登录、项目及本机和远程连接，独立验回所属主机四态和原生位置不变。",
-    "从已安装入口更新并重启读回新版，回退再重启后验回原生位置及看板数据。",
-    "卸载后验回原客户端及日用配置，确认副本和原地模式的服务、数据与卸载范围相互独立。",
+WINDOW_ASSERTIONS = (
+    "原版冷启动无调试与增强。签名、官方文件、原生入口、默认资料、登录和沙箱保持原样。",
+    "增强入口只启动唯一已核实构建，既有普通实例、重复入口和旧回执均不误接或误杀。",
+    "核对进程创建身份、仅 IPv4 回环监听及真实连接两端。双栈、换主、错框架与误连被拒。",
+    "侧栏和桥接真实挂载，账号无副作用读回。核对原生首发、项目、工作树、远程连接及跨窗口写入隔离。",
+    "导航、断线、控制器异常退出和宿主退出后撤权、释放并重建，完全退出后调试端口消失。",
+    "同一原装宿主 N 升级至 N+1 后重验构建、连接、入口与业务。未知构建拒绝调试，原版可用。",
+    "独立恢复旧数据，证明旧写端停写。验证运行时更新与回退、卸载保持业务记录与官方资源。",
 )
-INSTALLATION_ASSERTIONS = {
-    ("copy", "linux-x86_64"): COPY_ASSERTIONS,
-    ("in-place", "linux-x86_64"): (
-        "在真实隔离 RPM 上从原图标启动，沿用原登录、项目、会话和连接，经现有本机及远程连接独立验回四态、归档结果及原生位置。",
-        "核对安装权限、备份及回执，演练写入失败、中断、重复安装及与重装竞争，核实安全恢复和未知改动保护。",
-        "从原地模式更新、重启及回退看板，验回原生位置和保留的数据。",
-        "复验不兼容构建及 RPM 更新、同版重装、启动入口改名、离线登录场景，核实停用看板并提示，原 Codex 能启动。",
-        "卸载后核对 RPM 文件、所有权、权限、SELinux 标签和原启动入口，保留升级后的原包及用户业务结果。",
-    ),
-    ("copy", "macos-arm64"): COPY_ASSERTIONS,
-    ("in-place", "macos-arm64"): (
-        "在真实 Mac 上原地安装并从原图标启动，验回原应用身份、已授系统权限、登录、项目及现有连接。",
-        "从原地看板经窗口既有本机及远程连接编辑会话，验回原生位置不变，并分别从实际主机独立验回版本和状态。",
-        "看板更新和回退后可正常启动。Codex 更新覆盖 Loader 时停用看板和后台写入，并提示恢复方法。",
-        "卸载后验回官方签名、应用元数据和原启动入口，核对配置与用户业务结果。",
-    ),
+PLATFORM_ASSERTIONS = {
+    "linux-x86_64": "官方签名 RPM、SELinux enforcing、Wayland 和 X11，普通用户与社区版并存，验回官方图标。",
+    "macos-arm64": "Apple Silicon 原版签名及权限，独立启动器、启动参数丢失、双栈可见性和重连。",
+    "windows-x64": "原生 Windows 11 x64 注册、别名与快捷方式，SID、登录会话、盘符及 UNC 边界，NTFS 双控制器仅一个胜者。",
 }
-for mode, clauses in INSTALLATION_ASSERTIONS.items():
-    INSTALLATION_ASSERTIONS[mode] = (*clauses,
-        "从含旧补丁版本用已验证的原件重建，拒绝缺失或篡改的原件。验回官方和增强入口、无旧接管和普通首发恰好一次。",
-    )
+INSTALLATION_ASSERTIONS = {
+    ("official-window", platform): (*WINDOW_ASSERTIONS, extra)
+    for platform, extra in PLATFORM_ASSERTIONS.items()
+}
+
+
+def check_platforms(check):
+    for platform in PLATFORMS:
+        if check == platform.split('-')[0] + '-delivery':
+            return (platform,)
+    return tuple(PLATFORMS)
+
+
 ACCEPTANCE_TEST_FILES = {
     "acceptance/shared-session-records.test.mjs": {
         "process-records": "session commits arbitrate across processes and preserve unrelated execution records",
@@ -201,7 +202,7 @@ def evidence_entries(evidence, identity, checks):
         return {}, {}
     need(evidence["schemaVersion"] == 1, "现场验收凭证格式版本不符")
     need(evidence["sourceSha256"] == identity["candidate"]["sourceSha256"], "候选源码改变，旧现场凭证失效")
-    live_checks = {(check, platform) for check in checks for platform in PLATFORMS}
+    live_checks = {(check, platform) for check in checks for platform in check_platforms(check)}
     return (
         index_runs(evidence["runs"], "check", live_checks),
         index_runs(evidence.get("installationRuns", []), "mode", INSTALLATION_ASSERTIONS),
@@ -277,7 +278,7 @@ def live_check_results(checks, entries, identity, evidence_root, now):
                 entries.get((check, platform)), platform, identity["archives"].get(platform),
                 evidence_root, now, 1,
             )[0]
-            for platform in PLATFORMS
+            for platform in check_platforms(check)
         }
         rows.append({
             "id": check,
@@ -342,7 +343,7 @@ def archive_arguments(values):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="核验当前构建、双平台发行包和现场证据")
+    parser = argparse.ArgumentParser(description="核验当前构建、三平台验收包和现场证据")
     parser.add_argument("--node", default="node")
     parser.add_argument("--archive", action="append", default=[], metavar="PLATFORM=FILE")
     parser.add_argument("--evidence", type=Path)

@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { isSha256, sha256, sha256File } from "../file-hash.js";
 
 export const releaseManifestName = "release.json";
-export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
+export const releasePlatforms = ["linux-x86_64", "macos-arm64", "windows-x64"] as const;
 export type ReleasePlatform = (typeof releasePlatforms)[number];
 export const inPlaceReleaseProtocol = 1;
 export const sessionProtocol = 1;
@@ -47,6 +47,7 @@ export interface ReleaseManifest {
 export function releasePlatform(platform = process.platform, arch = process.arch): ReleasePlatform {
     if (platform === "linux" && arch === "x64") return "linux-x86_64";
     if (platform === "darwin" && arch === "arm64") return "macos-arm64";
+    if (platform === "win32" && arch === "x64") return "windows-x64";
     throw new Error(`unsupported session board platform ${platform}/${arch}`);
 }
 

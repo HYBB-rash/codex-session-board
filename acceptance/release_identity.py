@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 from delivery_checks import LIVE_ACCEPTANCE_PATH, OFFICIAL_RUNTIME, delivery_checks
 
 
-PLATFORMS = {"linux-x86_64": ("linux", "x86_64"), "macos-arm64": ("darwin", "arm64")}
+PLATFORMS = {"linux-x86_64": ("linux", "x86_64"), "macos-arm64": ("darwin", "arm64"), "windows-x64": ("win32", "x64")}
 SOURCE_DIRECTORIES = {"acceptance", "scripts", "src"}
 PLUGIN_MANIFEST = ".codex-plugin/plugin.json"
 SOURCE_FILES = {
@@ -236,7 +236,7 @@ def identify(root, archives):
         except (OSError, KeyError, ValueError, TypeError, tarfile.TarError) as error:
             errors[platform] = str(error)
     versions = {item["version"] for item in releases.values()}
-    need(len(versions) <= 1, "两个平台的发行版本不一致")
+    need(len(versions) <= 1, "各平台的发行版本不一致")
     return {
         "candidate": {"sourceSha256": fingerprint(source), "testRuntimeSha256": fingerprint(runtime)},
         "archives": releases,
