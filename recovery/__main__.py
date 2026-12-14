@@ -89,7 +89,7 @@ def execute(args):
     items = report['members']
     return dict(kind=kind, sha256=sha, sourceId=report['sourceId'], issues=report['issues'],
                 files=len(items), bytes=sum(m['bytes'] for m in items), pending=report['pending'],
-                retained=len(report['retained']), databases=record['databases'], cutover=False)
+                pendingByType=report['pendingByType'], retained=len(report['retained']), databases=record['databases'], cutover=False)
 
 
 if __name__ == '__main__':
