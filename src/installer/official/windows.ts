@@ -99,7 +99,7 @@ export function windowsSnapshot(port?: number) {
         port === undefined
             ? "$tcp = @()"
             : `
-$tcp = @(Get-NetTCPConnection -State Listen,Established | Where-Object {
+$tcp = @(Get-NetTCPConnection | Where-Object {
     $_.LocalPort -eq ${port} -or $_.RemotePort -eq ${port}
 })`;
     return windowsPowerShell<WindowsHostSnapshot>(`${desktopProcesses}
@@ -108,10 +108,12 @@ ${sockets}
 $instances = @($processes | ForEach-Object {
     $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
     if ($owner.ReturnValue -ne 0) { throw 'Unverifiable process owner' }
+    $created = $null
+    if ($_.CreationDate) { $created = $_.CreationDate.ToUniversalTime().Ticks.ToString() }
     @{
         pid = $_.ProcessId
         binary = $_.ExecutablePath
-        created = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks.ToString() }
+        created = $created
         command = $_.CommandLine
         sid = $owner.Sid
         session = $_.SessionId

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -28,7 +28,7 @@ $dir.Create($acl)`;
 
 async function prepare(t: TestContext) {
     assert.match(tmpdir(), /^[a-z]:\\/i);
-    const root = await mkdtemp(join(tmpdir(), "enhancer-ledger-test-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "enhancer-ledger-test-"));
     t.after(() => rm(root, { recursive: true, force: true }));
     await exec(powershell, ["-NoProfile", "-NonInteractive", "-Command", privateHome], {
         cwd: root,
