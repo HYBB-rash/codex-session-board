@@ -1,5 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, type ShallowRef, shallowRef } from "vue";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
+import { attemptKey } from "../../archive/attempts";
 import { createArchiveActions } from "../../archive/controls";
 import type { BoardSnapshot } from "../../controller";
 import type { BoardSession } from "../../session";
@@ -124,7 +125,7 @@ export function useTaskArchive(ports: SidebarPorts) {
 function archiveGestures(submit: (card: BoardSession) => Promise<void>) {
     let intent: BoardSession | undefined;
     let pressed: BoardSession | undefined;
-    let previous: { x: number; y: number } | undefined;
+    let previous: { x: number; y: number; key: string; time: number } | undefined;
     function move(event: PointerEvent) {
         if (!previous || Math.hypot(previous.x - event.clientX, previous.y - event.clientY) <= 6)
             return;
@@ -138,7 +139,12 @@ function archiveGestures(submit: (card: BoardSession) => Promise<void>) {
     function press(card: BoardSession, event: PointerEvent) {
         move(event);
         pressed = undefined;
-        if (previous || event.button !== 0) return;
+        if (event.button !== 0) return;
+        if (
+            previous &&
+            (previous.key !== attemptKey(card) || event.timeStamp - previous.time < 500)
+        )
+            return;
         const button = event.currentTarget as HTMLElement;
         if (Number(getComputedStyle(button).opacity) > 0) pressed = intent ?? card;
     }
@@ -156,7 +162,13 @@ function archiveGestures(submit: (card: BoardSession) => Promise<void>) {
         )
             return;
         if (!keyboard) {
-            previous = { x: event.clientX, y: event.clientY };
+            intent = undefined;
+            previous = {
+                x: event.clientX,
+                y: event.clientY,
+                key: attemptKey(target),
+                time: event.timeStamp,
+            };
             window.addEventListener("pointermove", move, true);
             return submit(target);
         }

@@ -394,6 +394,16 @@ export async function exerciseSidebar() {
             calls.length === count && q(".task-toast")?.textContent.includes("变更"),
             "old gesture submitted a new turn",
         );
+        await wait(600);
+        point(button, "pointerdown");
+        click(button);
+        await wait(50);
+        check(
+            calls[count]?.body?.turnId === "changed" &&
+                q(".task-toast")?.textContent.includes("原生拒绝"),
+            "a deliberate retry at the same point stayed blocked",
+        );
+        const next = calls.length;
         title.dispatchEvent(new DragEvent("dragstart", { dataTransfer: new DataTransfer() }));
         await wait(20);
         info("local-session").click();
@@ -407,8 +417,8 @@ export async function exerciseSidebar() {
         archive.click();
         await wait(70);
         check(
-            calls[count]?.path === "/api/archive" &&
-                calls[count].body.id === "ssh-session" &&
+            calls[next]?.path === "/api/archive" &&
+                calls[next].body.id === "ssh-session" &&
                 q(".task-toast")?.textContent.includes("原生拒绝"),
             "wrong host or missing recovery",
         );
