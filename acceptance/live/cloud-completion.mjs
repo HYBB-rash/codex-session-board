@@ -229,18 +229,21 @@ function boardReader(app, owner, options = {}) {
             }
             return cloud.desktop(
                 command,
-                async () => {
+                async (script) => {
                     if (command.kind === "context") return owner;
-                    assert.equal(command.action, "client-directory");
-                    reads++;
-                    return app.evaluate(desktopWorldSource(command));
+                    if (command.action !== "observed-blocker") {
+                        assert.equal(command.action, "client-directory");
+                        reads++;
+                    }
+                    return app.evaluate(script);
                 },
                 document,
             );
         },
     });
+    const watch = options.watch ?? crypto.randomUUID();
     const board = createCloudBoard(desktop, {
-        watch: options.watch ?? crypto.randomUUID(),
+        watch,
         owner: () => ({ ...owner, accountScope }),
         load,
         save: () => assert.fail(),
@@ -263,6 +266,11 @@ function boardReader(app, owner, options = {}) {
         assert.equal(dispatches - before, Number(card.canArchive));
         return dispatches > before;
     }
+    options.onWatch?.({
+        watch,
+        blocker: (id) => desktop.cloud({ action: "observed-blocker", id, watch }, owner),
+        saved: async (id) => (await load())[encodeCloudCardId(accountScope, id)],
+    });
     return async (id, attempt = true) => {
         const base = {
             accountScope,
