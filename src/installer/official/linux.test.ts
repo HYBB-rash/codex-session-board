@@ -7,6 +7,7 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,7 +18,6 @@ import { assertLinuxSource } from "../detect.js";
 import { isOfficialRpm, requireCompatibleBuild } from "../official-rpm.js";
 import { versionManifest } from "../release/manifest.js";
 import { isDesktopUrl } from "./linux-command.js";
-import { canManageEntry, removeLegacyEntry, stockEntry } from "./linux-install.js";
 import { linuxDataDir } from "./linux-launch.js";
 import { migrateLinuxBoard } from "./linux-migration.js";
 import { linuxLoopbackOwner } from "./linux-process.js";
@@ -62,15 +62,6 @@ test("the registered App can share its debug listener with direct children using
     );
 });
 
-test("the original launcher keeps protocol handlers and RPM desktop actions", () => {
-    const source = `[Desktop Entry]\nName=Codex\nExec=chatgpt %U\nDBusActivatable=true\nMimeType=x-scheme-handler/codex;\n[Desktop Action Update]\nExec=updater\n`;
-    const entry = stockEntry(source, '"/path with spaces/node" official desktop open-original');
-    assert.match(entry, /^Exec="\/path with spaces\/node" official desktop open-original %U$/m);
-    assert.match(entry, /^MimeType=x-scheme-handler\/codex;$/m);
-    assert.match(entry, /\[Desktop Action Update\]\nExec=updater/);
-    assert.doesNotMatch(entry, /^DBusActivatable=/m);
-});
-
 function linuxRpmFixture(context: TestContext) {
     const home = mkdtempSync(join(tmpdir(), "enhancer-rpm-"));
     const env = process.env;
@@ -106,13 +97,6 @@ function linuxRpmFixture(context: TestContext) {
         () => "fixture",
     );
     const running = context.mock.method(processes, "linuxDesktopProcesses", () => []);
-    const files = load("node:fs") as typeof import("node:fs");
-    const read = files.readFileSync;
-    context.mock.method(files, "readFileSync", (...args: Parameters<typeof read>) =>
-        args[0] === "/usr/share/applications/chatgpt.desktop"
-            ? "[Desktop Entry]\nExec=chatgpt %U\n"
-            : read(...args),
-    );
     assert.equal(installer.linuxOfficialRoot, root);
     return {
         install: () => installer.installLinuxLauncher(root),
@@ -200,20 +184,23 @@ test("the original desktop entry accepts ChatGPT URL and file arguments without 
     assert.ok(!isDesktopUrl("unknown:scheme"));
 });
 
-test("migration only retires the Enhancer-managed community desktop entry", (context) => {
-    const dir = mkdtempSync(join(tmpdir(), "enhancer-desktop-"));
-    context.after(() => rmSync(dir, { recursive: true, force: true }));
-    const official = join(dir, "chatgpt.desktop");
-    const legacy = join(dir, "codex-desktop.desktop");
-    const custom = "[Desktop Entry]\nExec=chatgpt --enable-wayland-ime %U\n";
-    writeFileSync(official, custom);
-    writeFileSync(legacy, custom);
-    removeLegacyEntry(dir);
-    assert.equal(readFileSync(legacy, "utf8"), custom);
-    assert.equal(canManageEntry(official), false);
-    writeFileSync(legacy, stockEntry(custom, "old"));
-    removeLegacyEntry(dir);
-    assert.deepEqual(readdirSync(dir), ["chatgpt.desktop"]);
+test("installation and removal leave stock, community and custom entries byte-for-byte intact", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install, uninstall, root } = linuxRpmFixture(context);
+    const directory = join(root, "../../applications");
+    mkdirSync(directory);
+    const originals = ["chatgpt", "codex-desktop", "custom"].map((name) => {
+        const path = join(directory, `${name}.desktop`);
+        const text = `[Desktop Entry]\nX-CodexEnhancer-Managed=true\nExec=${name} --enable-wayland-ime %U\n[Desktop Action Update]\nExec=updater\n`;
+        writeFileSync(path, text);
+        return { path, text };
+    });
+    install();
+    for (const { path, text } of originals) assert.equal(readFileSync(path, "utf8"), text);
+    uninstall();
+    for (const { path, text } of originals) assert.equal(readFileSync(path, "utf8"), text);
+    assert.equal(readdirSync(directory).length, originals.length);
 });
 
 test("a previous community copy cannot be launched with the new RPM adapter", {
@@ -277,4 +264,77 @@ test("a modified shortcut, historical dist and release evidence survive official
     assert.equal(existsSync(path), false);
     assert.equal(readFileSync(unknown, "utf8"), "keep");
     assert.ok(existsSync(join(root, "state/releases/active.json")));
+});
+
+test("a custom entry created during Fedora launcher publication is never replaced", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install, root } = linuxRpmFixture(context);
+    const applications = join(root, "../../applications");
+    const target = join(applications, "codex-enhancer.desktop");
+    const custom = "[Desktop Entry]\nExec=another-app\n";
+    const files = createRequire(__filename)("node:fs") as typeof import("node:fs");
+    const write = files.writeFileSync;
+    context.mock.method(files, "writeFileSync", (...args: Parameters<typeof write>) => {
+        write(...args);
+        if (String(args[0]).startsWith(join(applications, ".codex-enhancer-")))
+            write(target, custom, { flag: "wx" });
+    });
+    assert.throws(install);
+    assert.equal(readFileSync(target, "utf8"), custom);
+});
+
+test("a concurrent edit after desktop inspection survives Fedora uninstall", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install, uninstall } = linuxRpmFixture(context);
+    const { path } = install();
+    const custom = "[Desktop Entry]\nExec=user-configured\n";
+    const files = createRequire(__filename)("node:fs") as typeof import("node:fs");
+    const read = files.readFileSync;
+    context.mock.method(files, "readFileSync", (...args: Parameters<typeof read>) => {
+        const original = read(...args);
+        if (args[0] === path) writeFileSync(path, custom);
+        return original;
+    });
+    assert.throws(uninstall);
+    assert.equal(read(path, "utf8"), custom);
+});
+
+test("a Fedora launcher update preserves both entries if the destination changes twice", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install, root } = linuxRpmFixture(context);
+    const { path } = install();
+    const manifest = versionManifest(join(root, "dist"), "1.0.1", "linux-x86_64");
+    writeFileSync(join(root, "release.json"), JSON.stringify(manifest));
+    const files = createRequire(__filename)("node:fs") as typeof import("node:fs");
+    const rename = files.renameSync;
+    let saved = "";
+    context.mock.method(files, "renameSync", (...args: Parameters<typeof rename>) => {
+        if (args[0] !== path) return rename(...args);
+        writeFileSync(path, "first edit");
+        rename(...args);
+        saved = String(args[1]);
+        writeFileSync(path, "second edit", { flag: "wx" });
+    });
+    assert.throws(install, /已保留两端/);
+    assert.equal(readFileSync(path, "utf8"), "second edit");
+    assert.equal(readFileSync(saved, "utf8"), "first edit");
+});
+
+test("an enhanced launcher symlink cannot touch a user stock entry", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install, uninstall, root } = linuxRpmFixture(context);
+    const applications = join(root, "../../applications");
+    mkdirSync(applications);
+    const stock = join(applications, "chatgpt.desktop");
+    const enhanced = join(applications, "codex-enhancer.desktop");
+    writeFileSync(stock, "custom user entry");
+    symlinkSync(stock, enhanced);
+    assert.throws(install, /已保留/);
+    assert.throws(uninstall, /已保留/);
+    assert.equal(readFileSync(enhanced, "utf8"), "custom user entry");
+    assert.equal(readFileSync(stock, "utf8"), "custom user entry");
 });
