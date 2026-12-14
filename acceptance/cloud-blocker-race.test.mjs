@@ -64,7 +64,7 @@ for (const source of ["chat", "work"])
                 const checks = readers.map(async (reader) => {
                     const result = await reader.read(frame([reply()]), true);
                     settled = true;
-                    assert.ok(result.card.cloudArchiveTurn);
+                    await reader.archive(route, result);
                     return result;
                 });
                 const stale = await directory.promise;
@@ -80,7 +80,7 @@ for (const source of ["chat", "work"])
                             null,
                             "in_progress",
                             false,
-                            true,
+                            false,
                         ]);
                         assert.equal(result.record.cloudHandoffTurn, turn);
                     } else {
@@ -151,10 +151,10 @@ for (const source of ["chat", "work"])
                     assert.deepEqual(
                         facts(replay),
                         kind === "handoff"
-                            ? ["in_progress", null, "in_progress", false, true]
+                            ? ["in_progress", null, "in_progress", false, false]
                             : waiting,
                     );
-                    assert.deepEqual(calls, [session]);
+                    assert.deepEqual(calls, []);
                 }
             });
         }

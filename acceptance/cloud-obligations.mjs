@@ -323,7 +323,8 @@ export function facts({ card, record }) {
     ];
 }
 export const running = ["in_progress", "in_progress", "in_progress", false, true];
-export const waiting = ["blocked", "blocked", "blocked", false, true];
+export const transferred = ["in_progress", "in_progress", "in_progress", false, false];
+export const waiting = ["blocked", "blocked", "blocked", false, false];
 export const complete = ["review", "review", "review", true, true];
 
 const form = {
