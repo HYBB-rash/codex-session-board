@@ -44,6 +44,27 @@ test("macOS checks every network family and both established socket owners", () 
     assert.ok(!owns(netstat, lsof.replace("->127.0.0.1:10200", "->127.0.0.1:10201")));
 });
 
+test("one macOS TCP row cannot vouch for a second process holding a listening descriptor", {
+    skip: !process.getuid?.(),
+}, (t) => {
+    const commands = createRequire(__filename)(
+        "node:child_process",
+    ) as typeof import("node:child_process");
+    const uid = process.getuid?.();
+    const network = `,state,\nDesktop.220,,\ntcp4 127.0.0.1:10100<->*:*,Listen,\ntcp4 127.0.0.1:10100<->127.0.0.1:10200,Established,\nnode.${process.pid},,\ntcp4 127.0.0.1:10200<->127.0.0.1:10100,Established,\n`;
+    const listener = (pid: number) => `p${pid}\nu${uid}\nf8\ntIPv4\nn127.0.0.1:10100\nTST=LISTEN\n`;
+    let files = `${listener(220)}f9\ntIPv4\nn127.0.0.1:10100->127.0.0.1:10200\nTST=ESTABLISHED\np${process.pid}\nu${uid}\nf12\ntIPv4\nn127.0.0.1:10200->127.0.0.1:10100\nTST=ESTABLISHED\n`;
+    t.mock.method(commands, "execFileSync", (program: string) => {
+        if (program.endsWith("/lsof")) return files;
+        return program.endsWith("/nettop") ? network : "";
+    });
+    assert.ok(macSocketOwner(220, 10100, false));
+    assert.ok(macSocketOwner(220, 10100, true, 10200));
+    files += listener(221);
+    assert.ok(!macSocketOwner(220, 10100, false));
+    assert.ok(!macSocketOwner(220, 10100, true, 10200));
+});
+
 test("macOS reports actual loopback listener and connected peer ownership", {
     skip: process.platform !== "darwin",
 }, async (t) => {
