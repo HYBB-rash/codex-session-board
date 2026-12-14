@@ -1,0 +1,80 @@
+{
+    "repo": {
+        "1e7983ad": "1e7983ad11c1997ae015daef3436557dc3f6c71e",
+        "0055bf40": "0055bf4076a0044090f550f7fa897f66cb15a062"
+    },
+    "os": "Fedora 45 x86_64",
+    "kernel": "7.3.8-300.fc45.x86_64",
+    "node": "v24.23.0",
+    "python": "Python 3.15.2",
+    "numpy": "2.5.5",
+    "fixtureSha256": {
+        "1e7983ad": "e2a18bd1bd25ee7844c63325afe32426b8be8f4757dc961fcd579b0f0ef9a801",
+        "0055bf40": "95659bde4b96e4a65291b66c9553c33e3ee889b2d4d4fc70463c0ec3cbcfd4a7"
+    },
+    "source": {
+        "rpmTagCommit": "39d015fba8c5c9c732be87450a28062a3d51ca1f",
+        "cliTagCommit": "50c90d2e9294930c2a5ee77eb106498f1e2a096e",
+        "identicalRustSha256": {
+            "app-server/src/request_processors/initialize_processor.rs": "f7fae05a9f8664b82a20b89678941ff8447edd118b0dd317ac5935c744e8a227",
+            "app-server/src/request_processors/thread_lifecycle.rs": "1fed285e5fa500bb6b325899ad8bb75192a976236effbe1d2a2d0486698694ac",
+            "app-server/src/request_processors/thread_processor.rs": "93bcf50a62ad74744b02b7fb5d4a6ffd65c74a3338656ce3cb21bcc7af295ea2",
+            "app-server/src/thread_status.rs": "82e31a2d76e2a51bf2e2d9aa55d2ca2cff53426ea79aacf43a39fe24f017172f",
+            "cli/src/app_server_proxy.rs": "a602ac726129647716dae66801bb776f86b93e98325c4fe2adac64adde5fcea1"
+        },
+        "mainCommit": "75771c9c8f73f83b354f6df60b4fbf64b8e16227",
+        "mainReadmeSha256": "0b25b0ceeb2b17216fba766ec84d86340c439fcfa46b15cf038df5250cce42d2",
+        "guideHtmlSha256": "b91bbe0d603078fe6db3d3efd895408b7b7e6a020e4219035140e18f7fa81d6d"
+    },
+    "generated": {
+        "stable": {
+            "rpmTS": 817,
+            "cliTS": 817,
+            "differingFiles": []
+        },
+        "exp": {
+            "rpmTS": 998,
+            "cliTS": 998,
+            "differingFiles": []
+        },
+        "ClientRequest": {
+            "rpmMethods": 197,
+            "cliMethods": 197,
+            "symmetricDifference": []
+        },
+        "ServerRequest": {
+            "rpmMethods": 10,
+            "cliMethods": 10,
+            "symmetricDifference": []
+        },
+        "ServerNotification": {
+            "rpmMethods": 90,
+            "cliMethods": 90,
+            "symmetricDifference": []
+        }
+    },
+    "model": "HuggingFaceTB/SmolLM2-135M-Instruct@12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "image": "fe7e6381d7055d12d791705d2a08a27036b77bd5ed7e97062326c82102103154",
+    "desktop": {
+        "desktop": {
+            "packageSha256": "3c8f64b8794b0d2976cb6aab4fda0e3189331a555c2176cb3d69980e4fc44303",
+            "signatureAndPackage": [
+                "/chatgpt.rpm:",
+                "    Header OpenPGP V4 RSA/SHA512 signature, key fingerprint: 3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4: OK",
+                "    Header SHA256 digest: OK",
+                "    Payload SHA256 digest: OK",
+                "chatgpt-26.1209.21633-1.x86_64"
+            ]
+        },
+        "passive": {
+            "packageSha256": "a8908a7008f8f72a6914526419af1d174fddc22a3e6e1bda06ca16413fb1f6b2",
+            "signatureAndPackage": [
+                "/chatgpt.rpm:",
+                "    Header OpenPGP V4 RSA/SHA512 signature, key fingerprint: 3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4: OK",
+                "    Header SHA256 digest: OK",
+                "    Payload SHA256 digest: OK",
+                "chatgpt-26.1209.21633-1.x86_64"
+            ]
+        }
+    }
+}
