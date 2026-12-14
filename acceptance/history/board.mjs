@@ -55,6 +55,8 @@ export function boardLab({
     rpc,
     hosts = ["local"],
     archive,
+    nativeArchive,
+    indexGate,
     journal = fixtureHost(),
     settings = {},
     signal,
@@ -85,6 +87,7 @@ export function boardLab({
         },
         async nativeArchive(operation) {
             count(`native/${operation.action}`, operation.hostId, operation.threadId);
+            if (nativeArchive) return nativeArchive(operation);
             if (operation.action === "prepare")
                 return {
                     status: "approved",
@@ -96,6 +99,7 @@ export function boardLab({
         },
     });
     const service = createBoardService(desktop, {
+        indexGate,
         signal,
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         loadLedger: async () => ledger,
