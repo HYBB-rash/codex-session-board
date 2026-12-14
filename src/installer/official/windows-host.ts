@@ -34,6 +34,8 @@ $registration = $null
 if ($packages.Count -eq 1) {
     $package = $packages[0]
     $aliasPath = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\WindowsApps\chatgpt-desktop.exe'
+    $activeAlias = $null
+    if (Test-Path -LiteralPath $aliasPath -PathType Leaf) { $activeAlias = $aliasPath }
     $registration = @{
         name = $package.PackageFullName
         family = $package.PackageFamilyName
@@ -44,7 +46,7 @@ if ($packages.Count -eq 1) {
         architecture = [string]$package.Architecture
         version = [string]$package.Version
         appDir = $package.InstallLocation
-        alias = if (Test-Path -LiteralPath $aliasPath -PathType Leaf) { $aliasPath }
+        alias = $activeAlias
         dataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Codex\web\chatgpt-desktop'
     }
 }`;
