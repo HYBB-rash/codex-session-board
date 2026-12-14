@@ -463,6 +463,10 @@
             "file": "src/extensions/desktop/cloud-mutation.test.ts",
             "test": "a current summary timestamp cannot authorize a conflicted or undated reply even without a turn argument"
         },
+        "cloud-blocker-read": {
+            "file": "acceptance/cloud-blocker-race.test.mjs",
+            "test": "only a verified bound output can create a cross-window blocker"
+        },
         "cloud-resolved-request": {
             "file": "src/extensions/desktop/cloud-requests.test.ts",
             "test": "a stale wait can be superseded only by its matching response and subsequent output on the same turn"
@@ -806,6 +810,7 @@
                 "cloud-native-undated-review",
                 "cloud-archive-evidence",
                 "cloud-resolved-request",
+                "cloud-blocker-read",
                 "cloud-manual-order",
                 "cloud-archive-message",
                 "cloud-reply-conflict",
