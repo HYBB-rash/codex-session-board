@@ -9,6 +9,7 @@
 [工作 1 会话生命周期验收](work-1-session-lifecycle.zh.md)记录转换表、正式写入边界、回归索引和本机隔离实测。
 [工作 2 本机权威提交](local-host-commits.zh.md)记录双进程竞争、丢回执重放和原生标题读回。
 [工作 2 跨路径权威核验](cross-route-authority.zh.md)区分本机与 SSH 的隔离实测、路由模拟及未验路径。
+[历史会话兼容与恢复验收](history-20261215.zh.md)记录 27 条 Mac 隔离副本、Fedora 原生窗口、首次扫描与 320 秒请求对照。[English](history-20261215.md)
 [Codex 事件、执行权威与轮询复验](codex-events-20261215.zh.md)对照 0.9.26 和 1.1.21，核对同轮冲突、签名 RPM 双窗口、独立 CLI、SSH、离线模型和账本写入后的重复读取。[上一轮调查](codex-events-20261214.zh.md)保留早期行为和实验依据。
 [工作 3 运行时隔离](runtime-isolation.zh.md)记录服务所有权、重载清理、无界面观察和退出重启。
 [工作 4A 会话目录验证](session-directory.zh.md)记录各来源的身份和首条发送边界。

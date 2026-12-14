@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 Follow `observeThread` and `updateSession` for [scans and manual saves](../../docs/subsystems/board-edits.md). Save receipts and snapshots share session-link eligibility.
 
-[Window events](../runtime/board/observation.ts) wake targeted checks. Bounded [scans](discovery.test.ts) cover startup and missed signals. During a phase change on the same connection, retain only the column until journal readback. Block writes. Failed checks enter recovery.
+[Window events](../runtime/board/observation.ts) wake targeted checks. Bounded [scans](discovery.test.ts) cover startup and missed events. [Index attempts](history-index.ts) confer no eligibility. Same-connection transitions retain placement read-only until readback. Only failed checks enter recovery.
 
 [Side-chat scans](side-chat-scan.ts) share parent lookup. Failed reads retain a visible prior root only without a native relation.
 
