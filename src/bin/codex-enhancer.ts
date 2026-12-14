@@ -3,7 +3,6 @@
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { desktopWorldSource } from "../extensions/desktop/world-source.js";
-import { detect, findSystemApp, formatDetection } from "../installer/detect.js";
 import {
     acknowledgeLocalDebug,
     exclusiveControl,
@@ -69,11 +68,21 @@ async function officialCloudProbe(args: readonly string[]): Promise<object> {
     );
 }
 
-function launcherOptions(rest: readonly string[]) {
-    if (!rest.length) return {};
-    if (process.platform === "win32" && rest.length === 2 && rest[0] === "--destination" && rest[1])
-        return { destination: rest[1] };
-    throw new Error("请使用官方应用及默认资料目录");
+async function officialHost() {
+    if (process.platform === "darwin")
+        return (await import("../installer/official/mac-host.js")).locateMac();
+    if (process.platform === "win32")
+        return (await import("../installer/official/windows.js")).locateWindows();
+    if (process.platform !== "linux" || process.arch !== "x64")
+        throw new Error("当前平台不支持增强");
+    const { linuxBuild, linuxDataDir } = await import("../installer/official/linux-host.js");
+    const { officialApp, officialBinary } = await import("../installer/official-rpm.js");
+    return {
+        appDir: officialApp,
+        binary: officialBinary,
+        build: linuxBuild(),
+        dataDir: linuxDataDir(),
+    };
 }
 
 const officialBoard = () => import("../installer/official/board.js");
@@ -99,9 +108,10 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
     },
     "trust-local": () => acknowledgeLocalDebug(true),
     "untrust-local": () => acknowledgeLocalDebug(false),
-    async "install-launcher"(args) {
+    async "install-launcher"() {
+        await officialHost();
         const { installLauncher } = await import("../installer/official/launcher.js");
-        return installLauncher(launcherOptions(args));
+        return exclusiveControl("installation", async () => installLauncher());
     },
     async status() {
         const { boardStatus } = await officialBoard();
@@ -121,8 +131,7 @@ const officialUsage = Object.keys(officialRoutes).join("|");
 
 function dispatchOfficial(action: string, args: readonly string[]) {
     const run = Object.hasOwn(officialRoutes, action) && officialRoutes[action];
-    if (!run || (args.length && action !== "install-launcher"))
-        throw new Error(`用法：codex-enhancer official ${officialUsage}`);
+    if (!run || args.length) throw new Error(`用法：codex-enhancer official ${officialUsage}`);
     return run(args);
 }
 
@@ -186,12 +195,7 @@ async function runMigration(command: "task-migration" | "archive-migration") {
 
 const commands: Record<string, () => void | Promise<void>> = {
     async detect() {
-        if (process.platform === "win32") {
-            const { locateWindows } = await import("../installer/official/windows.js");
-            console.log(JSON.stringify(locateWindows()));
-            return;
-        }
-        console.log(formatDetection(detect(findSystemApp().appDir)));
+        console.log(JSON.stringify(await officialHost()));
     },
     install: () => runOfficial(["install-launcher", ...process.argv.slice(3)]),
     start: () => runOfficial(["start", ...process.argv.slice(3)]),

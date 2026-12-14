@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
-import { outputDir, stateDir } from "../paths.js";
-import { powershellPath, powershellString, windowsPowerShell } from "./windows.js";
+import { outputDir } from "../paths.js";
+import { powershellString, windowsPowerShell } from "./windows.js";
 
 export interface LauncherInstall {
     path: string;
@@ -22,7 +22,6 @@ function infoPlist(): string {
     <key>CFBundleDisplayName</key><string>Codex 看板</string>
     <key>CFBundleIdentifier</key><string>com.hongyong.codex-board-launcher</string>
     <key>CFBundleExecutable</key><string>launcher</string>
-    <key>CFBundleIconFile</key><string>app.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -34,11 +33,10 @@ function infoPlist(): string {
 `;
 }
 
-function launcherScript(startArgs: readonly string[]): string {
+function launcherScript(): string {
     const cli = path.join(outputDir, "bin", "codex-enhancer.js");
-    const argv = ["official", "start", ...startArgs].map(quote).join(" ");
-    const homebrew = "/opt/homebrew/bin/node";
-    const node = existsSync(homebrew) ? homebrew : process.execPath;
+    const argv = ["official", "start"].map(quote).join(" ");
+    const node = process.execPath;
     return `#!/bin/zsh
 set -u
 node=${quote(node)}
@@ -51,57 +49,61 @@ fi
 `;
 }
 
-function installWindowsLauncher(destination?: string): LauncherInstall {
-    if (destination && path.extname(destination).toLowerCase() !== ".lnk")
-        throw new Error("Windows 看板快捷方式路径必须以 .lnk 结尾");
-    const directory = path.join(stateDir, "official");
-    const script = path.join(directory, "launch.ps1");
+function installWindowsLauncher(): LauncherInstall {
     const cli = path.join(outputDir, "bin", "codex-enhancer.js");
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(script, `\uFEFF${windowsLauncherScript(cli)}`, "utf8");
     return windowsPowerShell<LauncherInstall>(`
-$destination = ${destination ? powershellString(path.resolve(destination)) : "Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Codex 看板.lnk'"}
-[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
-$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($destination)
-$shortcut.TargetPath = ${powershellString(powershellPath())}
-$shortcut.Arguments = ${powershellString(`-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "${script}"`)}
-$shortcut.Description = 'Launch Codex with the Enhancer session board'
-$shortcut.Save()
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+if (!$desktop -or !(Test-Path -LiteralPath $desktop -PathType Container)) { throw 'Desktop unavailable' }
+$destination = Join-Path $desktop 'Codex 看板.lnk'
+$program = ${powershellString(process.execPath)}
+$arguments = ${powershellString(`"${cli}" official start`)}
+$shell = New-Object -ComObject WScript.Shell
+if (Test-Path -LiteralPath $destination) {
+    $existing = $shell.CreateShortcut($destination)
+    if ($existing.TargetPath -ne $program -or $existing.Arguments -cne $arguments) { throw 'Existing shortcut preserved' }
+} else {
+    $temp = Join-Path $desktop (([guid]::NewGuid().ToString()) + '.lnk')
+    $shortcut = $shell.CreateShortcut($temp)
+    $shortcut.TargetPath = $program
+    $shortcut.Arguments = $arguments
+    $shortcut.Description = 'Launch Codex with the Enhancer session board'
+    $shortcut.Save()
+    [IO.File]::Move($temp, $destination)
+}
 @{ path = $destination } | ConvertTo-Json -Compress`);
 }
 
-function windowsLauncherScript(cli: string): string {
-    return `$ErrorActionPreference = 'Continue'
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$env:NODE_DISABLE_COLORS = '1'
-$output = & ${powershellString(process.execPath)} ${powershellString(cli)} official start 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Add-Type -AssemblyName System.Windows.Forms
-    [void][Windows.Forms.MessageBox]::Show(($output -join [Environment]::NewLine), 'Codex 看板')
-    exit 1
-}
-`;
-}
-
-export function installLauncher(
-    options: { destination?: string; startArgs?: readonly string[]; iconSource?: string } = {},
-): LauncherInstall {
-    if (process.platform === "win32") return installWindowsLauncher(options.destination);
+export function installLauncher(options: { destination?: string } = {}): LauncherInstall {
+    if (process.platform === "win32") return installWindowsLauncher();
+    if (process.platform !== "darwin") throw new Error("此入口仅用于 Apple Silicon");
     const destination =
         options.destination ?? path.join(homedir(), "Applications", "Codex 看板.app");
+    const parent = path.dirname(destination);
+    mkdirSync(parent, { recursive: true, mode: 0o755 });
+    if (realpathSync.native(parent) !== parent || path.basename(destination) !== "Codex 看板.app")
+        throw new Error("启动器目标位置异常，已保留原文件。");
     const contents = path.join(destination, "Contents");
-    const macos = path.join(contents, "MacOS");
-    const resources = path.join(contents, "Resources");
-    mkdirSync(macos, { recursive: true, mode: 0o755 });
-    mkdirSync(resources, { recursive: true, mode: 0o755 });
-    const icon = options.iconSource ?? "/Applications/ChatGPT.app/Contents/Resources/app.icns";
-    if (existsSync(icon)) copyFileSync(icon, path.join(resources, "app.icns"));
-    const script = path.join(macos, "launcher");
-    writeFileSync(script, launcherScript(options.startArgs ?? []), { mode: 0o755 });
-    chmodSync(script, 0o755);
-    writeFileSync(path.join(contents, "Info.plist"), infoPlist());
-    writeFileSync(path.join(contents, "PkgInfo"), "APPL????");
-    execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", destination], {
+    const script = path.join(contents, "MacOS", "launcher");
+    const info = path.join(contents, "Info.plist");
+    const existing = lstatSync(destination, { throwIfNoEntry: false });
+    if (existing) {
+        if (
+            !existing.isDirectory() ||
+            realpathSync.native(script) !== script ||
+            realpathSync.native(info) !== info ||
+            readFileSync(script, "utf8") !== launcherScript() ||
+            readFileSync(info, "utf8") !== infoPlist()
+        )
+            throw new Error("目标已有其他应用或自定义启动器，已保留原文件。");
+    } else {
+        mkdirSync(destination, { mode: 0o700 });
+        mkdirSync(path.dirname(script), { recursive: true, mode: 0o755 });
+        writeFileSync(script, launcherScript(), { mode: 0o755, flag: "wx" });
+        writeFileSync(info, infoPlist(), { flag: "wx" });
+        writeFileSync(path.join(contents, "PkgInfo"), "APPL????", { flag: "wx" });
+        execFileSync("/usr/bin/codesign", ["--sign", "-", destination], { stdio: "pipe" });
+    }
+    execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", destination], {
         stdio: "pipe",
     });
     return { path: destination };

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
     cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readFileSync,
     realpathSync,
     rmSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,91 +94,29 @@ function fixtureEnvironment(cwd: string): NodeJS.ProcessEnv {
     return env;
 }
 
-interface LauncherOutput {
-    appId?: string;
-    args: string[];
-    cli?: string;
-    config?: string;
-    cwd: string;
-    home: string;
-    profile: string;
-    socket?: string;
-    state: string;
-}
-
-function runLauncher(
-    installed: ReturnType<typeof fixtureInstallation>,
-    cwd: string,
-    env: NodeJS.ProcessEnv,
-): LauncherOutput {
-    const stdout = execFileSync(process.execPath, [installed.binary, "launch", "--fixture"], {
-        cwd,
-        env,
-        encoding: "utf8",
-        timeout: 5000,
-    });
-    const output = stdout.split("\n").find((line) => line.startsWith("{"));
-    assert.ok(output);
-    const observed = JSON.parse(output) as LauncherOutput;
-    const profile = path.join(installed.stateDir, "user-data");
-    assert.equal(observed.cwd, installed.app);
-    assert.deepEqual(observed.args, [`--user-data-dir=${profile}`, "--fixture"]);
-    assert.equal(observed.profile, profile);
-    assert.equal(observed.home, path.join(installed.stateDir, "codex-home"));
-    assert.equal(observed.state, installed.stateDir);
-    return observed;
-}
-
-test("relocated installations use their own Codex profile and desktop socket", (context) => {
+test("legacy deployments cannot use relocated copies, standalone profiles or a custom desktop socket", (context) => {
     const cwd = scratch(context);
     const source = path.join(cwd, mac ? "Stock Codex.app" : "stock");
     fixtureApp(source);
-    const env = fixtureEnvironment(cwd);
-    const first = fixtureInstallation(path.join(cwd, "first deployment"), source);
-    const second = fixtureInstallation(path.join(cwd, "second deployment"), source);
-    const outputs = [first, second].map((installed) => runLauncher(installed, cwd, env));
-    if (mac) {
-        assert.ok(
-            outputs.every((output) => output.cli === undefined && output.socket === undefined),
-        );
-        return;
+    for (const name of ["first deployment", "second deployment"]) {
+        const installed = fixtureInstallation(path.join(cwd, name), source);
+        const receipt = path.join(installed.stateDir, "install.json");
+        const prior = readFileSync(receipt);
+        const result = spawnSync(process.execPath, [installed.binary, "launch", "--fixture"], {
+            cwd,
+            env: {
+                ...fixtureEnvironment(cwd),
+                CODEX_ENHANCER_SOURCE: source,
+                CODEX_CLI_PATH: "commands/custom codex",
+                CODEX_ENHANCER_BRIDGE_SOCKET: "custom/desktop.sock",
+            },
+            encoding: "utf8",
+        });
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /参数无效|用法/);
+        assert.equal(result.stdout, "");
+        assert.deepEqual(readFileSync(receipt), prior);
+        for (const pathName of ["codex-home", "user-data", "xdg-config", "official"])
+            assert.equal(existsSync(path.join(installed.stateDir, pathName)), false);
     }
-    assert.notEqual(outputs[0]?.appId, outputs[1]?.appId);
-    for (const [index, installed] of [first, second].entries()) {
-        const output = outputs[index];
-        assert.ok(output?.appId && env.XDG_RUNTIME_DIR);
-        const directory = path.join(env.XDG_RUNTIME_DIR, output.appId, "app-server-bridge");
-        assert.equal(output.socket, path.join(directory, "app-server.sock"));
-        assert.ok(existsSync(directory));
-        assert.equal(output.cli, path.join(installed.resources, "codex"));
-        assert.equal(output.config, path.join(installed.stateDir, "xdg-config"));
-    }
-});
-
-test("the installer and launcher resolve configured source, command and socket paths", (context) => {
-    const cwd = scratch(context);
-    const source = path.join(cwd, mac ? "Stock Codex.app" : "stock");
-    fixtureApp(source);
-    const alias = path.join(cwd, "selected-codex");
-    symlinkSync(source, alias);
-    const installed = fixtureInstallation(path.join(cwd, "deployment"), source);
-    const env = {
-        ...fixtureEnvironment(cwd),
-        CODEX_ENHANCER_SOURCE: path.basename(alias),
-        CODEX_CLI_PATH: "commands/custom codex",
-        CODEX_ENHANCER_BRIDGE_SOCKET: "custom/desktop.sock",
-    };
-    const appSource = execFileSync(
-        process.execPath,
-        [
-            "-e",
-            "console.log(require(process.argv[1]).findSystemApp().appDir)",
-            path.join(installed.dist, "installer", "detect.js"),
-        ],
-        { cwd, env, encoding: "utf8" },
-    );
-    assert.equal(appSource.trim(), source);
-    const output = runLauncher(installed, cwd, env);
-    assert.equal(output.cli, path.join(cwd, env.CODEX_CLI_PATH));
-    assert.equal(output.socket, mac ? undefined : path.join(cwd, env.CODEX_ENHANCER_BRIDGE_SOCKET));
 });
