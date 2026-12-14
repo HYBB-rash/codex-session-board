@@ -1,5 +1,9 @@
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
+import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
+import { defaultDebugArguments, officialEnvironment } from "./host-integrity.js";
+import type { OfficialLaunch } from "./launch.js";
+import { registrationProbe, type WindowsRegistration, windowsBuild } from "./windows-host.js";
 
 interface WindowsInstallation {
     appDir: string;
@@ -16,6 +20,18 @@ interface WindowsInstance {
 interface WindowsSnapshot {
     instances: (Omit<WindowsInstance, "created"> & { created: string | null })[];
     listeners: { pid: number; address: string }[];
+}
+
+interface WindowsOwner {
+    sid: string;
+    session: number;
+}
+
+interface WindowsHostSnapshot extends WindowsOwner {
+    registration: WindowsRegistration | null;
+    instances: (WindowsSnapshot["instances"][number] & WindowsOwner & { command: string })[];
+    listeners: WindowsSnapshot["listeners"];
+    peers: LoopbackPeer[];
 }
 
 export const windowsRunningMessage =
@@ -43,7 +59,15 @@ ${script}`;
     const output = execFileSync(
         powershellPath(),
         ["-NoProfile", "-NonInteractive", "-EncodedCommand", windowsCommand(command)],
-        { encoding: "utf8", windowsHide: true, timeout: 12000 },
+        {
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 12000,
+            env: {
+                ...officialEnvironment(),
+                PSModulePath: path.join(path.dirname(powershellPath()), "Modules"),
+            },
+        },
     );
     return JSON.parse(output) as Result;
 }
@@ -70,21 +94,90 @@ $session = (Get-Process -Id $PID).SessionId
 $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'ChatGPT.exe' AND SessionId = $session" |
     Where-Object { $_.CommandLine -notmatch '\\s--type=' })`;
 
-export function windowsSnapshot(port: number): WindowsSnapshot {
-    return windowsPowerShell<WindowsSnapshot>(`${desktopProcesses}
+export function windowsSnapshot(port?: number) {
+    if (port !== undefined && (!Number.isSafeInteger(port) || port <= 0 || port > 65535))
+        throw new Error("无效的 TCP 端口");
+    const sockets =
+        port === undefined
+            ? "$tcp = @()"
+            : `
+$tcp = @(Get-NetTCPConnection -State Listen,Established | Where-Object {
+    $_.LocalPort -eq ${port} -or $_.RemotePort -eq ${port}
+})`;
+    return windowsPowerShell<WindowsHostSnapshot>(`${desktopProcesses}
+${registrationProbe}
+${sockets}
 $instances = @($processes | ForEach-Object {
-        @{
-            pid = $_.ProcessId
-            binary = $_.ExecutablePath
-            created = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks.ToString() }
-        }
-    })
-$listeners = @(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue |
+    $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
+    if ($owner.ReturnValue -ne 0) { throw 'Unverifiable process owner' }
+    @{
+        pid = $_.ProcessId
+        binary = $_.ExecutablePath
+        created = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks.ToString() }
+        command = $_.CommandLine
+        sid = $owner.Sid
+        session = $_.SessionId
+    }
+})
+$listeners = @($tcp | Where-Object { $_.State -eq 'Listen' } |
     ForEach-Object { @{ pid = $_.OwningProcess; address = $_.LocalAddress } })
-@{ instances = $instances; listeners = $listeners } | ConvertTo-Json -Compress -Depth 4`);
+$peers = @($tcp | Where-Object {
+    $_.State -eq 'Established' -and $_.LocalAddress -eq '127.0.0.1' -and $_.RemoteAddress -eq '127.0.0.1'
+} | ForEach-Object { @{ pid = $_.OwningProcess; local = $_.LocalPort; remote = $_.RemotePort } })
+@{
+    registration = $registration
+    sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    session = $session
+    instances = $instances
+    listeners = $listeners
+    peers = $peers
+} | ConvertTo-Json -Compress -Depth 4`);
+}
+
+export function windowsOwnerMatches(current: WindowsOwner, owner: WindowsOwner) {
+    return (
+        Number.isSafeInteger(current.session) &&
+        current.session > 0 &&
+        current.session === owner.session &&
+        /^S-1-[0-9-]+$/.test(current.sid) &&
+        current.sid === owner.sid
+    );
+}
+
+export function windowsHostOwner(
+    launch: OfficialLaunch,
+    port?: number,
+    connected = false,
+    clientPort?: number,
+) {
+    if (!launch.created || !launch.build || process.arch !== "x64") return false;
+    const snapshot = windowsSnapshot(port);
+    const installed = windowsBuild(snapshot.registration);
+    const [instance] = snapshot.instances;
+    if (
+        snapshot.instances.length !== 1 ||
+        !instance ||
+        !windowsOwnerMatches(snapshot, instance) ||
+        instance.pid !== launch.pid ||
+        instance.created !== launch.created ||
+        !defaultDebugArguments(instance.command.split(/\s+/)) ||
+        !sameExecutable(instance.binary, installed.binary)
+    )
+        return false;
+    if (
+        installed.build !== launch.build ||
+        installed.dataDir !== launch.dataDir ||
+        installed.appDir !== launch.appDir ||
+        installed.binary !== launch.binary
+    )
+        return false;
+    if (port === undefined) return !connected;
+    if (!windowsDebugInstance(snapshot, launch)) return false;
+    return !connected || ownsLoopbackConnection(snapshot.peers, launch.pid, port, clientPort);
 }
 
 export function windowsProcessCreated(pid: number): string | null {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return null;
     return windowsPowerShell<string | null>(`
 $service = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'
 if (!$service.CreationDate) { 'null'; exit }
