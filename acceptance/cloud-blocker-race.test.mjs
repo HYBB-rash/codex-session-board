@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
     complete,
     facts,
@@ -106,3 +108,49 @@ for (const source of ["chat", "work"])
             assert.deepEqual(calls, []);
         });
     }
+
+const child = fileURLToPath(new URL("./cloud-blocker-child.mjs", import.meta.url));
+for (const source of ["chat", "work"])
+    for (const kind of ["handoff", "question"])
+        for (const stage of ["before", "after"]) {
+            test(`${source} ${kind} SIGKILL ${stage} first blocker commit`, async (t) => {
+                const { window, calls, folder } = installation(t, source);
+                const result = spawnSync(
+                    process.execPath,
+                    [child, folder, session, source, kind, stage],
+                    { encoding: "utf8" },
+                );
+                assert.equal(result.signal, "SIGKILL", result.stderr);
+                const { turn, snapshot } = JSON.parse(result.stdout);
+                const view = window();
+                const saved = await view.saved();
+                assert.equal(saved.execution.turnId, turn);
+                assert.equal(saved.execution.terminal, false);
+                const recorded =
+                    kind === "handoff"
+                        ? saved.cloudHandoffTurn === turn
+                        : saved.execution.state === "blocked" && !!saved.cloudRequests;
+                assert.equal(recorded, stage === "after");
+                const replay = await view.read(snapshot, true);
+                await view.archive("board", replay);
+                t.diagnostic(
+                    JSON.stringify({
+                        source,
+                        kind,
+                        stage,
+                        recorded,
+                        replay: facts(replay),
+                        tx: calls.length,
+                    }),
+                );
+                if (recorded) {
+                    assert.deepEqual(
+                        facts(replay),
+                        kind === "handoff"
+                            ? ["in_progress", null, "in_progress", false, false]
+                            : waiting,
+                    );
+                    assert.deepEqual(calls, []);
+                }
+            });
+        }

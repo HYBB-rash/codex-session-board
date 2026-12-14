@@ -92,8 +92,7 @@ export function frame(
     };
 }
 export const live = (...messages) => frame(messages, { active: true });
-function environment(t) {
-    const folder = mkdtempSync(join(tmpdir(), "cloud-requests-"));
+function environment(t, folder = mkdtempSync(join(tmpdir(), "cloud-requests-"))) {
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     saveCloudWorkspace(folder, accountScope, true);
     const container = Object.assign(new EventTarget(), {
@@ -125,7 +124,7 @@ function environment(t) {
         },
     };
 }
-function client(source, calls, nativeReply) {
+function client(source, calls, nativeReply, session) {
     const origin = source === "work" ? "tpp" : null;
     const key = {
         jS: session,
@@ -203,13 +202,18 @@ function client(source, calls, nativeReply) {
     return { present, run, branches, events };
 }
 export function installation(t, source, nativeReply, stages = {}) {
-    const { folder, container, activate } = environment(t);
+    const { folder, container, activate } = environment(t, stages.folder);
     const calls = [];
     function window(host = createBoardAuthority(folder, "desktop")) {
         const doc = {};
         const records = host.storage.get("codex-enhancer:cloud-board-records");
         const access = (body) => records(async () => account, body, undefined, doc);
-        const { present, run, branches, events } = client(source, calls, nativeReply);
+        const { present, run, branches, events } = client(
+            source,
+            calls,
+            nativeReply,
+            stages.session ?? session,
+        );
         const desktop = {
             context: async () => account,
             async cloud(cmd, owner) {
@@ -278,6 +282,7 @@ export function installation(t, source, nativeReply, stages = {}) {
             read,
             archive,
             defer,
+            saved: async () => Object.values(await access(accountScope))[0],
             committed: () => committed,
             observer: branches.bound,
             peer: () => window(host),
