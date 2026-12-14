@@ -22,7 +22,8 @@ export function createTaskSidebarBoard(
     board: Pick<
         BoardService,
         "accountScope" | "cloudAccount" | "snapshot" | "subscribe" | "refresh" | "request"
-    >,
+    > &
+        Partial<Pick<BoardService, "requestRecentArchive">>,
     cloud: Pick<
         CloudBoard,
         "snapshot" | "subscribe" | "owns" | "open" | "edit" | "generation" | "archiveFromSidebar"
@@ -106,7 +107,9 @@ export function createTaskSidebarBoard(
                     return { item: { id: card.id, status: "rejected", message: errorText(error) } };
                 }
             }
-            return board.request("/api/archive", body);
+            return board.requestRecentArchive && card.accountScope
+                ? board.requestRecentArchive("/api/archive", body, card.accountScope)
+                : board.request("/api/archive", body);
         },
         receipts: () => board.request("/api/archive-batches"),
         accountScope: board.accountScope,

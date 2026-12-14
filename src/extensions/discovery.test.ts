@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
 import { settleArchiveOperation } from "./archive.js";
+import type { ArchiveOperation, ArchiveReply } from "./desktop/archive-operation.js";
 import {
     createDesktopConnection,
     encodeCardId,
@@ -81,6 +82,8 @@ interface NativeFixture {
     remoteHostNames?: SidebarContext["remoteHostNames"];
     sections?: SidebarContext["sections"];
     archive?: (id: ThreadId, host: string) => void | Promise<void>;
+    confirmArchive?: (id: ThreadId) => Promise<boolean>;
+    scheduled?: boolean;
     beforeLedgerWrite?: (ledger: BoardLedger) => Promise<void>;
     preserveBoardOnArchive?: Parameters<typeof createBoardService>[1]["preserveBoardOnArchive"];
     unarchive?: (id: ThreadId, host: string) => void | Promise<void>;
@@ -100,6 +103,34 @@ interface NativeFixture {
     dataHome?: (host: string) => string;
     projects?: (host: string) => HostProject[];
     files?: (method: string, params: object, host: string) => Promise<object>;
+}
+
+async function fixtureArchive(
+    native: NativeFixture,
+    request: ArchiveOperation,
+): Promise<ArchiveReply> {
+    const { threadId: id, hostId } = request;
+    if (request.action === "prepare") {
+        if (request.active || native.scheduled) {
+            if (!request.interactive) return { status: "rejected", message: "请在桌面确认" };
+            if (!(await native.confirmArchive?.(id)))
+                return { status: "rejected", message: "已取消归档" };
+        }
+        return {
+            status: "approved",
+            impact: { running: request.active, turn: null, task: null },
+        };
+    }
+    if (request.action === "archive" && request.approved.running !== request.active)
+        return { status: "rejected", message: "执行状态已变更" };
+    const write = request.action === "archive" ? native.archive : native.unarchive;
+    assert.ok(write);
+    try {
+        await write(id, hostId);
+        return { status: "done" };
+    } catch (error) {
+        throw Object.assign(error as Error, { name: "NativeRequestRejected" });
+    }
 }
 
 async function readFixture(native: NativeFixture, host: string, method: string, params: ListArgs) {
@@ -125,14 +156,6 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
         case "thread/read":
             assert.ok(native.read);
             return { thread: await native.read(host, params.threadId) };
-        case "thread/archive":
-            assert.ok(native.archive);
-            await native.archive(params.threadId, host);
-            return {};
-        case "thread/unarchive":
-            assert.ok(native.unarchive);
-            await native.unarchive(params.threadId, host);
-            return {};
         case "project/list":
             return { data: native.projects?.(host) ?? [], nextCursor: null };
         default:
@@ -177,6 +200,7 @@ function fixture(testContext: TestContext, maxPages = 3) {
         list: () => ({ data: [], nextCursor: null }),
     };
     const desktop = createDesktopConnection({
+        nativeArchive: (request) => fixtureArchive(native, request),
         bootstrap: () => ({ catalogHostIds: native.hosts }),
         sidebar: async (command) => discoverySidebar(native, command),
         async send(payload) {
@@ -616,7 +640,7 @@ test("local and SSH share one writable card only when both can read the same led
     await service.refresh();
     const running = cards().find(({ hostId }) => hostId === localHostId);
     assert.equal(running?.state, "in_progress");
-    assert.equal(running.canArchive, false);
+    assert.equal(running.canArchive, true);
     assert.equal(running.canDefer, false);
 });
 
@@ -1982,7 +2006,7 @@ test("legacy working sections do not prove that migrated sessions are still runn
     const old = service.snapshot().sessions;
     assert.deepEqual(
         old.map(({ state, note, canDefer, canArchive }) => ({ state, note, canDefer, canArchive })),
-        legacy.map(([, note]) => ({ state: "review", note, canDefer: false, canArchive: false })),
+        legacy.map(([, note]) => ({ state: "review", note, canDefer: false, canArchive: true })),
     );
     native.history = completedHistory;
     await service.request("/api/refresh");
@@ -2230,7 +2254,7 @@ test("a completed turn without completedAt enters review and remains manageable"
 });
 
 for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
-    test(`waiting on ${flag} rejects both lifecycle operations`, async (context) => {
+    test(`waiting on ${flag} keeps native archive available and rejects deferral`, async (context) => {
         const { native, service, settings } = fixture(context);
         const directory = await taskFilesFixture(context, native);
         await mkdir(join(directory, "one"));
@@ -2258,7 +2282,7 @@ for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
             card.codexStatus ?? "",
             flag === "waitingOnApproval" ? /等待批准/ : /等待输入/,
         );
-        assert.equal(card.canArchive, false);
+        assert.equal(card.canArchive, true);
         await assert.rejects(
             service.update({
                 id: card.id,
@@ -3884,7 +3908,7 @@ for (const entry of ["board", "recent results", "public API"] as const) {
     });
 }
 
-test("manual archive blocks waiting and stale turns and allows an explicit retry after a proven rejection", async (testContext) => {
+test("noninteractive archive blocks waiting and stale turns and allows an explicit retry after a proven rejection", async (testContext) => {
     const { native, service } = fixture(testContext);
     const { archivedThreads, writes } = archiveFixture(native);
     const before = row(second, { status: { type: "active", activeFlags: ["waitingOnApproval"] } });
@@ -3904,7 +3928,7 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
         return result;
     };
     await service.refresh();
-    assert.match(current().archiveReason ?? "", /等待批准/);
+    assert.equal(current().canArchive, true);
     const blocked = (await service.request("/api/archive", archiveClick(current()))) as {
         item: { status: string };
     };
@@ -5513,7 +5537,7 @@ for (const host of [localHostId, remoteName]) {
     });
 }
 
-test("only an independently confirmed system failure permits deferral and native archive", async (context) => {
+test("deferral requires confirmed system failure while archive uses native approval", async (context) => {
     const { native, service, settings } = fixture(context);
     const directory = await taskFilesFixture(context, native);
     await mkdir(join(directory, "one"));
@@ -5529,12 +5553,12 @@ test("only an independently confirmed system failure permits deferral and native
     native.history = () => [turn];
     await service.refresh();
     const [busy] = service.snapshot().sessions;
-    assert(busy && !busy.canArchive && !busy.canDefer);
+    assert(busy && busy.canArchive && !busy.canDefer);
     turn.status = "failed";
     service.notice(localHostId, second);
     await service.refresh();
     assert.equal(
-        service.snapshot().sessions.some((card) => card.canArchive || card.canDefer),
+        service.snapshot().sessions.some((card) => card.canDefer),
         false,
     );
     native.timeline = () => [
@@ -6074,24 +6098,17 @@ for (const status of ["idle", "notLoaded"]) {
             nextCursor: null,
         });
         native.read = () => thread;
-        const writes: ThreadId[] = [];
-        native.archive = (id) => void writes.push(id);
         await service.refresh();
         const [card] = service.snapshot().sessions;
         assert.ok(card?.canOpen && !card.readOnly);
         assert.equal(card.state, "review");
         assert.ok(service.nativeSendTarget(localHostId, first));
         assert.equal(card.canDefer, false);
-        assert.equal(card.canArchive, false);
+        assert.equal(card.canArchive, true);
         await assert.rejects(
             service.update({ ...archiveClick(card), intent: "defer" }),
             /尚未确认/,
         );
-        const result = (await service.request("/api/archive", archiveClick(card))) as {
-            item: { status: string };
-        };
-        assert.equal(result.item.status, "rejected");
-        assert.deepEqual(writes, []);
         assert.equal(service.snapshot().sessions[0]?.version, 0);
         thread.status = { type: "active" };
         native.history = () => [
@@ -6102,7 +6119,7 @@ for (const status of ["idle", "notLoaded"]) {
         const started = service.snapshot().sessions[0];
         assert.equal(started?.state, "in_progress");
         assert.equal(started?.inputVersion, 1);
-        assert.equal(started?.canArchive, false);
+        assert.equal(started?.canArchive, true);
     });
 }
 
@@ -6385,3 +6402,48 @@ for (const mode of ["notice", "directory", "failed publication"] as const) {
         }
     });
 }
+
+for (const kind of ["waitingOnApproval", "waitingOnUserInput", "scheduled", "active"]) {
+    test(`only interactive archive can confirm ${kind}, cancellation never writes`, async (context) => {
+        const { native, service } = fixture(context);
+        const { archivedThreads, writes } = archiveFixture(native);
+        native.scheduled = kind === "scheduled";
+        const current = row(second, {
+            status: native.scheduled ? { type: "idle" } : { type: "active", activeFlags: [kind] },
+        });
+        native.list = (_host, { archived }) => ({
+            data: archived === archivedThreads.has(second) ? [current] : [],
+            nextCursor: null,
+        });
+        native.read = () => current;
+        if (!native.scheduled)
+            native.history = () => [{ id: "active", status: "inProgress", items: [] }];
+        await service.refresh();
+        const card = service.snapshot().sessions[0];
+        assert(card?.canArchive);
+        let prompts = 0;
+        native.confirmArchive = async (id) => {
+            assert.equal(id, second);
+            return ++prompts === 2;
+        };
+        await service.request("/api/archive", { ...archiveClick(card), interactive: true });
+        assert.equal(prompts, 0);
+        await service.archiveBesideBoard(archiveClick(card), "drawer");
+        assert.equal(prompts, 1);
+        assert.deepEqual(writes, []);
+        await service.requestRecentArchive("/api/archive", archiveClick(card), card.accountScope);
+        assert.equal(prompts, 2);
+        assert.deepEqual(writes, [second]);
+    });
+}
+
+test("an empty native history permits explicit archive without manufacturing a terminal phase", async (context) => {
+    const { native, service } = fixture(context);
+    const { writes } = archiveFixture(native);
+    native.history = () => [];
+    await service.refresh();
+    const card = service.snapshot().sessions[0];
+    assert(card?.canArchive && !card.canDefer);
+    await service.archiveBesideBoard(archiveClick(card), "board");
+    assert.deepEqual(writes, [second]);
+});

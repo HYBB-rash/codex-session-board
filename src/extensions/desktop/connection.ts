@@ -969,9 +969,25 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                     status: "rejected",
                     message: "此连接无法复用原生操作，请打开目标会话的官方菜单",
                 };
-            const result = await transport.nativeArchive(operation, client);
+            const send = transport.nativeArchive;
+            const id = crypto.randomUUID();
+            const result =
+                operation.action === "prepare"
+                    ? await whileActive(signal, () => send(operation, client))
+                    : await requests.request(
+                          id,
+                          connection.hostId,
+                          nativeRequestTimeoutMs,
+                          "原生操作结果待核对",
+                          () => {
+                              void send(operation, client).then(
+                                  (value) => receiveReply(connection.hostId, id, { result: value }),
+                                  (error) => requests.reject(id, error),
+                              );
+                          },
+                      );
             currentHost(connection);
-            return result;
+            return result as ArchiveReply;
         },
         async writeThread<Method extends keyof ThreadWriteFields>(
             connection: HostConnection,

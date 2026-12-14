@@ -26,6 +26,7 @@ import {
     type SortPreference,
     supportsColumnSort,
 } from "./column-sort.js";
+import type { ArchiveImpact, ArchiveReply } from "./desktop/archive-operation.js";
 import {
     accountKey,
     cardThread,
@@ -521,7 +522,7 @@ function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
     return settings.writableThreadIds?.includes(threadId) ?? true;
 }
 
-function runtimeArchiveBlock(
+function deferralBlock(
     status: Thread["status"],
     latest?: Turn,
     termination?: Phase["termination"],
@@ -550,17 +551,17 @@ function executionAccess(
         ? offlineCardAccess.archiveReason
         : !writable
           ? "此会话当前只读"
-          : runtimeArchiveBlock(status, undefined, termination);
+          : undefined;
     return {
         ...(verified && { codexStatus: executionStatus(status, termination) }),
-        canDefer: archiveReason === undefined,
+        canDefer: !archiveReason && deferralBlock(status, undefined, termination) === undefined,
         canArchive: archiveReason === undefined,
         ...(archiveReason && { archiveReason }),
     };
 }
 
 function executionStatus(status: Thread["status"], termination?: Phase["termination"]) {
-    if (status.type === "active") return runtimeArchiveBlock(status);
+    if (status.type === "active") return deferralBlock(status);
     if (status.type === "systemError" && termination !== "failed") return "执行遇到系统异常";
     if (!termination) return;
     return {
@@ -2590,10 +2591,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (recoveryReason(card)) throw new Error("会话状态正在恢复，请重新核对");
     }
 
-    function target(id: string) {
+    function target(id: string, operation?: "archive") {
         const card = visibleSessions().find((row) => row.id === id);
         if (!card) throw new Error(unavailableCard(id));
-        requireRecovered(card);
+        if (operation !== "archive" || !card.canArchive) requireRecovered(card);
         if (!card.canOpen) throw new Error("会话目前只显示缓存，请重新发现");
         return { card, connection: captureCardRoute(card) };
     }
@@ -3572,7 +3573,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function archivableTarget(id: string, source: HostConnection) {
         const checking = rechecking.get(id);
         if (checking) await checking;
-        const { card, connection } = target(id);
+        const { card, connection } = target(id, "archive");
         if (connection.hostId !== source.hostId || connection.epoch !== source.epoch)
             throw new ArchivePreconditionError("归档核对期间连接已变更");
         if (!card.canArchive || runtime.editing.has(id))
@@ -3580,15 +3581,56 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return card;
     }
 
+    function archiveOwner(
+        { accountId, userId }: SidebarContext,
+        { hostId }: HostConnection,
+        threadId: ThreadId,
+    ) {
+        return { accountId, userId, hostId, threadId };
+    }
+
+    function activeForArchive(connection: HostConnection, thread: Thread, turn?: Turn) {
+        const peer = connection.hostId === localHostId && sharedTaskExecution(thread.id);
+        return (
+            thread.status.type === "active" ||
+            !!(peer && peer.thread.status.type === "active") ||
+            turn?.status === "inProgress" ||
+            Boolean(
+                thread.status.activeFlags?.some(
+                    (flag) => flag === "waitingOnApproval" || flag === "waitingOnUserInput",
+                ),
+            )
+        );
+    }
+
     async function verifyArchiveEligibility(
-        { id }: ArchiveItem,
+        item: ArchiveItem,
         connection: HostConnection,
         owner: BoardAccountContext,
+        interactive: boolean,
     ) {
-        const card = await archivableTarget(id, connection);
-        const last = currentHistoryRead(connection.hostId, id);
+        const card = await archivableTarget(item.id, connection);
+        const last = currentHistoryRead(connection.hostId, item.id);
         if (last) delete last.stable;
-        await requireArchivablePresence(connection, await freshContext(owner), card.threadId);
+        const thread = await requireArchivablePresence(
+            connection,
+            await freshContext(owner),
+            card.threadId,
+        );
+        if (item.turnId === undefined && thread.updatedAt !== item.updatedAt)
+            throw new NewInputError("会话已更新，请重新核对");
+        const result = await desktop.nativeArchive(connection, {
+            ...archiveOwner(owner, connection, card.threadId),
+            action: "prepare",
+            interactive,
+            active: activeForArchive(connection, thread),
+        });
+        if (result.status !== "approved")
+            throw new ArchivePreconditionError(
+                result.status === "rejected" ? result.message : "无法核实官方确认，请在客户端归档",
+            );
+        requireAccountVisit(owner);
+        return result.impact;
     }
 
     async function requireArchivablePresence(
@@ -3596,9 +3638,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         id: ThreadId,
     ) {
-        const presence = await threadPresence(connection, context, id);
-        if (presence === "archived") throw new ArchivePreconditionError("宿主已确认此会话已归档");
-        if (presence !== "active") throw new ArchivePreconditionError("宿主尚未确认此会话可归档");
+        const thread = await listedThread(connection, false, id);
+        const archived = !thread && (await listedThread(connection, true, id));
+        await verifyConnection(connection, context);
+        if (archived) throw new ArchivePreconditionError("宿主已确认此会话已归档");
+        if (!thread || thread.ephemeral)
+            throw new ArchivePreconditionError("宿主尚未确认此会话可归档");
+        return thread;
     }
 
     async function verifyArchive(
@@ -3618,8 +3664,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await verifyHostRevision(connection, card.threadId, record);
         if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
             throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
-        const boundary = await readBoundary(connection, card.threadId, latest, before.status);
-        verifyArchiveInput(item, before, latest, boundary);
+        verifyArchiveInput(item, latest, currentHistoryRead(connection.hostId, item.id)?.knownTurn);
         const confirmed = (await desktop.turns(connection, card.threadId, "summary")).data[0];
         checkTurn(confirmed);
         if (
@@ -3630,21 +3675,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new NewInputError("归档核对期间最新轮次已变更");
         const after = await desktop.read(connection, card.threadId, false);
         requireExecutionIdentity(connection, after, confirmed);
-        verifyArchiveInput(item, after, confirmed, boundary);
+        verifyArchiveInput(item, confirmed);
         if (!sameHistoryBranch(before, after))
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
         if (taskPlacement(card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
-        await requireArchivablePresence(connection, context, card.threadId);
-        return context;
+        const listed = await requireArchivablePresence(connection, context, card.threadId);
+        if (item.turnId === undefined && listed.updatedAt !== item.updatedAt)
+            throw new NewInputError("归档期间会话已变更");
+        return {
+            context,
+            active:
+                activeForArchive(connection, after, confirmed) ||
+                activeForArchive(connection, listed),
+            sideChat: !!(after.parentThreadId || after.attachedToThreadId),
+        };
     }
 
-    function verifyArchiveInput(
-        item: ArchiveItem,
-        before: Thread,
-        latest: Turn | undefined,
-        boundary?: Parameters<typeof runtimePhase>[2],
-    ) {
+    function verifyArchiveInput(item: ArchiveItem, latest: Turn | undefined, priorTurn?: boolean) {
+        if (!latest && item.turnId === undefined && priorTurn)
+            throw new ArchivePreconditionError("原归档快照已失效，请重新核对");
+
         if (item.turnId !== undefined && item.turnId !== (latest?.id ?? null))
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
         if (item.inputKey !== undefined && item.inputKey !== turnInput(latest))
@@ -3655,9 +3706,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (latest?.startedAt ?? 0) > item.updatedAt
         )
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
-        const evidence = runtimePhase(before.status, latest, boundary);
-        const blocked = runtimeArchiveBlock(before.status, latest, evidence?.termination);
-        if (blocked) throw new ArchivePreconditionError(blocked);
+    }
+
+    function written(result: ArchiveReply) {
+        if (result.status === "rejected") throw new ArchivePreconditionError(result.message);
+        if (result.status !== "done") throw new Error("原生操作结果待核对");
     }
 
     async function verifyHostRevision(
@@ -3672,6 +3725,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         item: ArchiveItem,
         connection: HostConnection,
         owner: BoardAccountContext,
+        approved: ArchiveImpact | undefined,
         beforeWrite?: (target: { hostId: HostId; threadId: ThreadId }) => void,
     ): Promise<void> {
         let releaseClaim: (() => Promise<void>) | undefined;
@@ -3680,12 +3734,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             requireAccountVisit(owner);
             const card = await archivableTarget(item.id, connection);
             releaseClaim = await claimThreadArchive(connection, card.threadId, owner);
-            const context = await verifyArchive(item, connection, owner);
+            if (!approved) throw new ArchivePreconditionError("缺少原生操作确认");
+            const { context, active, sideChat } = await verifyArchive(item, connection, owner);
             requireAccountVisit(owner);
             checkRouteBeforeWrite(connection, card.threadId);
             beforeWrite?.({ hostId: connection.hostId, threadId: card.threadId });
             submitStarted = true;
-            await desktop.writeThread(connection, "thread/archive", { threadId: card.threadId });
+            written(
+                await desktop.nativeArchive(connection, {
+                    ...archiveOwner(owner, connection, card.threadId),
+                    action: "archive",
+                    approved,
+                    active,
+                    sideChat,
+                }),
+            );
             await freshContext(context);
         } catch (error) {
             if (submitStarted && !definiteArchiveFailure(error)) throw error;
@@ -3875,7 +3938,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             desktop.assertCurrent(connection);
             requireRestoreAccess(id, connection);
             dispatched = true;
-            await desktop.writeThread(connection, "thread/unarchive", { threadId });
+            written(
+                await desktop.nativeArchive(connection, {
+                    ...archiveOwner(owner, connection, threadId),
+                    action: "restore",
+                }),
+            );
         } catch (error) {
             if (dispatched && !definiteArchiveFailure(error)) return { error };
             if (committed || isExpiredLedgerReceipt(error))
@@ -3979,6 +4047,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         body: object | undefined,
         scope?: string,
         boardRoute?: string,
+        interactive = false,
     ) {
         const owner = await freshContext().catch((error: unknown) => {
             if (path === "/api/archive") throw new ArchivePreconditionError(errorText(error));
@@ -4000,6 +4069,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                         item: await submitArchive(
                             args as ArchiveTarget,
                             args.attemptId,
+                            interactive,
                             boardRoute,
                         ),
                     };
@@ -4040,7 +4110,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             const checking = rechecking.get(args.id);
             if (checking) await checking;
-            const { card, connection } = target(args.id);
+            const { card, connection } = target(args.id, "archive");
             const owner = requiredContext();
             const sectionVersion = nativeSectionVersion(
                 card.id,
@@ -4055,7 +4125,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function submitArchive(args: ArchiveTarget, attemptId: string, boardRoute?: string) {
+    async function submitArchive(
+        args: ArchiveTarget,
+        attemptId: string,
+        interactive: boolean,
+        boardRoute?: string,
+    ) {
         const previous = archive.batches().find(({ id }) => id === attemptId);
         if (previous?.single && previous.items[0]?.id === args.id) {
             if (!cardHostOnline(args.id)) throw new Error("会话主机当前离线，暂不能读取归档回执");
@@ -4064,14 +4139,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection, owner, sectionVersion } = await prepareArchive(args);
         requireAccountVisit(owner);
         let releaseRoute: (() => void) | undefined;
+        let approved: ArchiveImpact | undefined;
         try {
             return await archive.single(
                 { ...args, sectionVersion, state: card.state, title: card.title },
                 {
-                    verify: (item) => verifyArchiveEligibility(item, connection, owner),
+                    verify: async (item) => {
+                        approved = await verifyArchiveEligibility(
+                            item,
+                            connection,
+                            owner,
+                            interactive,
+                        );
+                    },
                     rejectExpired: (rejection) => rejectExpiredArchive(owner, rejection),
                     write: (item) =>
-                        archiveThread(item, connection, owner, (target) => {
+                        archiveThread(item, connection, owner, approved, (target) => {
                             if (boardRoute !== undefined)
                                 releaseRoute = ports.preserveBoardOnArchive?.(boardRoute, target);
                         }),
@@ -4839,7 +4922,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const context = requiredContext();
             let result: unknown;
             try {
-                result = await requestArchive(path, body, scope, boardRoute);
+                result = await requestArchive(path, body, scope, boardRoute, true);
             } catch (error) {
                 if (
                     path !== "/api/archive-restore" ||
@@ -4855,7 +4938,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         update: updateSession,
         request,
         archiveBesideBoard: (body: object | undefined, boardRoute: string) =>
-            requestArchive("/api/archive", body, undefined, boardRoute),
+            requestArchive("/api/archive", body, undefined, boardRoute, true),
         openBesideBoard: (
             id: string,
             dispatch?: (target: LocalConversationTarget) => Promise<void>,

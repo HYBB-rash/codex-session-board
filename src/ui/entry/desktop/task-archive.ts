@@ -25,14 +25,8 @@ function credentialIssue(card: BoardSession) {
         return card.cloudArchiveTurn && card.accessId && card.sectionVersion && card.canArchive
             ? undefined
             : "等待核实云端归档凭据";
-    if (
-        !card.accessId ||
-        !card.sectionVersion ||
-        !card.archiveTurnId ||
-        card.archiveInputKey === undefined
-    )
-        return "等待核实归档凭据";
-    if (!card.canArchive) return "尚未核实最新执行情况";
+    if (!card.accessId || !card.sectionVersion) return "等待核实归档目标";
+    if (!card.canArchive) return "请刷新后核对会话访问权限";
     return;
 }
 
