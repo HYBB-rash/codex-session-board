@@ -1,7 +1,8 @@
 #!/usr/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-case "${1:?Select modes, drawer, contract, keyboard, overlay, edit, navigation, lifecycle, stop, approval, input, failure or shortcut}" in
+case "${1:?Select archive, modes, drawer, contract, keyboard, overlay, edit, navigation, lifecycle, stop, approval, input, failure or shortcut}" in
+    archive) scenario=ARCHIVE_LIVE value=1 ;;
     modes) scenario=MODE_SELECTION_LIVE value=enhanced ;;
     drawer) scenario=DRAWER_LIVE value=pointer ;;
     keyboard) scenario=DRAWER_LIVE value=keyboard ;;

@@ -774,7 +774,23 @@ async function lifecycleTest(client, lifecycle) {
 const target = await until(async () => (await targets())[0], "real Desktop window");
 const client = connect(target);
 try {
-    if (["stock", "enhanced"].includes(process.env.MODE_SELECTION_LIVE)) {
+    if (process.env.ARCHIVE_LIVE === "1") {
+        const { verifySidebarArchive } = await import("./native-archive.mjs");
+        await shell(client);
+        await seedIdentity(client);
+        await liveSections(client);
+        await enterEnhancer(client);
+        mark(
+            "sidebar-archive",
+            await verifySidebarArchive(client, {
+                taskRoot,
+                boardRoot,
+                editor,
+                sendOrdinary,
+                visibleThread,
+            }),
+        );
+    } else if (["stock", "enhanced"].includes(process.env.MODE_SELECTION_LIVE)) {
         const { verifyModes } = await import("./native-modes.mjs");
         const enhanced = process.env.MODE_SELECTION_LIVE === "enhanced";
         if (enhanced) {
