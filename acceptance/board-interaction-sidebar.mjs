@@ -74,13 +74,27 @@ function fixture(origin) {
             const parsed = parseCloudRequest(command);
             return changeWithClient(
                 { ...parsed, ...owner },
-                {},
+                { get: (atom) => atom.value },
                 () => ({
-                    tx({ conversationId, optimistic }) {
+                    Ad: () => true,
+                    Vv: () => null,
+                    V6: { value: "regular" },
+                    Kw: { value: "user" },
+                    MS: { value: false },
+                    eZ: () => true,
+                    q(
+                        _,
+                        conversationId,
+                        { optimistic, onManualArchiveSuccess, onArchiveUndoSuccess },
+                    ) {
                         check(conversationId === row.id && !optimistic, "wrong native target");
                         const result = Promise.withResolvers();
                         writes.push(result);
-                        return result;
+                        result.promise.then((value) =>
+                            value === "archived"
+                                ? onManualArchiveSuccess()
+                                : onArchiveUndoSuccess(),
+                        );
                     },
                 }),
                 async () => row,

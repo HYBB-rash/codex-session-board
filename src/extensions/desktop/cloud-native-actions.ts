@@ -1,5 +1,6 @@
 import { errorText } from "../../error-text.js";
 import type { CloudConversation } from "../cloud-directory.js";
+import { type ArchiveModule, clientArchive } from "./cloud-archive.js";
 import { waitingForClient } from "./cloud-client-data.js";
 import { requireCloudPage } from "./cloud-composer.js";
 import {
@@ -29,7 +30,7 @@ interface NativeTarget {
     scope: DesktopScope;
     conversationId: ThreadId;
 }
-interface NativeActions {
+interface NativeActions extends ArchiveModule {
     Nw?(
         input: NativeTarget & {
             title: string;
@@ -38,12 +39,11 @@ interface NativeActions {
             assertRequestCurrent(): void;
         },
     ): Promise<void>;
-    tx?(input: NativeTarget & { optimistic: false }): { promise: Promise<unknown> };
     iG?(input: NativeTarget): Promise<void>;
 }
 
 function nativeAction(
-    actions: NativeActions,
+    resolve: (markers: string[]) => NativeActions,
     scope: DesktopScope,
     command: CloudWrite & DesktopAccount,
     before: CloudConversation,
@@ -51,6 +51,7 @@ function nativeAction(
 ) {
     const { change, id: conversationId, accountId, userId } = command;
     const target = { scope, conversationId };
+    const actions = resolve(nativeCloudMarkers);
     if (change.kind === "rename" && actions.Nw) {
         const rename = actions.Nw;
         return async () => {
@@ -64,16 +65,8 @@ function nativeAction(
             return "read" as const;
         };
     }
-    if (change.kind === "archive" && change.archived && actions.tx) {
-        const archive = actions.tx;
-        return async () => {
-            const { promise } = archive({ ...target, optimistic: false });
-            const result = await promise;
-            if (result === "undone") return "undone" as const;
-            if (result !== "archived") throw new Error("归档结果待核对");
-            return "archived" as const;
-        };
-    }
+    if (change.kind === "archive" && change.archived)
+        return clientArchive(scope, resolve, actions, command, before);
     if (change.kind === "archive" && !change.archived && actions.iG) {
         const restore = actions.iG;
         return async () => {
@@ -108,11 +101,12 @@ export async function changeWithClient(
             throw new Error(waitingForClient);
         const message = validateCloudChange(change, before);
         if (message) return { status: "rejected", message, row: before };
-        const apply = nativeAction(resolve(nativeCloudMarkers), scope, command, before, check);
+        const apply = nativeAction(resolve, scope, command, before, check);
         check();
         handedOff = true;
         const result = await apply();
         check();
+        if (result === "pending") return { status: "pending" };
         if (result === "undone") return { status: "rejected", message: "客户端已撤销归档" };
         if (result === "archived")
             return { status: "confirmed", row: { ...before, archived: true } };

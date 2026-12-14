@@ -15,7 +15,15 @@ const command = {
     boardRoute: "board",
     generation: "visit",
 } as const;
-const scope = { get: () => assert.fail(), set: undefined };
+const scope = { get: <T>(atom: { value: T }) => atom.value, set: undefined };
+const native = {
+    Ad: () => true,
+    Vv: () => undefined,
+    V6: { value: "regular" },
+    Kw: { value: "user" },
+    MS: { value: false },
+    eZ: () => true,
+};
 const row = cloudConversation(
     {
         conversation_id: "00000000-0000-4000-8000-000000000001",
@@ -66,13 +74,15 @@ test("user actions use the native client and require an explicit archive receipt
             { ...command, id: row.id, change },
             scope,
             () => ({
-                tx(target) {
+                ...native,
+                q(_, conversationId, target) {
                     assert.equal(target.optimistic, false);
-                    assert.equal(target.conversationId, row.id);
+                    assert.equal(conversationId, row.id);
                     calls.push("archive");
                     if (result === "rejected")
                         throw Object.assign(new Error("denied"), { status: 403 });
-                    return { promise: Promise.resolve(result) };
+                    if (result === "archived") target.onManualArchiveSuccess();
+                    else target.onArchiveUndoSuccess();
                 },
                 async iG() {
                     calls.push("restore");
@@ -134,9 +144,10 @@ for (const origin of [null, "tpp"]) {
                 { ...command, ...commandWithTurn },
                 scope,
                 () => ({
-                    tx() {
+                    ...native,
+                    q(_, _id, feedback) {
                         sent++;
-                        return { promise: Promise.resolve("archived") };
+                        feedback.onManualArchiveSuccess();
                     },
                 }),
                 async () => {
@@ -254,11 +265,14 @@ for (const origin of [null, "tpp"] as const) {
                 request,
                 scope,
                 () => ({
-                    tx(input) {
+                    ...native,
+                    q(_, _id, input) {
                         assert.equal(input.optimistic, false);
                         writes++;
                         after();
-                        return { promise: Promise.resolve(result) };
+                        if (result === "unknown") throw Error("lost");
+                        if (result === "archived") input.onManualArchiveSuccess();
+                        else input.onArchiveUndoSuccess();
                     },
                 }),
                 async () => {
@@ -306,3 +320,51 @@ for (const origin of [null, "tpp"] as const) {
         assert.equal(writes, 5);
     });
 }
+
+test("native ChatGPT archive checks ownership, locks, workspace, project and in-flight actions", async (t) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: { querySelector: () => ({ getAttribute: () => "visit" }) },
+    });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, "document", original);
+        else Reflect.deleteProperty(globalThis, "document");
+    });
+    const turn = confirmedCloudArchiveTurn(row);
+    assert(turn);
+    const change = { kind: "archive", archived: true, updatedAt: 20, turn } as const;
+    const candidate = { id: row.id, conversation_origin: "tpp" };
+    let count = 0;
+    for (const denied of [
+        { eZ: () => false },
+        { Ad: () => false },
+        { V6: { value: "locked" } },
+        ...[
+            { workspace_id: "other" },
+            { context_scopes: ["LOCKED_CHATS"] },
+            { is_deleted: true },
+            { is_accessible: false },
+            { is_read_only: true },
+            { id: crypto.randomUUID() },
+            { gizmo_id: "g-p-other" },
+            { conversation_origin: null },
+        ].map((fields) => ({ Vv: () => ({ ...candidate, ...fields }) })),
+    ]) {
+        const result = await changeWithClient(
+            { ...command, id: row.id, change },
+            scope,
+            () => ({
+                ...native,
+                q() {
+                    count++;
+                },
+                ...denied,
+            }),
+            async () => row,
+            () => {},
+        );
+        assert.equal(result.status, "rejected");
+    }
+    assert.equal(count, 0);
+});

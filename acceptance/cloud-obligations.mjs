@@ -156,10 +156,16 @@ function client(source, calls, nativeReply, session) {
         },
     };
     const resolve = () => ({
-        tx(target) {
-            calls.push(target.conversationId);
+        Ad: () => true,
+        Vv: () => null,
+        V6: { value: "regular" },
+        Kw: { value: "user" },
+        MS: { value: false },
+        eZ: () => true,
+        q(_, id, target) {
+            calls.push(id);
             assert.equal(target.optimistic, false);
-            return { promise: Promise.resolve("archived") };
+            target.onManualArchiveSuccess();
         },
     });
     function present(value, cached = false) {
