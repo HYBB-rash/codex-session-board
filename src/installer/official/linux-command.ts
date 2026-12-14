@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { outputDir, root } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
-import { needsRuntimeUpgrade, releasePointer, selectRelease } from "../release/store.js";
+import { releasePointer, selectRelease } from "../release/store.js";
 import { exclusiveControl } from "./control.js";
 import {
     installLinuxLauncher,
@@ -21,23 +21,20 @@ function runChild(program: string, argv: string[]) {
     process.exitCode = result.status ?? 1;
 }
 
-function dispatch(action: string, args: readonly string[]) {
+function selectedRelease() {
     const pointer = releasePointer(store);
     if (!pointer) throw new Error("请先运行 npm run install。");
     const release = join(store, pointer.current);
     verifyRelease(release, "linux-official", pointer.current);
-    runChild(process.execPath, [join(release, cliPath), "official", action, ...args]);
+    return release;
 }
 
 function update(candidate: string | undefined) {
     if (!candidate) throw new Error("请提供已解压的新版看板目录。");
     const directory = resolve(candidate);
     const manifest = verifyRelease(directory, "linux-official");
-    if (needsRuntimeUpgrade(store)) {
-        installLinuxLauncher(directory);
-        return manifest.version;
-    }
-    return selectRelease(directory, store).version;
+    installLinuxLauncher(directory);
+    return manifest.version;
 }
 
 function rollback() {
@@ -74,9 +71,9 @@ export async function linuxOfficialCommand(
     )
         throw new Error("Linux 增强版使用当前用户的 RPM 和默认资料目录，命令参数无效。");
     if (["trust-local", "untrust-local", "probe"].includes(action)) return common(action, args);
-    if (!installedRuntime)
-        return exclusiveControl("installation", async () => dispatch(action, args));
-    return common(action, args);
+    const active = selectedRelease();
+    if (installedRuntime && dirname(outputDir) === active) return common(action, args);
+    return runChild(process.execPath, [join(active, cliPath), "official", action, ...args]);
 }
 
 export function isDesktopUrl(value: string) {

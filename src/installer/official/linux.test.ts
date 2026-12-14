@@ -116,6 +116,8 @@ function linuxRpmFixture(context: TestContext) {
     assert.equal(installer.linuxOfficialRoot, root);
     return {
         install: () => installer.installLinuxLauncher(root),
+        uninstall: installer.uninstallLinuxLauncher,
+        root,
         running,
         launcher: load("./launch.js") as typeof import("./launch.js"),
         commands: load("node:child_process") as typeof import("node:child_process"),
@@ -130,7 +132,7 @@ test("the installed Linux Enhancer leaves display and input method selection to 
     const entry = readFileSync(path, "utf8");
     assert.equal(existsSync(join(path, "..", "chatgpt.desktop")), false);
     assert.match(entry, /^Exec="[^"]+" "[^"]+\/codex-enhancer\.js" official desktop start$/m);
-    writeFileSync(path, entry.replace("desktop start", "desktop start --enable-wayland-ime"));
+    assert.match(entry, /state\/releases\/[a-f0-9]{64}\/dist/);
     install();
     assert.equal(readFileSync(path, "utf8"), entry);
 
@@ -255,4 +257,24 @@ test("a running enhanced RPM window blocks launcher replacement before touching 
         },
     ]);
     assert.throws(install, /完全退出/);
+});
+
+test("a modified shortcut, historical dist and release evidence survive official uninstallation", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install, uninstall, root } = linuxRpmFixture(context);
+    const { path } = install();
+    const original = readFileSync(path, "utf8");
+    const custom = original.replace("desktop start", "desktop start --enable-wayland-ime");
+    writeFileSync(path, custom);
+    assert.throws(install, /已保留/);
+    assert.throws(uninstall, /已保留/);
+    assert.equal(readFileSync(path, "utf8"), custom);
+    writeFileSync(path, original);
+    const unknown = join(root, "dist", "unknown");
+    writeFileSync(unknown, "keep");
+    uninstall();
+    assert.equal(existsSync(path), false);
+    assert.equal(readFileSync(unknown, "utf8"), "keep");
+    assert.ok(existsSync(join(root, "state/releases/active.json")));
 });

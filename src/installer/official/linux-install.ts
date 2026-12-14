@@ -1,15 +1,14 @@
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { inPlaceStatus } from "../in-place/index.js";
 import { requireCompatibleRpm } from "../in-place/target.js";
 import { officialBinary } from "../official-rpm.js";
-import { assertRemovalSafe } from "../protected-data.js";
 import { verifyRelease } from "../release/manifest.js";
-import { selectRelease } from "../release/store.js";
-import { publishFile, withTemporaryDirectorySync } from "../system-files.js";
+import { releasePointer, selectRelease } from "../release/store.js";
+import { publishFile } from "../system-files.js";
+import { requireIsolatedState } from "./control.js";
 import { linuxEnhancedId } from "./linux-launch.js";
 import { linuxDesktopProcesses } from "./linux-process.js";
 
@@ -41,8 +40,30 @@ export function canManageEntry(file: string): boolean {
     return !info || (info.isFile() && readFileSync(file, "utf8").split("\n").includes(marker));
 }
 
-function assertOwned(file: string): void {
-    if (!canManageEntry(file)) throw new Error(`已有用户自定义桌面入口，已保留：${file}`);
+const state = join(linuxOfficialRoot, "state");
+const store = join(state, "releases");
+const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
+
+function entry(id: string) {
+    const cli = join(store, id, "dist", "bin", "codex-enhancer.js");
+    const command = `${desktopArgument(process.execPath)} ${desktopArgument(cli)} official desktop`;
+    return `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=applications-development\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`;
+}
+
+function assertOwned() {
+    const info = lstatSync(enhanced, { throwIfNoEntry: false });
+    if (!info) return;
+    if (
+        info.isFile() &&
+        info.nlink === 1 &&
+        info.uid === process.getuid?.() &&
+        realpathSync.native(enhanced) === enhanced
+    ) {
+        const contents = readFileSync(enhanced, "utf8");
+        const id = /\/releases\/([a-f0-9]{64})\/dist\/bin\/codex-enhancer\.js/.exec(contents)?.[1];
+        if (id && contents === entry(id)) return;
+    }
+    throw new Error(`已有自定义或旧版桌面入口，已保留：${enhanced}`);
 }
 
 function replace(target: string, contents: string) {
@@ -65,33 +86,22 @@ function requireEnhancedExit() {
 
 export function installLinuxLauncher(candidate: string) {
     requireEnhancedExit();
-    const state = join(linuxOfficialRoot, "state");
-    const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
-    assertOwned(enhanced);
+    assertOwned();
+    requireIsolatedState(join(state, "window-v2"));
     if (inPlaceStatus().kind !== "not-installed")
         throw new Error("旧安装状态待核对，请使用独立恢复工具。");
     requireCompatibleRpm();
     verifyRelease(candidate, "linux-official");
-    const cli = join(linuxOfficialRoot, "dist", "bin", "codex-enhancer.js");
-    const command = `${desktopArgument(process.execPath)} ${desktopArgument(cli)} official desktop`;
-    mkdirSync(state, { recursive: true, mode: 0o700 });
-    const dist = join(linuxOfficialRoot, "dist");
-    if (join(candidate, "dist") !== dist) {
-        assertRemovalSafe(dist);
-        withTemporaryDirectorySync(join(linuxOfficialRoot, ".install-"), (staging) => {
-            const files = join(staging, "dist");
-            cpSync(join(candidate, "dist"), files, { recursive: true });
-            if (lstatSync(dist, { throwIfNoEntry: false }))
-                execFileSync("/usr/bin/mv", ["--exchange", "--no-copy", "-T", files, dist]);
-            else renameSync(files, dist);
-        });
-    }
     mkdirSync(applications, { recursive: true });
-    selectRelease(candidate, join(state, "releases"));
-    replace(
-        enhanced,
-        `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=applications-development\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`,
-    );
+    mkdirSync(store, { recursive: true, mode: 0o700 });
+    if (realpathSync.native(store) !== store || realpathSync.native(applications) !== applications)
+        throw new Error("安装路径存在重定向");
+    selectRelease(candidate, store);
+    const selected = releasePointer(store);
+    if (!selected) throw new Error("找不到已安装的运行时");
+    verifyRelease(join(store, selected.current), "linux-official", selected.current);
+    assertOwned();
+    replace(enhanced, entry(selected.current));
     return { path: enhanced };
 }
 
@@ -102,10 +112,6 @@ export function removeLegacyEntry(directory: string) {
 
 export function uninstallLinuxLauncher(): void {
     requireEnhancedExit();
-    assertRemovalSafe(join(linuxOfficialRoot, "dist"));
-    assertRemovalSafe(join(linuxOfficialRoot, "state", "releases"));
-    const entries = [linuxEnhancedId].map((id) => join(applications, `${id}.desktop`));
-    for (const file of entries) if (canManageEntry(file)) rmSync(file, { force: true });
-    rmSync(join(linuxOfficialRoot, "dist"), { recursive: true, force: true });
-    rmSync(join(linuxOfficialRoot, "state", "releases"), { recursive: true, force: true });
+    assertOwned();
+    rmSync(enhanced, { force: true });
 }
