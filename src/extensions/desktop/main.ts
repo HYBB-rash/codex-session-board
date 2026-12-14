@@ -227,7 +227,7 @@ type CloudDispatch = {
     saved?(command: CloudCommand): CloudConversation | undefined;
     change(
         command: CloudWriteCommand,
-        send: (change: CloudWriteCommand["change"]) => Promise<unknown>,
+        send: (change: CloudWriteCommand["change"], receipt: string) => Promise<unknown>,
     ): Promise<unknown>;
     read(command: CloudReadCommand, send: () => Promise<unknown>): Promise<unknown>;
 };
@@ -245,10 +245,16 @@ export function boardDesktopRequest(
         execute(desktopWorldSource(saved ? ({ ...command, saved } as DesktopCommand) : command));
     if (command.kind === "cloud" && command.action === "change") {
         if (!cloud) throw new Error("此桌面运行时未开放云端写入");
-        if (command.sidebarArchive !== undefined) return cloud.change(command, send);
-        return cloud.change(command, (change) =>
-            execute(desktopWorldSource({ ...command, change, ...(saved && { saved }) })),
-        );
+        return cloud.change(command, (change, receipt) => {
+            const bound = change.kind === "archive" ? { archiveReceipt: receipt } : {};
+            return execute(
+                desktopWorldSource(
+                    command.sidebarArchive !== undefined
+                        ? { ...command, ...bound }
+                        : { ...command, change, ...bound, ...(saved && { saved }) },
+                ),
+            );
+        });
     }
     if (command.kind === "cloud" && cloud) return cloud.read(command, send);
     return send();

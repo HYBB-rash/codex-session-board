@@ -295,7 +295,9 @@ function saveObservation(
     )
         return;
     const verifiedAt = Date.now();
-    if ((stamp ?? 0) <= verifiedAt) saveRow(file, cached, row, verifiedAt);
+    if ((stamp ?? 0) > verifiedAt) return;
+    saveRow(file, cached, row, verifiedAt);
+    return row;
 }
 
 function catalogueStorage(directory: string) {
@@ -337,8 +339,7 @@ function catalogueStorage(directory: string) {
                     case "confirm":
                         return saveConfirmation(file, cached, update);
                     case "observe":
-                        saveObservation(file, cached, update);
-                        break;
+                        return saveObservation(file, cached, update) ?? null;
                 }
                 return null;
             }),
@@ -389,7 +390,7 @@ export function cloudCatalogueStore(directory: string) {
             const stamp = confirmedAt[id];
             const previous = JSON.stringify(snapshot.conversations.find((row) => row.id === id));
             return (value: unknown) => {
-                write(scope, { kind: "observe", id, value, checkedAt, stamp, previous });
+                return write(scope, { kind: "observe", id, value, checkedAt, stamp, previous });
             };
         },
     };

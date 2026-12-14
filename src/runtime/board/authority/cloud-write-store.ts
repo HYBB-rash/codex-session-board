@@ -19,6 +19,7 @@ export type PendingCloudWrite = {
 
 export type JournalWrite = PendingCloudWrite & {
     receipt: string;
+    archive?: { origin: string | null; generation: string };
     writer?: { pid: number; created: string };
 };
 

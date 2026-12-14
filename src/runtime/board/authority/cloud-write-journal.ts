@@ -52,10 +52,14 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
 
     return {
         async dispatch(
-            command: DesktopAccount & CloudWrite,
+            command: DesktopAccount & CloudWrite & { expectedOrigin?: string | null },
             allowed: (account: string, scope: string) => boolean,
-            send: (change: CloudChange) => Promise<unknown>,
-            persist: (result: ConfirmedWrite, change: CloudChange) => ConfirmedWrite | undefined,
+            send: (change: CloudChange, receipt: string) => Promise<unknown>,
+            persist: (
+                result: ConfirmedWrite,
+                change: CloudChange,
+                receipt: string,
+            ) => ConfirmedWrite | undefined,
         ): Promise<CloudWriteResult> {
             const scope = scopeFor(command);
             const { id, change } = command;
@@ -70,6 +74,10 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
                 id,
                 change: pending?.change ?? change,
                 receipt: randomUUID(),
+                ...(change.kind === "archive" &&
+                    command.expectedOrigin !== undefined && {
+                        archive: { origin: command.expectedOrigin, generation: command.generation },
+                    }),
                 retryAt: clock() + cloudWriteRetryDelayMs,
                 writer: cloudWriteOwner(),
             };
@@ -77,10 +85,10 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
                 return concurrentCloudWrite(change, find(scope, id)?.change);
             let outcome: CloudWriteResult = { status: "pending" };
             try {
-                const result = (await send(write.change)) as CloudWriteResult;
+                const result = (await send(write.change, write.receipt)) as CloudWriteResult;
                 outcome =
                     result.status === "confirmed"
-                        ? (persist(result, write.change) ?? { status: "pending" })
+                        ? (persist(result, write.change, write.receipt) ?? { status: "pending" })
                         : result;
                 return outcome;
             } finally {

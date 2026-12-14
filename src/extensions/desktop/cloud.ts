@@ -2,6 +2,7 @@ import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
 import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
+import { readArchiveUndo } from "./cloud-archive.js";
 import type { ClientCatalog } from "./cloud-client-catalog.js";
 import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-client-data.js";
 import type { CloudClientProbe } from "./cloud-client-probe.js";
@@ -9,7 +10,7 @@ import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
 import type { HistoryCommand } from "./cloud-history.js";
 import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { type CloudWrite, type CloudWriteResult, parseCloudWrite } from "./cloud-mutation.js";
-import { changeWithClient } from "./cloud-native-actions.js";
+import { changeWithClient, nativeCloudMarkers } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
 import { cloudConversationPath, isLocalCloudDraftId } from "./conversation-route.js";
 import { accountKey, type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
@@ -21,7 +22,13 @@ export type CloudRequest =
     | { action: "client-probe" }
     | { action: "observed-blocker"; id: ThreadId; watch: string }
     | { action: "client-directory"; batch?: true; watch?: string }
-    | ({ action: "read"; id: ThreadId; observe?: true; evidence?: true } & ClientSelection)
+    | ({
+          action: "read";
+          id: ThreadId;
+          observe?: true;
+          evidence?: true;
+          archiveVisit?: string;
+      } & ClientSelection)
     | ({ action: "archive-transcript"; id: ThreadId } & ClientSelection)
     | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint; waitForTerminal?: true }
     | { action: "submitted-activity"; id: ThreadId; draftId: string }
@@ -70,11 +77,12 @@ function parseLoadedActivity(id: ThreadId, value: Record<string, unknown>): Clou
 
 function parseCloudRead(
     id: ThreadId,
-    { observe, evidence }: Record<string, unknown>,
+    { observe, evidence, archiveVisit }: Record<string, unknown>,
 ): CloudRequest {
     return {
         action: "read",
         id,
+        ...(isUuid(archiveVisit) && { archiveVisit }),
         ...(observe === true && { observe: true as const }),
         ...(evidence === true && { evidence: true as const }),
     };
@@ -167,6 +175,26 @@ export function clientRoute(
     return expected;
 }
 
+function readSelected(
+    command: Extract<CloudCommand, { action: "read" }>,
+    data: Awaited<ReturnType<typeof readClientData>>,
+    scope: DesktopScope,
+    resolve: (markers: string[]) => Record<string, unknown>,
+) {
+    const recheck = command.archiveVisit;
+    const row = data.read(
+        command.id,
+        command.expectedOrigin,
+        command.observe || recheck ? undefined : command.saved,
+    );
+    if (!recheck) return row;
+    const { Ad } = resolve(nativeCloudMarkers);
+    if (typeof Ad !== "function" || !Ad(scope, row.id)) throw new Error(waitingForClient);
+    const undoReceipt = readArchiveUndo(command, recheck, row);
+    if (command.observe && !undoReceipt) throw new Error(waitingForClient);
+    return undoReceipt ? { ...row, undoReceipt } : row;
+}
+
 export async function cloudWorld(
     command: Exclude<
         CloudCommand,
@@ -215,6 +243,7 @@ export async function cloudWorld(
         if (signals) data.observeBackground(signals, page?.id, target);
         data.observeVisible(page, signals);
     };
+    const recheck = command.action === "read" && command.archiveVisit;
     const load = async () => {
         const observer =
             targetWindow &&
@@ -234,7 +263,7 @@ export async function cloudWorld(
             command,
             current,
             online,
-            observer ? observer.memory : undefined,
+            recheck ? undefined : observer?.memory,
         );
         observe(data, observer || undefined);
         current();
@@ -256,11 +285,7 @@ export async function cloudWorld(
         case "archive-transcript":
             return data.transcript(command.id, command.expectedOrigin);
         case "read":
-            return data.read(
-                command.id,
-                command.expectedOrigin,
-                command.observe ? undefined : command.saved,
-            );
+            return readSelected(command, data, scope, resolve);
     }
     const row = data.read(command.id, command.expectedOrigin, command.saved);
     if (row.archived || row.projectId !== command.projectId) throw new Error(waitingForClient);

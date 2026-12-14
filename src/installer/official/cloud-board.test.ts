@@ -1132,3 +1132,48 @@ test("only explicit sync reaches Desktop history and a switched account cannot p
     assert.equal(cloudCatalogueStore(dir).snapshot(scope)?.conversations[0]?.id, boardId);
     assert.equal(native.length, 0);
 });
+
+test("only the original native Undo and a fresh accessible row can settle an uncertain archive", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "cloud-undo-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const target = { ...account, kind: "cloud", id: boardId, expectedOrigin: "tpp" };
+    const read = { ...target, action: "read", observe: true, archiveVisit: boardId };
+    const row = { id: boardId, origin: "tpp", archived: false, title: "Selected" };
+    native.push(
+        account,
+        { coverage: "local", conversations: [row], projects: [], conflicts: [], issues: [] },
+        { status: "pending" },
+    );
+    await request(workspace, enableCloud);
+    await request(desktop, readDirectory);
+    await request(desktop, {
+        ...target,
+        action: "change",
+        boardRoute: boardId,
+        generation: boardId,
+        change: { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection },
+    });
+    const entries = () =>
+        JSON.parse(readFileSync(join(directory, "cloud-writes.json"), "utf8"))[scope] ?? [];
+    const undoReceipt = entries()[0].receipt;
+    for (const wrong of [
+        { undoReceipt: crypto.randomUUID() },
+        { undoReceipt: undefined },
+        { storedOnly: true },
+        { nativeReadOnly: true },
+        { archived: true },
+        { origin: null },
+        { id: crypto.randomUUID() },
+    ]) {
+        native.push({ ...row, undoReceipt, ...wrong });
+        await assert.rejects(request(desktop, read));
+        assert.equal(entries()[0].receipt, undoReceipt);
+    }
+    native.push({ ...row, undoReceipt }, { ...row, undoReceipt });
+    await assert.rejects(request(desktop, { ...read, archiveVisit: crypto.randomUUID() }));
+    assert.equal(entries()[0].receipt, undoReceipt);
+    assert.deepEqual(await request(desktop, read), row);
+    assert.deepEqual(entries(), []);
+    assert.equal(cloudCatalogueStore(directory).snapshot(scope)?.conversations[0]?.archived, false);
+});

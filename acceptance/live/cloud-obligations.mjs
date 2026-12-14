@@ -238,8 +238,16 @@ async function probeNativeArchive(app, owner, origin, mode) {
             updatedAt: row.updatedAt ?? 0,
             turn: cloudArchiveSelection(row, 0),
         };
+        const archiveReceipt = crypto.randomUUID();
         const result = await app.evaluate(
-            desktopWorldSource({ ...target, action: "change", boardRoute, generation, change }),
+            desktopWorldSource({
+                ...target,
+                action: "change",
+                boardRoute,
+                generation,
+                change,
+                archiveReceipt,
+            }),
         );
         assert.equal(result.status, "confirmed", JSON.stringify(result));
         assert.deepEqual(await app.evaluate("window.lab.writes"), [{ is_archived: true }]);
@@ -255,6 +263,12 @@ async function probeNativeArchive(app, owner, origin, mode) {
         );
         const undo = await until(() => app.evaluate("window.lab.undo"), "native undo receipt");
         assert.deepEqual(undo, { id, generation });
+        const verify = (archiveVisit) =>
+            app.evaluate(desktopWorldSource({ ...target, action: "read", archiveVisit }));
+        assert.equal((await verify(crypto.randomUUID())).undoReceipt, undefined);
+        const active = await verify(generation);
+        assert.equal(active.archived, false);
+        assert.equal(active.undoReceipt, archiveReceipt);
         assert.deepEqual(await app.evaluate("window.lab.writes"), [
             { is_archived: true },
             { is_archived: false },
@@ -263,6 +277,7 @@ async function probeNativeArchive(app, owner, origin, mode) {
             JSON.stringify({
                 local: "native-archive",
                 undo: true,
+                undoReceiptVerified: true,
                 origin,
                 mode,
                 dispatch: 1,

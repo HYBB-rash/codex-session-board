@@ -31,6 +31,7 @@ export const cloudInterruptionPending = "本轮中断原因尚未确认，请重
 
 interface CloudWriteTarget {
     action: "change";
+    archiveReceipt?: string;
     id: ThreadId;
     generation: string;
 }

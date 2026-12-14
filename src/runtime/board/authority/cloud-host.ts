@@ -28,6 +28,7 @@ import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
 import { createCloudRecordEvidence } from "./cloud-record-evidence.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
+import type { JournalWrite } from "./cloud-write-store.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 type Execute = (script: string) => Promise<unknown>;
@@ -47,12 +48,14 @@ export function createCloudHost(
     const sync = createHistorySync(directory, catalogue);
     const allowed = (account: string, scope: string) =>
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
-    const confirmations = new Map<number, { scope: string; value: CloudConfirmation }>();
+    const confirmations = new Map<
+        number,
+        { scope: string; value: CloudConfirmation; receipt?: string | undefined }
+    >();
     let revision = 0;
 
-    function confirmed(scope: string, row: CloudConversation) {
+    function confirmed(scope: string, row: CloudConversation, receipt?: string) {
         refresh.invalidate(scope);
-        if (!notify) return;
         for (const [previous, event] of confirmations)
             if (event.scope === scope && event.value.row.id === row.id)
                 confirmations.delete(previous);
@@ -61,7 +64,8 @@ export function createCloudHost(
             if (!oldest.done) confirmations.delete(oldest.value);
         }
         const value = { revision: ++revision, row };
-        confirmations.set(value.revision, { scope, value });
+        confirmations.set(value.revision, { scope, value, receipt });
+        if (!notify) return;
         notify(value.revision);
         return value.revision;
     }
@@ -82,20 +86,60 @@ export function createCloudHost(
         }
     }
 
-    function readProjection(scope: string, id: ThreadId, observe?: true) {
+    function confirmedArchive(scope: string, id: ThreadId, receipt: string) {
+        return [...confirmations.values()].some(
+            ({ scope: saved, value, receipt: key }) =>
+                saved === scope && key === receipt && value.row.id === id && value.row.archived,
+        );
+    }
+
+    function settleRead(scope: string, write: JournalWrite, row: CloudConversation, undo?: string) {
+        const { id, change, receipt } = write;
+        if (
+            row.storedOnly ||
+            row.id !== id ||
+            (write.archive && row.origin !== write.archive.origin)
+        )
+            return;
+        if (
+            undo &&
+            (undo !== receipt ||
+                change.kind !== "archive" ||
+                !change.archived ||
+                row.archived ||
+                row.nativeReadOnly)
+        )
+            return;
+        const target = undo
+            ? { kind: "archive" as const, archived: false, updatedAt: row.updatedAt ?? 0 }
+            : change;
+        const saved = journal.settle(scope, write, () =>
+            saveConfirmed(scope, { id, change: target }, row),
+        );
+        if (saved) confirmed(scope, saved, receipt);
+        return saved;
+    }
+
+    function readProjection(
+        scope: string,
+        { id, observe, archiveVisit }: Extract<CloudRequest, { action: "read" }>,
+    ) {
         try {
             const write = pendingWrite(scope, id);
             if (write)
-                return (row: unknown) => {
-                    const confirmedRow = journal.settle(scope, write, () =>
-                        saveConfirmed(scope, write, row),
-                    );
-                    if (confirmedRow) confirmed(scope, confirmedRow);
+                return (row: CloudConversation, undo?: string) => {
+                    if (undo && (!archiveVisit || write.archive?.generation !== archiveVisit))
+                        return;
+                    return settleRead(scope, write, row, undo);
                 };
             const applyObservation = observe && catalogue.observe(scope, id);
             if (applyObservation)
-                return (row: unknown) => {
-                    if (!pendingWrite(scope, id)) applyObservation(row);
+                return (row: CloudConversation, undo?: string) => {
+                    if (pendingWrite(scope, id) || (undo && !confirmedArchive(scope, id, undo)))
+                        return;
+                    const saved = applyObservation(row);
+                    if (undo && saved) confirmed(scope, saved);
+                    return saved;
                 };
         } catch {}
         return undefined;
@@ -135,6 +179,38 @@ export function createCloudHost(
         if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
     }
 
+    function checkArchiveRead(
+        cloud: Extract<CloudRequest, { action: "read" }>,
+        row: CloudConversation,
+        undoReceipt?: string,
+    ) {
+        if (
+            row.id !== cloud.id ||
+            row.storedOnly ||
+            (cloud.expectedOrigin !== undefined && row.origin !== cloud.expectedOrigin)
+        )
+            throw Error("客户端会话已变更");
+        if (cloud.observe && (!undoReceipt || row.archived || row.nativeReadOnly))
+            throw Error("客户端撤销仍待核对");
+    }
+
+    function projectRead(
+        cloud: Extract<CloudRequest, { action: "read" }>,
+        row: CloudConversation,
+        apply: ReturnType<typeof readProjection>,
+        undoReceipt?: string,
+    ) {
+        if (!cloud.archiveVisit) {
+            try {
+                apply?.(row);
+            } catch {}
+            return;
+        }
+        checkArchiveRead(cloud, row, undoReceipt);
+        const saved = apply?.(row, undoReceipt);
+        if (cloud.observe && !saved) throw Error("客户端撤销仍待核对");
+    }
+
     async function readConversation(
         scope: string,
         cloud: Extract<CloudRequest, { action: "read" }>,
@@ -144,13 +220,16 @@ export function createCloudHost(
         sender?: object,
     ) {
         const proof = sender && observations.begin(scope, cloud.id, sender);
-        const apply = readProjection(scope, cloud.id, cloud.observe);
-        const result = await (cloud.observe && sender
-            ? refresh.observeDetail(scope, cloud.id, sender, read, current, verify)
+        const visit = sender && observations.visit(scope, sender);
+        const apply = readProjection(scope, cloud);
+        const shared = cloud.observe && !cloud.archiveVisit && sender;
+        const reply: CloudConversation & { undoReceipt?: string } = await (shared
+            ? refresh.observeDetail(scope, cloud.id, shared, read, current, verify)
             : refresh.detail(scope, read, current));
-        try {
-            apply?.(result);
-        } catch {}
+        const { undoReceipt, ...result } = reply;
+        if (sender && visit && !observations.currentVisit(scope, sender, visit))
+            throw Error("工作区访问已变更");
+        projectRead(cloud, result, apply, undoReceipt);
         const row = catalogue.includeArchiveConfirmation(scope)(result);
         return proof ? proof.detail(row, cloud.evidence) : row;
     }
@@ -315,14 +394,14 @@ export function createCloudHost(
                 }
                 refresh.invalidate(scope);
                 observations.invalidate(scope, change.id);
-                return journal.dispatch(change, allowed, send, (result, original) => {
+                return journal.dispatch(change, allowed, send, (result, original, receipt) => {
                     const row = saveConfirmed(
                         scope,
                         { id: change.id, change: original },
                         result.row,
                     );
                     if (!row) return;
-                    const revision = confirmed(scope, row);
+                    const revision = confirmed(scope, row, receipt);
                     return {
                         ...result,
                         row: retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
@@ -411,7 +490,9 @@ export function createCloudHost(
             requireEnabled(accountKey(owner), scope);
             return journal
                 .pending(scope)
-                .map(({ receipt: _receipt, writer: _writer, ...write }) => write);
+                .map(
+                    ({ receipt: _receipt, writer: _writer, archive: _archive, ...write }) => write,
+                );
         },
         async records(
             input: unknown,

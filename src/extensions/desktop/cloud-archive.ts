@@ -1,7 +1,7 @@
 import { object } from "../../object.js";
 import { type CloudConversation, cloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { historyRequestMarkers } from "./cloud-history.js";
-import type { DesktopAccount, ThreadId } from "./identity.js";
+import { accountKey, type DesktopAccount, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 interface Feedback {
@@ -33,6 +33,57 @@ export interface ArchiveModule {
 }
 
 export const cloudArchiveUndone = "codex-enhancer:cloud-archive-undone";
+type ArchiveOwner = DesktopAccount & { generation: string; archiveReceipt?: string };
+type ArchiveAttempt = {
+    owner: string;
+    generation: string;
+    origin: string | null;
+    receipt: string;
+    undone: boolean;
+};
+const attempts = Symbol.for("codex-enhancer:cloud-archive-attempts");
+function currentAttempts() {
+    if (typeof window === "undefined") return;
+    const existing = Object.getOwnPropertyDescriptor(window, attempts)?.value as
+        | Map<ThreadId, ArchiveAttempt>
+        | undefined;
+    if (existing) return existing;
+    const entries = new Map<ThreadId, ArchiveAttempt>();
+    Object.defineProperty(window, attempts, { value: entries, configurable: true });
+    return entries;
+}
+function trackArchive(owner: ArchiveOwner, { id, origin }: CloudConversation) {
+    const entries = currentAttempts();
+    if (!entries || !owner.archiveReceipt) return;
+    const attempt = {
+        owner: accountKey(owner),
+        generation: owner.generation,
+        origin,
+        receipt: owner.archiveReceipt,
+        undone: false,
+    };
+    entries.delete(id);
+    const oldest = entries.keys().next();
+    if (entries.size >= 64 && !oldest.done) entries.delete(oldest.value);
+    entries.set(id, attempt);
+    return attempt;
+}
+
+export function readArchiveUndo(owner: DesktopAccount, generation: string, row: CloudConversation) {
+    const attempt = currentAttempts()?.get(row.id);
+    if (
+        attempt?.undone &&
+        attempt.generation === generation &&
+        attempt.origin === row.origin &&
+        attempt.owner === accountKey(owner) &&
+        !row.storedOnly &&
+        !row.archived &&
+        !row.nativeReadOnly
+    )
+        return attempt.receipt;
+    return undefined;
+}
+
 export const feedbackMarkers = [
     '"archiveChatgptConversationWithFeedback.undoArchive.unarchiveError"',
     "onManualArchiveSuccess",
@@ -94,7 +145,7 @@ export function clientArchive(
     scope: DesktopScope,
     resolve: (markers: string[]) => ArchiveModule,
     { Ad, V6, oi }: ArchiveModule,
-    owner: DesktopAccount & { generation: string },
+    owner: ArchiveOwner,
     row: CloudConversation,
     fact?: ArchiveFact,
 ) {
@@ -139,10 +190,12 @@ export function clientArchive(
                 finish(result);
             }
             try {
+                const attempt = trackArchive(owner, row);
                 q(scope, id, {
                     optimistic: false,
                     onManualArchiveSuccess: () => settle("archived"),
                     onArchiveUndoSuccess: () => {
+                        if (attempt) attempt.undone = true;
                         settle("undone");
                         if (typeof window !== "undefined")
                             window.dispatchEvent(
