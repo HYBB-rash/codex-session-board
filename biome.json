@@ -15,6 +15,7 @@
             "!!.agents/doc-sync",
             "!**/*.i18n.yaml",
             "!!**/state",
+            "!!docs/research/chat-work-terminal-20261214",
             "!!**/logs"
         ]
     },
