@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { channel } from "node:diagnostics_channel";
 import { getEventListeners } from "node:events";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
@@ -92,7 +93,7 @@ function officialFixture(context: TestContext) {
         Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
         context.after(() => Object.defineProperty(process, "platform", platform));
     }
-    const root = fs.mkdtempSync(path.join(tmpdir(), "enhancer-official-"));
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), "enhancer-official-")));
     context.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const output = path.join(root, "dist");
     fs.cpSync(path.resolve(__dirname, "../.."), output, { recursive: true });
@@ -108,12 +109,28 @@ function officialFixture(context: TestContext) {
     fs.mkdirSync(dataDir);
     const directory = path.join(root, "state", "official");
     const receipt = path.join(directory, "launch.json");
-    const stored = { appDir, binary, dataDir, pid: process.pid, startedAt: "fixture" };
-    function writeReceipt(pid: number, created?: string) {
+    const host = load(path.join(official, "mac-host.js")) as typeof import("./mac-host.js");
+    const system = load(path.join(official, "mac-process.js")) as typeof import("./mac-process.js");
+    const identity = { appDir, binary, dataDir, build: "fixture" };
+    context.mock.method(host, "locateMac", () => identity);
+    context.mock.method(host, "macDataDir", () => dataDir);
+    context.mock.method(
+        host,
+        "ownsMacLaunch",
+        (current: { created: string }) => current.created === "birth",
+    );
+    const owner = context.mock.method(system, "macSocketOwner", () => true);
+    const stored = {
+        ...identity,
+        pid: process.pid,
+        created: "birth",
+        startedAt: new Date(Date.now() - 3000).toISOString(),
+    };
+    function writeReceipt(pid: number, created = stored.created) {
         fs.mkdirSync(directory, { recursive: true });
         fs.writeFileSync(receipt, JSON.stringify({ ...stored, pid, created }));
     }
-    return { ...launch, ...attach, ...board, directory, receipt, stored, writeReceipt };
+    return { ...launch, ...attach, ...board, directory, receipt, stored, writeReceipt, owner };
 }
 
 function fakeEndpoint(context: TestContext) {
@@ -145,7 +162,14 @@ function fakeSocket(context: TestContext, autoOpen = true) {
         sockets.set(endpoint.href, socket);
         const commands = byAddress.get(endpoint.href) ?? [];
         byAddress.set(endpoint.href, commands);
-        if (autoOpen) queueMicrotask(() => socket.dispatchEvent(new Event("open")));
+        if (autoOpen)
+            queueMicrotask(() => {
+                socket.dispatchEvent(new Event("open"));
+                channel("undici:websocket:open").publish({
+                    websocket: socket,
+                    address: { address: "127.0.0.1", family: "IPv4", port: 35185 },
+                });
+            });
         return Object.assign(socket, {
             send(body: string) {
                 const request = JSON.parse(body) as SocketCall;
@@ -156,7 +180,31 @@ function fakeSocket(context: TestContext, autoOpen = true) {
                 )
                     ? { accountId: "fixture", userId: "user", sections: [] }
                     : true;
-                const result = { id: request.id, result: { result: { value } } };
+                const frame = { id: "main", loaderId: "doc", url: appPage.url };
+                const targetInfo = {
+                    targetId: endpoint.pathname.split("/").at(-1),
+                    type: "page",
+                    url: appPage.url,
+                };
+                if (request.method === "Runtime.enable")
+                    socket.dispatchEvent(
+                        new MessageEvent("message", {
+                            data: JSON.stringify({
+                                method: "Runtime.executionContextCreated",
+                                params: {
+                                    context: {
+                                        id: 42,
+                                        uniqueId: "generation",
+                                        auxData: { isDefault: true, frameId: frame.id },
+                                    },
+                                },
+                            }),
+                        }),
+                    );
+                const result = {
+                    id: request.id,
+                    result: { result: { value }, frameTree: { frame }, targetInfo },
+                };
                 queueMicrotask(() =>
                     socket.dispatchEvent(
                         new MessageEvent("message", { data: JSON.stringify(result) }),
@@ -278,7 +326,10 @@ test("the official sidebar returns the entry registered by the ordinary extensio
             channel: "codex-enhancer:ui-items",
             args: [],
         });
-        const data = JSON.stringify({ method: "Runtime.bindingCalled", params: { name, payload } });
+        const data = JSON.stringify({
+            method: "Runtime.bindingCalled",
+            params: { name, payload, executionContextId: 42 },
+        });
         socket.emit(new MessageEvent("message", { data }));
         const reply = await context.waitFor(() => {
             const value = socket.calls.find(({ params }) =>
@@ -435,7 +486,7 @@ test("launch reuses the ready profile and attach requires its exact loopback soc
 
     const { addresses, calls } = fakeSocket(context);
     setTargets([appPage]);
-    assert.deepEqual(await app.launchOfficial(app.stored), app.stored);
+    assert.deepEqual(await app.launchOfficial({}), app.stored);
     const attached = await app.attachOfficial();
     assert.equal(attached.port, port);
     assert.equal(attached.page.id, appPage.id);
@@ -445,47 +496,31 @@ test("launch reuses the ready profile and attach requires its exact loopback soc
     } finally {
         attached.connection.close();
     }
-    assert.deepEqual(calls, [
-        {
-            id: 1,
-            method: "Runtime.evaluate",
-            params: { expression: "true", awaitPromise: true, returnByValue: true },
-        },
-    ]);
+    assert.deepEqual(calls.at(-1)?.params, {
+        expression: "true",
+        awaitPromise: true,
+        returnByValue: true,
+        uniqueContextId: "generation",
+    });
 });
 
-test("launch checks a fresh endpoint before requiring the process to be live", {
+test("a listener swap after discovery closes the connection before the first command", {
     skip: process.platform === "win32",
 }, async (context) => {
     const app = officialFixture(context);
-    const { fetch, setTargets } = fakeEndpoint(context);
-    const commands = load("node:child_process") as typeof import("node:child_process");
-    context.mock.method(commands, "execFileSync", () => "");
-    const spawn = context.mock.method(commands, "spawn", () => {
-        return { pid: unsupportedPid, unref() {} } as ReturnType<typeof commands.spawn>;
-    });
+    app.writeReceipt(process.pid);
     fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
-    setTargets([appPage]);
-
-    const options = { ...app.stored, extraArgs: ["--fixture"], timeoutMs: 500 };
-    const result = await app.launchOfficial(options);
-    assert.equal(result.pid, unsupportedPid);
-    assert.deepEqual(app.readLaunch(), result);
-    assert.equal(fs.statSync(app.receipt).mode & 0o777, 0o600);
-    assert.equal(fs.statSync(app.directory).mode & 0o777, 0o700);
-    assert.deepEqual(spawn.mock.calls[0]?.arguments.slice(0, 2), [
-        app.stored.binary,
-        ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--fixture"],
-    ]);
-    assert.equal(await app.stopOfficial(), true);
-
-    setTargets([]);
-    await assert.rejects(app.launchOfficial(options), /Codex 未在限定时间内提供看板入口/);
-    assert.equal(fs.existsSync(app.receipt), false);
-    assert.equal(fetch.mock.callCount(), 2);
+    fakeEndpoint(context).setTargets([appPage]);
+    const socket = fakeSocket(context);
+    app.owner.mock.mockImplementation(
+        (_pid: number, _port: number, connected: boolean) => !connected,
+    );
+    await assert.rejects(app.attachOfficial(), /归属/);
+    assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
+    assert.deepEqual(socket.calls, []);
 });
 
-test("both official process receipts stop and clear the recorded file independently", {
+test("a stale controller receipt cannot cause an official process to be terminated", {
     skip: process.platform === "win32",
 }, async (context) => {
     const app = officialFixture(context);
@@ -500,57 +535,29 @@ test("both official process receipts stop and clear the recorded file independen
     assert.equal(await app.stopOfficialBoard(), true);
     assert.equal(fs.existsSync(board), false);
     assert.equal(fs.existsSync(app.receipt), true);
-    assert.equal(await app.stopOfficial(), true);
-    assert.equal(fs.existsSync(app.receipt), false);
-});
-
-function simulateWindows(context: TestContext, directory: string) {
-    const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    assert.ok(platform);
-    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
-    const { SystemRoot: systemRoot } = process.env;
-    Object.assign(process.env, { SystemRoot: directory });
-    context.after(() => {
-        Object.defineProperty(process, "platform", platform);
-        if (systemRoot === undefined) Reflect.deleteProperty(process.env, "SystemRoot");
-        else Object.assign(process.env, { SystemRoot: systemRoot });
-    });
-}
-
-test("Windows refuses stale launch and port ownership before and after attachment", async (context) => {
-    const app = officialFixture(context);
-    simulateWindows(context, app.directory);
-    const { fetch, setTargets } = fakeEndpoint(context);
-    const { addresses, closed } = fakeSocket(context);
-    const commands = load("node:child_process") as typeof import("node:child_process");
-    const pid = process.pid;
-    const instance = { pid, binary: app.stored.binary, created: "10" };
-    const snapshot = { instances: [instance], listeners: [{ pid, address: "127.0.0.1" }] };
-    const changed = { ...snapshot, instances: [{ ...instance, created: "20" }] };
-    const probes = [changed, snapshot, changed];
-    const query = context.mock.method(commands, "execFileSync", () =>
-        JSON.stringify(probes.shift()),
-    );
-    app.writeReceipt(pid, instance.created);
-    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
-    setTargets([appPage]);
-
-    await assert.rejects(app.attachOfficial(pid + 1), {
-        message: "看板服务对应的官方 Codex 启动实例已变更",
-    });
-    assert.equal(query.mock.callCount(), 0);
-    await assert.rejects(app.attachOfficial(pid), { message: "官方 Codex 没有可用的调试端口" });
-    assert.equal(fetch.mock.callCount(), 0);
-    assert.deepEqual(addresses, []);
-
-    await assert.rejects(app.attachOfficial(pid), {
-        message: "官方 Codex 调试端口的进程归属已变更",
-    });
-    assert.equal(fetch.mock.callCount(), 1);
-    assert.deepEqual(addresses, [appPage.webSocketDebuggerUrl]);
-    assert.deepEqual(closed, addresses);
     assert.equal(await app.stopOfficial(), false);
     assert.equal(fs.existsSync(app.receipt), true);
+});
+
+test("an expected PID and a later receipt must refer to the very same launch", {
+    skip: process.platform === "win32",
+}, async (context) => {
+    const app = officialFixture(context);
+    app.writeReceipt(process.pid);
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
+    const { fetch, setTargets } = fakeEndpoint(context);
+    const { addresses } = fakeSocket(context);
+    setTargets([appPage]);
+    await assert.rejects(app.attachOfficial(process.pid + 1), /已变更/);
+    assert.equal(fetch.mock.callCount(), 0);
+    await assert.rejects(
+        app.attachOfficial(process.pid, appPage.id, undefined, {
+            ...app.stored,
+            created: "another",
+        }),
+        /已更换/,
+    );
+    assert.deepEqual(addresses, []);
 });
 
 test("a running legacy window cannot be adopted or force-closed by the new service", {

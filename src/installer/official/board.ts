@@ -274,7 +274,7 @@ async function inject(
     if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
-function monitorBridge(page: OfficialPage, signal: AbortSignal) {
+function monitorBridge(page: OfficialPage, signal: AbortSignal, current: () => boolean) {
     const { connection, binding } = page;
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -286,6 +286,7 @@ function monitorBridge(page: OfficialPage, signal: AbortSignal) {
         try {
             while (!ended.aborted) {
                 await delay(3000, undefined, { signal: ended });
+                if (!current()) break;
                 const renewed = await evaluate<boolean>(
                     connection,
                     `${ownsBridge(binding)} && window.__officialBridgePulse?.()`,
@@ -305,7 +306,7 @@ function monitorBridge(page: OfficialPage, signal: AbortSignal) {
 }
 
 async function attachOnce(
-    appPid: number,
+    launch: OfficialLaunch,
     pageId: string,
     watches: WindowWatches,
     channels: OfficialChannels,
@@ -313,7 +314,7 @@ async function attachOnce(
     relay: OfficialRelay | undefined,
     ready: (port: number) => void,
 ) {
-    const attached = await attachOfficial(appPid, pageId);
+    const attached = await attachOfficial(launch.pid, pageId, undefined, launch);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
     const page = { connection: attached.connection, binding, watches };
     try {
@@ -331,13 +332,14 @@ async function attachOnce(
         const owner = await sidebarContext(attached.connection);
         if (!owner.accountId || !owner.userId) throw new Error("请先在官方窗口中完成登录");
         signal.throwIfAborted();
-        const lease = monitorBridge(page, signal);
+        const lease = monitorBridge(page, signal, attached.current);
         try {
             await inject(page, channels, relay);
             const actual = await sidebarContext(attached.connection);
             if (owner.accountId !== actual.accountId || owner.userId !== actual.userId)
                 throw new Error("官方账号已更换");
             lease.ended.throwIfAborted();
+            if (!attached.current()) throw new Error("官方窗口连接已变更");
             channels.pages.add(page);
             ready(attached.port);
             await lease.done;
@@ -462,7 +464,7 @@ async function runOfficialBoard(): Promise<void> {
             launch,
             controller,
             (id, watches) =>
-                attachOnce(launch.pid, id, watches, channels, signal, relay, (port) =>
+                attachOnce(launch, id, watches, channels, signal, relay, (port) =>
                     mounted(id, port),
                 ),
             () => ready,
