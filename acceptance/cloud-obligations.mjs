@@ -11,12 +11,17 @@ import { createBoardAuthority } from "../dist/runtime/board/authority/ports/host
 import { createCloudBoard, withCloudBoard } from "../dist/runtime/board/authority/ports/window.js";
 import { saveCloudWorkspace } from "../dist/runtime/board/authority/storage.js";
 import { createTaskSidebarBoard } from "../dist/runtime/board/task-sidebar.js";
+import { sessionRevision } from "../dist/ui/session.js";
 import { entry, workspace } from "./session-directory.mjs";
 
 const account = workspace("test");
 const { accountScope } = account;
 const hostId = "chatgpt:test:user";
-const base = { accountScope, states: { in_progress: 1, review: 1, blocked: 1 }, sessions: [] };
+const base = {
+    accountScope,
+    states: { in_progress: 1, review: 1, blocked: 1, deferred: 1 },
+    sessions: [],
+};
 const unexpected = () => assert.fail("unexpected network or non-cloud action");
 export const [session, turn, output, request, attempt, answer, next] = Array.from(
     { length: 7 },
@@ -202,6 +207,7 @@ export function installation(t, source) {
         const access = (body) => records(async () => account, body, undefined, doc);
         const { present, run, branches } = client(source, calls);
         const desktop = {
+            context: async () => account,
             cloud(cmd, owner) {
                 const command = { ...owner, ...cmd, kind: "cloud" };
                 return host.cloud.desktop(command, () => run(command), doc);
@@ -240,7 +246,22 @@ export function installation(t, source) {
                 return { item: { status: "rejected", message: error.message } };
             }
         }
-        return { present, read, archive, observer: branches.bound, peer: () => window(host) };
+        function defer({ card }) {
+            return board.edit(base, {
+                ...sessionRevision(card),
+                intent: "set-cloud-state",
+                cloudState: "deferred",
+                note: "retain",
+            });
+        }
+        return {
+            present,
+            read,
+            archive,
+            defer,
+            observer: branches.bound,
+            peer: () => window(host),
+        };
     }
     return { window, calls };
 }
