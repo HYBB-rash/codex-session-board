@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyRecord } from "../activity.js";
+import { isLoadedCloudActivity } from "../cloud-activity.js";
 import { cloudConversation } from "../cloud-directory.js";
 import { cloudManagementState, decideCloudWrite } from "../lifecycle.js";
-import { readCurrentCloudActivity } from "./cloud-loaded-activity.js";
+import { agreesWithDetail } from "./cloud-bound-turns.js";
+import { readCurrentCloudActivity, reconcileLoadedBranch } from "./cloud-loaded-activity.js";
 import { confirmedCloudArchiveTurn } from "./cloud-mutation.js";
 import { isThreadId } from "./identity.js";
 
@@ -181,3 +183,43 @@ for (const origin of [null, "tpp"]) {
         });
     }
 }
+
+test("a stale wait can be superseded only by its matching response and subsequent output on the same turn", () => {
+    for (const origin of [null, "tpp"]) {
+        for (const [name, metadata] of Object.entries(cases)) {
+            const approval = name === "approval" || name === "mcp";
+            const { read, append, answer } = branch(
+                origin,
+                21,
+                approval ? "tool" : "assistant",
+                metadata,
+            );
+            const waiting = read().activity;
+            assert(waiting?.waiting);
+            append("output", answer);
+            assert.equal(read().activity?.phase?.state, "blocked");
+            const handled = response(name);
+            append("optimistic", {
+                ...handled,
+                metadata: { ...handled.metadata, codex_optimistic_steering_user: true },
+            });
+            assert.equal(read().activity?.phase?.state, "blocked");
+            append("response", handled);
+            assert.equal(read().activity?.phase, null);
+            assert.equal(read().activity?.pendingReply, undefined);
+            assert.equal(confirmedCloudArchiveTurn(read()), undefined);
+            append("result", { ...answer, update_time: 25 });
+            const final = read().activity;
+            assert(
+                final &&
+                    isLoadedCloudActivity(final, {
+                        turnId: String(waiting.turnId),
+                        terminal: true,
+                    }),
+            );
+            assert(agreesWithDetail(waiting, final));
+            assert.equal(reconcileLoadedBranch(waiting, final), final);
+            assert(!agreesWithDetail(waiting, { ...final, resolvedRequests: [] }));
+        }
+    }
+});

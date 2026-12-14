@@ -125,24 +125,33 @@ function acceptedResponse(entry: Entry) {
     };
 }
 
-export function pendingRequest(messages: Entry[]) {
+function openRequest(entry: Entry, turn: string) {
+    const request = requestOnMessage(entry);
+    if (!request || typeof entry.id !== "string" || !entry.id) return;
+    const waiting = request.kind === "async" ? ("input" as const) : request.kind;
+    return {
+        ...request,
+        waiting,
+        key: JSON.stringify([turn, "blocked", ["waiting", waiting, entry.id]]),
+    };
+}
+
+export function turnRequests(messages: Entry[], turn: string) {
+    const resolved: string[] = [];
     const handled = {
         approval: new Set<unknown>(),
         input: new Set<unknown>(),
         async: new Set<unknown>(),
     };
     for (const entry of messages) {
-        const request = requestOnMessage(entry);
-        if (request?.ids.some((id) => !handled[request.kind].has(id)))
-            return {
-                waiting: request.kind === "async" ? ("input" as const) : request.kind,
-                message: entry.id,
-            };
+        const request = openRequest(entry, turn);
+        if (request?.ids.some((id) => !handled[request.kind].has(id))) return { request, resolved };
+        if (request) resolved.push(request.key);
         const response = acceptedResponse(entry);
         if (!response) continue;
         if (response.approval) handled.approval.add(response.approval);
         if (response.input != null) handled.input.add(response.input);
         for (const id of response.async) handled.async.add(id);
     }
-    return undefined;
+    return { request: undefined, resolved };
 }

@@ -1,5 +1,10 @@
 import { object } from "../../object.js";
-import { type CloudActivity, cloudArchiveTranscript, cloudTime } from "../cloud-activity.js";
+import {
+    type CloudActivity,
+    cloudArchiveTranscript,
+    cloudTime,
+    resolvedCloudWait,
+} from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -241,11 +246,16 @@ function checkBackground(row: CloudConversation, branches: Branches) {
     if (row.activity?.phase) row.running = !row.activity.phase.terminal;
 }
 
+function holdsCurrentTurn(cached: CloudActivity, current: CloudActivity) {
+    if (cached.turnId !== current.turnId) return false;
+    return cached.handoff || (cached.waiting && !resolvedCloudWait(cached, current));
+}
+
 function applyVisible(row: CloudConversation, visible: VisibleTurn) {
     const phase = visible.activity?.phase;
     const cached = row.activity;
     const stale = phase?.terminal && (row.running || (cached?.phase?.at ?? 0) > (phase.at ?? 0));
-    if (phase?.turnId === cached?.turnId && phase?.terminal && (cached?.handoff || cached?.waiting))
+    if (cached && visible.activity && phase?.terminal && holdsCurrentTurn(cached, visible.activity))
         return;
     row.activity = stale ? null : visible.activity;
     if (visible.conflict) row.phaseConflict = visible.conflict;

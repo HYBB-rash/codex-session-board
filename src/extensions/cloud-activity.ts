@@ -1,7 +1,7 @@
 import { object } from "../object.js";
 import { type Phase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
-import { pendingRequest, requestOnMessage } from "./cloud-requests.js";
+import { requestOnMessage, turnRequests } from "./cloud-requests.js";
 
 export type CloudRecordEvidence = { id: string; since: number; at: number };
 
@@ -12,6 +12,7 @@ export type CloudActivity = {
     replyAt: number | null;
     recordEvidence?: CloudRecordEvidence;
     handoff?: true;
+    resolvedRequests?: readonly string[];
     pendingReply?: string;
     checkingReply?: true;
     verifiedReply?: string;
@@ -62,6 +63,16 @@ export function isCloudWait(
         activity.phase?.state === "blocked" &&
         !activity.phase.terminal &&
         activity.phase.turnId === activity.turnId
+    );
+}
+
+export function resolvedCloudWait(cached: CloudActivity, current: CloudActivity) {
+    return (
+        isCloudWait(cached) &&
+        cached.phase &&
+        cached.turnId === current.turnId &&
+        cached.promptAt === current.promptAt &&
+        current.resolvedRequests?.includes(cached.phase.key)
     );
 }
 
@@ -247,6 +258,7 @@ function terminalStatus(entry: Message) {
 
 function latestTerminal(messages: Message[], promptIndex: number) {
     for (const entry of messages.slice(0, promptIndex)) {
+        if (role(entry) === "user" || role(entry) === "tool") return;
         const status = terminalStatus(entry);
         if (status) return { entry, status };
         if (
@@ -324,18 +336,19 @@ export function cloudActivity(
     const ancestors = messages
         .slice(promptIndex + 1)
         .flatMap(({ id }) => (typeof id === "string" && id ? [id] : []));
+    const turn = messages.slice(0, promptIndex);
+    const { request, resolved } = turnRequests(turn, prompt.id);
     const activity = {
         turnId: prompt.id,
+        ...(resolved.length && { resolvedRequests: resolved }),
         ...(promptAt !== null && { promptAt }),
         ancestors,
         replyAt,
     };
-    const turn = messages.slice(0, promptIndex);
     const terminal = running ? undefined : latestTerminal(messages, promptIndex);
     if (terminal && terminal.status !== "completed")
         return observedCloudPhase(activity, terminal, false);
-    const request = pendingRequest(turn);
-    if (request && typeof request.message === "string" && request.message) {
+    if (request) {
         const { waiting } = request;
         const reason = waiting === "approval" ? "等待你批准" : "等待你回复";
         return {
@@ -347,7 +360,7 @@ export function cloudActivity(
                 terminal: false,
                 at: null,
                 reason,
-                key: JSON.stringify([prompt.id, "blocked", ["waiting", waiting, request.message]]),
+                key: request.key,
             },
         };
     }

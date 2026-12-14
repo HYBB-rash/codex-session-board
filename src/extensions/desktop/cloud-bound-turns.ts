@@ -4,6 +4,7 @@ import {
     cloudTerminalMessage,
     hasCloudHandoff,
     isLoadedCloudActivity,
+    resolvedCloudWait,
 } from "../cloud-activity.js";
 import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
@@ -102,7 +103,8 @@ function eligible(row: CloudConversation, bound: Binding, get: Access) {
 
 function sameTurnEvidence(cached: CloudActivity, current: CloudActivity) {
     if (cached.promptAt !== undefined && cached.promptAt !== current.promptAt) return false;
-    if (cached.waiting && cached.phase?.key !== current.phase?.key) return false;
+    if (cached.waiting && cached.phase?.key !== current.phase?.key)
+        return resolvedCloudWait(cached, current);
     if (
         cached.phase?.terminal &&
         current.phase?.terminal &&
@@ -122,6 +124,7 @@ export function agreesWithDetail(cached: CloudActivity | null | undefined, curre
             (cached.phase?.at ?? 0) <= (current.promptAt ?? 0)
         );
     if (!sameTurnEvidence(cached, current)) return false;
+    if (current.waiting) return true;
     return (
         !message ||
         message === (cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply)

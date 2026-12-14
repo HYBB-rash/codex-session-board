@@ -7,6 +7,7 @@ import {
     isCloudWait,
     isLoadedCloudActivity,
     type LoadedCloudActivity,
+    resolvedCloudWait,
 } from "../cloud-activity.js";
 import {
     type CloudConversation,
@@ -208,6 +209,7 @@ export function reconcileLoadedBranch(
     const phase = cached?.phase;
     if (!phase) return cached;
     if (!loaded) return null;
+    if (resolvedCloudWait(cached, loaded)) return loaded;
     const current = loaded.phase;
     if (current.key === phase.key) return current.at === phase.at ? cached : null;
     if (phase.at === null || current.at < phase.at) return null;
