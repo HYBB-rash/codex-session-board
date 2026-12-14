@@ -21,6 +21,7 @@ interface Binding {
     origin: string | null;
     projectId: string | null;
     expires: number;
+    ancestors: readonly string[];
     handoff?: true;
     terminal?: string;
     missingUntil?: number;
@@ -72,6 +73,7 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity) {
         parent: input.parent,
         origin,
         projectId,
+        ancestors: activity.ancestors ?? [],
         stream: startStream(get, turnId),
         expires: Date.now() + 1800000,
     };
@@ -221,6 +223,7 @@ function holdHandoff(
     row.activity = {
         turnId: bound.turnId,
         promptAt: bound.promptAt,
+        ancestors: bound.ancestors,
         phase: null,
         replyAt: null,
         handoff: true,

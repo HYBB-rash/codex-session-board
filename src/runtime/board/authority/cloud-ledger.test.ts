@@ -1288,3 +1288,73 @@ for (const [name, origin] of views) {
         await left.verify(["review", "review", 4, false, true, 1, 4]);
     });
 }
+
+for (const [name, origin] of views) {
+    test(`${name} a recorded handoff survives a missing tree and another window replaying the same turn`, async (t) => {
+        const { left, right, set } = pairedObservers(t, origin);
+        const { running, completed, dated } = phases();
+        set({ activity: running, running: true });
+        await left.verify(["in_progress", "in_progress", 1, false, false, 0, 1]);
+        const pending = {
+            turnId: running.turnId,
+            promptAt: 10,
+            phase: null,
+            replyAt: null,
+            handoff: true as const,
+        };
+        for (const activity of [pending, null, completed, dated, running]) {
+            set({ activity });
+            const { record } = await right.verify([
+                "in_progress",
+                undefined,
+                2,
+                false,
+                false,
+                0,
+                2,
+            ]);
+            assert.equal(record?.execution?.terminal, false);
+        }
+        const next = phases();
+        set({ activity: { ...next.dated, ancestors: [running.turnId] } });
+        await left.verify(["review", "review", 3, false, true, 1, 3]);
+        set({ activity: pending, phaseConflict: "handoff" });
+        await right.verify(["review", undefined, 3, false, false, 0, 3]);
+        set({ activity: { ...next.dated, ancestors: [running.turnId] } });
+        await left.verify(["review", "review", 3, false, true, 1, 3]);
+    });
+    test(`${name} a pending question corrects an earlier false completion of that message and resumes`, async (t) => {
+        const { left, right, set } = pairedObservers(t, origin);
+        const { running, completed, dated } = phases();
+        set({ activity: dated });
+        await left.verify(["review", "review", 1, false, true, 1, 1]);
+        const wait = {
+            ...running,
+            waiting: "input" as const,
+            phase: {
+                ...running.phase,
+                state: "blocked" as const,
+                at: null,
+                key: JSON.stringify([
+                    running.turnId,
+                    "blocked",
+                    ["waiting", "input", completed.verifiedReply],
+                ]),
+            },
+        };
+        set({ activity: wait });
+        await right.verify(["blocked", "blocked", 2, false, false, 0, 2]);
+        set({ activity: dated });
+        await left.verify(["blocked", undefined, 2, false, false, 0, 2]);
+        set({ activity: running, running: true });
+        await right.verify(["in_progress", "in_progress", 3, false, false, 0, 3]);
+        const reply = crypto.randomUUID();
+        const key = JSON.stringify([running.turnId, "review", ["message", reply]]);
+        set({
+            activity: { ...completed, verifiedReply: reply, phase: { ...completed.phase, key } },
+        });
+        await left.verify(["review", "review", 4, false, false, 0, 4]);
+        set({ activity: { ...dated, phase: { ...dated.phase, key } } });
+        await left.verify(["review", "review", 5, false, true, 1, 5]);
+    });
+}

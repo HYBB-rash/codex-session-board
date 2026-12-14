@@ -12,9 +12,23 @@ import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 import { type CloudState, isCloudState, type SessionIntent } from "./session-intent.js";
 
+function sameWaitingMessage(wait: Phase, terminal: Phase) {
+    const reply = cloudTerminalMessage(terminal);
+    return (
+        reply &&
+        wait.state === "blocked" &&
+        !wait.terminal &&
+        ["approval", "input"].some(
+            (kind) =>
+                wait.key === JSON.stringify([terminal.turnId, "blocked", ["waiting", kind, reply]]),
+        )
+    );
+}
+
 function staleCloudExecution(phase: Phase, previous?: Phase): boolean {
+    if (previous && sameWaitingMessage(previous, phase)) return true;
     if (!previous?.terminal || previous.turnId !== phase.turnId) return false;
-    if (!phase.terminal) return true;
+    if (!phase.terminal) return !sameWaitingMessage(phase, previous);
     const message = cloudTerminalMessage(previous);
     if (message && message !== cloudTerminalMessage(phase)) return true;
     return previous.at !== null && (phase.at === null || phase.at < previous.at);
@@ -145,6 +159,7 @@ const lifecycleKeys = [
     "phaseKey",
     "cloudPhaseAt",
     "cloudObservedAt",
+    "cloudHandoffTurn",
     "cloudPhaseInvalidated",
     "cloudPhaseConflict",
     "selectedAt",
@@ -354,7 +369,20 @@ export function resolvesCloudInterruption(pending: CloudInterruption, activity: 
     return laterCloudTurn(activity, pending.turnId, pending.at ?? 0);
 }
 
+export function recordCloudHandoff(before: CardRecord, activity: CloudActivity) {
+    if (
+        !activity.handoff ||
+        !activity.turnId ||
+        activity.phase ||
+        supersededPhase(before, activity)
+    )
+        return;
+    return { ...before, cloudHandoffTurn: activity.turnId, version: before.version + 1 };
+}
+
 function supersededPhase(before: CardRecord, activity: CloudActivity) {
+    if (before.cloudHandoffTurn && !activity.ancestors?.includes(before.cloudHandoffTurn))
+        return before.cloudHandoffTurn !== activity.turnId || !isCloudWait(activity);
     const previous = before.execution?.turnId ?? before.inputKey;
     if (!previous || activity.turnId === previous) return false;
     const terminalMessage = cloudTerminalMessage(before.execution);
@@ -470,6 +498,7 @@ export function observeCloudRecord(
 }
 
 function applyCloudPhase(next: CardRecord, placement: Phase, at: number | null) {
+    if (next.cloudHandoffTurn !== placement.turnId) delete next.cloudHandoffTurn;
     if (placement.key !== next.execution?.key) {
         delete next.cloudPhaseInvalidated;
         delete next.cloudPhaseConflict;

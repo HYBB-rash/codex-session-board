@@ -23,6 +23,7 @@ export interface CardRecord {
     phaseKey?: string;
     cloudPhaseAt?: number;
     cloudObservedAt?: number;
+    cloudHandoffTurn?: string;
     cloudPhaseInvalidated?: true;
     cloudPhaseConflict?: CloudPhaseConflict;
     cloudOrigin?: WritableCloudOrigin;

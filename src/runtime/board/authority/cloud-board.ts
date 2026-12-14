@@ -246,6 +246,7 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
     const phase = row.activity?.phase;
     if (
         record.cloudPhaseInvalidated ||
+        (record.cloudHandoffTurn && !isCloudWait(row.activity)) ||
         !phase ||
         !record.execution ||
         phase.terminal === cloudConversationRunning(row)
@@ -273,7 +274,8 @@ function executionCaption(
     if (phase?.state === "in_progress") return "正在生成回复";
     if (phase?.state === "review") return "本轮已结束";
     if (phase?.state === "blocked") return phase.reason;
-    if (record.cloudPhaseInvalidated || row.phaseConflict) return "执行记录不一致，暂不能归档";
+    if (record.cloudPhaseInvalidated || record.cloudHandoffTurn || row.phaseConflict)
+        return "执行记录不一致，暂不能归档";
     const activity = row.activity;
     if (
         activity?.pendingReply &&

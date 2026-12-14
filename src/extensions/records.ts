@@ -10,10 +10,15 @@ import {
     isCloudPhaseConflict,
 } from "./cloud-directory.js";
 import { writableCloudOrigin } from "./desktop/cloud-mutation.js";
-import { encodeCloudCardId, isThreadId } from "./desktop/identity.js";
+import { encodeCloudCardId, isThreadId, isUuid } from "./desktop/identity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
-import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
+import {
+    type CloudLifecycleWrite,
+    decideCloudWrite,
+    recordCloudHandoff,
+    sameLifecycle,
+} from "./lifecycle.js";
 import { type BoardState, labels } from "./placement.js";
 import { isPriority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
@@ -102,6 +107,7 @@ function validLifecycle({
     execution,
     decision,
     cloudChoice,
+    cloudHandoffTurn,
     cloudPhaseInvalidated,
     cloudPhaseConflict,
     selectedAt,
@@ -109,9 +115,12 @@ function validLifecycle({
 }: CardRecord): boolean {
     return (
         (execution === undefined || isExecutionPhase(execution)) &&
+        (cloudHandoffTurn === undefined || isUuid(cloudHandoffTurn)) &&
         (cloudPhaseInvalidated === undefined || cloudPhaseInvalidated === true) &&
         (cloudPhaseConflict === undefined ||
-            (cloudPhaseInvalidated === true && isCloudPhaseConflict(cloudPhaseConflict))) &&
+            ((cloudHandoffTurn === undefined || isUuid(cloudHandoffTurn)) &&
+                cloudPhaseInvalidated === true &&
+                isCloudPhaseConflict(cloudPhaseConflict))) &&
         (decision === undefined || decision === "defer") &&
         (cloudChoice === undefined ||
             (manual === true &&
@@ -443,6 +452,8 @@ function mergeObservedRecord(
 
 function observedRecord(before: CardRecord, key: string, row: CloudConversation) {
     const conflict = cloudPhaseConflict(row);
+    if (conflict === "handoff" && row.activity?.handoff && isUuid(row.activity.turnId))
+        return recordCloudHandoff(before, row.activity);
     if (conflict) {
         if (!before.execution?.terminal || before.cloudPhaseInvalidated) return;
         return {
