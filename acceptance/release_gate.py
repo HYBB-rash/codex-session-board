@@ -65,6 +65,16 @@ ACCEPTANCE_TEST_FILES = {
         "launcher-passes-arguments-directly": "the client launcher passes the argument array without a shell",
         "loopback-token-rejects-untrusted-writes": "only loopback and same-origin token-authorized writes reach the board",
     },
+    "acceptance/archive-undo-receipt.test.mjs": {
+        f"cloud-undo-{source}-{route}-{receipt}": (
+            f"{source} {route} recovers after native Undo with a {receipt} receipt"
+        ) for source in ("work", "chat") for route in ("board", "sidebar") for receipt in ("delivered", "lost")
+    },
+    "acceptance/archive-reconciliation.test.mjs": {
+        f"cloud-legacy-{operation}": (
+            f"explicit history settles a legacy {operation} superseded across official app launches"
+        ) for operation in ("archive", "restore")
+    },
     "acceptance/board-interaction.test.mjs": {
         **{f"published-{issues}": (
             f"the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with {issues} independent failures"

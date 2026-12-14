@@ -618,6 +618,26 @@
         "cloud-archive-no-replay": {
             "file": "src/runtime/board/authority/cloud-write-journal.test.ts",
             "test": "lost cloud writes persist, suppress redispatch, and settle only the matching receipt"
+        },
+        "cloud-undo-receipt": {
+            "file": "src/installer/official/cloud-board.test.ts",
+            "test": "only the original native Undo and a fresh accessible row can settle an uncertain archive"
+        },
+        "cloud-undo-peer": {
+            "file": "acceptance/archive-undo-receipt.test.mjs",
+            "test": "a peer holding the lost intent unlocks on the matching native Undo revision without another list scan"
+        },
+        "cloud-undo-late": {
+            "file": "acceptance/archive-undo-receipt.test.mjs",
+            "test": "an older Undo and stale active reads cannot authorize another archive"
+        },
+        "cloud-undo-ui": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "a verified native Undo releases both the pending card and its recent result"
+        },
+        "cloud-archive-stale-page": {
+            "file": "acceptance/archive-reconciliation.test.mjs",
+            "test": "a late archive page cannot reverse explicit reconciliation at the same conversation time"
         }
     },
     "operation_evidence": [
@@ -852,7 +872,12 @@
                 "cloud-archive-summary",
                 "cloud-archive-stored-access",
                 "cloud-archive-undo",
-                "cloud-archive-no-replay"
+                "cloud-archive-no-replay",
+                "cloud-undo-receipt",
+                "cloud-undo-peer",
+                "cloud-undo-late",
+                "cloud-undo-ui",
+                "cloud-archive-stale-page"
             ],
             "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。分别补验短答、连续两轮、切页漏通知、重新生成、长轮与重连。核实尝试和请求归属、选中消息、独立任务结果、同键补时和归档前消息复验。验证 Work 缺字段、等待及异步移交后的恢复。"
         }
