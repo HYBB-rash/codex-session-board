@@ -131,7 +131,19 @@ function finish(mode) {
     const { input, event, load, get, scope, row, status } = lab;
     const { requestId, options } = lab.stream;
     const answer = lab.message("assistant", input.id, true);
-    if (mode === "dated") answer.update_time = Date.now() / 1000;
+    if (mode === "dated" || mode === "failure") answer.update_time = Date.now() / 1000;
+    if (mode === "failure")
+        answer.metadata.finish_details = { type: "interrupted", reason: "server_error" };
+    if (mode === "same-message")
+        event({
+            type: "message",
+            message: {
+                ...answer,
+                end_turn: false,
+                status: "in_progress",
+                metadata: { parent_id: input.id },
+            },
+        });
     if (mode === "input")
         answer.metadata.codex_request_user_input_async = {
             item_id: crypto.randomUUID(),
@@ -263,6 +275,9 @@ function boardReader(app, owner) {
             dispatch: dispatches > before,
             turn: record?.execution?.turnId,
             key: record?.execution?.key,
+            at: record?.execution?.at,
+            inputVersion: record?.inputVersion,
+            caption: card.cloudStatus,
             reads,
             writes,
             published,
@@ -273,9 +288,66 @@ function boardReader(app, owner) {
 function expectedState(mode, round, origin) {
     if (origin && mode === "subsequent") return "in_progress";
     if (round && mode !== "two") return undefined;
-    if (["input", "approve"].includes(mode)) return "blocked";
+    if (["input", "approve", "failure"].includes(mode)) return "blocked";
     if (["handoff", "cancel", "nomarker", "subsequent"].includes(mode)) return undefined;
     return "review";
+}
+
+function supplyTime(viaDetail) {
+    const { scope, get, row, messages } = window.lab;
+    const id = row.threadId;
+    const current_node = get("Od");
+    const mapping = structuredClone(get("Jv"));
+    const at = Date.now() / 1000;
+    mapping[current_node].message.update_time = at;
+    if (viaDetail)
+        scope.queryClient.setQueryData(["chatgpt-conversation", id], {
+            conversation_id: id,
+            conversation_origin: row.conversationOrigin,
+            is_archived: false,
+            update_time: row.sourceUpdatedAt,
+            current_node,
+            mapping,
+        });
+    else scope.set(messages.wb, id, mapping);
+    return at;
+}
+
+async function backfill(app, read, sample) {
+    const { id, after } = sample;
+    const supplied = await app.call(supplyTime, false);
+    const dated = await read(id);
+    const repeat = await read(id);
+    assert.equal(after.at, null);
+    assert.equal(dated.at, supplied);
+    assert.equal(dated.key, after.key);
+    assert.equal(dated.inputVersion, after.inputVersion);
+    assert.equal(dated.version, after.version + 1);
+    assert.equal(dated.caption, "本轮已结束");
+    assert(dated.archive && dated.dispatch);
+    assert.equal(repeat.published, dated.published);
+    assert.equal(repeat.writes, dated.writes);
+    sample.dated = dated;
+}
+
+function verifySample(result, expected, repeat) {
+    const { running, after, id, mode, input, reply, active, selected, duplicate } = result;
+    assert.equal(after.execution, expected, JSON.stringify(result));
+    assert.equal(
+        after.archive,
+        ["dated", "detail", "failure"].includes(mode),
+        JSON.stringify(result),
+    );
+    assert.equal(repeat.writes, after.writes, id);
+    assert.equal(duplicate, 0);
+    assert.equal(after.manual, false);
+    if (!expected) return;
+    assert.equal(running, "in_progress");
+    assert.equal(after.turn, input);
+    if (expected !== "in_progress") assert(after.key.includes(reply));
+    else assert(active && !selected);
+    assert.equal(after.state, expected);
+    if (expected === "review") assert.equal(after.caption, "本轮已结束");
 }
 
 async function sample(app, read, origin, mode) {
@@ -293,7 +365,8 @@ async function sample(app, read, origin, mode) {
         const end = await app.call(finish, mode);
         let after = await read(id);
         if (!after.execution) {
-            await sleep(1050);
+            if (mode === "detail") await app.call(supplyTime, true);
+            else await sleep(1050);
             after = await read(id);
         }
         const latency = Date.now() - began;
@@ -313,18 +386,8 @@ async function sample(app, read, origin, mode) {
             duplicate: repeat.published - after.published,
         };
         results.push(result);
-        assert.equal(after.execution, expected, JSON.stringify(result));
-        assert.equal(after.archive, mode === "dated", JSON.stringify(result));
-        assert.equal(repeat.writes, after.writes);
-        assert.equal(result.duplicate, 0);
-        if (expected) {
-            assert.equal(running.execution, "in_progress");
-            assert.equal(after.turn, first.input);
-            if (expected !== "in_progress") assert(after.key.includes(end.reply));
-            else assert(end.active && !end.selected);
-            assert.equal(after.state, expected);
-            assert.equal(after.manual, false);
-        }
+        verifySample(result, expected, repeat);
+        if (mode === "backfill") await backfill(app, read, result);
         previous = repeat;
         last = first;
     }
@@ -340,6 +403,10 @@ try {
         for (const mode of [
             "two",
             "dated",
+            "detail",
+            "backfill",
+            "failure",
+            "same-message",
             "retry",
             "regenerate",
             "input",
