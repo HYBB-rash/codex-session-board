@@ -64,6 +64,7 @@ import {
     lifecycleState,
     observeCloudRecord,
     resolvesCloudInterruption,
+    resumedCloudWait,
     wasCloudRunning,
 } from "../../../extensions/lifecycle.js";
 import { type CloudPriorityEdit, isPriority } from "../../../extensions/priority-types.js";
@@ -267,6 +268,7 @@ function currentExecution(row: CloudConversation, record: CardRecord) {
         record.cloudPhaseInvalidated ||
         (record.cloudHandoffTurn &&
             !isCloudWait(row.activity) &&
+            !resumedCloudWait(record, row.activity) &&
             !(row.activity?.handoff && phase?.state === "in_progress")) ||
         !phase ||
         !record.execution ||

@@ -423,9 +423,22 @@ export function recordCloudHandoff(before: CardRecord, activity: CloudActivity, 
     return { ...(active ?? before), cloudHandoffTurn: turnId, version: before.version + 1 };
 }
 
+export function resumedCloudWait(record: CardRecord, activity: CloudActivity | null | undefined) {
+    return (
+        activity?.phase?.state === "in_progress" &&
+        !activity.phase.terminal &&
+        record.execution?.turnId === activity.turnId &&
+        !!record.cloudRequests &&
+        answersRequests(record.cloudRequests, activity.responses)
+    );
+}
+
 function supersededPhase(before: CardRecord, activity: CloudActivity) {
     if (before.cloudHandoffTurn && !activity.ancestors?.includes(before.cloudHandoffTurn))
-        return before.cloudHandoffTurn !== activity.turnId || !isCloudWait(activity);
+        return (
+            before.cloudHandoffTurn !== activity.turnId ||
+            (!isCloudWait(activity) && !resumedCloudWait(before, activity))
+        );
     const previous = before.execution?.turnId ?? before.inputKey;
     if (!previous || activity.turnId === previous) return false;
     const terminalMessage = cloudTerminalMessage(before.execution);
