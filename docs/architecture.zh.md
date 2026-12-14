@@ -14,7 +14,7 @@
 
 Mac 启动前以两个自建回环监听核验双栈可见性。运行中用[系统套接字采样](../src/installer/official/mac-network.ts)对照目标进程的文件描述符、资料锁和真实连接。Windows 只接入指定的 Store 注册实例，账本在[本机私有 NTFS 目录](../src/extensions/session-authority/windows-ledger.ts)按版本排他提交。Fedora 只发布和撤下自身登记的入口。各平台的本机检查不授予发布或数据切换资格。
 
-窗口协议 2 将安装状态与主机账本分别隔离，阻止历史实现打开新目录。`state/window-v2/` 按安装保管，目标主机上的任务和优先级按账号写入 v2 目录。旧状态与旧写端未核清时中止，禁止隐式搬迁。独立[历史恢复工具](../recovery/README.zh.md)不授予运行或写入资格。平台验收与后续切换见[阶段记录](../acceptance/official-window-phase1-20261214.zh.md)。
+窗口协议 2 将安装状态与主机账本分别隔离，阻止历史实现打开新目录。`state/window-v2/` 按安装保管，目标主机上的任务和优先级按账号写入 v2 目录。旧状态与旧写端未核清时中止，禁止隐式搬迁。独立[历史恢复工具](../recovery/README.zh.md)不授予运行或写入资格。平台验收与切换条件见[三平台复验与恢复交付](../acceptance/official-window-convergence-20261214.zh.md)。
 
 ## 原生界面的生命周期
 

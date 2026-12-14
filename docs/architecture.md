@@ -14,7 +14,7 @@ The [controller](../src/installer/official/board.ts) accepts a specific launch t
 
 Mac startup checks both loopback families with temporary listeners. [System socket samples](../src/installer/official/mac-network.ts) are matched against process descriptors, the profile lock and connected peers. Windows binds the registered Store instance and publishes each revision exclusively to a [private local NTFS directory](../src/extensions/session-authority/windows-ledger.ts). Fedora manages only its own verified entry. These checks grant no release or migration approval.
 
-Window protocol 2 isolates installation state and host ledgers from old writers. Each installation owns `state/window-v2/`. Host task and priority journals use separate v2 directories per account. Unresolved legacy state stops activation. The independent [recovery kit](../recovery/README.md) grants no runtime or write authority. See the [phase record](../acceptance/official-window-phase1-20261214.zh.md) for platform acceptance and cutover conditions.
+Window protocol 2 isolates installation state and host ledgers from old writers. Each installation owns `state/window-v2/`. Host task and priority journals use separate v2 directories per account. Unresolved legacy state stops activation. The independent [recovery kit](../recovery/README.md) grants no runtime or write authority. See [platform verification and recovery delivery](../acceptance/official-window-convergence-20261214.zh.md) for acceptance and cutover conditions.
 
 ## Native UI lifecycle
 
