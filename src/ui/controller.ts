@@ -823,6 +823,7 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
+        recoveryArchive: { submit: archive.submitCard, status: archive.cardActions },
         recoveringSessions: () =>
             (snapshot().recoveringSessions ?? []).filter(browse.filters.matchesRecovery),
         stateLabel: (state: string | null) => state && snapshot().states[state],
