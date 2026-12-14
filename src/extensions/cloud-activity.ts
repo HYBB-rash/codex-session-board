@@ -1,7 +1,13 @@
 import { object } from "../object.js";
 import { type Phase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
-import { requestOnMessage, turnRequests } from "./cloud-requests.js";
+import {
+    answersRequests,
+    type RequestIdentity,
+    type ResponsePath,
+    requestOnMessage,
+    turnRequests,
+} from "./cloud-requests.js";
 
 export type CloudRecordEvidence = { id: string; since: number; at: number };
 
@@ -13,6 +19,8 @@ export type CloudActivity = {
     recordEvidence?: CloudRecordEvidence;
     handoff?: true;
     resolvedRequests?: readonly string[];
+    requests?: readonly RequestIdentity[];
+    responses?: ResponsePath;
     pendingReply?: string;
     checkingReply?: true;
     verifiedReply?: string;
@@ -72,7 +80,9 @@ export function resolvedCloudWait(cached: CloudActivity, current: CloudActivity)
         cached.phase &&
         cached.turnId === current.turnId &&
         cached.promptAt === current.promptAt &&
-        current.resolvedRequests?.includes(cached.phase.key)
+        (cached.requests
+            ? answersRequests(cached.requests, current.responses)
+            : current.resolvedRequests?.includes(cached.phase.key))
     );
 }
 
@@ -337,11 +347,11 @@ export function cloudActivity(
         .slice(promptIndex + 1)
         .flatMap(({ id }) => (typeof id === "string" && id ? [id] : []));
     const turn = messages.slice(0, promptIndex);
-    const { request, resolved } = turnRequests(turn, prompt.id);
+    const { request, evidence } = turnRequests(turn, prompt.id);
     const handoff = turn.some(hasCloudHandoff);
     const activity = {
         turnId: prompt.id,
-        ...(resolved.length && { resolvedRequests: resolved }),
+        ...evidence,
         ...(promptAt !== null && { promptAt }),
         ancestors,
         replyAt,
