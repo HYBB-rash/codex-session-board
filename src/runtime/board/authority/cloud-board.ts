@@ -174,6 +174,13 @@ function projectTitle(row: CloudConversation, change?: CloudChange) {
         : { title: row.title };
 }
 
+function cloudArchiveBlock(row: CloudConversation, record: CardRecord, available: boolean) {
+    if (!available) return "等待客户端确认上次操作";
+    if (cloudConversationRunning(row)) return "会话仍在执行或等待交互";
+    if (wasCloudRunning(record)) return "尚未核实本轮终止";
+    return;
+}
+
 function cloudWriteActions(
     row: CloudConversation,
     record: CardRecord,
@@ -181,11 +188,13 @@ function cloudWriteActions(
     pending?: CloudChange,
     retryable = false,
 ) {
-    const canWrite = writes && !cloudMutationAccessError({ kind: "archive" }, row);
+    const accessError = writes
+        ? cloudMutationAccessError({ kind: "archive" }, row)
+        : "当前入口不支持原生写入";
+    const canWrite = !accessError;
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
     return {
-        canArchive:
-            archive && !row.archived && !cloudConversationRunning(row) && !wasCloudRunning(record),
+        archiveBlock: accessError ?? cloudArchiveBlock(row, record, archive),
         canRestore: archive && row.archived,
         canRename:
             writes &&
@@ -233,12 +242,21 @@ function clientActions(
     actions: ReturnType<typeof cloudWriteActions>,
     verified: boolean,
 ) {
+    const { archiveBlock, ...available } = actions;
+    const archiveReason =
+        archiveBlock ??
+        (!verified
+            ? "尚未核实当前轮次的终止事实"
+            : !confirmedCloudArchiveTurn(row)
+              ? "尚未核实本轮的官方结束时间"
+              : undefined);
     return {
-        ...actions,
+        ...available,
         canRestore: actions.canRestore && !client.unavailable.has(row.id),
         canOpen:
             !row.archived || (row.transcriptLoaded === true && !client.unavailable.has(row.id)),
-        canArchive: actions.canArchive && verified && Boolean(confirmedCloudArchiveTurn(row)),
+        canArchive: !row.archived && !archiveReason,
+        ...(!row.archived && archiveReason && { archiveReason }),
     };
 }
 

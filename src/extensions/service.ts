@@ -230,6 +230,8 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     hostId: HostId;
     threadId: Thread["id"];
     title: string;
+    titleFromPreview?: true;
+    codexStatus?: string | undefined;
     cwd: string;
     projectId: string | null;
     projectIssue?: string | null;
@@ -533,6 +535,40 @@ function runtimeArchiveBlock(
     if (status.type === "idle" || status.type === "notLoaded")
         return termination ? undefined : "宿主尚未确认会话已终止";
     return "宿主当前无法确认会话执行状态";
+}
+
+function executionAccess(
+    status: Thread["status"],
+    execution: Phase | undefined,
+    observed: HistoryRead | undefined,
+    live: boolean,
+    writable: boolean,
+) {
+    const verified = live && !unconfirmedHostPhase(status.type, execution, observed);
+    const termination = verified ? observed?.termination : undefined;
+    const archiveReason = !live
+        ? offlineCardAccess.archiveReason
+        : !writable
+          ? "此会话当前只读"
+          : runtimeArchiveBlock(status, undefined, termination);
+    return {
+        ...(verified && { codexStatus: executionStatus(status, termination) }),
+        canDefer: archiveReason === undefined,
+        canArchive: archiveReason === undefined,
+        ...(archiveReason && { archiveReason }),
+    };
+}
+
+function executionStatus(status: Thread["status"], termination?: Phase["termination"]) {
+    if (status.type === "active") return runtimeArchiveBlock(status);
+    if (status.type === "systemError" && termination !== "failed") return "执行遇到系统异常";
+    if (!termination) return;
+    return {
+        completed: "本轮已结束",
+        failed: "本轮执行失败",
+        interrupted: "本轮已中断，原因待确认",
+        "user-stop": "已确认用户停止",
+    }[termination];
 }
 
 function cardObservation(
@@ -2059,6 +2095,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const card: Card = {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
+            ...(!thread.name?.trim() && { titleFromPreview: true as const }),
             ...(live && {
                 accessId: JSON.stringify([
                     activeVisit(),
@@ -2147,17 +2184,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ? sharedTaskExecution(thread.id)
                 : undefined;
         const baseline = currentHistoryRead(hostId, id);
-        const archiveReason = archiveBlocked(
-            peer?.thread ?? thread,
-            record,
-            peer ? currentHistoryRead(peer.hostId, peer.id) : baseline,
-            live,
-            writable && !archived,
-        );
+        const { status } = peer?.thread ?? thread;
+        const observed = peer ? currentHistoryRead(peer.hostId, peer.id) : baseline;
         return {
-            canDefer: archiveReason === undefined,
-            canArchive: archiveReason === undefined,
-            ...(archiveReason && { archiveReason }),
+            ...executionAccess(status, record.execution, observed, live, writable && !archived),
             ...(baseline?.turnId !== undefined && { archiveTurnId: baseline.turnId }),
             ...(baseline?.inputKey !== undefined && { archiveInputKey: baseline.inputKey }),
             legacyArchivePlacement: thread.section?.name === oldArchiveSection,
@@ -2165,23 +2195,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archiveRestorePending: !archived && runtime.ledger.archiveRestores?.[id]?.sent === true,
             ...archiveProgress(id, { hostId, threadId: thread.id, archived }),
         };
-    }
-
-    function archiveBlocked(
-        thread: Thread,
-        record: CardRecord,
-        observed: HistoryRead | undefined,
-        live: boolean,
-        editable: boolean,
-    ) {
-        if (!live) return offlineCardAccess.archiveReason;
-        if (!editable) return "此会话当前只读";
-        const verified = !unconfirmedHostPhase(thread.status.type, record.execution, observed);
-        return runtimeArchiveBlock(
-            thread.status,
-            undefined,
-            verified ? observed?.termination : undefined,
-        );
     }
 
     function archiveProgress(
@@ -2354,6 +2367,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return {
             ...view,
             state,
+            codexStatus: undefined,
             readOnly: true,
             canDefer: false,
             canArchive: false,

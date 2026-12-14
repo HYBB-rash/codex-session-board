@@ -173,6 +173,8 @@ test("client summaries are manageable before loading and after losing detail", a
     const cold = await snapshot();
     assert.equal(cold.sessions[0]?.state, "review");
     assert.equal(cold.sessions[0]?.canArchive, false);
+    assert.equal(cold.sessions[0]?.cloudStatus, undefined);
+    assert.match(cold.sessions[0]?.archiveReason ?? "", /尚未核实/);
     assert.deepEqual(cold.recoveringSessions, []);
     assert.deepEqual(calls, []);
     rows(complete);
@@ -183,6 +185,7 @@ test("client summaries are manageable before loading and after losing detail", a
     assert(card);
     assert.equal(card.state, "review");
     assert.equal(card.canArchive, true);
+    assert.equal(card.archiveReason, undefined);
     assert.equal(Object.hasOwn(card, "canChangeCloudProject"), false);
     assert.deepEqual(calls, ["read"]);
     rows(summary);

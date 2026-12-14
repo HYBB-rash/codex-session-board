@@ -2097,6 +2097,7 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(blocked?.version, (running?.version ?? 0) + 1);
     assert.ok(blocked?.canDefer);
     assert.ok(blocked?.canArchive);
+    assert.match(blocked.codexStatus ?? "", /中断/);
 
     assert(blocked);
     const deferred = await service.update({
@@ -2218,6 +2219,7 @@ test("a completed turn without completedAt enters review and remains manageable"
         intent: "defer",
     });
     assert.equal(deferred.session.state, "deferred");
+    assert.equal(deferred.session.codexStatus, review.codexStatus);
     const current = service.snapshot().sessions.find(({ id }) => id === second);
     assert(current);
     const archived = (await service.request("/api/archive", archiveClick(current))) as {
@@ -2233,7 +2235,11 @@ for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
         const directory = await taskFilesFixture(context, native);
         await mkdir(join(directory, "one"));
         settings.taskState = "host";
-        const thread = row(first, { status: { type: "active", activeFlags: [flag] } });
+        const thread = row(first, {
+            name: "",
+            preview: "private",
+            status: { type: "active", activeFlags: [flag] },
+        });
         const turn: Turn = { id: `${flag}-turn`, status: "inProgress", items: [] };
         native.list = (_host, { archived }) => ({
             data: archived ? [] : [thread],
@@ -2247,6 +2253,11 @@ for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
         assert(card);
         assert.equal(card.state, "blocked");
         assert.equal(card.canDefer, false);
+        assert.equal(card.titleFromPreview, true);
+        assert.match(
+            card.codexStatus ?? "",
+            flag === "waitingOnApproval" ? /等待批准/ : /等待输入/,
+        );
         assert.equal(card.canArchive, false);
         await assert.rejects(
             service.update({
