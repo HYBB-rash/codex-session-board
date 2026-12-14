@@ -23,3 +23,15 @@ test("retired launch and install routes refuse before any system access", () => 
         assert.match(result.stderr, /独立恢复工具/);
     }
 });
+
+test("internal controller mode cannot be started as a command or with a fabricated lock flag", () => {
+    for (const args of [["serve"], ["--linux-launch-locked", "start"]]) {
+        const result = spawnSync(
+            process.execPath,
+            [join(__dirname, "../../bin/codex-enhancer.js"), "official", ...args],
+            { encoding: "utf8" },
+        );
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /控制器仅由启动器创建|参数无效|用法/);
+    }
+});

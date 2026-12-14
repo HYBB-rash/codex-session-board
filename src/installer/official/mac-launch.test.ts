@@ -28,6 +28,7 @@ function mockDarwin(t: TestContext) {
         build: "signed",
         dataDir: hosts.macDataDir(),
     }));
+    t.mock.method(processes, "requireMacNetworkEvidence", async () => {});
     const running = t.mock.method(processes, "macHasDesktop", () => false);
     return { spawn, locate, running };
 }

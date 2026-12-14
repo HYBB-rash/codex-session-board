@@ -24,7 +24,12 @@ import {
 import { linuxDataDir } from "./linux-host.js";
 import { linuxConnectionOwner, linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
 import { locateMac, macDataDir, ownsMacLaunch } from "./mac-host.js";
-import { macCreated, macHasDesktop, macSocketOwner } from "./mac-process.js";
+import {
+    macCreated,
+    macHasDesktop,
+    macSocketOwner,
+    requireMacNetworkEvidence,
+} from "./mac-process.js";
 import { locateWindows, startWindows, windowsHostOwner, windowsRunningMessage } from "./windows.js";
 
 export interface OfficialLaunch {
@@ -346,6 +351,7 @@ async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     checkDebugProfile(host.dataDir);
     const previous = readLaunch();
     if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
+    if (!macHasDesktop()) await requireMacNetworkEvidence();
     const startedAt = new Date().toISOString();
     const child = startMac(host.binary);
     let error: Error | undefined;

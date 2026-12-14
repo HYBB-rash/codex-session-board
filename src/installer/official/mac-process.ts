@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { statSync } from "node:fs";
+import { createServer } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { defaultDebugArguments } from "./host-integrity.js";
 
@@ -131,4 +133,18 @@ export function macSocketOwner(pid: number, port: number, connected: boolean, cl
         query("/usr/sbin/netstat", ["-anW"]);
     const lsof = query("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-FpuftnT"]);
     return macLoopbackOwner(netstat, lsof, pid, uid, port, connected, clientPort);
+}
+
+export async function requireMacNetworkEvidence() {
+    const test = createServer((client) => client.destroy());
+    try {
+        test.listen(0, "127.0.0.1");
+        await once(test, "listening", { signal: AbortSignal.timeout(2500) });
+        const found = test.address();
+        if (found && typeof found === "object" && macSocketOwner(process.pid, found.port, false))
+            return;
+    } finally {
+        test.close();
+    }
+    throw new Error("无法核实系统 TCP 监听表，未开启调试。请从官方图标启动。");
 }

@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 
+import { once } from "node:events";
 import { resolve } from "node:path";
 import { desktopWorldSource } from "../extensions/desktop/world-source.js";
 import { detect, findSystemApp, formatDetection } from "../installer/detect.js";
-import { launchOfficial, officialStatus } from "../installer/official/launch.js";
+import {
+    acknowledgeLocalDebug,
+    exclusiveControl,
+    requireTrustedDevice,
+} from "../installer/official/control.js";
+import { launchOfficial, officialStatus, readLaunch } from "../installer/official/launch.js";
 import { stateDir } from "../installer/paths.js";
 import { releasePlatform, releasePlatforms } from "../installer/release/manifest.js";
 import { packageRelease } from "../installer/release/package.js";
@@ -73,11 +79,26 @@ function launcherOptions(rest: readonly string[]) {
 const officialBoard = () => import("../installer/official/board.js");
 const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
     async start() {
-        const launch = await launchOfficial({});
-        const { startOfficialBoard } = await officialBoard();
-        return { launch, service: await startOfficialBoard(launch.pid) };
+        requireTrustedDevice();
+        return exclusiveControl("start", async () => {
+            const previous = readLaunch();
+            const launch = await launchOfficial({});
+            const { startOfficialBoard } = await officialBoard();
+            const service = await startOfficialBoard(launch.pid);
+            if (
+                process.platform === "linux" &&
+                previous?.pid === launch.pid &&
+                previous.created === launch.created
+            ) {
+                await (await import("../installer/official/linux-launch.js")).focusLinux(
+                    launch.pid,
+                );
+            }
+            return { launch, service };
+        });
     },
-    serve: async () => (await officialBoard()).serveOfficialBoard(),
+    "trust-local": () => acknowledgeLocalDebug(true),
+    "untrust-local": () => acknowledgeLocalDebug(false),
     async "install-launcher"(args) {
         const { installLauncher } = await import("../installer/official/launcher.js");
         return installLauncher(launcherOptions(args));
@@ -105,8 +126,24 @@ function dispatchOfficial(action: string, args: readonly string[]) {
     return run(args);
 }
 
+async function serveFromLauncher(rest: readonly string[]) {
+    if (rest.length || !process.connected || !process.send) throw new Error("控制器仅由启动器创建");
+    requireTrustedDevice();
+    const [expected] = await once(process, "message", { signal: AbortSignal.timeout(5000) });
+    if (
+        typeof expected !== "string" ||
+        !process.connected ||
+        expected !== JSON.stringify(readLaunch())
+    )
+        throw new Error("启动器交接的实例已失效");
+    return exclusiveControl("controller", async () =>
+        (await officialBoard()).serveOfficialBoard(expected),
+    );
+}
+
 async function runOfficial(args: readonly string[]): Promise<void> {
     const [action = "status", ...rest] = args;
+    if (action === "serve") return serveFromLauncher(rest);
     if (process.platform === "linux" && action === "desktop") {
         const [mode, ...links] = rest;
         if (mode !== "start" || links.length) throw new Error("无效的桌面入口");

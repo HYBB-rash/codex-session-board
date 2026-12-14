@@ -1,21 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { outputDir, root } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
 import { needsRuntimeUpgrade, releasePointer, selectRelease } from "../release/store.js";
-import { launchOfficial, readLaunch, stopOfficial } from "./launch.js";
+import { exclusiveControl } from "./control.js";
 import {
     installLinuxLauncher,
     linuxOfficialRoot,
     uninstallLinuxLauncher,
 } from "./linux-install.js";
-import { focusLinux, launchLinux } from "./linux-launch.js";
-import { ownsLinuxLaunch } from "./linux-process.js";
 
 const directory = join(linuxOfficialRoot, "state");
 const store = join(directory, "releases");
-const locked = "--linux-launch-locked";
 const cliPath = "dist/bin/codex-enhancer.js";
 const installedRuntime = root === linuxOfficialRoot && dirname(outputDir) !== root;
 
@@ -25,43 +21,12 @@ function runChild(program: string, argv: string[]) {
     process.exitCode = result.status ?? 1;
 }
 
-function runLocked(action: string, args: readonly string[]) {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    runChild("/usr/bin/flock", [
-        "-o",
-        "-w",
-        "60",
-        join(directory, "launcher.lock"),
-        process.execPath,
-        join(outputDir, "bin", "codex-enhancer.js"),
-        "official",
-        locked,
-        action,
-        ...args,
-    ]);
-}
-
 function dispatch(action: string, args: readonly string[]) {
     const pointer = releasePointer(store);
     if (!pointer) throw new Error("请先运行 npm run install。");
     const release = join(store, pointer.current);
     verifyRelease(release, "linux-official", pointer.current);
-    runChild(process.execPath, [join(release, cliPath), "official", locked, action, ...args]);
-}
-
-async function startEnhanced() {
-    const previous = readLaunch();
-    const launch = await launchOfficial({});
-    const reused = previous?.pid === launch.pid && previous.created === launch.created;
-    try {
-        const { startOfficialBoard } = await import("./board.js");
-        const service = await startOfficialBoard(launch.pid);
-        if (reused) await focusLinux(launch.pid);
-        return { launch, service };
-    } catch (error) {
-        if (!reused && ownsLinuxLaunch(launch)) await stopOfficial();
-        throw error;
-    }
+    runChild(process.execPath, [join(release, cliPath), "official", action, ...args]);
 }
 
 function update(candidate: string | undefined) {
@@ -94,27 +59,24 @@ export async function linuxOfficialCommand(
 ): Promise<unknown> {
     if (process.arch !== "x64" || process.getuid?.() === 0)
         throw new Error("请在 Fedora x86_64 上以普通用户运行增强版。");
-    const internal = argv[0] === locked;
-    const [action = "status", ...args] = internal ? argv.slice(1) : argv;
-    if (action === "serve" && installedRuntime && !args.length) return common(action, args);
-    if (!internal) return runLocked(action, args);
+    const [action = "status", ...args] = argv;
     const management = Object.hasOwn(managementRoutes, action)
         ? managementRoutes[action]
         : undefined;
-    if (management && args.length === management.count) return management.run(args[0]);
-    if (action === "open-original") return openOriginal(args);
-    if (args.length || management || action === "serve")
+    if (management && args.length === management.count)
+        return exclusiveControl("installation", async () => management.run(args[0]));
+    if (
+        args.length ||
+        management ||
+        action === "serve" ||
+        action === "open-original" ||
+        action.startsWith("-")
+    )
         throw new Error("Linux 增强版使用当前用户的 RPM 和默认资料目录，命令参数无效。");
-    if (action === "probe") return common(action, args);
-    if (!installedRuntime) return dispatch(action, args);
-    if (action === "start") return startEnhanced();
+    if (["trust-local", "untrust-local", "probe"].includes(action)) return common(action, args);
+    if (!installedRuntime)
+        return exclusiveControl("installation", async () => dispatch(action, args));
     return common(action, args);
-}
-
-async function openOriginal(args: readonly string[]) {
-    if (root !== linuxOfficialRoot) return dispatch("open-original", args);
-    if (!args.every(isDesktopUrl)) throw new Error("未知的 ChatGPT 链接");
-    await launchLinux(false, readLaunch(), args);
 }
 
 export function isDesktopUrl(value: string) {

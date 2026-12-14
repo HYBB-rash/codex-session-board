@@ -405,9 +405,10 @@ async function superviseOfficialWindows(
     }
 }
 
-async function runOfficialBoard(): Promise<void> {
+async function runOfficialBoard(expected: string | undefined): Promise<void> {
     const launch = readLaunch();
-    if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
+    if (!launch || (expected && expected !== JSON.stringify(launch)))
+        throw new Error("请先通过看板启动器启动官方 Codex");
     const created =
         process.platform === "win32"
             ? windowsProcessCreated(process.pid)
@@ -445,6 +446,13 @@ async function runOfficialBoard(): Promise<void> {
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
     let ready = false;
+    const abandoned = () => {
+        if (!ready) stop();
+    };
+    if (expected) {
+        process.once("disconnect", abandoned);
+        if (!process.connected) stop();
+    }
     const mounted = (window: string, boundPort: number) => {
         if (!ready) {
             writeBoard({
@@ -471,6 +479,7 @@ async function runOfficialBoard(): Promise<void> {
         );
     } finally {
         if (readBoard()?.pid === process.pid) clearBoard();
+        process.removeListener("disconnect", abandoned);
         process.removeListener("SIGINT", stop);
         process.removeListener("SIGTERM", stop);
         await server?.close();
@@ -478,9 +487,9 @@ async function runOfficialBoard(): Promise<void> {
     logBoard("board-stopped", { pid: process.pid });
 }
 
-export async function serveOfficialBoard(): Promise<void> {
+export async function serveOfficialBoard(expected?: string): Promise<void> {
     try {
-        await runOfficialBoard();
+        await runOfficialBoard(expected);
     } catch (error) {
         logBoard("serve-failed", {
             error: errorText(error),
@@ -502,6 +511,8 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
     const active = currentService(appPid);
     if (active) return active;
     mkdirSync(logs, { recursive: true, mode: 0o700 });
+    const launch = readLaunch();
+    if (launch?.pid !== appPid || !officialPort(launch)) throw new Error("官方启动实例已失效");
     const child = spawn(
         process.execPath,
         [path.join(outputDir, "bin", "codex-enhancer.js"), "official", "serve"],
@@ -510,13 +521,26 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
             env: process.env,
             detached: true,
             windowsHide: true,
-            stdio: "ignore",
+            stdio: ["ignore", "ignore", "ignore", "ipc"],
         },
     );
-    child.unref();
-    const service = await pollOfficial(30000, () => currentService(appPid));
-    if (!service) throw new Error(`看板服务没有启动，请查看 ${logPath}`);
-    return service;
+    let failed = false;
+    child.once("error", () => {
+        failed = true;
+    });
+    try {
+        child.send(JSON.stringify(launch));
+        const service = await pollOfficial(35000, () => {
+            if (failed || child.exitCode !== null || child.signalCode !== null) return null;
+            return currentService(appPid);
+        });
+        if (!service || service.pid !== child.pid)
+            throw new Error(`看板服务没有启动，请查看 ${logPath}`);
+        return service;
+    } finally {
+        if (child.connected) child.disconnect();
+        child.unref();
+    }
 }
 
 export async function boardStatus() {
