@@ -602,7 +602,6 @@ export function startBoardPage(
         stopResults?.();
         stopChanges();
         stopNativeChanges();
-        archive.dispose();
         unmountResults?.();
         lifetime.abort();
         invalidateSnapshot();

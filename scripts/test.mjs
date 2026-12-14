@@ -19,7 +19,12 @@ const tests = spawnSync(
         "acceptance/session-assets.test.mjs",
         "acceptance/cloud-management.test.mjs",
         "acceptance/window-interaction.test.mjs",
-        ...(sourceBuild ? ["acceptance/live/composer/native-composer-proof.test.mjs"] : []),
+        ...(sourceBuild
+            ? [
+                  "acceptance/live/composer/native-composer-proof.test.mjs",
+                  "acceptance/sidebar-archive.test.mjs",
+              ]
+            : []),
         "scripts/check-tsx-render.test.mjs",
         "scripts/format-tsx.test.mjs",
         "scripts/check-composer-boundary.test.mjs",

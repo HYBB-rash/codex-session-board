@@ -130,7 +130,7 @@ const projected = computed(() => {
         ...snapshot,
         health: {},
         projectCatalog: { loaded, items },
-    });
+    }, "sidebar");
 });
 const cloudRecovering = computed(() => model.value?.recoveringSessions?.filter((row) => row.cloudSource).length);
 const groups = computed(() => {

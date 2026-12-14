@@ -1,34 +1,29 @@
 import { errorText } from "../../error-text.js";
 import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
-import { type BoardSession, sessionRevision } from "../session";
+import type { BoardSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
 import type { ProjectTag } from "../shared/card/details";
+import { archiveBody, attemptKey, type PendingArchive, sameArchiveRevision } from "./attempts.js";
 import type { DesktopResults } from "./pilot";
-import { type AccountResults, resultTarget } from "./recent-results";
+import { resultTarget } from "./recent-results";
 
-interface ArchivePorts extends BoardWritePorts {
+interface ActionPorts extends BoardWritePorts {
     windowRequest: BoardRequest;
     request: BoardRequest;
-    project(session: BoardSession): ProjectTag;
-    date(timestamp?: number): string;
     dragActive(): boolean;
     editorOpen(): boolean;
     desktopResults?: DesktopResults;
-    displaySnapshot(): BoardSnapshot;
     changes: SessionChanges;
 }
 
-type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
+interface ArchivePorts extends ActionPorts {
+    project(session: BoardSession): ProjectTag;
+    date(timestamp?: number): string;
+    displaySnapshot(): BoardSnapshot;
+}
 
-type PendingArchive = {
-    session: BoardSession;
-    archived: boolean;
-    attemptId: string | undefined;
-    owner: AccountResults | undefined;
-    submitting: boolean;
-    finish(): void;
-};
+type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
 
 function rejected(item?: ArchiveOutcome) {
     return item?.status === "newInput" || item?.status === "rejected";
@@ -45,24 +40,8 @@ function observed(data: BoardSnapshot, id: string, archived: boolean) {
         : data.sessions.some((row) => row.id === id && !row.archived && !row.archiveRestorePending);
 }
 
-function archiveBody(session: BoardSession, attemptId: string) {
-    const { id, ...revision } = sessionRevision(session);
-    const { updatedAt, archiveTurnId, archiveInputKey, cloudArchiveTurn } = session;
-    return {
-        id,
-        attemptId,
-        ...revision,
-        updatedAt,
-        ...(archiveTurnId !== undefined && { turnId: archiveTurnId }),
-        ...(archiveInputKey !== undefined && { inputKey: archiveInputKey }),
-        ...(cloudArchiveTurn && { cloudArchiveTurn }),
-    };
-}
-
 export function createBoardArchive(ports: ArchivePorts) {
-    const uncertain = new Map<string, { attemptId: string; message: string }>();
-    const pending = new Map<string, PendingArchive>();
-    let readingReceipts = false;
+    const actions = createArchiveActions(ports);
     function loadCloudHistory(
         path: "/api/cloud-archive-page" | "/api/cloud-archive-entry",
         input: { next: boolean } | { id: string },
@@ -86,9 +65,15 @@ export function createBoardArchive(ports: ArchivePorts) {
         busy: (session: BoardSession) => ports.changes.busy(ports.snapshot().accountScope, session),
         read: (id: string, signal: AbortSignal) =>
             ports.request("/api/archive-read", { id }, undefined, signal),
-        restore: (session: BoardSession, inline: () => boolean) => restore(session, inline),
+        restore: (session: BoardSession, inline: () => boolean) => actions.restore(session, inline),
     };
 
+    return { ...actions, history };
+}
+
+export function createArchiveActions(ports: ActionPorts) {
+    const attempts = ports.changes.archives;
+    const { pending, uncertain, settle } = attempts;
     const usesPilot = (session: BoardSession) =>
         ports.snapshot().recentResults === true &&
         (Boolean(session.cloudSource) || (session.hostId === "local" && !session.remote));
@@ -110,8 +95,8 @@ export function createBoardArchive(ports: ArchivePorts) {
     function cardActions(session: BoardSession) {
         const readOnly = session.readOnly !== false;
         const account = pilotFor(session)?.account;
-        const spinning = session.archiveChecking === true && !pending.has(session.id);
-        const receipt = uncertain.get(session.id) ?? account?.archives.get(session.id);
+        const spinning = session.archiveChecking === true && !pending.has(attemptKey(session));
+        const receipt = uncertain.get(attemptKey(session)) ?? account?.archives.get(session.id);
         const archiveMessage = spinning ? undefined : (session.archiveMessage ?? receipt?.message);
         const unavailable =
             spinning ||
@@ -135,21 +120,15 @@ export function createBoardArchive(ports: ArchivePorts) {
         };
     }
 
-    function settled(id: string) {
-        const entry = pending.get(id);
-        pending.delete(id);
-        entry?.finish();
-    }
-
     async function whileSubmitting<Result>(
         session: BoardSession,
         archived: boolean,
         submit: () => Promise<{ result?: Result; unconfirmed?: boolean }>,
         attemptId?: string,
     ) {
-        const { id } = session;
+        const key = attemptKey(session);
         const { accountScope, states } = ports.snapshot();
-        if (pending.has(id) || ports.changes.busy(accountScope, session)) return;
+        if (pending.has(key) || ports.changes.busy(accountScope, session)) return;
         const finish = ports.changes.patch(
             accountScope,
             session,
@@ -166,19 +145,21 @@ export function createBoardArchive(ports: ArchivePorts) {
         );
         const owner = pilotFor(session)?.account;
         const entry = { session, archived, attemptId, finish, owner, submitting: true };
-        pending.set(id, entry);
+        pending.set(key, entry);
         ports.invalidateSnapshot();
         let unconfirmed = false;
         try {
             const outcome = await submit();
             unconfirmed = outcome.unconfirmed === true;
-            return pending.get(id) === entry ? outcome.result : undefined;
+            return pending.get(key) === entry ? outcome.result : undefined;
         } finally {
             await ports.load();
-            if (pending.get(id) === entry) {
-                entry.submitting = false;
-                if (!unconfirmed) settled(id);
-                else update();
+            if (pending.get(key) === entry) {
+                if (!unconfirmed) settle(key);
+                else {
+                    pending.set(key, { ...entry, submitting: false });
+                    update();
+                }
                 ports.render();
             }
         }
@@ -199,27 +180,27 @@ export function createBoardArchive(ports: ArchivePorts) {
     }
 
     async function archiveLegacy(session: BoardSession, attemptId: string, body: object) {
-        const { id } = session;
+        const key = attemptKey(session);
         try {
-            const { item } = (await ports.request("/api/archive", body)) as {
+            const { item } = (await ports.windowRequest("/api/archive", body)) as {
                 item?: ArchiveOutcome;
             };
-            if (pending.get(id)?.attemptId !== attemptId) return {};
+            if (pending.get(key)?.attemptId !== attemptId) return {};
             if (item?.status === "archived" || item?.status === "verified")
                 ports.announce("已归档会话");
             else announceRejection(item);
-            const unconfirmed = !item || item.status === "awaiting";
-            if (unconfirmed && !session.cloudSource) uncertain.set(id, { attemptId, message: "" });
+            const unconfirmed = !item || item.status === "awaiting" || item.status === "pending";
+            if (unconfirmed && !session.cloudSource) uncertain.set(key, { attemptId, message: "" });
             return { unconfirmed };
         } catch (error) {
-            if (pending.get(id)?.attemptId !== attemptId) return {};
+            if (pending.get(key)?.attemptId !== attemptId) return {};
             if (session.cloudSource) {
                 ports.announce(errorText(error), true);
                 return {};
             }
-            uncertain.set(id, { attemptId, message: `未收到归档回执：${errorText(error)}` });
+            uncertain.set(key, { attemptId, message: `未收到归档回执：${errorText(error)}` });
             await reconcileLostReceipts();
-            return { unconfirmed: uncertain.has(id) };
+            return { unconfirmed: uncertain.has(key) };
         }
     }
 
@@ -261,15 +242,18 @@ export function createBoardArchive(ports: ArchivePorts) {
 
     async function submitCard(session: BoardSession) {
         const live = ports.snapshot().sessions.find((row) => matchesSession(session, row));
-        if (!live || !cardActions(live).canSubmit || ports.dragActive() || ports.editorOpen())
+        if (!live || ports.dragActive() || ports.editorOpen()) return;
+        if (!sameArchiveRevision(session, live) || !cardActions(live).canSubmit) {
+            ports.announce(live.archiveReason ?? "会话已变更，请核对后再归档", true);
             return;
+        }
         const attemptId = crypto.randomUUID();
-        await whileSubmitting(session, true, () => archive(session, attemptId), attemptId);
+        await whileSubmitting(live, true, () => archive(live, attemptId), attemptId);
     }
 
     async function reconcileLostReceipts() {
-        if (readingReceipts || uncertain.size === 0) return;
-        readingReceipts = true;
+        if (attempts.readingReceipts || uncertain.size === 0) return;
+        attempts.readingReceipts = true;
         try {
             const { batches } = (await ports.request("/api/archive-batches")) as {
                 batches: Pick<ArchiveBatch, "id" | "items">[];
@@ -281,16 +265,16 @@ export function createBoardArchive(ports: ArchivePorts) {
             for (const request of uncertain.values())
                 request.message = `无法读回归档回执：${errorText(error)}`;
         } finally {
-            readingReceipts = false;
+            attempts.readingReceipts = false;
             ports.render();
         }
     }
 
     function settleLostReceipt(id: string, item?: ArchiveOutcome) {
-        if (!item || item.status === "awaiting") return;
+        if (!item || item.status === "awaiting" || item.status === "pending") return;
         announceRejection(item);
         uncertain.delete(id);
-        if (!pending.get(id)?.submitting && rejected(item)) settled(id);
+        if (!pending.get(id)?.submitting && rejected(item)) settle(id);
     }
 
     function restorePlacement(id: string): Promise<string | undefined> | undefined {
@@ -322,25 +306,28 @@ export function createBoardArchive(ports: ArchivePorts) {
                 };
             });
         if (ports.desktopResults && usesPilot(session)) return Promise.resolve(undefined);
-        return whileSubmitting(session, false, () => restoreLegacy(origin));
+        return whileSubmitting(session, false, () => restoreLegacy(origin, attemptKey(session)));
     }
 
-    async function restoreLegacy(origin: {
-        id: string;
-        sectionVersion?: string | null;
-    }): Promise<{ result?: string; unconfirmed?: boolean }> {
-        const entry = pending.get(origin.id);
+    async function restoreLegacy(
+        origin: {
+            id: string;
+            sectionVersion?: string | null;
+        },
+        key: string,
+    ): Promise<{ result?: string; unconfirmed?: boolean }> {
+        const entry = pending.get(key);
         try {
             const result = (await ports.request("/api/archive-restore", origin)) as {
                 message?: string;
                 pending?: boolean;
             };
-            if (pending.get(origin.id) !== entry) return {};
+            if (pending.get(key) !== entry) return {};
             if (result.pending) return { unconfirmed: true };
             ports.announce(result.message ?? "会话已恢复", Boolean(result.message));
             return { result: result.message ?? "会话已恢复" };
         } catch (error) {
-            if (pending.get(origin.id) !== entry) return {};
+            if (pending.get(key) !== entry) return {};
             const reason = errorText(error);
             ports.announce(reason, true);
             return { result: reason };
@@ -370,11 +357,10 @@ export function createBoardArchive(ports: ArchivePorts) {
     }
 
     function checkPending(data: BoardSnapshot, rows: ReadonlyMap<string, BoardSession>) {
-        for (const [id, entry] of pending) {
-            if (!matchesSession(entry.session, rows.get(id))) {
-                uncertain.delete(id);
-                settled(id);
-            } else if (finished(data, id, entry)) settled(id);
+        for (const [key, entry] of pending) {
+            const { id } = entry.session;
+            if (!matchesSession(entry.session, rows.get(id)) || finished(data, id, entry))
+                settle(key);
         }
     }
 
@@ -388,13 +374,8 @@ export function createBoardArchive(ports: ArchivePorts) {
             account?.retain(rows);
             checkPending(data, rows);
         }
-        for (const { id, archived } of data.sessions) if (archived) uncertain.delete(id);
         void reconcileLostReceipts();
     }
 
-    function dispose() {
-        for (const id of pending.keys()) settled(id);
-    }
-
-    return { cardActions, submitCard, restorePlacement, update, history, dispose };
+    return { cardActions, submitCard, restorePlacement, restore, update };
 }

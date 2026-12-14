@@ -1,5 +1,6 @@
 import { shallowRef } from "vue";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
+import { createArchiveAttempts } from "./archive/attempts.js";
 import type { BoardSnapshot } from "./controller";
 import type { ProjectProjection } from "./projects/optimistic";
 import type { BoardSession, SessionAccess } from "./session";
@@ -106,9 +107,16 @@ function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: Sess
     };
 }
 
+function projectEntry(data: BoardSnapshot, entry: Entry, surface: "board" | "sidebar") {
+    if ("priority" in entry) return projectPriority(data, entry.card, entry.priority);
+    if (surface === "sidebar" && entry.patch.archived !== undefined) return data;
+    return projectSession(data, entry.card, entry.patch);
+}
+
 export function createSessionChanges(
     native: (snapshot: BoardSnapshot) => BoardSnapshot = (data) => data,
 ) {
+    const archives = createArchiveAttempts();
     const entries = shallowRef<readonly Entry[]>([]);
     const nativeRevision = shallowRef(0);
     const projects = shallowRef<{
@@ -131,6 +139,7 @@ export function createSessionChanges(
     }
 
     return {
+        archives,
         entries,
         projects,
         nativeRevision,
@@ -138,6 +147,7 @@ export function createSessionChanges(
             nativeRevision.value++;
         },
         dropOtherAccounts(scope: BoardSnapshot["accountScope"]) {
+            archives.retainAccount(scope);
             entries.value = entries.value.filter((entry) => entry.scope === scope);
             if (projects.value?.scope !== scope) projects.value = undefined;
         },
@@ -153,12 +163,11 @@ export function createSessionChanges(
             if (busy(scope, card)) throw new Error("此会话已有操作正在处理");
             return begin({ scope, card, priority: edit });
         },
-        project(snapshot: BoardSnapshot): BoardSnapshot {
+        project(snapshot: BoardSnapshot, surface: "board" | "sidebar" = "board"): BoardSnapshot {
             let result = nativeRevision.value ? native(snapshot) : snapshot;
             for (const entry of entries.value) {
                 if (entry.scope !== snapshot.accountScope) continue;
-                if ("patch" in entry) result = projectSession(result, entry.card, entry.patch);
-                else result = projectPriority(result, entry.card, entry.priority);
+                result = projectEntry(result, entry, surface);
             }
             const catalog = projects.value;
             return catalog && catalog.scope === snapshot.accountScope

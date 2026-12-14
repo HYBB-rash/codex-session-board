@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createArchiveActions } from "../dist/ui/archive/controls.js";
+import { createSessionChanges } from "../dist/ui/session-changes.js";
+
+function fixture() {
+    const card = {
+        id: "target",
+        accountScope: "scope",
+        accessId: "visit",
+        hostId: "remote-ssh:main",
+        remote: true,
+        title: "Meeting",
+        note: "",
+        updatedAt: 1,
+        state: "review",
+        canArchive: true,
+        readOnly: false,
+        version: 1,
+        inputVersion: 1,
+        sectionVersion: "v1",
+        archiveTurnId: "turn",
+        archiveInputKey: "input",
+    };
+    const data = {
+        accountScope: "scope",
+        sessions: [card],
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+        states: { review: "待审阅" },
+    };
+    const changes = createSessionChanges();
+    const writes = [];
+    const messages = [];
+    const result = Promise.withResolvers();
+    const batches = [];
+    const request = async (path, body) => {
+        if (path === "/api/archive-batches") return { batches };
+        assert.equal(path, "/api/archive");
+        assert(body);
+        writes.push(body);
+        return result.promise;
+    };
+    const bind = () =>
+        createArchiveActions({
+            changes,
+            windowRequest: request,
+            request,
+            snapshot: () => data,
+            announce: (text) => messages.push(text),
+            busy: () => false,
+            dragActive: () => false,
+            editorOpen: () => false,
+            load: async () => {},
+            invalidateSnapshot() {},
+            render() {},
+        });
+    return { card, data, changes, writes, messages, result, bind, batches };
+}
+
+test("one window locks a session across mounts while only the board projects an optimistic archive", async () => {
+    const { card, data, changes, writes, result, bind } = fixture();
+    const pending = bind().submitCard(card);
+    const other = bind();
+    assert.equal(other.cardActions(card).canSubmit, false);
+    await other.submitCard(card);
+    assert.equal(writes.length, 1);
+    assert.deepEqual(changes.project(data).sessions, []);
+    assert.deepEqual(changes.project(data, "sidebar").sessions, [card]);
+    assert.equal(changes.busy("scope", { ...card, accessId: "other" }), false);
+    assert.equal(changes.busy("scope", { ...card, hostId: "local" }), false);
+    result.resolve({ item: { id: card.id, status: "rejected", message: "refused" } });
+    await pending;
+    assert.equal(other.cardActions(card).canSubmit, true);
+    assert.deepEqual(changes.project(data).sessions, [card]);
+});
+
+test("an archive gesture cannot follow changed input, placement, access or terminal evidence", async () => {
+    const { card, data, bind, writes } = fixture();
+    const turn = { turnId: "cloud", messageId: "reply", state: "review", endedAt: 2 };
+    const actions = bind();
+    for (const delta of [
+        { version: 2 },
+        { inputVersion: 2 },
+        { sectionVersion: "v2" },
+        { archiveInputKey: "other" },
+        { archiveTurnId: "new" },
+        { accessId: "new" },
+        { accountScope: "other" },
+        { updatedAt: 3 },
+        { canArchive: false },
+        { archiveRestorePending: true },
+        { archivePending: true },
+    ]) {
+        data.sessions = [{ ...card, ...delta }];
+        await actions.submitCard(card);
+    }
+    const chat = { ...card, cloudSource: "chat", cloudArchiveTurn: turn };
+    for (const change of [
+        { turnId: "new" },
+        { messageId: "other" },
+        { state: "blocked" },
+        { endedAt: 3 },
+    ]) {
+        data.sessions = [{ ...chat, cloudArchiveTurn: { ...turn, ...change } }];
+        await actions.submitCard(chat);
+    }
+    assert.deepEqual(writes, []);
+});
+
+test("lost native receipts are reconciled by attempt after remount without a second write", async () => {
+    const { card, changes, writes, result, bind, batches } = fixture();
+    const pending = bind().submitCard(card);
+    result.reject(new Error("lost"));
+    await pending;
+    assert.equal(changes.busy("scope", card), true);
+    const next = bind();
+    assert(writes[0]);
+    batches.push({
+        id: writes[0].attemptId,
+        items: [{ id: card.id, status: "newInput" }],
+    });
+    next.update();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(next.cardActions(card).canSubmit, true);
+    assert.equal(writes.length, 1);
+});
+
+test("a late archive rejection cannot release a successor or announce across accounts", async () => {
+    const { card, data, changes, result, bind, messages } = fixture();
+    const actions = bind();
+    const pending = actions.submitCard(card);
+    data.sessions = [{ ...card, accessId: "new" }];
+    actions.update();
+    assert(data.sessions[0]);
+    const next = changes.patch("scope", data.sessions[0], { note: "newer" });
+    result.resolve({ item: { id: card.id, status: "rejected" } });
+    await pending;
+    assert.equal(changes.busy("scope", data.sessions[0]), true);
+    assert.deepEqual(messages, []);
+    next();
+});
