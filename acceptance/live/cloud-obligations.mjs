@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
 import { boardReader, prepare, reset, start, supplyTime } from "./cloud-completion.mjs";
 import { close } from "./cloud-scenarios.mjs";
+import { probeSignals } from "./cloud-signals.mjs";
 import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
 
 function update({ mode, widget }) {
@@ -46,12 +47,13 @@ function revise(widget) {
     scope.set(messages.wb, row.threadId, mapping);
     return selected.id;
 }
-function answer() {
+function answer(resuming = false) {
     const { get, message, event } = window.lab;
     const reply = message("user", get("Od"), null);
     reply.metadata.is_visually_hidden_from_conversation = true;
     reply.metadata.codex_request_user_input_response = { request_id: "q" };
     event({ type: "message", message: reply });
+    if (resuming) return reply.id;
     const next = message("assistant", reply.id, true);
     next.update_time = Date.now() / 1000;
     event({ type: "message", message: next });
@@ -190,6 +192,7 @@ try {
             "resume",
         ])
             await sample(app, owner, origin, mode);
+    await probeSignals(app, owner, { update, answer, blocked });
 } finally {
     app.close();
     model.close();

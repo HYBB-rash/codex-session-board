@@ -36,7 +36,7 @@ for (const source of ["chat", "work"])
                 test(
                     [label, "handoff", who, commit ? "after-read" : "before-read"].join(" "),
                     async (t) => {
-                        const { window, calls } = installation(t, source);
+                        const { window, calls, feedback } = installation(t, source);
                         const view = window();
                         const peer = who === "peer" ? view.peer() : null;
                         await view.read(live());
@@ -49,7 +49,13 @@ for (const source of ["chat", "work"])
                         const reader = peer ?? window();
                         const result = await reader.read(frame([reply()]), !!peer);
                         await reader.archive(route, result);
-                        t.diagnostic(JSON.stringify({ facts: facts(result), tx: calls.length }));
+                        t.diagnostic(
+                            JSON.stringify({
+                                facts: facts(result),
+                                q: feedback.length,
+                                tx: calls.length,
+                            }),
+                        );
                         assert.equal(calls.length, 0, "未收到后台任务结束证据，不能发出归档");
                         assert.notEqual(result.card.cloudExecution, "review");
                     },
@@ -57,7 +63,7 @@ for (const source of ["chat", "work"])
             }
         for (const commit of [true, false]) {
             test([label, "question", commit ? "read" : "between-reads"].join(" "), async (t) => {
-                const { window, calls } = installation(t, source);
+                const { window, calls, feedback } = installation(t, source);
                 const view = window();
                 await view.read(live());
                 if (commit) {
@@ -70,18 +76,21 @@ for (const source of ["chat", "work"])
                 await view.read(live(progress()));
                 const result = await view.read(frame([reply()]));
                 await view.archive(route, result);
-                t.diagnostic(JSON.stringify({ facts: facts(result), tx: calls.length }));
+                t.diagnostic(
+                    JSON.stringify({ facts: facts(result), q: feedback.length, tx: calls.length }),
+                );
                 assert.equal(calls.length, 0, "无回答回执，不能因提问字段消失而发出归档");
                 assert.notEqual(result.card.cloudExecution, "review");
             });
         }
         for (const kind of ["async", "approval", "mcp"]) {
             test(`${label} ${kind} between-reads`, async (t) => {
-                const { window, calls } = installation(t, source);
+                const { window, calls, feedback } = installation(t, source);
                 const view = window();
                 await view.read(live());
                 view.present(live(requests[kind]));
                 const active = await view.read(live(progress()));
+                assert.deepEqual(feedback, []);
                 assert.deepEqual(facts(active), blocked);
                 assert.match(active.card.cloudStatus, /等待你回复|等待你批准/);
                 const result = await view.read(frame([reply()]));
@@ -94,7 +103,7 @@ for (const source of ["chat", "work"])
         for (const kind of Object.keys(requests))
             for (const mode of ["none", "before", "together"]) {
                 test([label, "resolved", kind, mode].join(" "), async (t) => {
-                    const { window, calls } = installation(t, source);
+                    const { window, calls, feedback } = installation(t, source);
                     const view = window();
                     await view.read(live());
                     if (mode === "before") await view.read(live(progress(true)));
@@ -128,6 +137,7 @@ for (const source of ["chat", "work"])
                             resumed: facts(resumed),
                             label: resumed.card.cloudStatus,
                             final: facts(result),
+                            q: feedback.length,
                             tx: calls.length,
                         }),
                     );

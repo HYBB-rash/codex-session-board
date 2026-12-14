@@ -124,7 +124,7 @@ function environment(t, folder = mkdtempSync(join(tmpdir(), "cloud-requests-")))
         },
     };
 }
-function client(source, calls, nativeReply, session) {
+function client(source, tx, feedback, nativeReply, session) {
     const origin = source === "work" ? "tpp" : null;
     const key = {
         jS: session,
@@ -163,9 +163,9 @@ function client(source, calls, nativeReply, session) {
         MS: { value: false },
         eZ: () => true,
         q(_, id, target) {
-            calls.push(id);
-            assert.equal(target.optimistic, false);
-            target.onManualArchiveSuccess();
+            feedback.push(id);
+            const result = tx({ conversationId: id, optimistic: target.optimistic });
+            void result.promise.then(target.onManualArchiveSuccess);
         },
     });
     function present(value, cached = false) {
@@ -210,13 +210,22 @@ function client(source, calls, nativeReply, session) {
 export function installation(t, source, nativeReply, stages = {}) {
     const { folder, container, activate } = environment(t, stages.folder);
     const calls = [];
+    const feedback = [];
+    t.after(() => assert.deepEqual(feedback, calls));
+    function tx({ conversationId, optimistic }) {
+        calls.push(conversationId);
+        assert.equal(optimistic, false);
+        assert.equal(conversationId, stages.session ?? session);
+        return { promise: Promise.resolve("archived") };
+    }
     function window(host = createBoardAuthority(folder, "desktop")) {
         const doc = {};
         const records = host.storage.get("codex-enhancer:cloud-board-records");
         const access = (body) => records(async () => account, body, undefined, doc);
         const { present, run, branches, events } = client(
             source,
-            calls,
+            tx,
+            feedback,
             nativeReply,
             stages.session ?? session,
         );
@@ -294,7 +303,7 @@ export function installation(t, source, nativeReply, stages = {}) {
             peer: () => window(host),
         };
     }
-    return { window, calls, folder };
+    return { window, calls, feedback, folder };
 }
 export function facts({ card, record }) {
     return [
