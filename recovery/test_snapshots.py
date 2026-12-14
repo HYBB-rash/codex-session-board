@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from files import Refused, digest, encode
 from fixtures.layouts import generate, EXCLUDED
-from snapshots import backup, copy_checked, restore, verify, move_exclusive
+from snapshots import backup, copy_checked, restore, verify, move_exclusive, sqlite_scratch_parent
 from inventory import inventory
 
 
@@ -35,6 +35,19 @@ class DetachedData(unittest.TestCase):
         for path in self.output.rglob('*'):
             if path.is_file():
                 self.assertNotIn(EXCLUDED.encode(), path.read_bytes())
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX temporary directory')
+    def test_only_the_darwin_system_scratch_prefix_maps_to_the_private_tree(self):
+        with patch('sys.platform', 'darwin'), patch('snapshots.gettempdir', return_value='/var/folders/aa/bb/T'), \
+                patch('snapshots.directory') as check:
+            self.assertEqual(sqlite_scratch_parent(), Path('/private/var/folders/aa/bb/T'))
+            check.assert_called_once_with(Path('/private/var/folders/aa/bb/T'), private=True)
+        link = self.root / 'redirected'
+        link.symlink_to(self.root, target_is_directory=True)
+        with patch('sys.platform', 'darwin'), patch('snapshots.gettempdir', return_value=str(link)), \
+                self.assertRaisesRegex(Refused, 'link-or-reparse-point'):
+            backup(self.state, self.vault)
+        self.assertFalse(self.vault.exists())
 
     def test_wrong_pin_extra_or_tampered_members_refused(self):
         pin = backup(self.state, self.vault)

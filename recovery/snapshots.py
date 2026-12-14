@@ -8,7 +8,7 @@ import re
 import sqlite3
 import stat
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import gettempdir, TemporaryDirectory
 import uuid
 
 from files import canonical, digest, directory, document, encode, fingerprint, opened, plain, present, require, Refused
@@ -76,12 +76,22 @@ def copy_checked(path, output, expected):
     require(fingerprint(output) == expected, 'changed-or-corrupt-member')
 
 
+def sqlite_scratch_parent():
+    parent = canonical(gettempdir())
+    if sys.platform == 'darwin' and parent.is_relative_to('/var/folders'):
+        parent = Path('/private/var/folders') / parent.relative_to('/var/folders')
+        directory(parent, private=True)
+    else:
+        directory(parent, owned=False)
+    return parent
+
+
 def database_checks(root, members):
     summary = []
     for item in members:
         if not item['name'].endswith('status.sqlite3'):
             continue
-        with TemporaryDirectory() as temp:
+        with TemporaryDirectory(dir=sqlite_scratch_parent()) as temp:
             directory(Path(temp), private=True)
             for candidate in members:
                 if candidate['name'] in (item['name'], item['name'] + '-wal', item['name'] + '-journal'):
