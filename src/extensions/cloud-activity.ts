@@ -308,6 +308,8 @@ function observedCloudPhase(
         return { ...activity, phase: null, unattributedInterruptionAt: at };
     if (status === "completed" && at === null && typeof terminal?.entry.id === "string")
         return { ...activity, phase: null, pendingReply: terminal.entry.id };
+    if (status === "failed" && at === null)
+        return { ...activity, phase: null, unattributedInterruptionAt: null };
     const decision =
         status && runtimeState({ type: running ? "active" : "idle" }, { status, completedAt: at });
     const phase = decision

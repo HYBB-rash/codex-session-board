@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    readCurrentCloudActivity,
     readLoadedCloudActivity,
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
@@ -327,4 +328,27 @@ test("background activity can veto stale permission without promoting uncorrelat
     assert.equal(reconcileLoadedBranch(cached, running), running);
     assert.equal(reconcileLoadedBranch(cached, { ...running, ancestors: [] }), null);
     assert.equal(reconcileLoadedBranch(running, cached), null);
+});
+
+test("an undated displayed candidate needs the same draft mapping and reads each branch once", () => {
+    const { id, atoms } = loadedTurn();
+    const draft = `local-chatgpt:${crypto.randomUUID()}`;
+    const other = structuredClone(atoms.Jv.value);
+    Object.assign(atoms.Jv.value.reply.message, { update_time: null });
+    Object.assign(other.reply.message, { update_time: null });
+    const calls: string[] = [];
+    const reader = {
+        get<T>(atom: { value: T }, key?: string) {
+            if (atom === atoms.Jv) {
+                calls.push(String(key));
+                if (key === draft) return other as T;
+            }
+            return atom.value;
+        },
+    };
+    assert.equal(readCurrentCloudActivity(reader, atoms, id, draft)?.pendingReply, "reply");
+    assert.deepEqual(calls, [id, draft]);
+    other.reply.message.id = "different";
+    assert.equal(readCurrentCloudActivity(reader, atoms, id, draft), null);
+    assert.equal(readLoadedCloudActivity(reader, atoms, id), null);
 });

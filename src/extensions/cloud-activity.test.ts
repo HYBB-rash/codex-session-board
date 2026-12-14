@@ -257,3 +257,19 @@ test("structured input and tool approval requests block the selected turn even a
         }
     }
 });
+
+test("a failure without any official time cannot enter the undated success path", () => {
+    const activity = cloudActivity(
+        {
+            current_node: "error",
+            mapping: {
+                user: { parent: null, message: prompt("user", 10) },
+                error: { parent: "user", message: { ...serverError, create_time: null } },
+            },
+        },
+        false,
+    );
+    assert.equal(activity?.phase, null);
+    assert.equal(activity?.unattributedInterruptionAt, null);
+    assert.equal(activity?.pendingReply, undefined);
+});

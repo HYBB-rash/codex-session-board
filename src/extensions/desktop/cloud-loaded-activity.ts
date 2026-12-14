@@ -50,20 +50,16 @@ export function readLoadedCloudActivity(
     hint?: CloudTurnHint,
     draftId?: string,
 ) {
-    if (!atoms.jS || scope.get(atoms.jS, id) !== id) return null;
-    const activity = readLoadedBranch(scope, atoms, id, hint);
-    if (!activity || draftId === undefined) return activity;
-    if (
-        !isLocalCloudDraftId(draftId) ||
-        scope.get(atoms.jS, draftId) !== id ||
-        !atoms.Od ||
-        scope.get(atoms.Od, draftId) !== scope.get(atoms.Od, id)
-    )
-        return null;
-    const displayed = readLoadedBranch(scope, atoms, draftId, hint);
-    return displayed?.phase.key === activity.phase.key && displayed.phase.at === activity.phase.at
-        ? activity
-        : null;
+    return datedPhase(readCurrentCloudActivity(scope, atoms, id, draftId, hint));
+}
+
+function sameDisplayedTurn(activity: CloudActivity, displayed: CloudActivity | null) {
+    if (!displayed || activity.turnId !== displayed.turnId) return false;
+    if (activity.pendingReply) return activity.pendingReply === displayed.pendingReply;
+    if (!activity.phase || activity.phase.key !== displayed.phase?.key) return false;
+    return isCloudWait(activity)
+        ? isCloudWait(displayed)
+        : typeof activity.phase.at === "number" && activity.phase.at === displayed.phase.at;
 }
 
 function optimisticMessage(
@@ -93,7 +89,7 @@ function terminalBranch(
     return Boolean(selectedPath(mapping, node, turn));
 }
 
-function readLoadedBranch(
+function readBranch(
     scope: Reader,
     atoms: LoadedConversationAtoms,
     key: string,
@@ -113,6 +109,7 @@ function readLoadedBranch(
     if (!isUuid(turnId) || optimisticMessage(scope, atoms, key, turnId)) return null;
     if (!running && activity && !terminalBranch(scope, atoms, key, mapping, current_node, activity))
         return null;
+    if (!hint && (activity?.pendingReply || isCloudWait(activity))) return activity;
     const expected = hint ?? { turnId, terminal: !running };
     return isLoadedCloudActivity(activity, expected) ? activity : null;
 }
@@ -152,7 +149,7 @@ export async function waitForSubmittedCloudActivity(
             reader.get(jS, id) === id &&
             reader.get(Jv, id) != null &&
             typeof reader.get(Od, id) === "string";
-        return readLoadedBranch(reader, atoms, assigned ? id : draftId, undefined, true);
+        return datedPhase(readBranch(reader, atoms, assigned ? id : draftId, undefined, true));
     };
     return read(scope) ?? (scope.watch ? waitForAcknowledgement(scope, read, signal) : null);
 }
@@ -213,31 +210,19 @@ export function readCurrentCloudActivity(
     atoms: LoadedConversationAtoms,
     id: ThreadId,
     draftId?: string,
+    hint?: CloudTurnHint,
 ) {
-    const loaded = readLoadedCloudActivity(scope, atoms, id, undefined, draftId);
-    if (loaded) return loaded;
-    const { Jv, Od, H, iU, jS } = atoms;
-    if (!Jv || !Od || !H || !iU || !jS || scope.get(jS, id) !== id || scope.get(iU, id) != null)
-        return null;
-    const node = scope.get(Od, id);
+    if (!atoms.jS || scope.get(atoms.jS, id) !== id) return null;
+    const activity = readBranch(scope, atoms, id, hint);
+    if (!activity || draftId === undefined) return activity;
     if (
-        draftId &&
-        (scope.get(jS, draftId) !== id ||
-            scope.get(Od, draftId) !== node ||
-            scope.get(iU, draftId) != null)
+        !isLocalCloudDraftId(draftId) ||
+        scope.get(atoms.jS, draftId) !== id ||
+        !atoms.Od ||
+        scope.get(atoms.Od, draftId) !== scope.get(atoms.Od, id)
     )
         return null;
-    const activity = cloudActivity(
-        { mapping: scope.get(Jv, id), current_node: node },
-        scope.get(H, id) === true,
-    );
-    if (
-        !activity ||
-        !isUuid(activity.turnId) ||
-        optimisticMessage(scope, atoms, id, activity.turnId)
-    )
-        return null;
-    return isCloudWait(activity) || activity.pendingReply ? activity : null;
+    return sameDisplayedTurn(activity, readBranch(scope, atoms, draftId, hint)) ? activity : null;
 }
 
 export function loadedConflict(

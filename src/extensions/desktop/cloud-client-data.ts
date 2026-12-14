@@ -271,14 +271,15 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
     return {
         directory,
         read,
-        observeBackground(branches: Branches, visible?: ThreadId) {
+        observeBackground(branches: Branches, visible?: ThreadId, target?: ThreadId) {
             branches.bound.retain((id) => {
                 const row = rows.get(id);
                 if (!unavailable.has(id) && row && !row.archived) return row;
                 return undefined;
             });
-            for (const row of rows.values()) {
-                if (row.archived || unavailable.has(row.id) || row.id === visible) continue;
+            const selected = target ? [rows.get(target)] : rows.values();
+            for (const row of selected) {
+                if (!row || row.archived || unavailable.has(row.id) || row.id === visible) continue;
                 checkBackground(row, branches);
             }
         },

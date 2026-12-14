@@ -191,7 +191,8 @@ export async function cloudWorld(
         if (observer && !observer.current()) throw new Error(waitingForClient);
         const page = visible?.();
         const signals = observer?.branches ?? branches;
-        if (signals) data.observeBackground(signals, page?.id);
+        const target = command.action === "client-directory" ? undefined : command.id;
+        if (signals) data.observeBackground(signals, page?.id, target);
         data.observeVisible(page, signals);
     };
     const load = async () => {

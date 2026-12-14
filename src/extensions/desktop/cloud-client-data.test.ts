@@ -588,3 +588,21 @@ test("visible acknowledgement, current identity and branch order are required af
     assert.equal(changed.read(id).activity, null);
     assert.equal(changed.read(id).phaseConflict, "branch");
 });
+
+test("checking an unrelated selection never reads an acknowledged background tree", async () => {
+    assert(isThreadId(id) && isThreadId(archiveId));
+    const { atoms, scope, finish, reads } = runningBranch();
+    const signals = loadedBranchSignals(scope, atoms);
+    (await fixture([])).observeVisible(
+        { id, activity: readCurrentCloudActivity(scope, atoms, id) },
+        signals,
+    );
+    finish();
+    const count = reads();
+    const after = await fixture([]);
+    after.observeBackground(signals, undefined, archiveId);
+    assert.equal(reads(), count);
+    after.observeBackground(signals, undefined, id);
+    assert.equal(reads(), count + 1);
+    assert.equal(after.read(id).activity?.phase?.state, "review");
+});
