@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { CloudConversation, CloudDirectory } from "../../../extensions/cloud-directory.js";
+import { validateCloudChange } from "../../../extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId, isThreadId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
@@ -1037,5 +1038,253 @@ for (const [name, origin] of views) {
         await verify(3, true);
         row = { ...complete, activity: null, running: true };
         await verify(4, false, "active");
+    });
+}
+
+function pairedObservers(t: TestContext, origin: null | "tpp") {
+    const root = installation(t);
+    saveCloudWorkspace(root, current.scope, true);
+    let publications = 0,
+        dispatches = 0;
+    const { cloud, storage } = createBoardAuthority(root, "desktop", {
+        confirmation() {},
+        recordsChanged() {
+            publications++;
+        },
+    });
+    const access = storage.get(channel);
+    assert(access);
+    const id = thread;
+    assert(isThreadId(id));
+    const base = {
+        accountScope: current.scope,
+        states: {
+            review: "Review",
+            in_progress: "Running",
+            blocked: "Blocked",
+            deferred: "Deferred",
+        },
+        sessions: [] as BoardSession[],
+    };
+    const initial = detailRow(origin);
+    let row: CloudConversation = { ...initial, id, activity: null };
+    function observer() {
+        const document = {};
+        const read = (arg: unknown) =>
+            access?.(async () => current.owner, arg, undefined, document);
+        const load = () => read(current.scope) as Promise<Record<string, CardRecord>>;
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {
+                assert.fail();
+            },
+            async sidebar(command) {
+                if (command.kind === "cloud" && command.action === "change") {
+                    assert.equal(validateCloudChange(command.change, row), undefined);
+                    dispatches++;
+                    return { status: "rejected", message: "fixture" };
+                }
+                return cloud.desktop(
+                    command,
+                    async () => {
+                        if (command.kind === "context") return current.owner;
+                        assert.equal(command.kind, "cloud");
+                        if (command.action === "read") return row;
+                        assert.equal(command.action, "client-directory");
+                        return {
+                            coverage: "local",
+                            conversations: [structuredClone(row)],
+                            projects: [],
+                            conflicts: [],
+                            issues: [],
+                        };
+                    },
+                    document,
+                );
+            },
+        });
+        const board = createCloudBoard(desktop, {
+            owner: () => ({ ...current.owner, accountScope: current.scope }),
+            load,
+            save: async (update) => {
+                await read(update);
+            },
+        });
+        return {
+            async card() {
+                const [card] = (await board.snapshot(base, true, true)).sessions;
+                assert(card);
+                return card;
+            },
+            async verify(expected: unknown[]) {
+                const card = await this.card();
+                const record = (await load())[current.id];
+                const count = dispatches;
+                const request = board.changeConversation(
+                    card,
+                    {
+                        kind: "archive",
+                        archived: true,
+                        updatedAt: card.updatedAt,
+                        ...(card.cloudArchiveTurn && { turn: card.cloudArchiveTurn }),
+                    },
+                    crypto.randomUUID(),
+                );
+                if (card.canArchive) await request;
+                else await assert.rejects(request, /归档轮次/);
+                assert.equal(card.version, record?.version);
+                assert.equal(!!card.cloudArchiveTurn, !!card.canArchive);
+                assert.deepEqual(
+                    [
+                        card.state,
+                        card.cloudExecution,
+                        record?.version,
+                        card.manual,
+                        card.canArchive,
+                        dispatches - count,
+                        publications,
+                    ],
+                    expected,
+                );
+                return { card, record };
+            },
+            place: (card: BoardSession) =>
+                board.edit(base, {
+                    ...sessionRevision(card),
+                    intent: "set-cloud-state",
+                    cloudState: "deferred",
+                    note: "mine",
+                }),
+        };
+    }
+    return {
+        left: observer(),
+        right: observer(),
+        set(change: Partial<CloudConversation>) {
+            row = { ...initial, id, activity: null, ...change };
+        },
+    };
+}
+
+function phases() {
+    const turnId = crypto.randomUUID(),
+        reply = crypto.randomUUID();
+    const running = {
+        turnId,
+        promptAt: 10,
+        replyAt: null,
+        ancestors: [],
+        phase: {
+            turnId,
+            key: JSON.stringify([turnId, "in_progress", []]),
+            terminal: false,
+            at: 10,
+            state: "in_progress" as const,
+            reason: "running",
+        },
+    };
+    const key = JSON.stringify([turnId, "review", ["message", reply]]);
+    const completed = {
+        ...running,
+        verifiedReply: reply,
+        phase: {
+            turnId,
+            key,
+            state: "review" as const,
+            terminal: true,
+            at: null,
+            reason: "complete",
+        },
+    };
+    const { verifiedReply, ...common } = completed;
+    const dated = { ...common, replyAt: 20, phase: { ...completed.phase, at: 20 } };
+    return { running, completed, dated };
+}
+
+for (const [name, origin] of views) {
+    test(`${name} concurrent observers fill one terminal time and preserve the manual decision and phase identity`, async (t) => {
+        const { left, right, set } = pairedObservers(t, origin);
+        const { running, completed, dated } = phases();
+        set({ activity: running, running: true });
+        const first = await left.verify(["in_progress", "in_progress", 1, false, false, 0, 1]);
+        await right.place(await right.card());
+        await assert.rejects(left.place(first.card), /已更新/);
+        set({
+            activity: {
+                ...running,
+                phase: null,
+                pendingReply: completed.verifiedReply,
+                checkingReply: true,
+            },
+        });
+        await left.verify(["deferred", undefined, 2, true, false, 0, 2]);
+        set({ activity: completed });
+        await Promise.all([left.card(), right.card()]);
+        const before = await left.verify(["deferred", "review", 3, true, false, 0, 3]);
+        assert.equal(before.record?.execution?.at, null);
+        assert.equal(before.card.cloudStatus, "本轮已结束");
+        set({ activity: dated });
+        await Promise.all([right.card(), left.card()]);
+        for (const observer of [left, right]) {
+            const after = await observer.verify(["deferred", "review", 4, true, true, 1, 4]);
+            assert.equal(after.card.note, "mine");
+            assert.equal(after.record?.execution?.at, 20);
+            assert.equal(after.record?.inputVersion, 1);
+            assert.equal(after.record?.phaseKey, before.record?.phaseKey);
+            assert.equal(after.record?.selectedAt, before.record?.selectedAt);
+        }
+        set({ activity: null });
+        await left.verify(["deferred", undefined, 4, true, false, 0, 4]);
+        set({ activity: dated });
+        await right.verify(["deferred", "review", 4, true, true, 1, 4]);
+        set({ activity: null, phaseConflict: "optimistic" });
+        await right.verify(["deferred", undefined, 5, true, false, 0, 5]);
+        set({ activity: dated });
+        const conflict = await left.verify(["deferred", undefined, 5, true, false, 0, 5]);
+        assert.equal(conflict.record?.cloudPhaseConflict, "optimistic");
+        assert.equal(conflict.card.cloudStatus, "执行记录不一致，暂不能归档");
+    });
+}
+
+for (const [name, origin] of views) {
+    test(`${name} a new verified descendant replaces an async conflict while a late old phase remains ineligible`, async (t) => {
+        const { left, right, set } = pairedObservers(t, origin);
+        const { completed, dated } = phases();
+        set({ activity: completed });
+        await left.verify(["review", "review", 1, false, false, 0, 1]);
+        set({ running: true, activity: null });
+        await right.verify(["review", undefined, 2, false, false, 0, 2]);
+        set({ activity: dated });
+        const invalidated = await left.verify(["review", undefined, 2, false, false, 0, 2]);
+        assert.equal(invalidated.record?.execution?.at, null);
+        assert.equal(invalidated.record?.cloudPhaseConflict, "active");
+        const next = phases();
+        const ancestors = [completed.verifiedReply, completed.turnId];
+        const running = {
+            ...next.running,
+            ancestors,
+            promptAt: 30,
+            phase: { ...next.running.phase, at: 30 },
+        };
+        set({ activity: running, running: true });
+        await left.verify(["in_progress", "in_progress", 3, false, false, 0, 3]);
+        set({ activity: dated });
+        await right.verify(["in_progress", undefined, 3, false, false, 0, 3]);
+        const latest = {
+            ...next.dated,
+            ancestors,
+            promptAt: 30,
+            replyAt: 40,
+            phase: { ...next.dated.phase, at: 40 },
+        };
+        set({ activity: latest });
+        const confirmed = await right.verify(["review", "review", 4, false, true, 1, 4]);
+        assert.equal(confirmed.record?.cloudPhaseInvalidated, undefined);
+        assert.equal(confirmed.record?.cloudPhaseConflict, undefined);
+        assert.equal(confirmed.record?.inputVersion, 2);
+        set({ activity: dated });
+        await left.verify(["review", undefined, 4, false, false, 0, 4]);
+        set({ activity: latest });
+        await left.verify(["review", "review", 4, false, true, 1, 4]);
     });
 }
