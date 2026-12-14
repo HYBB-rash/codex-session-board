@@ -494,16 +494,28 @@ export function observeCloudRecord(
         version: before.version + 1,
     };
     if (!placement) return next;
-    return applyCloudPhase(next, placement, at);
+    return applyCloudPhase(next, placement, followsChoice(before, activity));
 }
 
-function applyCloudPhase(next: CardRecord, placement: Phase, at: number | null) {
+function followsChoice(before: CardRecord, activity: CloudActivity) {
+    const { phase, turnId, promptAt } = activity;
+    if (!phase || !turnId || turnId === before.inputKey || turnId === before.execution?.turnId)
+        return false;
+    const start = cloudTime(promptAt ?? (phase.state === "in_progress" ? phase.at : null));
+    return (
+        start !== null &&
+        start > (before.selectedAt ?? Infinity) &&
+        (phase.at === null || phase.at >= start)
+    );
+}
+
+function applyCloudPhase(next: CardRecord, placement: Phase, later: boolean) {
     if (next.cloudHandoffTurn !== placement.turnId) delete next.cloudHandoffTurn;
     if (placement.key !== next.execution?.key) {
         delete next.cloudPhaseInvalidated;
         delete next.cloudPhaseConflict;
     }
-    if (at === null || at <= (next.selectedAt ?? Infinity)) {
+    if (!later) {
         if (next.cloudChoice) return { ...next, execution: placement };
         if (next.decision === "defer" && next.selectedAt)
             return { ...next, execution: placement, cloudChoice: "deferred" as const };

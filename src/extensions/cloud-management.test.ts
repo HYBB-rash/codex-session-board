@@ -40,8 +40,7 @@ test("directory placement never manufactures termination and every cloud choice 
         assert.equal(cloudManagementState(manual), state);
         assert.equal(manual.execution, running.execution);
         assert.equal(observe(manual, activity("one", 50)), manual);
-        assert.equal(observe(manual, activity("one", 150, true)).manual, false);
-        for (const at of [null, 80, 100]) {
+        for (const at of [null, 80, 100, 150]) {
             const late = observe(manual, activity("one", at, true));
             assert.equal(cloudManagementState(late), state);
             assert.equal(late.execution?.terminal, true);
@@ -79,7 +78,7 @@ test("legacy deferral must not be cleared by an earlier phase reloaded after upg
     assert.equal(cloudManagementState(early), "deferred");
     assert.equal(early.execution?.turnId, "two");
     const next = observe(early, activity("two", 110, true));
-    assert.equal(cloudManagementState(next), "review");
+    assert.equal(cloudManagementState(next), "deferred");
     assert.equal(next.priority, "high");
     assert.equal(next.note, "old");
 });
@@ -109,5 +108,33 @@ test("a late timestamp completes only the same verified terminal message without
         assert.equal(observe(before, { ...reply(150), replyAt: 149 }), before);
         const invalidated = { ...before, cloudPhaseInvalidated: true as const };
         assert.equal(observe(invalidated, reply(150)), invalidated);
+    }
+});
+
+test("only a verified later prompt orders an undated or late first result after a manual choice", () => {
+    const running = observe(emptyRecord, activity("old", 50));
+    const manual = choose(running, "deferred");
+    function completion(turnId: string, promptAt: number, at: number | null, ancestors: string[]) {
+        const result = activity(turnId, at, true, ancestors);
+        assert(result.phase);
+        result.phase.key = JSON.stringify([turnId, "review", ["message", "final"]]);
+        result.promptAt = promptAt;
+        if (at === null) result.verifiedReply = "final";
+        result.replyAt = at;
+        return decideCloudWrite(manual, "key", { kind: "observe", activity: result, since: 500 });
+    }
+    for (const at of [null, 150]) {
+        const old = completion("old", 50, at, []);
+        assert.equal(cloudManagementState(old), "deferred");
+        assert.equal(old.execution?.at, at);
+        assert.equal(old.selectedAt, 100);
+        assert.equal(completion("old", 120, at, []).manual, true);
+        assert.equal(completion("later", 100, at, ["old"]).manual, true);
+        assert.equal(completion("fork", 101, at, []), manual);
+        const later = completion("later", 101, at, ["old"]);
+        assert.equal(cloudManagementState(later), "review");
+        assert.equal(later.execution?.at, at);
+        assert.equal(later.manual, false);
+        assert.equal(observe(later, activity("old", 200, true)), later);
     }
 });
