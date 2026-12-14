@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for report.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/research/chat-work-terminal-20261214/report.md
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time:
+  en: c5e1c9ede345e192
+  zh: 58ef540621ef2952
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/findings-and-limits-of-the-evidence:
+  en: 2e6783083422b8f5
+  zh: da3e8b41d5c57fd4
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/a-daily-observations-and-native-decisions:
+  en: ad0b54e467f82065
+  zh: 918270ea77f57df0
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/a-daily-observations-and-native-decisions/signed-in-window:
+  en: 3a336b4cf6fbde22
+  zh: 2a310efa8da442ae
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/a-daily-observations-and-native-decisions/when-the-official-client-changes-state:
+  en: ae22a4507359aa2b
+  zh: 903eea624710c81b
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/b-and-c-continuous-observations-time-controls-and-counterexamples:
+  en: 5e5d1e0efba5267b
+  zh: 96d52e548eeef854
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/b-and-c-continuous-observations-time-controls-and-counterexamples/following-a-request-in-the-official-renderer:
+  en: 2d2a4ecee3d88ada
+  zh: 2564856abec31fbb
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/b-and-c-continuous-observations-time-controls-and-counterexamples/paired-time-controls:
+  en: 2e5e2d14e13e080d
+  zh: d3e89e81effdfebc
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/d-recovery-without-continuous-observation:
+  en: 0eb6afb6f78d12f2
+  zh: dc10973b36af46d1
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/e-manual-decisions-time-and-operation-eligibility:
+  en: 4341c7f106f2a4b8
+  zh: 6778f0e05c7b5fae
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/e-manual-decisions-time-and-operation-eligibility/which-time-dependencies-can-change:
+  en: 49e3b4d43e4eb185
+  zh: 5ea9a2be56ab8dec
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/e-manual-decisions-time-and-operation-eligibility/cost-minimal-changes-and-field-gaps:
+  en: 53eceab21b850b18
+  zh: 48262ff01f7a2dfd
+/recognizing-a-completed-chat-or-work-turn-without-an-end-time/reproduction:
+  en: 9f212091ab2bee30
+  zh: bae62d4c30d96ae4
