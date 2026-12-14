@@ -62,7 +62,7 @@ function fixture() {
             return { exitCode: 0, stdout: `${action.nonce}:${state.id}:${state.sid}\r\n` };
         };
         const store = createHostStore(desktop, "enhancer-tasks-v1", (value: string) => value);
-        return { store, open: () => store.open(connection, scope, account) };
+        return { store, desktop, open: () => store.open(connection, scope, account) };
     }
     return { state, files, controller };
 }
@@ -104,9 +104,42 @@ test("Windows protocol requires an exclusive winner and stable home, ledger and 
     assert.equal(saved.length, 1);
     for (const field of ["home", "id", "sid"] as const) {
         const before = state[field];
-        Object.assign(state, { [field]: `${before}1` });
-        await assert.rejects(write(2));
+        Object.assign(state, { [field]: field === "id" ? crypto.randomUUID() : `${before}1` });
+        await assert.rejects(write(2), isTaskConflict);
         Object.assign(state, { [field]: before });
     }
     assert.deepEqual([...files], saved);
+});
+
+test("a changed execution home during staging retires the Windows commit before dispatch", async () => {
+    const { controller, state, files } = fixture();
+    const { store, desktop, open } = controller();
+    const target = await open();
+    const stage = desktop.taskFiles.write;
+    desktop.taskFiles.write = async (...args) => {
+        await stage(...args);
+        state.home = "C:\\replacement\\.codex";
+    };
+    await assert.rejects(store.revision(target, session, 1, "private-note"), isTaskConflict);
+    assert.ok(![...files.keys()].some((path) => path.endsWith(".json")));
+});
+
+test("a lost Windows receipt does not replay a write or acknowledge an unobserved revision", async () => {
+    const { controller, files } = fixture();
+    const { store, desktop, open } = controller();
+    const target = await open();
+    const execute = desktop.taskCommand;
+    let writes = 0;
+    desktop.taskCommand = async (...args) => {
+        const reply = await execute(...args);
+        if (parseRequest(args[2]).mode === "publish") {
+            writes++;
+            throw new Error("lost receipt");
+        }
+        return reply;
+    };
+    await assert.rejects(store.revision(target, session, 1, "private-note"), /lost receipt/);
+    assert.equal(writes, 1);
+    assert.equal(files.size, 1);
+    assert.equal(await store.revision(target, session, 1), "private-note");
 });

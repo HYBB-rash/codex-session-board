@@ -1,5 +1,5 @@
 import type { DesktopConnection, HostConnection } from "../desktop/connection.js";
-import { ledgerPath } from "../desktop/host-path.js";
+import { dataHomePath, ledgerPath } from "../desktop/host-path.js";
 import { type DesktopAccount, isUuid, localHostId } from "../desktop/identity.js";
 import { sha256Hex } from "../encoding.js";
 
@@ -42,7 +42,10 @@ if ($request.mode -eq 'open') {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
         $dir.Create($acl)
     }
-} elseif ($sid.Value -cne $request.sid -or $dir.FullName -cne $cwd.FullName) { exit 73 }
+} else {
+    if ($sid.Value -cne $request.sid -or $dir.FullName -cne $cwd.FullName) { exit 73 }
+    Assert-Private $dir.Parent
+}
 Assert-Private $dir
 if (!$dir.GetAccessControl().AreAccessRulesProtected) { throw 'inheritance' }
 $identity = [IO.FileInfo]::new([IO.Path]::Combine($dir.FullName,'identity'))
@@ -62,6 +65,8 @@ if ($request.mode -eq 'open') {
         catch [IO.IOException] { if (![IO.File]::Exists($identity.FullName)) { throw } }
         finally { [IO.File]::Delete($temp) }
     }
+}
+if ($request.mode -in @('open','inspect')) {
     foreach ($entry in $dir.GetFileSystemInfos()) {
         if ($entry -isnot [IO.FileInfo]) { throw 'unexpected directory' }
         if (!$entry.Name.StartsWith('.')) { Assert-Private $entry }
@@ -162,9 +167,12 @@ async function execute({ desktop, connection, home, directory }: Location, actio
     return { id, sid };
 }
 
-async function inspect(location: Location, identity: LedgerIdentity) {
-    const { desktop, connection, home, owner } = location;
+async function verifyHome({ desktop, connection, home, owner }: Location) {
     if ((await desktop.dataHome(connection, owner)) !== home) throw conflict();
+}
+
+async function inspect(location: Location, identity: LedgerIdentity) {
+    await verifyHome(location);
     await execute(location, { mode: "inspect", ...identity });
 }
 
@@ -190,6 +198,7 @@ async function publish(
     await inspect(location, identity);
     try {
         await files.write(connection, temporary, data);
+        await verifyHome(location);
         beforeCommit?.();
         await execute(location, {
             mode: name ? "publish" : "probe",
@@ -228,7 +237,9 @@ export async function openWindowsLedger(location: Location) {
     if (
         connection.hostId !== localHostId ||
         !/^[a-z]:\\/i.test(home) ||
-        !directory.startsWith(`${home}\\`)
+        dataHomePath(home) !== home ||
+        !directory.startsWith(`${home}\\`) ||
+        !/^enhancer-(?:tasks|priorities)-v1-[a-f0-9]{64}$/.test(directory.slice(home.length + 1))
     )
         throw new Error("Windows 账本需要可核验的本机固定磁盘");
     const target = { ...location, owner: { accountId: owner.accountId, userId: owner.userId } };
