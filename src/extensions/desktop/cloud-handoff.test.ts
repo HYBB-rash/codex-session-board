@@ -280,3 +280,34 @@ test("a fresh request can continue a closed wait only after its matched response
         }
     }
 });
+
+for (const origin of [null, "tpp"]) {
+    test(`${origin ?? "chat"} observes in-place corrections after close only while the selected attempt matches`, () => {
+        const trial = scenario(origin, 20);
+        const { atoms, detail, bound, scope, signal } = trial;
+        const id = detail().id;
+        function subscribed() {
+            let subscribed = false;
+            bound.signal(
+                id,
+                {
+                    get<T>(atom: { value: T }) {
+                        if (atom === atoms.Jv) subscribed = true;
+                        return scope.get(atom);
+                    },
+                },
+                true,
+            );
+            return subscribed;
+        }
+        signal();
+        close(trial);
+        assert(subscribed());
+        const row = detail();
+        assert(bound.check(row));
+        assert(confirmedCloudArchiveTurn(row));
+        assert(subscribed());
+        atoms.R1.value = crypto.randomUUID();
+        assert(!subscribed());
+    });
+}

@@ -264,6 +264,20 @@ function closingRequest(get: Access, activity: CloudActivity | null) {
     return get("LT") != null && get("H") === false && !activity?.waiting;
 }
 
+function watchSelectedReply(get: Access, bound: Binding) {
+    const { stream } = bound;
+    if (!stream || stream.lost || bound.handoff || Date.now() >= bound.expires) return;
+    if (
+        !isUuid(stream.attempt) ||
+        stream.attempt !== get("R1") ||
+        get("H") !== false ||
+        get("LT") !== null
+    )
+        return;
+    const reply = bound.terminal ?? stream.selected;
+    if (reply && get("Od") === reply) get("Jv");
+}
+
 function observeHandoff(get: Access, bound: Binding) {
     if (bound.handoff) return;
     if (isCloudHandoffStatus(get("r4"))) bound.handoff = true;
@@ -415,7 +429,9 @@ export function boundCloudTurns(
             if (!binding) return;
             for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4, atoms.R1])
                 if (atom) reader.get(atom, id);
-            observeHandoff(access(id, reader), binding);
+            const observed = access(id, reader);
+            observeHandoff(observed, binding);
+            watchSelectedReply(observed, binding);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
         },
