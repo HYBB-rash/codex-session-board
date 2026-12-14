@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { cloudArchiveSelection } from "../../dist/extensions/desktop/cloud-mutation.js";
+import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
 import { boardReader, prepare, reset, start, supplyTime } from "./cloud-completion.mjs";
 import { close } from "./cloud-scenarios.mjs";
@@ -64,7 +66,7 @@ function blocked(sample) {
     assert.equal(sample.state, "blocked");
     assert.equal(sample.execution, "blocked");
     assert.equal(sample.terminal, false);
-    assert.equal(sample.archive, false);
+    assert.equal(sample.archive, true);
     assert.equal(sample.requests, 1);
 }
 async function correction(app, read, send, trace) {
@@ -109,7 +111,7 @@ async function inFlight(app, read, send, trace) {
     trace.during = await read(id);
     if (wait) blocked(trace.during);
     if (handoff) assert.equal(trace.during.handoff, first.input);
-    assert.equal(trace.during.dispatch, false);
+    assert.equal(trace.during.dispatch, true);
 }
 
 async function complete(app, read, rebuild, send, trace) {
@@ -142,8 +144,8 @@ async function complete(app, read, rebuild, send, trace) {
 function grade({ mode, final, first, next, output }) {
     const expected = mode === "resume" || mode === "control";
     assert.equal(final.turn, first.input);
-    assert.equal(final.dispatch, expected);
-    assert.equal(final.archive, expected);
+    assert.equal(final.dispatch, true);
+    assert.equal(final.archive, true);
     if (expected) {
         assert.equal(final.execution, "review");
         assert(final.terminal && final.key.includes(next ?? output.id));
@@ -176,6 +178,78 @@ async function sample(app, owner, origin, mode) {
     console.log(JSON.stringify(trace));
     grade(trace);
 }
+async function probeNativeArchive(app, owner, origin, mode) {
+    const id = await app.call(reset, origin);
+    let pending;
+    if (mode !== "summary") {
+        const first = await app.call(start, { mode, round: 0 });
+        assert(first.bound && first.accepted);
+        if (mode !== "running") pending = await app.call(update, { mode, widget: heldQuestion });
+        if (mode === "ask") assert(pending.question);
+        if (mode === "transfer") assert(pending.handoff);
+        assert(await app.evaluate('!!window.lab.get("LT")'));
+    }
+    const boardRoute = crypto.randomUUID();
+    const generation = crypto.randomUUID();
+    const target = { kind: "cloud", ...owner, id, expectedOrigin: origin };
+    const read = () => app.evaluate(desktopWorldSource({ ...target, action: "read" }));
+    const row = await read();
+    await app.call(
+        ({ id, boardRoute, generation }) => {
+            const { lab } = window;
+            const panel = document.createElement("div");
+            panel.setAttribute("data-codex-enhancer-cloud-generation", generation);
+            panel.setAttribute("data-codex-enhancer-cloud-page", boardRoute);
+            document.body.append(panel);
+            const api = lab.load("Kwur").Request;
+            lab.writes = [];
+            Object.defineProperty(api, "safePatch", {
+                configurable: true,
+                value: async (path, input) => {
+                    if (
+                        path !== "/conversation/{conversation_id}" ||
+                        input.parameters.path.conversation_id !== id
+                    )
+                        throw Error("unexpected target");
+                    lab.writes.push(input.requestBody);
+                    return { success: true };
+                },
+            });
+            lab.removeArchiveFixture = () => {
+                panel.remove();
+                delete api.safePatch;
+            };
+        },
+        { id, boardRoute, generation },
+    );
+    try {
+        const change = {
+            kind: "archive",
+            archived: true,
+            updatedAt: row.updatedAt ?? 0,
+            turn: cloudArchiveSelection(row, 0),
+        };
+        const result = await app.evaluate(
+            desktopWorldSource({ ...target, action: "change", boardRoute, generation, change }),
+        );
+        assert.equal(result.status, "confirmed", JSON.stringify(result));
+        assert.deepEqual(await app.evaluate("window.lab.writes"), [{ is_archived: true }]);
+        console.log(
+            JSON.stringify({
+                local: "native-archive",
+                origin,
+                mode,
+                dispatch: 1,
+                confirmed: result.row.archived,
+                waiting: pending?.question,
+                active: mode !== "summary",
+                handoff: pending?.handoff,
+            }),
+        );
+    } finally {
+        await app.evaluate("window.lab.removeArchiveFixture()");
+    }
+}
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 try {
     const owner = await seedIdentity(app);
@@ -193,6 +267,9 @@ try {
         ])
             await sample(app, owner, origin, mode);
     await probeSignals(app, owner, { update, answer, blocked });
+    for (const origin of ["tpp", null])
+        for (const mode of ["summary", "running", "ask", "transfer"])
+            await probeNativeArchive(app, owner, origin, mode);
 } finally {
     app.close();
     model.close();

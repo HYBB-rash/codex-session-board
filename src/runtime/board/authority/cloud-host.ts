@@ -10,7 +10,6 @@ import type {
     CloudRequest,
 } from "../../../extensions/desktop/cloud.js";
 import type { HistoryBatch, HistoryCommand } from "../../../extensions/desktop/cloud-history.js";
-import { cloudArchiveBlock } from "../../../extensions/desktop/cloud-mutation.js";
 import {
     accountKey,
     cloudThreadId,
@@ -291,7 +290,7 @@ export function createCloudHost(
         );
         if (record?.cloudRecordInvalid || version !== (record?.version ?? 0))
             return "会话已变更，请刷新后重新确认归档";
-        return cloudArchiveBlock(undefined, record);
+        return;
     }
     async function desktop(command: unknown, execute: Execute, sender?: object) {
         if (sender && object<"kind">(command)?.kind === "context") {
