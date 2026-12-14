@@ -1,3 +1,4 @@
+import { object } from "../../object.js";
 import {
     type CloudActivity,
     type CloudTurnHint,
@@ -65,13 +66,24 @@ export function readLoadedCloudActivity(
         : null;
 }
 
+function optimisticMessage(
+    scope: Reader,
+    atoms: LoadedConversationAtoms,
+    key: string,
+    turn: string,
+) {
+    const statuses = atoms.Dm && object(scope.get(atoms.Dm, key));
+    return object<"isOptimistic">(statuses?.[turn])?.isOptimistic === true;
+}
+
 function readLoadedBranch(
     scope: Reader,
-    { Jv, Od, H, iU }: LoadedConversationAtoms,
+    atoms: LoadedConversationAtoms,
     key: string,
     hint?: CloudTurnHint,
     firstTurnOnly?: true,
 ) {
+    const { Jv, Od, H, iU } = atoms;
     if (!Jv || !Od || !H || !iU) return null;
     const running = scope.get(H, key);
     if (typeof running !== "boolean" || hint?.terminal === running) return null;
@@ -83,7 +95,8 @@ function readLoadedBranch(
         firstTurnOnly,
     );
     const turnId = activity?.turnId;
-    if (!isUuid(turnId)) return null;
+    if (!isUuid(turnId) || optimisticMessage(scope, atoms, key, turnId)) return null;
+    if (!running && atoms.xG && scope.get(atoms.xG, key) === true) return null;
     const expected = hint ?? { turnId, terminal: !running };
     return isLoadedCloudActivity(activity, expected) ? activity : null;
 }
@@ -103,7 +116,8 @@ export async function waitForLoadedCloudActivity(
     if (activity || !scope.watch || !atoms.jS || scope.get(atoms.jS, id) !== id) return activity;
     const awaitingState = hint.terminal
         ? waitForTerminal === true
-        : atoms.iU && scope.get(atoms.iU, id) === hint.turnId;
+        : (atoms.iU && scope.get(atoms.iU, id) === hint.turnId) ||
+          optimisticMessage(scope, atoms, id, hint.turnId);
     return awaitingState ? waitForAcknowledgement(scope, read, signal) : null;
 }
 
@@ -185,10 +199,7 @@ export function readCurrentCloudActivity(
     draftId?: string,
 ) {
     const loaded = readLoadedCloudActivity(scope, atoms, id, undefined, draftId);
-    if (loaded)
-        return loaded.phase.terminal && atoms.xG && scope.get(atoms.xG, id) === true
-            ? null
-            : loaded;
+    if (loaded) return loaded;
     const { Jv, Od, H, iU, jS } = atoms;
     if (!Jv || !Od || !H || !iU || !jS || scope.get(jS, id) !== id || scope.get(iU, id) != null)
         return null;
@@ -204,7 +215,12 @@ export function readCurrentCloudActivity(
         { mapping: scope.get(Jv, id), current_node: node },
         scope.get(H, id) === true,
     );
-    if (!activity || !isUuid(activity.turnId)) return null;
+    if (
+        !activity ||
+        !isUuid(activity.turnId) ||
+        optimisticMessage(scope, atoms, id, activity.turnId)
+    )
+        return null;
     return isCloudWait(activity) || activity.pendingReply ? activity : null;
 }
 
@@ -249,9 +265,9 @@ export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversati
             let ready = false;
             return scope.watch?.((reader) => {
                 for (const id of ids(reader)) {
-                    for (const atom of [H, Od, iU, fl, xG, atoms.LT, atoms.rG, atoms.i4, atoms.MS])
+                    for (const atom of [H, Od, iU, fl, xG, atoms.LT])
                         if (atom) reader.get(atom, id);
-                    bound.signal(id);
+                    bound.signal(id, reader, ready);
                 }
                 if (ready) notify();
                 ready = true;

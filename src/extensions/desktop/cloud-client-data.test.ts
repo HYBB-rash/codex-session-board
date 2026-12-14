@@ -500,3 +500,58 @@ test("a background turn loses its authority on changed access, branch identity, 
         assert.equal(current.read(id).activity?.phase, undefined, kind);
     }
 });
+
+test("a passive native acknowledgement starts a short turn without waiting for a page or a cache refresh", async () => {
+    assert(isThreadId(id));
+    const { atoms, scope, turnId, reads, finish } = runningBranch();
+    const ack = { isOptimistic: true, omittedErrorChildCount: 0 };
+    const stream = { value: null as null | string };
+    const native = {
+        ...atoms,
+        mD: { value: [id] },
+        LT: stream,
+        Dm: { value: { [turnId]: ack } },
+        fY: {
+            value: {
+                promptMessageId: turnId,
+                requestId: turnId,
+                isTemporaryChat: false,
+                retryPending: false,
+            },
+        },
+    };
+    let change = () => {};
+    const signals = loadedBranchSignals(
+        {
+            ...scope,
+            watch(fn) {
+                change = () => fn(scope);
+                change();
+                return () => {};
+            },
+        },
+        native,
+    );
+    signals.watch(() => {});
+    const start = await fixture([]);
+    start.observeBackground(signals);
+    stream.value = crypto.randomUUID();
+    change();
+    assert.equal(reads(), 0);
+    assert.equal(readCurrentCloudActivity(scope, native, id), null);
+    ack.isOptimistic = false;
+    change();
+    const count = reads();
+    finish();
+    change();
+    stream.value = null;
+    change();
+    assert.equal(reads(), count, "no subscription to message tree deltas");
+    const after = await fixture([]);
+    after.observeBackground(signals);
+    assert.equal(after.read(id).activity?.phase?.state, "review");
+    const cold = loadedBranchSignals(scope, native);
+    const reopened = await fixture([]);
+    reopened.observeBackground(cold);
+    assert.equal(reopened.read(id).activity, undefined);
+});

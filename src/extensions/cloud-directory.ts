@@ -25,6 +25,7 @@ export interface CloudConversation {
     updatedAt: number | null;
     running?: boolean;
     phaseConflict?: CloudPhaseConflict;
+    checkingTurn?: true;
     nativeReadOnly?: true;
     storedOnly?: true;
     activity?: CloudActivity | null;

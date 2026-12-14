@@ -603,3 +603,55 @@ test("ordinary board reads and archive openings reuse the current directory unti
     assert.equal(fresh?.id, initial.id);
     assert.notEqual(fresh?.accessId, initial.accessId);
 });
+
+for (const origin of [null, "tpp"])
+    test(`${origin ?? "chat"} checks a bound turn after 120 seconds and coalesces duplicate wakeups`, async (t) => {
+        t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+        const { board, scans, rows, records } = fixture();
+        const turnId = complete.activity?.turnId;
+        assert(turnId);
+        const running = {
+            turnId,
+            promptAt: 10,
+            ancestors: [],
+            replyAt: null,
+            phase: {
+                turnId,
+                terminal: false,
+                state: "in_progress" as const,
+                reason: "running",
+                key: "start",
+                at: 10,
+            },
+        };
+        rows({ ...summary, origin, activity: running, checkingTurn: true, running: true });
+        let publications = 0;
+        board.subscribe(() => publications++);
+        const view = async () => {
+            const [card] = (await board.snapshot(base, false, true)).sessions;
+            assert(card);
+            return [
+                card.state,
+                card.cloudExecution,
+                records[card.id]?.version,
+                card.manual,
+                card.canArchive,
+                !!card.cloudArchiveTurn,
+                publications,
+            ];
+        };
+        await board.observeInBackground();
+        assert.deepEqual(await view(), ["in_progress", "in_progress", 1, false, false, false, 1]);
+        t.mock.timers.tick(121000);
+        await board.observeInBackground("timer");
+        rows({ ...complete, origin });
+        t.mock.timers.tick(4000);
+        await Promise.all(Array.from({ length: 8 }, () => board.observeInBackground("timer")));
+        assert.equal(scans(), 3);
+        assert.deepEqual(await view(), ["review", "review", 2, false, true, true, 2]);
+        await board.observeInBackground();
+        t.mock.timers.tick(4000);
+        await board.observeInBackground("timer");
+        assert.equal(scans(), 4);
+        assert.deepEqual(await view(), ["review", "review", 2, false, true, true, 2]);
+    });

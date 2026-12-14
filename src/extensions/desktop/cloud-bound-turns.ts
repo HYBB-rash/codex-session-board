@@ -21,6 +21,7 @@ interface Binding {
     projectId: string | null;
     expires: number;
     terminal?: string;
+    missingUntil?: number;
     stream?: StreamBinding | undefined;
 }
 
@@ -105,10 +106,14 @@ function agreesWithDetail(cached: CloudActivity | null | undefined, current: Clo
     );
 }
 
-function missingActivity(row: CloudConversation, get: Access) {
+function missingActivity(row: CloudConversation, get: Access, bound: Binding) {
     row.activity = null;
     if (get("iU") != null) row.phaseConflict = "optimistic";
     else if (get("xG") || row.running) row.phaseConflict = "active";
+    else if (!bound.terminal) {
+        bound.missingUntil ??= Date.now() + 12000;
+        if (Date.now() < bound.missingUntil) row.checkingTurn = true;
+    }
 }
 
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
@@ -148,19 +153,44 @@ export function boundCloudTurns(
     read: (id: ThreadId, reader: Reader) => CloudActivity | null,
 ) {
     const turns = new Map<ThreadId, Binding>();
+    let available: (id: ThreadId) => CloudConversation | undefined = () => undefined;
+    const inherited = new Map<ThreadId, string>();
     const access =
         (id: ThreadId, reader = scope): Access =>
         (name) => {
             const atom = atoms[name];
             return atom && reader.get(atom, id);
         };
-    function capture(id: ThreadId, activity: CloudActivity | null) {
+    function capture(id: ThreadId, activity: CloudActivity | null, get = access(id)) {
         if (!activity || activity.phase?.state !== "in_progress") return;
         const previous = turns.get(id);
         if (previous?.turnId === activity.turnId) return;
         turns.delete(id);
-        const binding = bind(access(id), id, activity);
+        const binding: Binding | undefined = bind(get, id, activity);
+        if (binding?.stream && inherited.get(id) === binding.stream.id) delete binding.stream;
         if (binding && turns.size < 16) turns.set(id, binding);
+    }
+    function acknowledge(id: ThreadId, reader: Reader, get: Access) {
+        const row = available(id);
+        const turn = get("Od");
+        if (!row || !isUuid(turn) || turns.get(id)?.turnId === turn || !atoms.Dm) return;
+        if (
+            row.origin !== get("uh") ||
+            row.projectId !== get("zn") ||
+            !writableCloudOrigin(row.origin)
+        )
+            return;
+        if (object<"promptMessageId">(get("fY"))?.promptMessageId !== turn) return;
+        reader.get(atoms.Dm, id);
+        if (!startStream(get, turn)) return;
+        const snapshot = branchSnapshot(scope, atoms.Jv);
+        capture(id, read(id, snapshot), access(id, snapshot));
+    }
+    function runningRequest(id: ThreadId, reader: Reader, get: Access, ready: boolean) {
+        const request = get("LT");
+        if (!isUuid(request)) return;
+        if (!ready) inherited.set(id, request);
+        else if (inherited.get(id) !== request && get("H") === true) acknowledge(id, reader, get);
     }
     function inspect(
         row: CloudConversation,
@@ -169,7 +199,7 @@ export function boundCloudTurns(
         activity: CloudActivity | null,
     ) {
         if (!activity || get("iU") !== null) {
-            missingActivity(row, get);
+            missingActivity(row, get, bound);
             if (row.phaseConflict) turns.delete(row.id);
             return;
         }
@@ -180,16 +210,26 @@ export function boundCloudTurns(
             turns.delete(row.id);
             return;
         }
+        if (checked.phase?.state === "in_progress") row.checkingTurn = true;
         row.activity = checked;
         row.running = checked.phase?.terminal === false;
     }
     return {
-        signal(id: ThreadId) {
+        signal(id: ThreadId, reader: Reader, ready: boolean) {
+            const get = access(id);
+            runningRequest(id, reader, get, ready);
             const binding = turns.get(id);
-            if (binding?.stream && !observeStream(access(id), binding.stream, binding.turnId))
+            if (!binding) return;
+            for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4])
+                if (atom) reader.get(atom, id);
+            if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 delete binding.stream;
         },
-        clear: () => turns.clear(),
+        clear() {
+            turns.clear();
+            inherited.clear();
+            available = () => undefined;
+        },
         check(row: CloudConversation, visible?: CloudActivity) {
             if (visible) capture(row.id, visible);
             const bound = turns.get(row.id);
@@ -203,7 +243,8 @@ export function boundCloudTurns(
             inspect(row, bound, get, visible ?? read(row.id, reader));
             return true;
         },
-        retain(available: (id: ThreadId) => boolean) {
+        retain(current: (id: ThreadId) => CloudConversation | undefined) {
+            available = current;
             for (const id of turns.keys()) if (!available(id)) turns.delete(id);
         },
     };

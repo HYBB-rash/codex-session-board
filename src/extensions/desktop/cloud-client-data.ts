@@ -247,9 +247,11 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
         directory,
         read,
         observeBackground(branches: Branches, visible?: ThreadId) {
-            branches.bound.retain(
-                (id) => rows.has(id) && !unavailable.has(id) && !rows.get(id)?.archived,
-            );
+            branches.bound.retain((id) => {
+                const row = rows.get(id);
+                if (!unavailable.has(id) && row && !row.archived) return row;
+                return undefined;
+            });
             for (const row of rows.values()) {
                 if (row.archived || unavailable.has(row.id) || row.id === visible) continue;
                 checkBackground(row, branches);

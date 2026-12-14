@@ -150,7 +150,9 @@ function needsReconciliation(active: Visit, now: number) {
         elapsed >= 30000 ||
         active.catalog.cloudSync?.state === "running" ||
         active.turnRetries.size > 0 ||
-        active.catalog.conversations.some((row) => row.activity?.checkingReply) ||
+        active.catalog.conversations.some(
+            (row) => row.checkingTurn || row.activity?.checkingReply,
+        ) ||
         active.unsettled.size > 0 ||
         active.submittedDrafts.size > 0 ||
         Boolean(active.error)
