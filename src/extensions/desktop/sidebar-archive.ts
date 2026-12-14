@@ -8,17 +8,13 @@ const eventType = (token: string) => `codex-enhancer:archive-${token}`;
 
 function confirmation(request: Request) {
     const { generation, id, expectedOrigin, change } = request;
-    const { turnId, messageId, state, endedAt } = change.turn;
     return JSON.stringify([
         accountKey(request),
         generation,
         id,
         expectedOrigin,
         change.updatedAt,
-        turnId,
-        messageId,
-        state,
-        endedAt,
+        change.turn,
     ]);
 }
 

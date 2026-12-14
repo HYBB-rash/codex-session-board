@@ -1,5 +1,5 @@
 import { errorText } from "../../error-text.js";
-import { object } from "../../object.js";
+import { object, sameJsonValue } from "../../object.js";
 import { cloudTerminalMessage, cloudTime, isLoadedCloudActivity } from "../cloud-activity.js";
 import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
@@ -11,9 +11,13 @@ export interface CloudArchiveTurn {
     state: "review" | "blocked";
 }
 
+export type CloudArchiveSelection = (CloudArchiveTurn | { snapshot: string }) & {
+    version?: number;
+};
+
 export type CloudChange =
     | { kind: "rename"; title: string; previousTitle: string }
-    | { kind: "archive"; archived: boolean; updatedAt: number; turn?: CloudArchiveTurn };
+    | { kind: "archive"; archived: boolean; updatedAt: number; turn?: CloudArchiveSelection };
 
 export const nativeProjectOnly = "请在客户端原生菜单中调整会话项目";
 
@@ -34,7 +38,7 @@ interface CloudWriteTarget {
 export interface SidebarArchiveWrite extends CloudWriteTarget {
     sidebarArchive: string;
     expectedOrigin: WritableCloudOrigin;
-    change: { kind: "archive"; archived: true; updatedAt: number; turn: CloudArchiveTurn };
+    change: { kind: "archive"; archived: true; updatedAt: number; turn: CloudArchiveSelection };
     retryPending?: never;
     boardRoute?: never;
 }
@@ -53,7 +57,21 @@ export type CloudWriteResult =
     | { status: "rejected"; message: string; row?: CloudConversation }
     | { status: "pending" };
 
-export function readCloudArchiveTurn(value: unknown): CloudArchiveTurn | undefined {
+export function readCloudArchiveTurn(value: unknown): CloudArchiveSelection | undefined {
+    const { version, snapshot } = object(value) ?? {};
+    if (
+        version !== undefined &&
+        (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)
+    )
+        return;
+    const selected =
+        typeof snapshot === "string" && snapshot.length > 0 && snapshot.length <= 4096
+            ? { snapshot }
+            : readDatedTurn(value);
+    return selected && version !== undefined ? { ...selected, version } : selected;
+}
+
+function readDatedTurn(value: unknown): CloudArchiveTurn | undefined {
     const turn = object<"turnId" | "endedAt" | "messageId" | "state">(value);
     if (!turn || !isUuid(turn.turnId) || typeof turn.endedAt !== "number") return;
     const { messageId, state } = turn;
@@ -92,12 +110,37 @@ export function confirmedCloudArchiveTurn({
         phase.key !== JSON.stringify([phase.turnId, phase.state, ["message", messageId]])
     )
         return;
-    return readCloudArchiveTurn({
+    return readDatedTurn({
         turnId: phase.turnId,
         endedAt: phase.at,
         messageId,
         state: phase.state,
     });
+}
+
+export function cloudArchiveSelection(
+    row: CloudConversation,
+    version?: number,
+): CloudArchiveSelection {
+    const { activity, origin, projectId, updatedAt, running, phaseConflict } = row;
+    const selection = confirmedCloudArchiveTurn(row) ?? {
+        snapshot: JSON.stringify([
+            origin,
+            projectId,
+            updatedAt,
+            !!running,
+            phaseConflict,
+            activity?.turnId,
+            activity?.phase?.key,
+            activity?.phase?.at,
+            activity?.pendingReply,
+            activity?.verifiedReply,
+            activity?.waiting,
+            activity?.handoff,
+            activity?.unattributedInterruptionAt,
+        ]),
+    };
+    return version === undefined ? selection : { ...selection, version };
 }
 
 export function cloudConversationRunning({ activity, running }: CloudConversation) {
@@ -220,7 +263,11 @@ export function cloudMutationAccessError(
     if (row.nativeReadOnly) return "客户端已限制此会话的原生写入";
     if (!writableCloudOrigin(row.origin)) return "此云端会话的来源尚未支持写入";
     if (row.archived && change.kind !== "archive") return "请先恢复会话，再修改会话信息";
-    if (!row.archived && row.activity?.unattributedInterruptionAt !== undefined)
+    if (
+        change.kind !== "archive" &&
+        !row.archived &&
+        row.activity?.unattributedInterruptionAt !== undefined
+    )
         return cloudInterruptionPending;
     return undefined;
 }
@@ -241,24 +288,13 @@ function archiveRejection(
     { turn, updatedAt }: Extract<CloudChange, { kind: "archive" }>,
     row: CloudConversation,
 ) {
-    if (cloudConversationRunning(row)) return "会话正在执行，请等本轮结束后归档";
-    if (row.phaseConflict || row.activity?.pendingReply || row.activity?.verifiedReply)
-        return "App 尚未确认最后一轮的结束时间，请核对后再归档";
     if (turn) {
-        const current = confirmedCloudArchiveTurn(row);
-        if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";
-        if (
-            turn.turnId !== current.turnId ||
-            turn.messageId !== current.messageId ||
-            turn.state !== current.state ||
-            turn.endedAt !== current.endedAt
-        )
+        if (!sameJsonValue(turn, cloudArchiveSelection(row, turn.version)))
             return "会话在提交前有新一轮输入或回复，请核对后再归档";
         return;
     }
-    if (row.updatedAt === null) return "App 尚未确认更新时间，请刷新后再归档";
     if (!sameCloudTime(row.updatedAt, updatedAt)) return "会话在提交前已经变更，请核对后再归档";
-    return "App 尚未确认最后一轮已结束，请核对后再归档";
+    return "归档目标版本缺失，请刷新后再归档";
 }
 
 export function rejectedByApp(error: unknown) {

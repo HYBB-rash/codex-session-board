@@ -5,6 +5,7 @@ import { type CloudConversation, cloudConversation } from "../cloud-directory.js
 import {
     type CloudArchiveTurn,
     type CloudChange,
+    cloudArchiveSelection,
     confirmCloudMutation,
     parseCloudWrite,
 } from "./cloud-mutation.js";
@@ -95,7 +96,7 @@ for (const origin of [null, "tpp"] as const) {
 }
 
 const archivePrechecks = [
-    { state: "running", value: { ...chat, running: true }, reason: /正在执行/ },
+    { state: "running", value: { ...chat, running: true }, reason: /目标版本/ },
     {
         state: "unresolved interruption",
         value: {
@@ -107,11 +108,11 @@ const archivePrechecks = [
                 unattributedInterruptionAt: 20,
             },
         },
-        reason: /中断原因尚未确认/,
+        reason: /目标版本/,
     },
     { state: "newer timestamp", value: { ...chat, updatedAt: 30 }, reason: /已经变更/ },
     { state: "older timestamp", value: { ...chat, updatedAt: 15 }, reason: /已经变更/ },
-    { state: "missing timestamp", value: { ...chat, updatedAt: null }, reason: /尚未确认更新时间/ },
+    { state: "missing timestamp", value: { ...chat, updatedAt: null }, reason: /已经变更/ },
 ];
 
 for (const { state, value, reason } of archivePrechecks) {
@@ -327,5 +328,41 @@ test("a current summary timestamp cannot authorize a conflicted or undated reply
             );
             assert.equal(result.status, "rejected");
         }
+    }
+});
+
+test("an archive binds the visible summary, selected branch and live request without requiring a terminal turn", async () => {
+    const activity = { turnId: chat.id, phase: null, replyAt: null };
+    for (const row of [
+        chat,
+        { ...chat, updatedAt: null },
+        { ...chat, running: true },
+        { ...chat, activity: { ...activity, waiting: "input" as const } },
+        { ...chat, activity: { ...activity, waiting: "approval" as const } },
+        { ...chat, activity: { ...activity, handoff: true as const } },
+    ]) {
+        let sent = 0;
+        const selection = cloudArchiveSelection(row, 0);
+        const dispatch = (current: CloudConversation) =>
+            confirmCloudMutation(
+                { kind: "archive", archived: true, updatedAt: 20, turn: selection },
+                {
+                    read: async () => (sent ? { ...current, archived: true } : current),
+                    current() {},
+                    send: async () => {
+                        sent++;
+                    },
+                    pause: async () => assert.fail(),
+                },
+            );
+        assert.equal(
+            (await dispatch({ ...row, activity: { ...activity, turnId: crypto.randomUUID() } }))
+                .status,
+            "rejected",
+        );
+        assert.equal((await dispatch({ ...row, updatedAt: 45 })).status, "rejected");
+        assert.equal((await dispatch({ ...row, nativeReadOnly: true })).status, "rejected");
+        assert.equal((await dispatch(row)).status, "confirmed");
+        assert.equal(sent, 1);
     }
 });
