@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import stat
 
+from ownership import is_current
+
 
 class Refused(ValueError):
     pass
@@ -19,6 +21,9 @@ def require(condition, reason):
 def canonical(path):
     result = Path(path).absolute()
     require('..' not in result.parts, 'parent-traversal')
+    if os.name == 'nt':
+        require(not result.drive.startswith('\\\\') and all(':' not in p and not p.endswith((' ', '.'))
+                for p in result.parts[1:]), 'local-windows-path-required')
     return result
 
 
@@ -29,19 +34,13 @@ def plain(path):
     return info
 
 
-def current(info):
-    return not hasattr(os, 'geteuid') or info.st_uid == os.geteuid()
-
-
 def directory(path, *, owned=True, private=False):
     require(path.is_absolute(), 'absolute-path-required')
     for item in (*reversed(path.parents), path):
         info = plain(item)
         require(stat.S_ISDIR(info.st_mode), 'invalid-directory')
     if owned:
-        require(current(info), 'foreign-owner')
-    if private and os.name == 'posix':
-        require(info.st_mode & 0o077 == 0, 'private-directory-required')
+        require(is_current(path, info, private), 'private-directory-required' if private else 'foreign-owner')
     return info
 
 
@@ -60,7 +59,7 @@ def opened(path, *, owned=True):
     info = plain(path)
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'irregular-or-linked-file')
     if owned:
-        require(current(info), 'foreign-owner')
+        require(is_current(path, info), 'foreign-owner')
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0)
     with os.fdopen(os.open(path, flags), 'rb') as stream:
         start = os.fstat(stream.fileno())

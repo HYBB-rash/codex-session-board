@@ -2,6 +2,7 @@
 import os
 from pathlib import Path, PurePosixPath
 import re
+from ownership import current_owner
 from files import canonical, digest, directory, document, encode, fingerprint, plain, present, require, Refused
 
 
@@ -191,7 +192,7 @@ def verify_release(store):
 
 def inspect(path):
     state = canonical(path)
-    system = state.name == 'codex-enhancer' and state.parent.name == 'lib'
+    system = state.parts[-3:] == ('var', 'lib', 'codex-enhancer')
     info = directory(state, owned=not system)
     kind = 'unpacked'
     issues = []
@@ -244,4 +245,4 @@ def inspect(path):
         if not present(board_root(state)):
             issues.append('missing-session-board')
     return {'root': str(state), 'kind': kind, 'issues': issues, 'cutover': False,
-            'sourceId': digest(encode([str(state), info.st_dev, info.st_ino, info.st_uid])), **details}
+            'sourceId': digest(encode([str(state), info.st_dev, info.st_ino, info.st_uid if system else current_owner()])), **details}

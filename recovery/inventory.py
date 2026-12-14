@@ -2,6 +2,7 @@
 import re
 
 from files import Refused, canonical, decode, digest, directory, document, encode, fingerprint, opened, plain, present, require
+from ownership import current_owner
 from receipts import HASH, UUID, board_root, inspect
 
 
@@ -175,7 +176,7 @@ def inventory(state, host=None):
     if host is not None:
         host = canonical(host)
         info = directory(host)
-        report['hostId'] = digest(encode([str(host), info.st_dev, info.st_ino, info.st_uid]))
+        report['hostId'] = digest(encode([str(host), info.st_dev, info.st_ino, current_owner()]))
         members.extend(files_in(host, 'host', keep))
     require(members, 'no-managed-data')
     report['issues'].extend(snapshot_issues(board, members))
