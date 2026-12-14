@@ -1,4 +1,4 @@
-# Codex Enhancer legacy recovery kit 1.0.0
+# Codex Enhancer legacy recovery kit 1.0.1
 
 English | [中文](README.zh.md)
 
@@ -6,18 +6,47 @@ The [offline kit](__main__.py) handles legacy installations only. It has no prod
 
 ## Obtain the standalone kit
 
-Take `recovery/` from a trusted, verified Git revision. Use the [builder](build.py) to produce the portable `kit.pyz` and a checksum file. Run this example from the repository root with a fresh private directory. `python3 -I -B recovery --help` also works. Operators need local Python 3.10 or later with SQLite 3.37 or later. Windows output requires Python 3.13 or later. The kit uses the standard library and needs no Node, npm, network, administrator access or running board.
+**1.0.1 is for controlled delivery validation. It has no production signature or public release.** This [Python zipapp](https://docs.python.org/3/library/zipapp.html) uses only the CPython standard library and local SQLite 3.37 or newer. It requires no Node, npm, network, external Python packages, administrator rights or running Enhancer. Obtain the kit independently of the product. Neither loads the other. Windows requires Python 3.13 or newer. The declared minimum on Linux and macOS is 3.10. Use an installed trusted interpreter.
+
+### Build offline from verified source
+
+Maintainers only need the verified `recovery/` directory. Work from its parent. Choose a new private working directory outside all application, data and backup trees. On Windows use a private directory owned by the regular user and substitute the Python invocation in the Windows example below.
 
 ```sh
 umask 077
 WORK="$HOME/enhancer-preservation-01"
 mkdir -m 700 "$WORK"
-KIT="$WORK/kit.pyz"
-python3 -B recovery/build.py "$KIT"
-python3 -I -B "$KIT" --version
+DELIVERY="$WORK/recovery-1.0.1"
+VERIFIER="$PWD/recovery/distribution.py"
+python3 -I -B -S "$VERIFIER" build "$DELIVERY"
 ```
 
-Confirm the kit SHA-256 through an independent trusted channel first. The accompanying checksum only detects transfer damage. No trusted signed package has been published externally. This version accepts format, manifest and installation receipt version 1. Maintain the separate kit through the first unified release and at least two more stable releases. Extend support while installations need review or recoverable failures remain unresolved. Keep each old kit with its checksum.
+The [builder and verifier](distribution.py) stages and checks six files on the same volume, then publishes exclusively. `manifest.json` records the kit version, formats, compatibility requirements, eight runtime modules, and byte counts and SHA-256 digests for `kit.pyz`, `kit.pyz.sha256`, `distribution.py` and both guides. Keep the printed manifest digest separately at the trusted build site. The [original builder](build.py) produces the zipapp and its checksum alone. Preserve staging material after interruption and retry with an absent destination. Never overwrite an existing delivery.
+
+### Verify before use
+
+Obtain the approved version's `manifest.json` digest `MANIFEST_PIN` and a trusted verifier at `VERIFIER` through a separate authenticated channel. An organization can distribute a reviewed verifier and approval list through a second managed channel. For a trusted local build, use the verified source verifier and manifest digest retained at build time. `DELIVERY` is the local directory containing exactly the six files. `WORK` is a fresh private workspace. Authenticate any downloaded verifier through an external trust anchor before using it. Do not run unverified scripts, bundles or updaters first.
+
+```sh
+python3 -I -B -S "$VERIFIER" verify "$DELIVERY" --sha256 "$MANIFEST_PIN" &&
+  KIT="$DELIVERY/kit.pyz" &&
+  python3 -I -B -S "$KIT" --version
+```
+
+```powershell
+py -3.13 -I -B -S "$VERIFIER" verify "$DELIVERY" --sha256 "$MANIFEST_PIN"
+if ($LASTEXITCODE -ne 0) { throw "Unverified recovery package" }
+$KIT = Join-Path $DELIVERY 'kit.pyz'
+py -3.13 -I -B -S "$KIT" --version
+```
+
+Require a zero exit and expected version `1.0.1`. Stop otherwise. On Windows substitute `py -3.13` or a verified newer interpreter for `python3` in later examples. Verification covers bytes and structure and always reports `publisherAuthenticated=false`. The accompanying `.sha256` can detect transfer damage. Anyone who can replace the entire directory can also replace that checksum and the manifest. Neither those files alone nor a self-calculated digest establishes trust. Protect the working directory against replacement after verification.
+
+### Publisher identity and security updates
+
+Maintain a separate recovery release page listing immutable versions, source commits, manifest digests, revocations and support periods. Prefer a dedicated offline or hardware-protected key for [detached manifest signatures](https://docs.openssl.org/3.0/man1/openssl-dgst/). Provision the public key fingerprint and reviewed verifier through an independent trusted channel. Keep the signature outside the six-file directory. Validate the signature, key, product, approved version and revocation status before using the authenticated manifest digest. Automated builds can use [Sigstore](https://docs.sigstore.dev/cosign/verifying/verify/) with a pinned issuer and exact workflow identity, with additional trust roots and verification tooling. No publishing credentials are configured. `publisherSignature=null`. Source commit signatures cannot authenticate an artifact publisher by themselves.
+
+The kit accepts format, manifest and installation receipt version 1. Maintain it through the first unified release and at least two more stable releases, extending support while installations need review or recoverable failures remain. Increment the independent version for security fixes. Publish affected and fixed versions, digests and revocations. Authenticate key rotations separately. Refresh the approval list using a trusted device before offline use. Stop on expiry, revocation, rollback to a disallowed version or unknown keys. Keep existing data and historical evidence. Verify updates in fresh directories and rerun isolated checks before adoption. No online updates, licensing requests or implicit approval to switch ledgers occur.
 
 ## Inventory each user and installation
 
@@ -90,6 +119,8 @@ python3 -I -B "$KIT" mac-isolate "$STATE" "$WORK/vault" --sha256 "$PIN" --confir
 
 Use `python3 -I -B "$KIT" shortcut "$STATE" "$LINK"` separately for each `.lnk`. The [reader](shortcut.py) compares the recorded local target and arguments and reports the script digest. Matching fields cannot prove ownership or script safety. Keep all unrecognized, customized and default links. Manually confirm shutdown of old controllers, scheduled jobs and script launchers. Preserve app execution aliases, WindowsApps and official profiles. Private output depends on [native SID and access control checks](ownership.py). Stop if these fail.
 
+Require verified local fixed NTFS. The kit checks [drive type](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew) and [volume filesystem](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw), then rejects reparse points on each component. Private directories rely on [Python 3.13 Windows access controls](https://docs.python.org/3/library/os.html#os.mkdir), with current SID and access list checks. Reject UNC, mapped network drives, reparse points, mixed permissions or unclear ownership. Run `test_native_windows_user_disk_and_junction` on an authorized Windows 11 x64 machine. Also check real desktop shortcuts and cross-SID refusal as an ordinary user. Limit use to controlled isolation until native signoff.
+
 ## Validation and outstanding work
 
 ```sh
@@ -98,7 +129,9 @@ python3 -B -m unittest discover -s recovery -v
 python3 -B recovery/drill.py "$WORK/new-drill"
 ```
 
-On 2026-12-14 the [drill](drill.py) at `59fc017b` wrote to Linux Btrfs using Python 3.15.2 and SQLite 3.54.1. Four baseline tests, 31 kit tests and 186 standalone CLI invocations passed. `kit.pyz` was 50,593 bytes with SHA-256 `b6fa9f1e02b07c769eba7cf944492f6f6a5c88176643ca428cb1f22305dab60e`. Inspect `result.json`, manifests, original fixtures, abandoned staging directories and restored data in the new directory. Paths, filesystem identifiers and raw SQLite bytes may vary between runs.
+On 2026-12-14, Linux Btrfs runs exercised kit `d1d3921c` and [delivery checks](test_distribution.py) from `bbd47e47`. Python 3.12.14, 3.14.9 and 3.15.2 used SQLite 3.53.1, 3.53.1 and 3.54.1 respectively. Each passed four layout tests and 41 of 42 kit tests. The native Windows check was skipped. An isolated test excluded site packages and command search paths, blocked network and child processes during build, verification, backup and restore, and rejected substitution of the entire archive, checksum and manifest. All three built the same 52,466-byte `kit.pyz` with SHA-256 `59f7290bb9508c623edc72bd8a61230ae3a6bf931833ea4438260527470481d5`. This observation cannot serve as a trust anchor. Each [drill](drill.py) made 186 independent CLI invocations. Review `result.json`, manifests, original fixtures, staging material and restores under the new directory. Paths, filesystem identifiers and SQLite bytes may vary.
+
+Version 1.0.1 refuses `window-v2` as a legacy source and unknown signature metadata entries. It checks minimum Python and SQLite versions before operations. Declared minimum versions have not all been exercised. Native macOS and Windows findings must each be tied to the actual artifact and host.
 
 |Exercise|Result and scope|
 |---|---|
