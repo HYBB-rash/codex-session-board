@@ -1,5 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
+import { dirname } from "node:path";
 import { sha256 } from "../file-hash.js";
+import { allowErrno } from "../system-files.js";
 
 function identity(file: string): string {
     const info = lstatSync(file, { bigint: true });
@@ -48,5 +50,31 @@ export function defaultDebugArguments(args: readonly string[]): boolean {
                 arg,
             ),
         )
+    );
+}
+
+export function checkDebugProfile(dataDir: string) {
+    let current = dataDir;
+    for (;;) {
+        const info = allowErrno(() => lstatSync(current), "ENOENT")?.value;
+        if (info) {
+            if (
+                !info.isDirectory() ||
+                realpathSync.native(current) !== current ||
+                (process.platform !== "win32" &&
+                    (info.uid !== process.getuid?.() || info.mode & 0o022))
+            )
+                throw new Error("默认资料目录存在重定向或其他用户可能写入，请从官方图标启动。");
+            break;
+        }
+        const parent = dirname(current);
+        if (current === parent) throw new Error("无法核实默认资料目录。");
+        current = parent;
+    }
+}
+
+export function discloseLocalDebug() {
+    console.warn(
+        "仅限可信个人设备。本机其他进程也可能连接调试端口，退出增强功能后端口可能保持开放，请完全退出 Codex 以关闭端口。",
     );
 }

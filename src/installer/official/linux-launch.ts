@@ -8,7 +8,12 @@ import {
     officialApp,
 } from "../official-rpm.js";
 import { logs } from "../paths.js";
-import { debugArguments, officialEnvironment } from "./host-integrity.js";
+import {
+    checkDebugProfile,
+    debugArguments,
+    discloseLocalDebug,
+    officialEnvironment,
+} from "./host-integrity.js";
 import { findCodexPage, type OfficialLaunch, officialPort, pollOfficial } from "./launch.js";
 import {
     instanceLock,
@@ -55,6 +60,10 @@ export async function launchLinux(
     const dataDir = linuxDataDir();
     if (!running) {
         const build = enhanced ? linuxBuild() : undefined;
+        if (enhanced) {
+            checkDebugProfile(dataDir);
+            discloseLocalDebug();
+        }
         const startedAt = new Date().toISOString();
         return waitForInstance(
             startLinux(launchArgs(enhanced, urls), enhanced),
