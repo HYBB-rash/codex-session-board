@@ -32,11 +32,11 @@ function Assert-Private($entry) {
     if (!$granted) { throw 'permission' }
 }
 $dir = [IO.DirectoryInfo]::new($request.directory)
+$old = $dir.Name.Replace('-v2-', '-v1-')
+if ($dir.Parent.GetFileSystemInfos($old).Length -ne 0) { throw 'legacy ledger requires independent recovery' }
 if ($request.mode -eq 'open') {
     Assert-Private $cwd
     if ($dir.Parent.FullName -cne $cwd.FullName) { throw 'parent' }
-    $old = $dir.Name.Replace('-v2-', '-v1-')
-    if ($cwd.GetFileSystemInfos($old).Length -ne 0) { throw 'legacy ledger requires independent recovery' }
     if (!$dir.Exists) {
         $acl = [Security.AccessControl.DirectorySecurity]::new()
         $acl.SetOwner($sid)
@@ -91,7 +91,13 @@ try {
         $source = [IO.FileInfo]::new([IO.Path]::Combine($dir.FullName,$request.draft))
         $destination = [IO.FileInfo]::new([IO.Path]::Combine($dir.FullName,$request.name))
         Assert-Private $source
-        if ((Digest $source.FullName) -cne $request.digest) { throw 'staging' }
+        $staged = $source.Open('Open','ReadWrite','None')
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $staged.Flush($true)
+            $digest = [BitConverter]::ToString($sha.ComputeHash($staged)).Replace('-','').ToLowerInvariant()
+            if ($digest -cne $request.digest) { throw 'staging' }
+        } finally { $sha.Dispose(); $staged.Dispose() }
         if ($request.mode -eq 'probe') {
             Write-New $destination.FullName $request.nonce
             try {
@@ -105,6 +111,9 @@ try {
         catch [IO.IOException] {
             Assert-Private $destination
             if ((Digest $destination.FullName) -cne $request.digest) { exit 74 }
+            Assert-Private $source
+            if ((Digest $source.FullName) -cne $request.digest) { throw 'staging' }
+            $source.Delete()
         }
         Assert-Private $destination
         if ((Digest $destination.FullName) -cne $request.digest) { throw 'readback' }
