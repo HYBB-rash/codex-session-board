@@ -1,0 +1,3 @@
+{"count":1,"silent":{"min":36,"max":36},"catalog":12,"activeWait":4,"eventMs":[61.19,61.57,65.01],"requests":{"directory":10,"turns":14,"detail":14,"timeline":0,"repair":0,"ledger":100,"other":67,"controller":18,"total":223}}
+{"count":27,"silent":{"min":32,"max":44},"catalog":12,"activeWait":4,"eventMs":[61.02,61.81,61.33],"requests":{"directory":12,"turns":118,"detail":118,"timeline":0,"repair":0,"ledger":496,"other":130,"controller":21,"total":895}}
+{"count":63,"silent":{"min":24,"max":60},"catalog":12,"activeWait":4,"eventMs":[61,61.47,61.67],"requests":{"directory":16,"turns":336,"detail":336,"timeline":0,"repair":0,"ledger":1046,"other":224,"controller":27,"total":1985}}
