@@ -37,6 +37,23 @@
                 "files": 13,
                 "indexSha256": "9514189c6a580ad3d8d9f1eccad638b98bc8e1bbd4ff26677461385c2abf0294"
             }
+        },
+        {
+            "version": "1.1.58",
+            "commit": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
+            "manifestSha256": "18f6f316b45f65fdc9d8294daceba9f34056aa1f87bcf0ed888aa4ead2d321ac",
+            "builtAt": "2026-12-15T06:56:48.744+08:00",
+            "sourceSha256": "fd21e35d2c9a35887d3147f9a9b705b6867da7875c9661915e697bdb23198622",
+            "testRuntimeSha256": "01842cd17f688decf02a9a175b30427ac0a6e83d0eee1b61aa4fde2ba79e35ad",
+            "windowsArchiveSha256": "b71785e2c695c6e256ddcdc69830d55f5b063bd207406932b18807dd557475a9",
+            "gateSha256": "dda6a853e9bf12090d78ac3c3077a7c81c8ae68ad214e075598e9080732861f1",
+            "runtimeFiles": 348,
+            "windowsMediumSha256": "edd843b7d97e27a55aacbc22d68368ac8723da8b726b573ee3a9645c40ee6f0f",
+            "archive": {
+                "directory": "approved/1.1.58",
+                "files": 13,
+                "indexSha256": "d2e9cc47f64a9043aa61bdab3bb915fbe572f728f082f569a5b1795f8b394880"
+            }
         }
     ],
     "macos": {
@@ -304,6 +321,56 @@
                 "guestMinusRecorderSeconds": [-1.415, -1.331],
                 "experimentCount": 1
             }
+        },
+        "observedStoreChange": {
+            "observerCandidate": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
+            "lastOldPackage": "2026-12-15T06:45:31.608+08:00",
+            "shortcutAt": "2026-12-15T06:45:33.934+08:00",
+            "newPackage": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0",
+            "firstObservedNewAt": "2026-12-15T06:47:30.063+08:00",
+            "freshLaunchReceipt": false,
+            "fourNegativeProductStatusChecks": true,
+            "actualProcessHadDebugArguments": true,
+            "actualPortOwnedOnLoopback": true,
+            "establishedPeersObserved": 0,
+            "controllerAttached": false,
+            "messageSent": false,
+            "trustRevokedAt": "2026-12-15T06:50:11.993+08:00",
+            "acceptedEntryAfterSeparatorNormalization": "App / app/ChatGPT.exe",
+            "nativeQuitAt": "2026-12-15T06:51:02.261+08:00",
+            "listenerGoneAt": "2026-12-15T06:51:12.272+08:00",
+            "reopenedAt": "2026-12-15T06:51:35.583+08:00",
+            "files": {
+                "AppxManifest.xml": "842cb6d72cb320a8de1921740f46a1a3adcaf4e552827e08c0f72a722a60cf05",
+                "AppxSignature.p7x": "2cc228c45d2e8c210b3c13915383eb1d404c6940c0674e293e11b9eb8a122a61",
+                "app/ChatGPT.exe": "03813c47c06889ad011d1f388a33dc16aa9b1013230a440cba0f3258e1575bd9",
+                "app/resources/app.asar": "1624e6648e2c1101286bb260797bcf1c6f7253da3313234d5b221474b0e01608",
+                "app/resources/codex.exe": "936f05bae8f0ec31aa43ca681b6fa026ee1a5ed89feff92b106a7b91a1650dee",
+                "app/resources/webview.asar": "825a89cdfadfcff02b55afcb20c02e34811df5fae83bcd4024f3335b729c9b13"
+            },
+            "signature": {
+                "store": "Store",
+                "signedPackage": true,
+                "cryptoSignature": true,
+                "storeIssuer": true,
+                "storeSubject": false,
+                "pe": "Valid",
+                "peSignerOpenAI": true,
+                "redirected": false
+            },
+            "signatureScope": "CMS verifies the signature only. The Store issuer check matched. The separate subject text hint did not. The native package registration and executable checks were independent.",
+            "authenticatedMenuAt": "2026-12-15T06:54:22.984+08:00",
+            "nativeCodexModeAndSelectedProjectAt": "2026-12-15T06:54:43.012+08:00",
+            "releaseAcceptance": false,
+            "evidence": {
+                "directory": "approved/windows-store-change",
+                "files": 17,
+                "indexSha256": "6119852230e45d40d32592298aa1915a6ac7ba1a915d762666c5c03a28b44dc3",
+                "firstAt": "2026-12-15T06:45:12.705+08:00",
+                "lastAt": "2026-12-15T06:54:46.377+08:00",
+                "guestMinusRecorderSeconds": [-1.413, -1.33],
+                "experimentCount": 5
+            }
         }
     },
     "localValidation": {
@@ -321,6 +388,19 @@
     "changes": {
         "initialWindowsMount": "195168d94b32756974cc1e893e556f389eb3337e",
         "macDescriptorRegression": "6a4777c4762399e398ea07f05077de69f60326f5",
-        "defaultHomeAcl": "cb9b3a5b2d28bc963683d36e6a083516fea7de45"
+        "defaultHomeAcl": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
+        "storeUpdate": "6cdf5d3d60812fee7195341fa418d424aeed10d1"
+    },
+    "newHostValidation": {
+        "candidate": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
+        "typecheck": "pass",
+        "lint": "pass with warnings",
+        "npmTest": {
+            "passed": 1331,
+            "skipped": 13,
+            "failed": 0
+        },
+        "automatedGatePassed": 187,
+        "releaseReady": false
     }
 }
