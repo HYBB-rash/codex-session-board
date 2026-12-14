@@ -7,6 +7,8 @@ import {
     live,
     reply,
     requests,
+    session,
+    turn,
     waiting,
 } from "./cloud-obligations.mjs";
 
@@ -22,6 +24,30 @@ function progress(handoff = false) {
 for (const source of ["chat", "work"])
     for (const route of ["board", "sidebar"]) {
         const label = `${source} ${route}`;
+        for (const who of ["restart", "peer"])
+            for (const commit of [true, false]) {
+                test(
+                    [label, "handoff", who, commit ? "after-read" : "before-read"].join(" "),
+                    async (t) => {
+                        const { window, calls } = installation(t, source);
+                        const view = window();
+                        const peer = who === "peer" ? view.peer() : null;
+                        await view.read(live());
+                        view.present(live(progress(true)));
+                        assert.equal(view.observer.handedOff(session, turn), true);
+                        if (commit) {
+                            const stored = await view.read(live(progress()));
+                            assert.equal(stored.record.cloudHandoffTurn, turn);
+                        }
+                        const reader = peer ?? window();
+                        const result = await reader.read(frame([reply()]), !!peer);
+                        await reader.archive(route, result);
+                        t.diagnostic(JSON.stringify({ facts: facts(result), tx: calls.length }));
+                        assert.equal(calls.length, 0, "未收到后台任务结束证据，不能发出归档");
+                        assert.notEqual(result.card.cloudExecution, "review");
+                    },
+                );
+            }
         for (const commit of [true, false]) {
             test([label, "question", commit ? "read" : "between-reads"].join(" "), async (t) => {
                 const { window, calls } = installation(t, source);

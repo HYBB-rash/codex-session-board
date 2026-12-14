@@ -19,6 +19,7 @@ type ClientSelection = { saved?: CloudConversation; expectedOrigin?: CloudConver
 
 export type CloudRequest =
     | { action: "client-probe" }
+    | { action: "observed-blocker"; id: ThreadId; watch: string }
     | { action: "client-directory"; batch?: true; watch?: string }
     | ({ action: "read"; id: ThreadId; observe?: true; evidence?: true } & ClientSelection)
     | ({ action: "archive-transcript"; id: ThreadId } & ClientSelection)
@@ -38,6 +39,7 @@ export type CloudCommand = DesktopAccount & { kind: "cloud" } & (CloudRequest | 
 
 export interface CloudReplies {
     "client-probe": CloudClientProbe;
+    "observed-blocker": null;
     "client-directory": ClientDirectory;
     read: CloudConversation;
     "archive-transcript": { row: CloudConversation; transcript: ArchiveTranscript };
@@ -107,6 +109,11 @@ function clientDirectoryRequest(batch: unknown, watch: unknown): CloudRequest {
     };
 }
 
+function observedBlocker(id: ThreadId, watch: unknown): CloudRequest {
+    if (!isUuid(watch)) throw new Error("Invalid App cloud observer");
+    return { action: "observed-blocker", id, watch };
+}
+
 function parseAction(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute, openAttempt, draftId, batch, watch } = value;
     switch (action) {
@@ -118,6 +125,7 @@ function parseAction(value: Record<string, unknown>): CloudRequest {
             return parseCloudDraft(value);
     }
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
+    if (action === "observed-blocker") return observedBlocker(id, watch);
     if (action === "read") return parseCloudRead(id, value);
     if (action === "archive-transcript") return { action, id };
     if (action === "loaded-activity") return parseLoadedActivity(id, value);
@@ -180,7 +188,15 @@ export async function cloudWorld(
     online = () => navigator.onLine,
     visible?: () => { id: ThreadId; activity: CloudActivity | null } | undefined,
     branches?: ReturnType<typeof loadedBranchSignals>,
+    targetWindow: EventTarget | undefined = globalThis.window,
 ) {
+    if (command.action === "observed-blocker") {
+        current();
+        if (!targetWindow) return null;
+        const listener = watchClientCache(targetWindow, scope.queryClient, accountKey(command));
+        if (listener?.watch !== command.watch || !listener.current()) return null;
+        return listener.branches?.bound.blocker(command.id) ?? null;
+    }
     if (
         !["client-directory", "archive-transcript", "read", "open", "change"].includes(
             command.action,
@@ -201,9 +217,9 @@ export async function cloudWorld(
     };
     const load = async () => {
         const observer =
-            typeof window !== "undefined" &&
+            targetWindow &&
             watchClientCache(
-                window,
+                targetWindow,
                 scope.queryClient,
                 accountKey(command),
                 command.action === "client-directory" ? command.watch : undefined,

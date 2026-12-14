@@ -141,10 +141,12 @@ function client(source, calls, nativeReply) {
         ...live(),
     };
     const atoms = Object.fromEntries(Object.entries(key).map(([k, value]) => [k, { value }]));
+    const events = new EventTarget();
     let detail;
+    const cache = { getAll: () => (detail ? [detail] : []) };
     const scope = {
         get: (atom) => atom.value,
-        queryClient: { getQueryCache: () => ({ getAll: () => (detail ? [detail] : []) }) },
+        queryClient: { getQueryCache: () => cache },
     };
     const branches = loadedBranchSignals(scope, atoms, nativeReply);
     const catalog = {
@@ -195,26 +197,42 @@ function client(source, calls, nativeReply) {
             () => true,
             visible,
             branches,
+            events,
         );
     }
-    return { present, run, branches };
+    return { present, run, branches, events };
 }
-export function installation(t, source, nativeReply) {
+export function installation(t, source, nativeReply, stages = {}) {
     const { folder, container, activate } = environment(t);
     const calls = [];
     function window(host = createBoardAuthority(folder, "desktop")) {
         const doc = {};
         const records = host.storage.get("codex-enhancer:cloud-board-records");
         const access = (body) => records(async () => account, body, undefined, doc);
-        const { present, run, branches } = client(source, calls, nativeReply);
+        const { present, run, branches, events } = client(source, calls, nativeReply);
         const desktop = {
             context: async () => account,
-            cloud(cmd, owner) {
+            async cloud(cmd, owner) {
                 const command = { ...owner, ...cmd, kind: "cloud" };
-                return host.cloud.desktop(command, () => run(command), doc);
+                if (cmd.action === "change" && stages.archive) await stages.archive();
+                return host.cloud.desktop(
+                    command,
+                    async () => {
+                        const value = await run(command);
+                        await stages.read?.(cmd, value);
+                        return value;
+                    },
+                    doc,
+                );
             },
         };
+        const watch = crypto.randomUUID();
+        let committed;
+        events.addEventListener(`${watch}:blocker`, ({ detail: id }) => {
+            committed = desktop.cloud({ action: "observed-blocker", id, watch }, account);
+        });
         const board = createCloudBoard(desktop, {
+            watch,
             owner: () => account,
             load: access,
             save: access,
@@ -260,11 +278,12 @@ export function installation(t, source, nativeReply) {
             read,
             archive,
             defer,
+            committed: () => committed,
             observer: branches.bound,
             peer: () => window(host),
         };
     }
-    return { window, calls };
+    return { window, calls, folder };
 }
 export function facts({ card, record }) {
     return [

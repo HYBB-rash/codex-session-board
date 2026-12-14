@@ -25,6 +25,7 @@ const tests = spawnSync(
                   "acceptance/sidebar-archive.test.mjs",
                   "acceptance/cloud-obligations.test.mjs",
                   "acceptance/chat-work-review.test.mjs",
+                  "acceptance/cloud-blocker-race.test.mjs",
               ]
             : []),
         "scripts/check-tsx-render.test.mjs",
