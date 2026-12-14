@@ -50,7 +50,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 
 - Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes, priority and available tags. Moving a card preserves execution and its evidence.
 - Automatic placement follows known facts in the table. Missing detail, eviction and restart preserve placement. Only a new turn or a subsequent phase of the same turn proven later than the decision can supersede it. Distinguish occurrence, observation and decision times. Rereads, syncs, catalog timestamps and read markers cannot establish progression. Preserve decisions when ordering is unclear.
-- Verify native access separately for opening, sending, renaming, archiving and restoring. A verified historical summary can initiate archive without another send, history backfill or management change.
+- Verify native access separately for opening, sending, renaming, archiving and restoring. A verified historical summary can initiate archive without another send, history backfill or management change. The board and sidebar withhold archive for confirmed unresolved questions, approvals and background handoffs.
 - Only the user’s Sync history action initiates enumeration of the current directory scope. Support stopping, resuming and repeating it. Report actual scope, counts and incomplete coverage. Merge batches without inferring deletion or archive from gaps. Retire old access on identity change.
 - Browse, filter, search and sort the ledger. Normal observation consumes client data and checks locally. Only explicit sync and native user operations may add cloud requests. Sync never fetches individual transcripts, trees or turns.
 
@@ -68,7 +68,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 ## 5. Archiving is separate from completion
 
 - Archiving removes a session from active management on a separate dimension. It does not add a lifecycle state, signal task success, or delete the session.
-- Only users initiate archive. Never automatically archive or clean up completed sessions. Follow native behavior for running, waiting, unknown and scheduled sessions. Missing execution records, turns, details or end times alone never disqualify a session.
+- Only users initiate archive. Never auto-archive or clean up completed sessions. Subject to the above limits, follow native behavior for running, waiting, unknown and scheduled sessions. Missing records, turns, details or end times alone never disqualify a session.
 - Recheck target, access and concurrent changes before dispatch. Preserve native confirmations, execution and descendant handling, schedules, worktrees, navigation, drafts and undo. Cancellation sends nothing. Direct users to native controls when confirmation is unavailable. Verify archive and restore outcomes.
 - Checks and dispatch are separate. Native systems resolve external races. Verify our outcomes without inferring intent, arbitrating or compensating for external changes.
 - Board, sidebar and eligible recovery entries share eligibility and one attempt. Respond immediately. Keep sidebar progress visible. Verify uncertain outcomes before retrying. Explain failures and next steps. Hide or explain unavailable actions.
