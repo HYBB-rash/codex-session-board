@@ -125,6 +125,12 @@
                         上次确认 · {{ board?.stateLabel(session.lastState) || "未归列" }} · {{ sessionDate(session.confirmedAt) }}
                     </div>
                     <div class="muted-caption">{{ session.reason }}</div>
+                    <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
+                            :disabled="!board.recoveryArchive.status(session.archiveTarget).canSubmit"
+                            :title="board.recoveryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
+                            @click="board.recoveryArchive.submit(session.archiveTarget)">
+                        {{ board.recoveryArchive.status(session.archiveTarget).progress || "归档会话" }}
+                    </button>
                     <div v-if="session.retryAt && !board?.refreshing()" class="muted-caption">
                         已降低重试频率，{{ sessionDate(session.retryAt) }} 后自动重试
                     </div>

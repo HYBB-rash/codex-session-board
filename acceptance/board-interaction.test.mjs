@@ -194,6 +194,18 @@ function boardHost(frame, result, scope) {
                     reason: "远程控制尚未核实宿主账本，仅可查看",
                 },
             ];
+        if (scope === "archive-recovery")
+            return [
+                {
+                    id: older.id,
+                    title: older.title,
+                    hostId: "local",
+                    hostLabel: "本机",
+                    lastState: "review",
+                    reason: "会话执行状态待核对",
+                    archiveTarget: older,
+                },
+            ];
         if (scope === "session-recovery" && !refreshed)
             return [
                 {
@@ -714,6 +726,31 @@ async function checkPlacement(controls, host) {
     await verifyMove("deferred", "review", "lost", 2);
     requireInBrowser(calls.length === 2, "lost receipt triggered a second write");
     await checkPlacementDraft(controls, host);
+}
+
+async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
+    const section = await until(() => find("#session-recovery"), "recovery missing");
+    section.querySelector("summary").click();
+    const button = section.querySelector('[data-action="archive"]');
+    requireInBrowser(button && !button.disabled, "verified recovery target was blocked");
+    const release = holdArchive();
+    button.click();
+    button.click();
+    await until(
+        () => button.disabled && button.textContent.includes("归档中") && calls.length,
+        "missing recovery feedback",
+    );
+    requireInBrowser(
+        calls.length === 1 &&
+            calls[0].name === "board_archive" &&
+            calls[0].args.id === "00000000-0000-4000-8000-000000000002",
+        "wrong recovery target or duplicate",
+    );
+    release("rejected");
+    await until(
+        () => !button.disabled && find("#feedback").textContent.includes("拒绝"),
+        "missing rejection or retry",
+    );
 }
 
 async function checkSessionRecovery({ find }, { calls }) {
@@ -1262,6 +1299,7 @@ async function fixture(scope) {
             "open-creation-order": checkOpenKeepsCreationOrder,
             "remote-ssh": checkRemoteSsh,
             "remote-control": checkRemoteControl,
+            "archive-recovery": checkRecoveryArchive,
             "session-recovery": checkSessionRecovery,
         }[scope];
         if (directCheck) {
@@ -1315,6 +1353,7 @@ async function check(context, scope) {
         checkPlacement,
         checkRemoteSsh,
         checkRemoteControl,
+        checkRecoveryArchive,
         checkSessionRecovery,
         checkArchive,
         checkCardProperties,
@@ -1906,6 +1945,8 @@ test("reply sorting keeps creation order until the whole column has been confirm
     check(context, "reply-sorting"));
 test("opening an old session preserves its position in both creation sort directions", (context) =>
     check(context, "open-creation-order"));
+test("recovery archives only its verified target once and shows rejection", (context) =>
+    check(context, "archive-recovery"));
 test("session recovery shows history without write controls and returns a confirmed session to its column", (context) =>
     check(context, "session-recovery"));
 

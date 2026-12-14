@@ -146,7 +146,14 @@ function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
 
 function CardTitle({ session, model, dependencies, actions }: SessionCardActions) {
     const preview = !dependencies.nativeConversation;
-    const archiveLabel = actions.spinning ? "正在归档会话" : "归档会话";
+    const archiveLabel =
+        actions.archiveMessage ??
+        session.archiveReason ??
+        (actions.spinning
+            ? "正在归档会话"
+            : actions.canSubmit
+              ? "归档会话"
+              : "请等待当前操作完成或刷新会话");
     return (
         <div class="card-title-row">
             <button
@@ -168,7 +175,7 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 data-side-chat-focus="primary"
                 aria-label={archiveLabel}
                 aria-busy={actions.spinning}
-                title={actions.archiveMessage ?? session.archiveReason ?? archiveLabel}
+                title={archiveLabel}
                 disabled={!actions.canSubmit}
                 onClick={() => dependencies.archive(session)}>
                 <span aria-hidden="true">{actions.spinning ? "" : "✓"}</span>

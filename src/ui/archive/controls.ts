@@ -213,6 +213,7 @@ export function createArchiveActions(ports: ActionPorts) {
             return true;
         }
         announceRejection(item, session);
+        if (!rejected(item)) ports.announce("归档结果待核对，请刷新查看", true, session);
         return rejected(item);
     }
 
@@ -275,7 +276,11 @@ export function createArchiveActions(ports: ActionPorts) {
     }
 
     async function submitCard(session: BoardSession) {
-        const live = ports.snapshot().sessions.find((row) => matchesSession(session, row));
+        const data = ports.snapshot();
+        const live =
+            data.sessions.find((row) => matchesSession(session, row)) ??
+            data.recoveringSessions?.find((row) => matchesSession(session, row.archiveTarget))
+                ?.archiveTarget;
         if (!live || ports.dragActive() || ports.editorOpen()) return;
         if (!sameArchiveRevision(session, live) || !cardActions(live).canSubmit) {
             ports.announce(live.archiveReason ?? "会话已变更，请核对后再归档", true, live);
@@ -427,8 +432,7 @@ export function createArchiveActions(ports: ActionPorts) {
         const active = ports.desktopResults?.active.value;
         const account = active?.scope === data.accountScope ? active : undefined;
         if (pending.size || account) {
-            const rows = new Map(data.sessions.map((card) => [card.id, card]));
-            for (const card of data.archivedSessions ?? []) rows.set(card.id, card);
+            const rows = archiveRows(data);
             if (!cloudPending) account?.retain(rows);
             checkPending(data, rows, cloudPending);
         }
@@ -436,4 +440,12 @@ export function createArchiveActions(ports: ActionPorts) {
     }
 
     return { cardActions, submitCard, restorePlacement, restore, update };
+}
+
+function archiveRows(data: BoardSnapshot) {
+    const rows = new Map(data.sessions.map((card) => [card.id, card]));
+    for (const { archiveTarget } of data.recoveringSessions ?? [])
+        if (archiveTarget) rows.set(archiveTarget.id, archiveTarget);
+    for (const card of data.archivedSessions ?? []) rows.set(card.id, card);
+    return rows;
 }

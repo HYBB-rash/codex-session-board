@@ -284,6 +284,7 @@ const offlineCardAccess = {
     ...cachedCardPresence,
 };
 export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
+    archiveTarget?: Card;
     hostId?: Card["hostId"];
     threadId?: ThreadId;
     cloudSource?: "chat" | "work" | "unknown";
@@ -2187,8 +2188,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const baseline = currentHistoryRead(hostId, id);
         const { status } = peer?.thread ?? thread;
         const observed = peer ? currentHistoryRead(peer.hostId, peer.id) : baseline;
+        const canWrite =
+            writable &&
+            !archived &&
+            !thread.ephemeral &&
+            (thread.source !== "exec" || Boolean(baseline?.inputKey));
         return {
-            ...executionAccess(status, record.execution, observed, live, writable && !archived),
+            ...executionAccess(status, record.execution, observed, live, canWrite),
             ...(baseline?.turnId !== undefined && { archiveTurnId: baseline.turnId }),
             ...(baseline?.inputKey !== undefined && { archiveInputKey: baseline.inputKey }),
             legacyArchivePlacement: thread.section?.name === oldArchiveSection,
@@ -2403,6 +2409,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     hostLabel,
                     reason,
                     lastState: last?.state ?? null,
+                    ...(card.canArchive && { archiveTarget: card }),
                     ...(retryAt && retryAt > Date.now() && { retryAt: retryAt / 1000 }),
                     ...(confirmedAt !== undefined && { confirmedAt }),
                 });
@@ -3647,6 +3654,39 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return thread;
     }
 
+    async function verifySummaryArchive(
+        item: ArchiveItem,
+        card: Card,
+        connection: HostConnection,
+        context: BoardAccountContext,
+    ) {
+        const known = runtime.hosts.get(connection.hostId)?.active.get(card.threadId);
+        if (
+            !known ||
+            known.source === "exec" ||
+            item.turnId !== undefined ||
+            known.updatedAt !== item.updatedAt
+        )
+            throw new ArchivePreconditionError("归档目标已变化，请刷新后重新确认");
+        const record = runtime.records[item.id] ?? emptyRecord;
+        const position = taskPlacement(card.hostId, known);
+        await verifyHostRevision(connection, card.threadId, record);
+        if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
+            throw new NewInputError("卡片状态或输入已更新，请刷新后重试");
+        const listed = await requireArchivablePresence(connection, context, card.threadId);
+        if (
+            !sameHistoryBranch(known, listed) ||
+            listed.projectId !== known.projectId ||
+            listed.cwd !== known.cwd
+        )
+            throw new NewInputError("会话在归档前已变更，请重新核对");
+        return {
+            context,
+            active: activeForArchive(connection, listed),
+            sideChat: !!(listed.parentThreadId || listed.attachedToThreadId),
+        };
+    }
+
     async function verifyArchive(
         item: ArchiveItem,
         connection: HostConnection,
@@ -3654,9 +3694,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const card = await archivableTarget(item.id, connection);
         const context = await freshContext(owner);
+        if (card.archiveTurnId === undefined && recoveryReason(card))
+            return verifySummaryArchive(item, card, connection, context);
+        return verifyArchiveTurn(item, card, connection, context);
+    }
+    async function verifyArchiveTurn(
+        item: ArchiveItem,
+        card: Card,
+        connection: HostConnection,
+        context: BoardAccountContext,
+    ) {
         const checkTurn = checkVisibleTurn(connection, card.threadId);
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
-        requireAccountVisit(owner);
+        requireAccountVisit(context);
         checkTurn(latest);
         requireExecutionIdentity(connection, before, latest);
         const position = taskPlacement(card.hostId, before);

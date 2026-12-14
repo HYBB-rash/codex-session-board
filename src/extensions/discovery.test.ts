@@ -6447,3 +6447,32 @@ test("an empty native history permits explicit archive without manufacturing a t
     await service.archiveBesideBoard(archiveClick(card), "board");
     assert.deepEqual(writes, [second]);
 });
+
+for (const host of [localHostId, remoteName]) {
+    test(`${host} recovery offers native archive for a verified directory target without turn access`, async (context) => {
+        const { service, native, settings } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        settings.taskState = "host";
+        native.hosts = [host];
+        const { writes } = archiveFixture(native);
+        let reads = 0;
+        native.history = () => {
+            reads++;
+            throw new Error("turn unavailable");
+        };
+        await service.refresh();
+        const session = service
+            .snapshot()
+            .recoveringSessions.find((row) => row.threadId === second);
+        assert(session?.archiveTarget?.canArchive, JSON.stringify(session));
+        const before = reads;
+        const result = await service.archiveBesideBoard(
+            archiveClick(session.archiveTarget),
+            "board",
+        );
+        assert.partialDeepStrictEqual(result, { item: { status: "archived" } });
+        assert.deepEqual(writes, [second]);
+        assert.equal(reads, before);
+    });
+}
