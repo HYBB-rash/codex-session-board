@@ -8,6 +8,7 @@ import {
     mkdirSync,
     openSync,
     readFileSync,
+    realpathSync,
     rmSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -17,11 +18,15 @@ import { findSystemApp, matchingMacPids } from "../detect.js";
 import { bundlePlist } from "../mac/plist.js";
 import { logs, stateDir } from "../paths.js";
 import { atomicWrite, withFileDescriptor } from "../system-files.js";
-import { linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
+import { linuxDataDir } from "./linux-host.js";
+import { linuxConnectionOwner, linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
+import { macDataDir, ownsMacLaunch } from "./mac-host.js";
+import { macSocketOwner } from "./mac-process.js";
 import {
     locateWindows,
     startWindows,
     windowsDebugInstance,
+    windowsHostOwner,
     windowsRunningMessage,
     windowsSnapshot,
 } from "./windows.js";
@@ -116,7 +121,7 @@ export function defaultDataDir(): string {
         if (!appData) throw new Error("找不到当前 Windows 用户的 APPDATA 目录");
         return path.join(appData, "Codex", "web", "chatgpt-desktop");
     }
-    return path.join(homedir(), "Library", "Application Support", "Codex");
+    return process.platform === "linux" ? linuxDataDir() : macDataDir();
 }
 
 export function parsePort(value: string): number | null {
@@ -245,14 +250,62 @@ export function validateWindowsOptions(options: LaunchOptions): void {
         throw new Error("Windows 官方启动器使用当前用户的官方 Codex 与默认配置目录");
 }
 
+function eligible(launch: OfficialLaunch) {
+    return Boolean(
+        launch.created &&
+            launch.build &&
+            Number.isSafeInteger(launch.pid) &&
+            launch.pid > 0 &&
+            Number.isFinite(Date.parse(launch.startedAt)) &&
+            launch.dataDir === defaultDataDir() &&
+            realpathSync.native(launch.dataDir) === launch.dataDir &&
+            isRunning(launch.pid),
+    );
+}
+
+function ownsHost(launch: OfficialLaunch, port?: number, connected = false, clientPort?: number) {
+    if (process.platform === "win32") return windowsHostOwner(launch, port, connected, clientPort);
+    if (process.platform === "darwin") {
+        if (!ownsMacLaunch(launch)) return false;
+        return port === undefined || macSocketOwner(launch.pid, port, connected, clientPort);
+    }
+    if (process.platform !== "linux" || !ownsLinuxLaunch(launch)) return false;
+    if (port === undefined) return true;
+    return (
+        linuxOwnsPort(port, launch.pid) &&
+        (!connected || linuxConnectionOwner(launch.pid, port, clientPort))
+    );
+}
+
+export function ownsOfficialLaunch(launch: OfficialLaunch): boolean {
+    return optionalRead(() => eligible(launch) && ownsHost(launch)) === true;
+}
+
+function verifiedPort(launch: OfficialLaunch, expected?: number, clientPort?: number) {
+    return optionalRead(() => {
+        if (!eligible(launch)) return null;
+        const port = readPort(launch.dataDir, launch.startedAt);
+        if (port === null || (expected !== undefined && port !== expected)) return null;
+        if (!ownsHost(launch, port, expected !== undefined, clientPort)) return null;
+        return readPort(launch.dataDir, launch.startedAt) === port ? port : null;
+    });
+}
+
 export function officialPort(launch: OfficialLaunch): number | null {
-    if (process.platform === "linux" && !ownsLinuxLaunch(launch)) return null;
-    const port = readPort(launch.dataDir);
-    if (process.platform === "linux" && port !== null)
-        return linuxOwnsPort(port, launch.pid) ? port : null;
-    if (process.platform !== "win32" || port === null) return port;
-    if (launch.created === undefined) return null;
-    return windowsDebugInstance(windowsSnapshot(port), launch) ? port : null;
+    return verifiedPort(launch);
+}
+
+export function ownsOfficialConnection(
+    launch: OfficialLaunch,
+    port: number,
+    clientPort?: number,
+): boolean {
+    return (
+        Number.isInteger(port) &&
+        port > 0 &&
+        port < 65536 &&
+        verifiedPort(launch, port, clientPort) === port
+    );
 }
 
 async function ownedWindow(launch: OfficialLaunch, port: number | null): Promise<boolean> {
@@ -375,10 +428,13 @@ export async function probeOfficial(expectedPid?: number, receiptDirectory?: str
     if (!launch) return { launch, running: false, port: null, page: null, pages: [] };
     if (expectedPid !== undefined && launch.pid !== expectedPid)
         throw new Error("看板服务对应的官方 Codex 启动实例已变更");
-    const running = process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
-    const port = running ? officialPort(launch) : null;
+    const port = officialPort(launch);
+    if (port === null)
+        return { launch, running: ownsOfficialLaunch(launch), port, page: null, pages: [] };
     const pages = await findCodexPages(port);
-    return { launch, running, port, page: pages[0] ?? null, pages };
+    if (officialPort(launch) !== port)
+        return { launch, running: false, port: null, page: null, pages: [] };
+    return { launch, running: true, port, page: pages[0] ?? null, pages };
 }
 
 export async function officialStatus() {
