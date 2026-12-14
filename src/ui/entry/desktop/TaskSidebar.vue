@@ -1,5 +1,6 @@
 <template>
-<div ref="taskList" v-show="showEnhancer" class="tasks">
+<div ref="taskList" v-show="showEnhancer" class="tasks" @pointercancel="archive.reset">
+    <div v-if="archiveMessage" class="task-toast" role="alert"><p class="task-hint task-error">{{ archiveMessage }}</p></div>
     <div class="task-tools">
         <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
                    :selected="scope" :search="projectSearch" @choose="scope = $event" />
@@ -37,8 +38,8 @@
         </summary>
         <p v-if="!group.sessions.length" class="task-hint">暂无会话</p>
         <ul v-else class="task-list">
-            <li v-for="card in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
-                <div class="task-row">
+            <li v-for="{ card, progress, blocked } in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
+                <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.reset">
                     <button
                         class="task-title"
                         type="button"
@@ -46,11 +47,20 @@
                         :data-task-id="card.id"
                         :aria-current="currentSession?.id === card.id ? 'page' : undefined"
                         :draggable="canStart(card)"
-                        :disabled="!card.canOpen"
+                        :disabled="!card.canOpen || !!progress"
                         @dragstart="startDrag(card, $event)"
                         @dragend="endDrag()"
                         @click="open(card)">
                         <span class="task-title-text">{{ card.title }}</span>
+                    </button>
+                    <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
+                    <button v-else-if="!blocked" class="task-action task-archive" type="button"
+                            :aria-label="`归档会话，${sessionName(card)}，${sessionOrigin(card)}`"
+                            @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
+                            @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
+                            <rect x="1.8" y="3" width="12.4" height="3" rx="1"/><path d="M3 6v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 8.6h3"/>
+                        </svg>
                     </button>
                     <button class="task-action task-info" type="button"
                             :aria-label="`会话信息，${sessionName(card)}，${sessionOrigin(card)}`"
@@ -93,6 +103,7 @@ import { matchesSession, type SessionChanges } from "../../session-changes";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
+import { useTaskArchive } from "./task-archive";
 import { sessionName, sessionOrigin, useTaskInfo } from "./task-info";
 
 const { board, changes, active, mainConversation, setEnhancerVisible, expand } = defineProps<{
@@ -132,15 +143,25 @@ const projected = computed(() => {
         projectCatalog: { loaded, items },
     }, "sidebar");
 });
+const archive = useTaskArchive({
+    board, model, changes,
+    snapshot: () => projected.value ?? { states: labels, sessions: [], health: {}, projectCatalog: {loaded:false,items:[]} },
+    active: () => showEnhancer.value, dragging: () => !!dragged.value, editing: () => deferring.value,
+});
+const archiveMessage = archive.message;
 const cloudRecovering = computed(() => model.value?.recoveringSessions?.filter((row) => row.cloudSource).length);
 const groups = computed(() => {
     const snapshot = projected.value;
     if (!snapshot) return [];
     const sessions = sessionsInSidebarScope(snapshot.sessions, scope.value, currentSession.value);
     const { columns, unplaced } = groupSessionColumns(snapshot, sessions);
-    return unplaced.length
+    const ordered = unplaced.length
         ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
         : columns;
+    return ordered.map((group) => ({
+        ...group,
+        sessions: group.sessions.map((card) => ({card, ...archive.status(card)})),
+    }));
 });
 
 const currentSession = computed(() => currentSidebarSession(projected.value, mainConversation.value));
@@ -166,7 +187,7 @@ const followLabel = computed(() => {
 });
 
 const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef("tip"), (target) => {
-    const card = model.value?.sessions.find((row) => !row.archived && matchesSession(target, row));
+    const card = projected.value?.sessions.find((row) => !row.archived && matchesSession(target, row));
     if (!card) return;
     const project = confirmedSidebarProject(card);
     return {
@@ -174,7 +195,7 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
         state: (card.state && taskStates.value[card.state]) || "未归列",
         project: project === undefined ? "项目待确认" : project === null ? "无项目" :
             card.cloudProject || projectNames.value.get(projectScope(project)) || "项目名称暂不可读",
-        blocked: card.archiveReason,
+        blocked: archive.status(card).blocked,
     };
 });
 
@@ -185,7 +206,7 @@ function info(card: BoardSession, event: Event) {
 watch(
     showEnhancer,
     (visible) => {
-        if (!visible) { closeInfo(); endDrag(); }
+        if (!visible) { closeInfo(); archive.reset(); endDrag(); }
         setEnhancerVisible(visible);
         if (visible) {
             loading.value = "正在读取会话…";
@@ -230,6 +251,7 @@ function startDrag(card: BoardSession, event: DragEvent) {
         return;
     }
     failure.value = undefined;
+    archive.reset();
     dragged.value = card;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-codex-enhancer-task", card.id);
@@ -347,7 +369,7 @@ const editorPorts: EditorPorts = {
 };
 
 onMounted(() => {
-    stop = board.subscribe((snapshot) => {
+    stop = board.subscribe((snapshot, cloudPending) => {
         if (model.value && model.value.accountScope !== snapshot.accountScope) {
             closeInfo();
             opening++;
@@ -361,6 +383,7 @@ onMounted(() => {
             ({id}) => scope.value === projectScope(cloudProjectKey(id)),
         )) scope.value = "all";
         model.value = snapshot;
+        archive.update(cloudPending);
         if (dragged.value && !current(dragged.value)) endDrag();
         if (failure.value && !current(failure.value.card)) failure.value = undefined;
     }, () => active.value);

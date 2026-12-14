@@ -236,3 +236,62 @@ details[open] > .task-disclosure::after {
     translate: -100% -50%;
     border-radius: 10px 0 0 10px;
 }
+
+.task-toast {
+    position: sticky;
+    top: 0;
+    height: 0;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.task-toast p {
+    box-shadow: var(--shadow);
+    border-radius: var(--task-radius);
+}
+
+.task-row {
+    position: relative;
+}
+.task-progress {
+    color: var(--muted);
+    white-space: nowrap;
+}
+.task-archive {
+    position: absolute;
+    inset-inline-end: calc(var(--task-inset) + 26px);
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        opacity 130ms ease-out,
+        visibility 0s 130ms;
+}
+.task-archive svg {
+    transform: translateX(5px);
+    transition: transform 130ms ease-out;
+}
+.task-row:is(:hover, :has(> :focus-visible)):has(> .task-archive) .task-title {
+    margin-inline-end: 26px;
+}
+.task-row:is(:hover, :has(> :focus-visible)) .task-archive {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s, 32ms;
+}
+.task-row:is(:hover, :has(> :focus-visible)) .task-archive svg {
+    transform: none;
+}
+.task-row:has(> :focus-visible) .task-archive {
+    transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .task-row .task-archive {
+        transition: visibility 0s 1ms;
+    }
+    .task-row:is(:hover, :has(> :focus-visible)) .task-archive,
+    .task-row .task-archive svg {
+        transition: none;
+    }
+}
