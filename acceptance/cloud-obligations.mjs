@@ -306,6 +306,10 @@ export function installation(t, source, nativeReply, stages = {}) {
             place,
             defer: (snapshot) => place(snapshot, "deferred"),
             saved: async () => Object.values(await access(accountScope))[0],
+            notify() {
+                events.dispatchEvent(new CustomEvent(`${watch}:blocker`, { detail: session }));
+                return committed;
+            },
             committed: () => committed,
             observer: branches.bound,
             peer: () => window(host),
