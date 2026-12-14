@@ -463,6 +463,14 @@ function identityConflict(error: unknown) {
     return error instanceof Error && error.name === "ThreadIdentityError";
 }
 
+function validExecInput(turn?: Turn) {
+    if (!turn || typeof turn.id !== "string" || !turn.id.trim() || !turnInput(turn)) return false;
+    const ids = turn.items.filter((item) => item.type === "userMessage").map((item) => item.id);
+    return (
+        ids.every((id) => typeof id === "string" && id.trim()) && new Set(ids).size === ids.length
+    );
+}
+
 function persistentExec(thread: Thread) {
     return (
         thread.source === "exec" &&
@@ -3115,7 +3123,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             initial,
         );
         requirePersistentIdentity(connection, before);
-        if (before.source === "exec" && !turnInput(latest)) {
+        if (before.source === "exec" && !validExecInput(latest)) {
             if (!initial) throw new Error("独立执行会话的输入尚未核实");
             await confirmTurn(connection, id, latest, timeout);
             return { thread: before, latest, phase: "unverified" as const, orderedTurns };

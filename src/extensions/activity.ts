@@ -33,16 +33,9 @@ export function encodeTurnInput(turnId: string, userItemIds: readonly string[]):
 }
 
 export function turnInput(turn: Turn | undefined): string | null {
-    if (typeof turn?.id !== "string" || !turn.id.trim() || turn.itemsView === "notLoaded")
-        return null;
+    if (!turn?.id || turn.itemsView === "notLoaded") return null;
     const users = turn.items.filter(({ type }) => type === "userMessage").map(({ id }) => id);
-    if (
-        !users.length ||
-        users.some((id) => typeof id !== "string" || !id.trim()) ||
-        new Set(users).size !== users.length
-    )
-        return null;
-    return encodeTurnInput(turn.id, users);
+    return users.length ? encodeTurnInput(turn.id, users) : null;
 }
 
 export function finalAnswer(turn: Turn | undefined): string | null {
