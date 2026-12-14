@@ -6,11 +6,12 @@ This document and its Chinese translation are the project’s sole product defin
 
 ## 1. Product boundaries
 
-- Codex is an independent product entry point and development environment. ChatGPT is another product entry point offering experiences such as Chat and Work.
-- Enhancer is an optional interface over official Codex Desktop for managing agent sessions across sources. It does not replace the client or introduce a team collaboration platform or a separate task system.
-- The official entry point does not load Enhancer. Only the designated enhanced entry point loads it. Do not introduce a separate server. Do not introduce an observer that outlives Enhancer merely to keep state current without authorization.
-- The official client handles execution. Window modes control presentation without creating separate session spaces or state systems. Switching modes or opening or closing the board must preserve execution, session identity, and ownership of both execution and management.
-- Prefer official sessions, official operations, and existing Enhancer capabilities. Preserve behavior outside the requested scope. Redesigns of the custom sidebar, board, session overlay, focus mode, or other independent features require confirmation.
+- Codex is an independent product and development environment. ChatGPT is a separate product offering Chat, Work and other experiences.
+- Enhancer adds optional session management across sources to official Codex Desktop. It preserves the official client and provides neither a team platform nor a separate task system.
+- Only the enhanced launcher loads Enhancer. Do not introduce a separate server. Maintaining real-time status alone does not authorize keeping observers running after exit.
+- The client owns execution. Modes change presentation without creating separate session spaces or state systems. Mode changes and board visibility preserve execution, session identity and both execution and management ownership.
+- Match each source client’s eligibility, semantics, confirmations and side effects for every native operation. Preserve all safeguards. Add no business restrictions or management-state gates. Where faithful behavior is uncertain, reuse the official action or guide users to the target’s native controls.
+- Reuse official sessions and existing features. Preserve unrelated behavior. Sidebar, board, overlay, focus and other redesigns require approval.
 
 <a id="session-ownership"></a>
 
@@ -30,15 +31,15 @@ This document and its Chinese translation are the project’s sole product defin
 
 Model management state separately from execution facts. Facts describe actual turns and phases. Neither an environment’s capabilities nor a card’s state proves that execution started or ended.
 
-Each active Codex session has one lifecycle state. Automatic placement follows current execution facts. Check deferral and archive eligibility separately.
+Each active Codex session has one lifecycle state. This table governs automatic placement and deferral only.
 
-| Fact | State | Deferrable | Archivable |
-|---|---|---|---|
-|Executing|In progress|No|No|
-|Waiting for approval or input|Blocked|No|No|
-|Terminal failure or interruption with unknown cause|Blocked|Yes|Yes|
-|Normal completion or confirmed user stop|To review|Yes|Yes|
-|Execution fact cannot be verified|Recovery area|No|No|
+| Fact | State | Deferrable |
+|---|---|---|
+|Executing|In progress|No|
+|Waiting for approval or input|Blocked|No|
+|Terminal failure or interruption with unknown cause|Blocked|Yes|
+|Normal completion or confirmed user stop|To review|Yes|
+|Execution fact cannot be verified|Recovery area|No|
 
 - Only valid user deferral creates the fourth state, Deferred. Opening, reading, or closing a session preserves its state. Do not add states such as “Unknown” or “Done”.
 - Once turn identity, ordering, and readback confirm termination, the table applies even without `completedAt`. Normal completion means To review. Unattributed interruption means Blocked. Only unverifiable execution facts require recovery.
@@ -49,7 +50,7 @@ Each active Codex session has one lifecycle state. Automatic placement follows c
 
 - Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes, priority and available tags. Moving a card preserves execution and its evidence.
 - Automatic placement follows known facts in the table. Missing detail, eviction and restart preserve placement. Only a new turn or a subsequent phase of the same turn proven later than the decision can supersede it. Distinguish occurrence, observation and decision times. Rereads, syncs, catalog timestamps and read markers cannot establish progression. Preserve decisions when ordering is unclear.
-- Native opening, sending, renaming, archiving and restoration each require their own official capability. Archive also requires current terminal evidence. Manual placement and historical summaries confer no such authority.
+- Verify native access separately for opening, sending, renaming, archiving and restoring. A verified historical summary can initiate archive without another send, history backfill or management change.
 - Only the user’s Sync history action initiates enumeration of the current directory scope. Support stopping, resuming and repeating it. Report actual scope, counts and incomplete coverage. Merge batches without inferring deletion or archive from gaps. Retire old access on identity change.
 - Browse, filter, search and sort the ledger. Normal observation consumes client data and checks locally. Only explicit sync and native user operations may add cloud requests. Sync never fetches individual transcripts, trees or turns.
 
@@ -59,17 +60,18 @@ Each active Codex session has one lifecycle state. Automatic placement follows c
 
 - Show the authoritative management state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it.
 - Optimistic UI feedback is allowed. Present an admissible change immediately and retain unconfirmed intent, causality, versions, and recovery information internally. Confirmation depends on reliable acknowledgments, readback, and appropriate retries. After a definite failure and exhaustion of the retry policy, verify the current state, correct the optimistic display, and explain the failure in a lightweight toast.
-- Rollback, compensation, delayed acknowledgments, and retries must preserve newer authoritative records, user operations, agent execution facts, and user title text. If a fact has already occurred and its projection fails, preserve the fact. Validate the boundaries of compensation and surface conflicts instead of silently discarding them.
-- Concurrent Enhancer ledger submissions use conditional validation against the authoritative record. The first valid submission succeeds. A stale submission must reread and reconcile with the current record. A conflict requires renewed user confirmation and cannot be resolved through last-write-wins. Retries must not repeat the underlying operation. Unrelated operations should continue normally.
+- Rollback, compensation, late receipts and retries must preserve newer authority, user actions, execution facts and titles. Never fabricate history after projection failure. Verify compensation boundaries and surface conflicts.
+- Use conditional ledger writes. The first valid commit wins. Reread stale versions and obtain renewed confirmation for conflicts. Never overwrite blindly, duplicate operations on retry or block unrelated work.
 
 <a id="archive"></a>
 
 ## 5. Archiving is separate from completion
 
 - Archiving removes a session from active management on a separate dimension. It does not add a lifecycle state, signal task success, or delete the session.
-- The user initiates archiving. Agent completion never triggers automatic archiving. Enhancer checks eligibility against the latest verifiable execution facts before dispatch. Archive and restore use the actual native operation and require reliable confirmation.
-- Eligibility checks and native archiving are separate. The native system resolves concurrent external operations. Enhancer verifies its own outcomes without inferring external intent, arbitrating globally or compensating for external changes.
-- Sidebar and board share eligibility and one archive attempt. The board may remove rows optimistically. The sidebar shows progress or uncertainty until confirmation. Authoritative changes, recovery and revocation take precedence.
+- Only users initiate archive. Never automatically archive or clean up completed sessions. Follow native behavior for running, waiting, unknown and scheduled sessions. Missing execution records, turns, details or end times alone never disqualify a session.
+- Recheck target, access and concurrent changes before dispatch. Preserve native confirmations, execution and descendant handling, schedules, worktrees, navigation, drafts and undo. Cancellation sends nothing. Direct users to native controls when confirmation is unavailable. Verify archive and restore outcomes.
+- Checks and dispatch are separate. Native systems resolve external races. Verify our outcomes without inferring intent, arbitrating or compensating for external changes.
+- Board, sidebar and eligible recovery entries share eligibility and one attempt. Respond immediately. Keep sidebar progress visible. Verify uncertain outcomes before retrying. Explain failures and next steps. Hide or explain unavailable actions.
 - Retain identity, prior state and restoration data. History unifies safely discoverable archives.
 - Archived sessions allow viewing only. Restore before continuing or managing them. Preserve prior valid state where current evidence and newer decisions permit.
 
@@ -84,7 +86,7 @@ Each active Codex session has one lifecycle state. Automatic placement follows c
 - Isolate temporary failures to the smallest possible scope. When permissions change or capabilities degrade, suspend affected operations, preserve data, and recheck eligibility before resuming. Other operations and hosts continue operating.
 - When the owning client is offline, show only its offline status and hide all its sessions. Do not show stale cached sessions or allow offline edits or state drafts. Preserve authoritative state and history. An online indicator alone does not establish that the data is available.
 - After the owning client reconnects, read the authoritative record and current facts, then reconcile unresolved operations. Restore normal display independently for each session so that one failure does not block the others.
-- When online, if Codex execution cannot be verified or identity conflicts, access faults, ledger damage or uncertain native writes prevent reliable Chat or Work management, keep it discoverable in a separate recovery area outside the normal state columns.
+- Keep online sessions discoverable in recovery when Codex execution is unverifiable or identity, access, ledger or pending writes prevent reliable management. Unknown execution permits native archive. Unverified target or access blocks writes.
 - The recovery area is separate from lifecycle states and board columns. Hide its entry point when there are no failures. When needed, let the user expand "Recovering · N". Retain the title, identity, owning client, and last confirmed state and time. Mark historical information as such and show recovery progress. Reduce the retry frequency after automatic attempts fail, allow a manual retry, and show a lightweight failure notice.
 - Use a native read-only overlay only after verifying that every write entry point, including sending, state edits, and archiving, is reliably restricted. Otherwise, use a history viewer where safe, or show the session identity alone. A native read-only overlay is optional for each source. Once verification succeeds, return the session to its column automatically and lift any read-only restriction in an open native overlay.
 - When restarting through Enhancer, verify native changes that occurred while it was inactive. Persisted records alone do not establish current facts. Within the running app, switching modes or collapsing the board keeps existing observation and management mechanisms running without duplicate registration or interrupting the agent.
