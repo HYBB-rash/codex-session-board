@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { cloudArchiveUndone } from "../dist/extensions/desktop/cloud-archive.js";
 import { facts, installation, session } from "./cloud-obligations.mjs";
 
-async function prepare(t, source, received) {
+async function prepare(t, source, received, options = {}) {
     const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
     const events = new EventTarget();
     Object.defineProperty(globalThis, "window", { value: events, configurable: true });
@@ -17,12 +17,15 @@ async function prepare(t, source, received) {
     let observed;
     const app = installation(t, source, undefined, {
         trackPending: true,
+        events: options.events,
         feedback(target) {
             callbacks.push(target.onArchiveUndoSuccess);
         },
         read(command, value) {
-            if (command.action === "read")
+            if (command.action === "read") {
                 reads.push([value.id, value.archived, !!value.storedOnly]);
+                return options.read?.(command, value);
+            }
             if (command.action === "change" && value.status === "confirmed")
                 return received(callbacks.at(-1));
         },
@@ -153,4 +156,45 @@ for (const lost of [true, false])
         assert.equal((await result).item.status, "rejected");
         assert.deepEqual(await view.pending(), []);
         await verifyReopened(t, sample);
+    });
+
+test("a peer holding the lost intent unlocks on the matching native Undo revision without another list scan", async (t) => {
+    const revisions = [];
+    const { view, selection, undo } = await prepare(t, "work", lostReceipt, {
+        events: { confirmation: (revision) => revisions.push(revision), recordsChanged() {} },
+    });
+    await view.archive("sidebar", selection);
+    const peer = view.peer();
+    peer.present("summary");
+    assert.equal((await peer.snapshot()).recoveringSessions.length, 1);
+    await undo();
+    assert.deepEqual(revisions, [1]);
+    await peer.receive(revisions[0]);
+    assert.equal((await peer.snapshot(false)).sessions[0]?.canArchive, true);
+    await peer.place({ card: (await peer.snapshot(false)).sessions[0] }, "blocked");
+    await peer.receive(revisions[0]);
+    assert.equal((await view.read("summary")).card.state, "blocked");
+});
+
+for (const lost of [false, true])
+    test(`Undo can outlast its first failed read with a ${lost ? "lost" : "delivered"} archive reply`, async (t) => {
+        let unavailable = true;
+        const { view, selection, undo, app } = await prepare(
+            t,
+            "work",
+            lost ? lostReceipt : () => {},
+            {
+                read(command) {
+                    if (command.archiveVisit && unavailable) throw Error("not attached");
+                },
+            },
+        );
+        await view.archive("board", selection);
+        await assert.rejects(undo());
+        assert.equal((await view.snapshot()).sessions.length, 0);
+        unavailable = false;
+        const ready = await view.snapshot();
+        assert.equal(ready.sessions[0]?.canArchive, true);
+        assert.deepEqual(await view.pending(), []);
+        assert.deepEqual(app.calls, [session]);
     });

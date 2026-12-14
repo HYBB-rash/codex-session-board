@@ -224,7 +224,7 @@ export function installation(t, source, nativeReply, stages = {}) {
         assert.equal(conversationId, stages.session ?? session);
         return { promise: Promise.resolve("archived") };
     }
-    function window(host = createBoardAuthority(folder, "desktop")) {
+    function window(host = createBoardAuthority(folder, "desktop", stages.events)) {
         const doc = {};
         const records = host.storage.get("codex-enhancer:cloud-board-records");
         const access = (body) => records(async () => account, body, undefined, doc);
@@ -268,6 +268,8 @@ export function installation(t, source, nativeReply, stages = {}) {
             save: access,
             ...(stages.trackPending && {
                 pendingWrites: (scope) => host.cloud.pending(scope, async () => account),
+                readConfirmation: (scope, revision) =>
+                    host.cloud.confirmation(scope, revision, async () => account),
             }),
         });
         const common = { accountScope: () => accountScope, cloudAccount: () => account };
@@ -307,7 +309,8 @@ export function installation(t, source, nativeReply, stages = {}) {
             archive,
             observeUndo: (detail) => board.observeArchiveUndo(detail.generation, detail.id),
             pending: () => host.cloud.pending(accountScope, async () => account),
-            snapshot: () => board.snapshot(base, true, true),
+            snapshot: (force = true) => board.snapshot(base, force, true),
+            receive: board.receiveConfirmation,
             place,
             defer: (snapshot) => place(snapshot, "deferred"),
             saved: async () => Object.values(await access(accountScope))[0],

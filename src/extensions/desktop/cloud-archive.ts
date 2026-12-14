@@ -100,12 +100,12 @@ export function readArchiveUndo(owner: DesktopAccount, generation: string, row: 
         attempt?.undone &&
         attempt.generation === generation &&
         attempt.origin === row.origin &&
-        attempt.owner === accountKey(owner) &&
-        !row.storedOnly &&
-        !row.archived &&
-        !row.nativeReadOnly
-    )
+        attempt.owner === accountKey(owner)
+    ) {
+        if (row.storedOnly || row.archived || row.nativeReadOnly)
+            throw Error("正在核对撤销后的会话状态");
         return attempt.receipt;
+    }
     return undefined;
 }
 

@@ -34,6 +34,7 @@
                     <div class="meta">{{ session.cloudSource ? cloudSourceLabels[session.cloudSource] : session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
                     <div class="meta">
                         {{ archiveDate(session) }}
+                        <span v-if="session.cloudSource && session.archivePending && session.archiveMessage"> · {{ session.archiveMessage }}</span>
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
                         <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，客户端待核对</span>
                         <span v-else-if="session.cloudSource && !session.canOpen"> · 客户端尚未加载正文</span>

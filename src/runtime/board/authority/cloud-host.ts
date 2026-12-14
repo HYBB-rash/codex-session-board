@@ -56,11 +56,13 @@ export function createCloudHost(
     >();
     let revision = 0;
 
+    function retireConfirmation(scope: string, id: ThreadId) {
+        for (const [previous, event] of confirmations)
+            if (event.scope === scope && event.value.row.id === id) confirmations.delete(previous);
+    }
     function confirmed(scope: string, row: CloudConversation, receipt?: string) {
         refresh.invalidate(scope);
-        for (const [previous, event] of confirmations)
-            if (event.scope === scope && event.value.row.id === row.id)
-                confirmations.delete(previous);
+        retireConfirmation(scope, row.id);
         if (confirmations.size >= 64) {
             const oldest = confirmations.keys().next();
             if (!oldest.done) confirmations.delete(oldest.value);
@@ -396,20 +398,28 @@ export function createCloudHost(
                 }
                 refresh.invalidate(scope);
                 observations.invalidate(scope, change.id);
-                return journal.dispatch(change, allowed, send, (result, original, receipt) => {
-                    const row = saveConfirmed(
-                        scope,
-                        { id: change.id, change: original },
-                        result.row,
-                    );
-                    if (!row) return;
-                    const revision = confirmed(scope, row, receipt);
-                    return {
-                        ...result,
-                        row: retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
-                        ...(revision !== undefined && { revision }),
-                    };
-                });
+                return journal.dispatch(
+                    change,
+                    allowed,
+                    (action, receipt) => {
+                        retireConfirmation(scope, change.id);
+                        return send(action, receipt);
+                    },
+                    (result, original, receipt) => {
+                        const row = saveConfirmed(
+                            scope,
+                            { id: change.id, change: original },
+                            result.row,
+                        );
+                        if (!row) return;
+                        const revision = confirmed(scope, row, receipt);
+                        return {
+                            ...result,
+                            row: retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
+                            ...(revision !== undefined && { revision }),
+                        };
+                    },
+                );
             },
             async read(cloud, send) {
                 const account = accountKey(cloud);

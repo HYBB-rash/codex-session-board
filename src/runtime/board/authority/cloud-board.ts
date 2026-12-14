@@ -194,7 +194,10 @@ function cloudWriteActions(
             writes &&
             !cloudMutationAccessError({ kind: "rename" }, row) &&
             (!pending || (retryable && pending.kind === "rename")),
-        ...(pending?.kind === "archive" && { archivePending: true }),
+        ...(pending?.kind === "archive" && {
+            archivePending: true,
+            archiveMessage: archiveRecovery,
+        }),
         ...(canWrite &&
             retryable &&
             pending?.kind === "rename" && { cloudWriteRetry: true as const }),
@@ -365,12 +368,16 @@ function projectCard(
     };
 }
 
+const archiveRecovery =
+    "等待客户端确认上次操作。请点击「同步历史会话」。若仍待核对，待任务结束后完全退出客户端，重新启动增强版并再次同步。";
+
 function recoveryReason(active: Visit, row: CloudConversation, record?: CardRecord) {
     if (active.client.offline) return "客户端已离线";
     if (record?.cloudRecordInvalid) return "本机会话记录损坏，请核对账本";
     if (record?.version && record.cloudOrigin !== row.origin) return "等待核对会话来源";
     if (row.archived) return;
     if (active.client.unavailable.has(row.id)) return "等待客户端重新确认会话信息";
+    if (active.unsettled.get(row.id)?.change.kind === "archive") return archiveRecovery;
     if (active.unsettled.has(row.id)) return "等待客户端确认上次操作";
     if (active.submittedDrafts.has(row.id)) return "等待客户端确认首发会话";
     if (
@@ -859,6 +866,9 @@ export function createCloudBoard(
             if (!client.offline) disconnectClient(active);
             return;
         }
+        for (const id of [...active.undoRequested])
+            if (!active.writing.has(id))
+                await observeArchiveUndo(active.generation, id).catch(() => {});
         await reconcileWrites(active, directory, newerRows);
         assertVisit(active);
         const saved = await ports.load(active.owner.accountScope);
@@ -894,6 +904,7 @@ export function createCloudBoard(
             if (active.writing.has(row.id)) newerRows.set(row.id, row);
         const unavailable = client.unavailable;
         const retries = active.turnRetries;
+        const pending = [...active.unsettled.keys()];
         const before = active.error;
         const available = () => current() === active;
         const result = read(active.owner)
@@ -911,6 +922,7 @@ export function createCloudBoard(
                 client.checkedAt = clock();
                 if (
                     before !== active.error ||
+                    !sameJsonValue(pending, [...active.unsettled.keys()]) ||
                     !sameJsonValue(previous, active.catalog) ||
                     !sameJsonValue([...retries], [...active.turnRetries]) ||
                     !sameJsonValue([...unavailable], [...client.unavailable])
@@ -1057,15 +1069,12 @@ export function createCloudBoard(
 
     async function reconcileWrites(
         expected: Visit,
-        catalog: CloudDirectory,
+        catalog: ClientDirectory,
         newerRows: ReadonlyMap<ThreadId, CloudConversation>,
     ) {
         const saved = await ports.pendingWrites?.(expected.owner.accountScope);
         assertVisit(expected);
-        saved?.forEach((write) => {
-            if (supportedCloudChange(write.change) && !newerRows.has(write.id))
-                rememberWrite(expected, write);
-        });
+        reconcileJournal(expected, catalog, newerRows, saved);
         for (const [id, pending] of expected.unsettled) {
             if (expected.cooldown.paused()) return;
             if (newerRows.has(id)) continue;
@@ -1082,8 +1091,43 @@ export function createCloudBoard(
         }
     }
 
+    function reconcileJournal(
+        active: Visit,
+        catalog: ClientDirectory,
+        newer: ReadonlyMap<ThreadId, CloudConversation>,
+        saved?: PendingCloudWrite[],
+    ) {
+        if (!saved) return;
+        const skip = new Set([
+            ...newer.keys(),
+            ...catalog.conflicts,
+            ...(catalog.unverified ?? []),
+        ]);
+        for (const write of saved) {
+            if (supportedCloudChange(write.change) && !newer.has(write.id))
+                rememberWrite(active, write);
+            skip.add(write.id);
+        }
+        if (active.unsettled.size) reconcileReleased(active, catalog.conversations, skip);
+    }
+
+    function reconcileReleased(
+        active: Visit,
+        rows: CloudConversation[],
+        skip: ReadonlySet<ThreadId>,
+    ) {
+        for (const row of rows) {
+            const entry = active.unsettled.get(row.id);
+            if (entry?.change.kind !== "archive" || skip.has(row.id)) continue;
+            const previous = observedConversation(active, row.id);
+            if (previous && sameClientSession(previous, row))
+                settlePending(active, row, entry.change);
+        }
+    }
+
     function settlePending(active: Visit, row: CloudConversation, change: CloudChange) {
         active.unsettled.delete(row.id);
+        active.undoRequested.delete(row.id);
         const scope = active.owner.accountScope;
         if (change.kind === "archive")
             ports.observeArchive?.(scope, cardId(scope, row.id), row.archived, "settled");
@@ -1283,6 +1327,7 @@ export function createCloudBoard(
         request: { boardRoute: string; change: CloudChange } | SidebarArchiveWrite,
     ): Promise<CloudWriteResult> {
         const { change } = request;
+        active.undoRequested.delete(row.id);
         active.writing.set(row.id, change);
         active.catalogRead?.newerRows.set(row.id, row);
         let result: CloudWriteResult;
@@ -1311,7 +1356,8 @@ export function createCloudBoard(
         active.writing.delete(id);
         const deferred = active.deferredConfirmations.get(id);
         active.deferredConfirmations.delete(id);
-        if (deferred && current() === active) applyPeerConfirmation(active, deferred);
+        if (deferred && current() === active)
+            void receiveConfirmation(deferred.revision).catch(() => {});
     }
 
     function markUnsettled(active: Visit, id: ThreadId, change: CloudChange) {
@@ -1358,6 +1404,33 @@ export function createCloudBoard(
         return (previous ?? 0) > (current ?? 0) ? previous : current;
     }
 
+    async function receiveConfirmation(revision: unknown) {
+        const active = current();
+        if (!active || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
+        if (active.client.offline) return;
+        const event = await ports.readConfirmation?.(active.owner.accountScope, revision);
+        if (current() !== active || active.client.offline || !event || event.revision !== revision)
+            return;
+        return applyCurrentPeer(active, event);
+    }
+
+    async function applyCurrentPeer(active: Visit, event: CloudConfirmation) {
+        const { id } = event.row;
+        if (active.writing.has(id)) {
+            if ((active.deferredConfirmations.get(id)?.revision ?? 0) < event.revision)
+                active.deferredConfirmations.set(id, event);
+            return;
+        }
+        const local = active.unsettled.get(id);
+        if (!local) return applyPeerConfirmation(active, event);
+        const pending = await ports.pendingWrites?.(active.owner.accountScope);
+        if (current() !== active || active.writing.has(id) || active.unsettled.get(id) !== local)
+            return;
+        if (pending?.some((item) => item.id === id) ?? !matchesCloudChange(local.change, event.row))
+            return;
+        applyPeerConfirmation(active, event);
+    }
+
     function applyPeerConfirmation(active: Visit, { row, revision }: CloudConfirmation) {
         const previous = observedConversation(active, row.id);
         if (!previous || !sameClientSession(previous, row)) return;
@@ -1371,9 +1444,15 @@ export function createCloudBoard(
         };
         if (!acceptConfirmation(active, { row: next, revision })) return;
         const pending = active.unsettled.get(row.id);
-        if (pending && matchesCloudChange(pending.change, row)) active.unsettled.delete(row.id);
-        const scope = active.owner.accountScope;
-        ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
+        if (
+            pending &&
+            (pending.change.kind === "archive" || matchesCloudChange(pending.change, row))
+        )
+            settlePending(active, row, pending.change);
+        else {
+            const scope = active.owner.accountScope;
+            ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
+        }
         publish();
     }
 
@@ -1455,7 +1534,12 @@ export function createCloudBoard(
             return;
         }
         const target = undoTarget(active, id);
-        if (!target) return;
+        if (!target) {
+            active.undoRequested.delete(id);
+            return;
+        }
+        if (!active.unsettled.has(id) && active.undoRequested.size < 64)
+            active.undoRequested.add(id);
         const { previous, available } = target;
         const row = await desktop.cloud(
             {
@@ -1470,6 +1554,7 @@ export function createCloudBoard(
         if (!available() || row.storedOnly || row.archived || !sameClientSession(previous, row))
             return;
         active.unsettled.delete(id);
+        active.undoRequested.delete(id);
         acceptExactRow(active, row);
         ports.observeArchive?.(
             active.owner.accountScope,
@@ -1525,24 +1610,7 @@ export function createCloudBoard(
         recordsChanged() {
             if (current()) publish();
         },
-        async receiveConfirmation(revision: unknown) {
-            const active = current();
-            if (!active || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
-            if (active.client.offline) return;
-            const event = await ports.readConfirmation?.(active.owner.accountScope, revision);
-            if (
-                current() !== active ||
-                active.client.offline ||
-                !event ||
-                event.revision !== revision
-            )
-                return;
-            const { id } = event.row;
-            if (active.writing.has(id)) {
-                if ((active.deferredConfirmations.get(id)?.revision ?? 0) < revision)
-                    active.deferredConfirmations.set(id, event);
-            } else applyPeerConfirmation(active, event);
-        },
+        receiveConfirmation,
         clientDisconnected() {
             const active = current();
             if (active) disconnectClient(active);
