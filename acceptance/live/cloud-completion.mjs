@@ -235,7 +235,7 @@ function boardReader(app, owner, options = {}) {
         },
     });
     const board = createCloudBoard(desktop, {
-        watch: crypto.randomUUID(),
+        watch: options.watch ?? crypto.randomUUID(),
         owner: () => ({ ...owner, accountScope }),
         load,
         save: () => assert.fail(),

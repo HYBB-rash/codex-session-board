@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
 import { boardReader, prepare, reset, start, supplyTime } from "./cloud-completion.mjs";
 import { close } from "./cloud-scenarios.mjs";
@@ -71,7 +72,16 @@ async function correction(app, read, send, trace) {
     trace.prior = await read(id, false);
     if (mode === "late") assert.equal(trace.prior.archive, true);
     else assert.match(trace.prior.caption, /正在核对/);
+    await sleep(1100);
+    await app.call((watch) => {
+        window.changed = new Promise((resolve) => {
+            window.addEventListener(watch, () => resolve(true), { once: true });
+            setTimeout(() => resolve(false), 1600);
+        });
+    }, trace.watch);
     assert.equal(await app.call(revise, heldQuestion), trace.output.id);
+    trace.notification = await app.evaluate("window.changed");
+    assert.equal(trace.notification, true);
     trace.corrected = await read(id);
     blocked(trace.corrected);
     assert.equal(await app.call(revise, null), trace.output.id);
@@ -146,15 +156,16 @@ function grade({ mode, final, first, next, output }) {
 async function sample(app, owner, origin, mode) {
     const id = await app.call(reset, origin);
     const ledger = mkdtempSync(join(process.env.HOME, "obligations-"));
+    const watch = crypto.randomUUID();
     const rebuild = () => boardReader(app, owner, { ledger });
-    const read = rebuild();
+    const read = boardReader(app, owner, { ledger, watch });
     await read(id, false);
     const first = await app.call(start, { mode, round: 0 });
     assert(first.bound && first.accepted);
     const active = await read(id, false);
     assert.equal(active.execution, "in_progress");
     const send = (action) => app.call(update, { mode: action, widget: heldQuestion });
-    const trace = { local: "obligations", mode, origin, id, first, active };
+    const trace = { local: "obligations", mode, origin, id, first, active, watch };
     if (mode.startsWith("late")) trace.final = await correction(app, read, send, trace);
     else {
         await inFlight(app, read, send, trace);
