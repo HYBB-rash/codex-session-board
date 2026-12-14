@@ -28,6 +28,8 @@ Recheck versions and turns on reconnect or restart. Retain placement during veri
 
 [Compatibility](../../src/extensions/history-index.ts) relies on experimental `thread/realtime/list` incidentally projecting unindexed history. Windows share attempts only. Recheck eligibility through ordinary reads. [Historical gaps](../../acceptance/history/gaps.test.mjs) follow the [recovery contract](../product-principles.md#connectivity-and-recovery). [Service](../../src/extensions/service.ts) · [Regression](../../src/extensions/discovery.test.ts)
 
+A fork lacking a history boundary can return `coverage=unsupported`. Only a [missing method or explicitly disabled experimental capability](../../acceptance/history/index-scope.test.mjs) stops further attempts on that connection.
+
 The [connection](../../src/extensions/desktop/connection.ts) checks past trailing tools and rereads the head. Corrections require matching branch, terminal boundary, input, turn, ledger, operation and revision. Preserve decisions and receipts. `schemaVersion: 2` with `session` excludes legacy writers. Isolate them before downgrade.
 
 ## Cloud turn verification

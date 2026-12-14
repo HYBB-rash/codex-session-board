@@ -28,6 +28,8 @@ Codex 会话由[账号和用户](../../src/extensions/desktop/identity.ts)、宿
 
 [历史兼容](../../src/extensions/history-index.ts)依赖实验性 `thread/realtime/list` 在受验版本中附带补建索引的行为。窗口只协调尝试，资格仍由普通读取核实。[历史缺证](../../acceptance/history/gaps.test.mjs)遵循[恢复契约](../product-principles.zh.md#connectivity-and-recovery)。[宿主资格](../../src/extensions/service.ts) · [会话恢复回归](../../src/extensions/discovery.test.ts)
 
+缺少历史边界的分叉会话可能单独返回 `coverage=unsupported`。只有[方法不存在或明确未启用实验能力](../../acceptance/history/index-scope.test.mjs)才停止当前连接上的后续补建。
+
 [连接](../../src/extensions/desktop/connection.ts)反查同轮工具尾项并重读头部。更正须核实同一分支、终止边界、输入、轮次、账本、操作和版本，保留人工决定与回执。`schemaVersion: 2` 与 `session` 阻止旧端覆盖。降版前隔离旧端。
 
 ## 云端轮次核对
