@@ -28,9 +28,9 @@ function mockDarwin(t: TestContext) {
         build: "signed",
         dataDir: hosts.macDataDir(),
     }));
-    t.mock.method(processes, "requireMacNetworkEvidence", async () => {});
+    const preflight = t.mock.method(processes, "requireMacNetworkEvidence", async () => {});
     const running = t.mock.method(processes, "macHasDesktop", () => false);
-    return { spawn, locate, running };
+    return { spawn, locate, running, preflight };
 }
 
 test("macOS never probes a stale page after the newly launched PID has exited", async (t) => {
@@ -61,5 +61,33 @@ test("an unknown Mac build, preexisting process, alternate profile or extra swit
         throw new Error("unknown build");
     });
     await assert.rejects(launchOfficial({}), /unknown build/);
+    assert.equal(spawn.mock.callCount(), 0);
+});
+
+test("a Mac desktop disappearing during discovery never lets a new launch skip preflight", async (t) => {
+    const { spawn, running, preflight } = mockDarwin(t);
+    running.mock.mockImplementationOnce(() => true);
+    await assert.rejects(launchOfficial({}), /已在运行/);
+    assert.equal(preflight.mock.callCount(), 0);
+    assert.equal(spawn.mock.callCount(), 0);
+});
+
+test("Mac startup refuses a failed socket probe and rechecks the installation and desktop after it", async (t) => {
+    const { spawn, locate, running, preflight } = mockDarwin(t);
+    preflight.mock.mockImplementationOnce(async () => {
+        throw new Error("missing TCP evidence");
+    });
+    await assert.rejects(launchOfficial({}), /missing TCP evidence/);
+    preflight.mock.mockImplementationOnce(async () => {
+        running.mock.mockImplementationOnce(() => true);
+    });
+    await assert.rejects(launchOfficial({}), /已在运行/);
+    preflight.mock.mockImplementationOnce(async () => {
+        const host = locate.mock.calls[0]?.result;
+        assert.ok(host);
+        locate.mock.mockImplementationOnce(() => ({ ...host, build: "changed" }));
+    });
+    await assert.rejects(launchOfficial({}), /更新/);
+    assert.equal(preflight.mock.callCount(), 3);
     assert.equal(spawn.mock.callCount(), 0);
 });

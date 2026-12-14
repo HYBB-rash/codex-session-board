@@ -329,9 +329,13 @@ async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     return launch;
 }
 
-function startMac(binary: string) {
+function requireIdleMac() {
     if (macHasDesktop())
         throw new Error("Codex 已在运行但无法核实启动来源，请先完全退出 Codex 再启动。");
+}
+
+function startMac(binary: string) {
+    requireIdleMac();
     discloseLocalDebug();
     const home = userInfo().homedir;
     mkdirSync(logs, { recursive: true, mode: 0o700 });
@@ -355,7 +359,16 @@ async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     checkDebugProfile(host.dataDir);
     const previous = readLaunch();
     if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
-    if (!macHasDesktop()) await requireMacNetworkEvidence();
+    requireIdleMac();
+    await requireMacNetworkEvidence();
+    const current = locateMac();
+    if (
+        current.build !== host.build ||
+        current.binary !== host.binary ||
+        current.dataDir !== host.dataDir
+    )
+        throw new Error("官方 Codex 在启动检查期间发生更新，请重新启动。");
+    checkDebugProfile(current.dataDir);
     const startedAt = new Date().toISOString();
     const child = startMac(host.binary);
     let error: Error | undefined;
