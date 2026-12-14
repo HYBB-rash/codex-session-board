@@ -439,6 +439,18 @@
             "file": "src/migration/retirement-evidence.test.ts",
             "test": "wrong route, storage, account and stale approval cannot attest a dispatch"
         },
+        "bound-cloud-turn": {
+            "file": "src/extensions/desktop/cloud-client-data.test.ts",
+            "test": "only a bound acknowledged Work turn can cross a missing or stale detail after leaving the page"
+        },
+        "undated-cloud-reply": {
+            "file": "src/extensions/desktop/cloud-stream.test.ts",
+            "test": "only two matching readbacks of the bound input, request and selected final can confirm an undated reply"
+        },
+        "cloud-archive-evidence": {
+            "file": "src/extensions/desktop/cloud-mutation.test.ts",
+            "test": "a current summary timestamp cannot authorize a conflicted or undated reply even without a turn argument"
+        },
         "terminal-time-readback": {
             "file": "src/extensions/cloud-management.test.ts",
             "test": "a late timestamp completes only the same verified terminal message without moving a manual choice"
@@ -766,12 +778,15 @@
                 "history-access",
                 "installation-ledger",
                 "terminal-time-readback",
+                "bound-cloud-turn",
+                "undated-cloud-reply",
+                "cloud-archive-evidence",
                 "identity-switch",
                 "workspace-reentry",
                 "origin-reuse",
                 "sync-edit"
             ],
-            "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。"
+            "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。补验两轮发送、离页、长轮、重新连接、异步移交、等待和同一消息补时，核对请求绑定与归档复验。"
         }
     }
 }
