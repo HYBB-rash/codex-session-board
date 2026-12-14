@@ -15,6 +15,7 @@ import {
     response,
     running,
     session,
+    transferred,
     turn,
     waiting,
 } from "./cloud-obligations.mjs";
@@ -37,7 +38,7 @@ for (const source of ["chat", "work"]) {
         });
     }
 }
-const held = ["in_progress", null, "in_progress", false, true];
+const held = ["in_progress", null, "in_progress", false, false];
 for (const source of ["chat", "work"]) {
     for (const mode of ["restart", "peer", "closed"]) {
         for (const route of ["board", "sidebar"]) {
@@ -53,6 +54,7 @@ for (const source of ["chat", "work"]) {
                 if (mode === "closed") assert.deepEqual(facts(await view.read(success)), held);
                 const other = peer ?? window();
                 const result = await other.read(success, !!peer);
+                const attempt = await other.archive(route, result);
                 t.diagnostic(
                     JSON.stringify({
                         during: facts(cleared),
@@ -61,13 +63,14 @@ for (const source of ["chat", "work"]) {
                         sent: calls.length,
                     }),
                 );
+                assert.equal(calls.length, 0);
+                assert.equal(attempt.item.status, "rejected");
                 assert.equal(cleared.record.cloudHandoffTurn, turn);
-                assert.deepEqual(facts(cleared), running);
+                assert.deepEqual(facts(cleared), transferred);
                 assert.equal(result.record.cloudHandoffTurn, turn);
                 assert.deepEqual(facts(result), held);
                 assert.deepEqual(facts(await other.read(success)), held);
-                assert.equal((await other.archive(route, result)).item.status, "archived");
-                assert.deepEqual(calls, [session]);
+                assert.equal(calls.length, 0);
             });
         }
     }
@@ -85,6 +88,7 @@ for (const source of ["chat", "work"]) {
                 const erased = await view.read(live(reply()));
                 const success = frame([reply()]);
                 const result = await view.read(success);
+                const attempt = await view.archive(route, result);
                 t.diagnostic(
                     JSON.stringify({
                         blocked: facts(blocked),
@@ -93,15 +97,17 @@ for (const source of ["chat", "work"]) {
                         sent: calls.length,
                     }),
                 );
+                assert.equal(calls.length, 0);
+                assert.equal(attempt.item.status, "rejected");
                 const other = window();
                 const replay = await other.read(success, true);
                 for (const snapshot of [erased, result, replay]) {
                     assert.deepEqual(facts(snapshot), waiting);
                     assert.deepEqual(snapshot.record, blocked.record);
-                    assert.ok(snapshot.card.cloudArchiveTurn);
+                    assert.equal(snapshot.card.cloudArchiveTurn, undefined);
                 }
-                assert.equal((await other.archive(route, replay)).item.status, "archived");
-                assert.deepEqual(calls, [session]);
+                assert.equal((await other.archive(route, replay)).item.status, "rejected");
+                assert.equal(calls.length, 0);
             });
         }
     }
@@ -123,7 +129,7 @@ for (const source of ["chat", "work"]) {
                     const wrong = await other.read(live(reply(), response(kind, action)));
                     assert.deepEqual(facts(wrong), waiting);
                     assert.equal(wrong.record.version, blocked.record.version);
-                    assert.ok(wrong.card.cloudArchiveTurn);
+                    assert.equal((await other.archive(route, wrong)).item.status, "rejected");
                 }
                 const path = [reply(), response(kind)];
                 const resumed = await other.read(live(...path));
@@ -166,6 +172,7 @@ for (const source of ["chat", "work"]) {
         assert.deepEqual(facts(current), waiting);
         const stale = await window().read(frame([other, latest, reply({}, next, 24)]));
         assert.deepEqual(facts(stale), waiting);
+        await view.archive("sidebar", current);
         assert.equal(calls.length, 0);
         const again = await view.read(
             live(other, latest, response("question", "correct", crypto.randomUUID())),
@@ -202,9 +209,12 @@ for (const source of ["chat", "work"]) {
                 const blocked = await view.read(update);
                 const repeated = await view.read(update);
                 await view.archive(route, done);
+                await view.archive(route, repeated);
                 t.mock.timers.tick(1500);
                 const replay = await view.read(success);
+                await view.archive(route, replay);
                 const dated = await view.read(frame([reply()]));
+                await view.archive(route, dated);
                 t.diagnostic(
                     JSON.stringify({
                         done: facts(done),
@@ -244,7 +254,7 @@ for (const source of ["chat", "work"]) {
             const current = await view.read(hold);
             assert.equal(current.card.state, "deferred");
             assert.equal(current.record.execution.terminal, false);
-            assert.equal(current.card.canArchive, true);
+            assert.equal(current.card.canArchive, false);
             assert.equal(
                 current.card.cloudExecution,
                 origin === "handoff" ? "in_progress" : "blocked",
@@ -252,7 +262,7 @@ for (const source of ["chat", "work"]) {
             const other = window();
             const old = await other.read(frame([reply()]), true);
             assert.equal(old.card.state, "deferred");
-            assert.equal(old.card.canArchive, true);
+            assert.equal(old.card.canArchive, false);
             const following = { ...prompt, id: crypto.randomUUID(), create_time: 115 };
             const later = {
                 input: following.id,
@@ -272,8 +282,8 @@ for (const source of ["chat", "work"]) {
             assert.deepEqual(facts(done), complete);
             const delayed = await view.read(hold);
             assert.deepEqual(delayed.record, done.record);
-            assert.equal(delayed.card.canArchive, true);
-            assert.ok(delayed.card.cloudArchiveTurn);
+            assert.equal(delayed.card.canArchive, false);
+            assert.equal((await view.archive("board", delayed)).item.status, "rejected");
             assert.equal(calls.length, 0);
             assert.equal((await other.archive("sidebar", done)).item.status, "archived");
             assert.deepEqual(calls, [session]);
@@ -318,8 +328,8 @@ for (const source of ["chat", "work"]) {
             const replay = await view.read(success);
             assert.deepEqual(facts(replay), waiting);
             assert.deepEqual(replay.record, correction.record);
-            assert.equal((await view.archive(route, replay)).item.status, "archived");
-            assert.deepEqual(calls, [session]);
+            assert.equal((await view.archive(route, replay)).item.status, "rejected");
+            assert.deepEqual(calls, []);
         });
         test(`${source} ${route} continues a corrected closed request with a new attempt`, async (t) => {
             const { window, calls } = installation(t, source);
@@ -361,7 +371,7 @@ for (const source of ["chat", "work"]) {
             const other = window();
             const old = await other.read(frame([reply()]));
             await other.archive(route, old);
-            assert.deepEqual(calls, [session]);
+            assert.equal(calls.length, 0);
             assert.equal(lost.record.cloudHandoffTurn, turn);
             assert.deepEqual(facts(old), held);
         });
@@ -381,7 +391,7 @@ for (const source of ["chat", "work"]) {
             const stale = await other.read(success);
             assert.deepEqual(facts(stale), waiting);
             await other.archive(route, stale);
-            assert.deepEqual(calls, [session]);
+            assert.equal(calls.length, 0);
         });
     }
 }

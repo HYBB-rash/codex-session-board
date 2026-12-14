@@ -16,6 +16,7 @@ import {
     response,
     running,
     session,
+    transferred,
     turn,
 } from "./cloud-obligations.mjs";
 
@@ -56,7 +57,7 @@ for (const source of ["chat", "work"])
                                 tx: calls.length,
                             }),
                         );
-                        assert.deepEqual(calls, [session]);
+                        assert.equal(calls.length, 0, "未收到后台任务结束证据，不能发出归档");
                         assert.notEqual(result.card.cloudExecution, "review");
                     },
                 );
@@ -79,7 +80,7 @@ for (const source of ["chat", "work"])
                 t.diagnostic(
                     JSON.stringify({ facts: facts(result), q: feedback.length, tx: calls.length }),
                 );
-                assert.deepEqual(calls, [session]);
+                assert.equal(calls.length, 0, "无回答回执，不能因提问字段消失而发出归档");
                 assert.notEqual(result.card.cloudExecution, "review");
             });
         }
@@ -97,7 +98,7 @@ for (const source of ["chat", "work"])
                 assert.deepEqual(facts(result), blocked);
                 assert.deepEqual(result.record.cloudRequests, active.record.cloudRequests);
                 await view.archive(route, result);
-                assert.deepEqual(calls, [session]);
+                assert.equal(calls.length, 0);
             });
         }
         for (const kind of Object.keys(requests))
@@ -141,7 +142,7 @@ for (const source of ["chat", "work"])
                             tx: calls.length,
                         }),
                     );
-                    assert.deepEqual(facts(resumed), running);
+                    assert.deepEqual(facts(resumed), handoff ? transferred : running);
                     assert.equal(resumed.record.cloudHandoffTurn, handoff);
                     assert.equal(resumed.record.inputVersion, 1);
                     assert.doesNotMatch(result.card.cloudStatus ?? "", /等待你回复|等待你批准/);
@@ -150,14 +151,14 @@ for (const source of ["chat", "work"])
                         assert.equal(result.card.cloudExecution, "review");
                         assert.equal(calls.length, 1);
                     } else {
-                        assert.deepEqual(calls, [session]);
+                        assert.equal(calls.length, 0, "回答问题不能证明后台任务已结束");
                         assert.equal(result.record.cloudHandoffTurn, turn);
                         assert.deepEqual(facts(result), [
                             "in_progress",
                             null,
                             "in_progress",
                             false,
-                            true,
+                            false,
                         ]);
                         assert.notEqual(result.card.cloudExecution, "review");
                     }
@@ -190,11 +191,11 @@ for (const source of ["chat", "work"]) {
                 const wrong = await other.read(live(progress(), response(kind, action)));
                 assert.deepEqual(facts(wrong), blocked);
                 assert.deepEqual(wrong.record, held.record);
-                assert.ok(wrong.card.cloudArchiveTurn);
+                await other.archive("sidebar", wrong);
             }
             const path = [progress(), response(kind), reply({}, next, 26)];
             const resumed = await other.read(live(...path));
-            assert.deepEqual(facts(resumed), running);
+            assert.deepEqual(facts(resumed), transferred);
             assert.equal(resumed.record.cloudHandoffTurn, turn);
             assert.deepEqual((await other.read(live(...path))).record, resumed.record);
             const peer = other.peer();
@@ -202,8 +203,8 @@ for (const source of ["chat", "work"]) {
                 const stale = await peer.read(replay);
                 assert.deepEqual(stale.record, resumed.record);
                 assert.doesNotMatch(stale.card.cloudStatus ?? "", /等待你回复|等待你批准/);
-                assert.equal(stale.card.canArchive, true);
-                assert.ok(stale.card.cloudArchiveTurn);
+                assert.equal(stale.card.canArchive, false);
+                await peer.archive("board", stale);
             }
             assert.deepEqual(calls, []);
         });
@@ -221,12 +222,12 @@ for (const source of ["chat", "work"]) {
         const path = [input, response("question"), reply({}, next, 25)];
         const peer = view.peer();
         const resumed = await peer.read(live(...path));
-        assert.deepEqual(facts(resumed), ["deferred", "in_progress", "in_progress", false, true]);
+        assert.deepEqual(facts(resumed), ["deferred", "in_progress", "in_progress", false, false]);
         assert.equal(resumed.record.note, "retain");
         assert.equal(resumed.record.cloudHandoffTurn, turn);
         const closed = await peer.read(frame(path));
         assert.deepEqual(closed.record, resumed.record);
-        assert.ok(closed.card.cloudArchiveTurn);
+        await peer.archive("sidebar", closed);
         assert.deepEqual(calls, []);
         const following = { ...prompt, id: crypto.randomUUID(), create_time: 115 };
         const later = {
