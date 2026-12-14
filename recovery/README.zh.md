@@ -1,4 +1,4 @@
-# Codex Enhancer 历史安装恢复工具 1.0.0
+# Codex Enhancer 历史安装恢复工具 1.0.1
 
 [English](README.md) | 中文
 
@@ -6,18 +6,47 @@
 
 ## 取得独立工具
 
-从可信、已核验的 Git 版本单独获取 `recovery/`，用[构建脚本](build.py)生成可单独携带的 `kit.pyz` 及校验文件。示例从仓库根目录运行，使用新建的私有目录。也可直接运行 `python3 -I -B recovery --help`。维护人员使用本地 Python 3.10 以上和 SQLite 3.37 以上，Windows 输出要求 Python 3.13 以上。只用标准库，无需 Node、npm、网络、管理员权限或正在运行的看板。
+**1.0.1 当前仅供受控交付验证，未正式签名或发布。** 工具是独立的 [Python zipapp](https://docs.python.org/3/library/zipapp.html)，使用 CPython 标准库和本机 SQLite 3.37 以上，无需 Node、npm、网络、第三方 Python 包、管理员权限或运行中的 Enhancer。恢复工具和产品单独取用，互不加载。Windows 需 Python 3.13 以上，Linux 和 macOS 声明下限为 3.10。使用已经安装并受信的解释器。
+
+### 从已核验源码离线构建
+
+维护者只需独立取出经核验的 `recovery/` 目录，在它的上级目录执行。选择全新私有工作目录，放在所有应用、数据和备份目录之外。Windows 使用普通用户的本地私有目录，按下方 Windows 示例替换 Python 启动命令。
 
 ```sh
 umask 077
 WORK="$HOME/enhancer-preservation-01"
 mkdir -m 700 "$WORK"
-KIT="$WORK/kit.pyz"
-python3 -B recovery/build.py "$KIT"
-python3 -I -B "$KIT" --version
+DELIVERY="$WORK/recovery-1.0.1"
+VERIFIER="$PWD/recovery/distribution.py"
+python3 -I -B -S "$VERIFIER" build "$DELIVERY"
 ```
 
-先用独立可信渠道核对工具 SHA-256，随包校验文件只能检测传输损坏。当前没有对外发布的受信任签名包。工具格式、清单和安装回执均限版本 1。后续独立维护至少覆盖首次统一发行及其后两个稳定版本。有待核安装或未解决的可恢复故障时延长支持期，保留旧工具及对应摘要。
+[构建与验证程序](distribution.py)在同卷全新目录写入并校验六个文件，成功后排他发布。`manifest.json` 绑定工具版本、格式、兼容要求、八个运行模块及 `kit.pyz`、`kit.pyz.sha256`、`distribution.py` 和两份指南的大小与 SHA-256。构建命令输出清单的 SHA-256，须在可信构建现场另存。仅构建 `.pyz` 可用[原构建脚本](build.py)。遇到中断保留暂存，使用不存在的目标重试，不覆盖旧包。
+
+### 运行前核验
+
+从独立可信渠道取得本版 `manifest.json` 摘要 `MANIFEST_PIN` 和可信校验器路径 `VERIFIER`。例如由组织管理的另一个受审渠道分发校验器和批准清单。源码自建时可使用已核验源码中的校验器和构建现场留存的清单摘要。`DELIVERY` 为仅含六项文件的本地目录，`WORK` 为本机新建私有工作区。下载件中的校验器只有在通过外部信任根单独核实后才能执行，禁止先运行待验脚本、随包二进制或自带更新器。
+
+```sh
+python3 -I -B -S "$VERIFIER" verify "$DELIVERY" --sha256 "$MANIFEST_PIN" &&
+  KIT="$DELIVERY/kit.pyz" &&
+  python3 -I -B -S "$KIT" --version
+```
+
+```powershell
+py -3.13 -I -B -S "$VERIFIER" verify "$DELIVERY" --sha256 "$MANIFEST_PIN"
+if ($LASTEXITCODE -ne 0) { throw "Unverified recovery package" }
+$KIT = Join-Path $DELIVERY 'kit.pyz'
+py -3.13 -I -B -S "$KIT" --version
+```
+
+必须得到零退出码和预期版本 `1.0.1`，否则停止。其余示例在 Windows 将 `python3` 换为本机 `py -3.13` 或已核验的更高版本。校验器只核实字节和结构，始终返回 `publisherAuthenticated=false`。随包 `.sha256` 可检测传输错误。若对方能替换整个目录，它也能替换清单和 `.sha256`。仅有这些文件或自行重算的摘要时不能建立信任。工作区须防止其他进程在核验后替换文件。
+
+### 发布身份与安全更新
+
+建议将每个不可变版本、源码提交、清单摘要、撤销状态和支持期限列在单独的恢复工具发布页。优先使用专用离线或硬件保护的签名密钥对清单做[分离签名](https://docs.openssl.org/3.0/man1/openssl-dgst/)，在独立受信渠道预置公钥指纹并分发受审校验器。签名文件另存于六文件目录外。先核对签名、公钥、产品名、准许版本及撤销信息，再用经认证的清单摘要校验交付物。自动构建身份也可用 [Sigstore](https://docs.sigstore.dev/cosign/verifying/verify/) 绑定确切签发者与工作流身份，需维护可信根与验证工具。当前未配置这些发布凭证，`publisherSignature=null`。开发提交签名不能代替发布者签名。
+
+本版接受格式、清单和安装回执版本 1。独立维护至少覆盖首次统一发行及其后两个稳定版本，有待核安装或可恢复故障时延长支持。安全修复递增独立版本，发布已修复与受影响版本、摘要和撤销信息，密钥轮换需另行认证。离线使用前通过可信设备刷新批准清单，发现过期、撤销、旧版重放或密钥不明时停止，保留数据与旧版证据。在新目录验证新版本，用隔离数据复验后单独采用。工具不联网拉取更新，不触发商业授权，也不把安全升级当作切换授权。
 
 ## 按用户和安装盘点
 
@@ -90,6 +119,8 @@ python3 -I -B "$KIT" mac-isolate "$STATE" "$WORK/vault" --sha256 "$PIN" --confir
 
 用 `python3 -I -B "$KIT" shortcut "$STATE" "$LINK"` 单独核查每个 `.lnk`。[读取器](shortcut.py)只比对本地文件中记录的目标及参数，并给出脚本摘要。匹配不代表产权或脚本安全。无法解析、用户改写及默认链接一律保留。人工核对退出旧控制器、计划任务和脚本入口，保留应用执行别名、WindowsApps 和官方资料。私有输出依赖[本机 SID 和访问控制检查](ownership.py)，核验不通过时停止。
 
+仅支持已核验的本地固定 NTFS。工具先查[驱动器类型](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew)及[卷文件系统](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw)，逐级拒绝重解析点。私有目录依赖 [Python 3.13 的 Windows 权限处理](https://docs.python.org/3/library/os.html#os.mkdir)，复核当前 SID 和访问控制列表。UNC、映射网络盘、重解析点、混合权限和身份不明均应拒绝。须在已授权的 Windows 11 x64 主机实跑 `test_native_windows_user_disk_and_junction`，用普通用户核验真实桌面快捷方式及跨 SID 拒绝。原生未签收前仅限受控隔离测试。
+
 ## 复验记录与缺口
 
 ```sh
@@ -98,7 +129,9 @@ python3 -B -m unittest discover -s recovery -v
 python3 -B recovery/drill.py "$WORK/new-drill"
 ```
 
-2026-12-14，以 `59fc017b` 的[演练脚本](drill.py)在 Linux Btrfs、Python 3.15.2、SQLite 3.54.1 上实际写盘。4 项基线、31 项工具测试及 186 次独立 CLI 调用通过。`kit.pyz` 共 50,593 字节，SHA-256 为 `b6fa9f1e02b07c769eba7cf944492f6f6a5c88176643ca428cb1f22305dab60e`。新目录下的 `result.json`、各份清单、原始夹具、被中断暂存和恢复件可独立复查。每次运行的路径、文件系统标识和 SQLite 原始字节可能不同。
+2026-12-14，在 Linux Btrfs 实测 `d1d3921c` 的工具与 `bbd47e47` 的[独立交付检查](test_distribution.py)。Python 3.12.14、3.14.9 和 3.15.2 分别使用 SQLite 3.53.1、3.53.1 和 3.54.1。每版 4 项布局测试通过，42 项工具测试中 41 通过，原生 Windows 专项跳过。独立测试禁用第三方启动包和外部命令搜索路径，阻断网络与子进程后执行构建、验包、备份和恢复，拒绝被整体替换的归档、清单和侧车文件。各版 `kit.pyz` 均为 52,466 字节，SHA-256 为 `59f7290bb9508c623edc72bd8a61230ae3a6bf931833ea4438260527470481d5`。这是复验记录，不作为信任根。每次[演练](drill.py)调用 186 次独立 CLI，新目录中的 `result.json`、清单、原始夹具、暂存和恢复件可独立复核。路径、文件标识和 SQLite 字节可能不同。
+
+1.0.1 拒绝把 `window-v2` 当作旧数据，拒绝混入未知项的签名元数据，执行操作前检查 Python 和 SQLite 最低版本。最低版本声明不代表已通过所有解释器实测。macOS 和 Windows 的原生结论须分别绑定该次制品和主机。
 
 |演练|结果与范围|
 |---|---|
