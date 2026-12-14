@@ -128,6 +128,7 @@ interface Visit {
     since: number;
     generation: string;
     writing: Map<ThreadId, CloudChange>;
+    undoRequested: Set<ThreadId>;
     unsettled: Map<ThreadId, UnsettledWrite>;
     revisions: Map<ThreadId, number>;
     deferredConfirmations: Map<ThreadId, CloudConfirmation>;
@@ -546,6 +547,7 @@ export function createCloudBoard(
             turnRetries: new Map(),
             generation: crypto.randomUUID(),
             writing: new Map(),
+            undoRequested: new Set(),
             unsettled: new Map(),
             revisions: new Map(),
             deferredConfirmations: new Map(),
@@ -1058,18 +1060,15 @@ export function createCloudBoard(
             if (supportedCloudChange(write.change) && !newerRows.has(write.id))
                 rememberWrite(expected, write);
         });
-        for (const [id, change] of expected.unsettled) {
+        for (const [id, pending] of expected.unsettled) {
             if (expected.cooldown.paused()) return;
             if (newerRows.has(id)) continue;
             try {
-                const row = await desktop.cloud(
-                    { action: "read", ...previousSelection(expected, id) },
-                    expected.owner,
-                );
+                const row = await readPending(expected, id, pending);
                 assertVisit(expected);
-                if (newerRows.has(id)) continue;
+                if (!row || newerRows.has(id) || expected.unsettled.get(id) !== pending) continue;
+                expected.unsettled.delete(id);
                 acceptRow(catalog.conversations, row);
-                clearObservedWrite(expected, row, change);
                 const scope = expected.owner.accountScope;
                 ports.observeArchive?.(scope, cardId(scope, id), row.archived);
             } catch (error) {
@@ -1079,16 +1078,27 @@ export function createCloudBoard(
         }
     }
 
+    async function readPending(active: Visit, id: ThreadId, { change }: UnsettledWrite) {
+        const row = await desktop.cloud(
+            {
+                action: "read",
+                ...previousSelection(active, id),
+                ...(change.kind === "archive" && { archiveVisit: active.generation }),
+            },
+            active.owner,
+        );
+        assertVisit(active);
+        if (row.id !== id || row.storedOnly) return;
+        if (change.kind !== "archive" || !ports.pendingWrites)
+            return matchesCloudChange(change, row) ? row : undefined;
+        const pending = await ports.pendingWrites(active.owner.accountScope);
+        return pending.some((entry) => entry.id === id) ? undefined : row;
+    }
+
     function rememberWrite(active: Visit, write: PendingCloudWrite) {
         const pending = { change: write.change, retryAt: write.retryAt ?? 0 };
         active.unsettled.set(write.id, pending);
         return pending;
-    }
-
-    function clearObservedWrite(active: Visit, row: CloudConversation, pending: UnsettledWrite) {
-        if (!matchesCloudChange(pending.change, row)) return;
-        assertVisit(active);
-        if (active.unsettled.get(row.id) === pending) active.unsettled.delete(row.id);
     }
 
     function target(id: string) {
@@ -1264,19 +1274,26 @@ export function createCloudBoard(
         const { change } = request;
         active.writing.set(row.id, change);
         active.catalogRead?.newerRows.set(row.id, row);
+        let result: CloudWriteResult;
         try {
-            const result = await dispatchConversationChange(active, row, request);
+            result = await dispatchConversationChange(active, row, request);
             assertVisit(active);
             await applyWriteResult(active, row.id, change, result);
             if ("sidebarArchive" in request) publish();
-            return result;
         } catch (error) {
             if (current() === active) markUnsettled(active, row.id, change);
             if (change.kind !== "archive") throw error;
-            return { status: "pending" };
+            result = { status: "pending" };
         } finally {
             finishConversationWrite(active, row.id);
         }
+        if (
+            active.undoRequested.delete(row.id) &&
+            current() === active &&
+            (await observeArchiveUndo(active.generation, row.id).catch(() => false))
+        )
+            return { status: "rejected", message: "客户端已撤销归档" };
+        return result;
     }
 
     function finishConversationWrite(active: Visit, id: ThreadId) {
@@ -1411,6 +1428,47 @@ export function createCloudBoard(
         return true;
     }
 
+    function undoTarget(active: Visit, id: ThreadId) {
+        const { previous, available } = prepareObservation(active, id);
+        const pending = active.unsettled.get(id);
+        if (!previous || (!pending && !previous.archived)) return;
+        if (pending && (pending.change.kind !== "archive" || !pending.change.archived)) return;
+        return { previous, available: () => available() && active.unsettled.get(id) === pending };
+    }
+
+    async function observeArchiveUndo(generation: unknown, id: ThreadId) {
+        const active = current();
+        if (!active || active.generation !== generation || active.client.offline) return;
+        if (active.writing.has(id)) {
+            active.undoRequested.add(id);
+            return;
+        }
+        const target = undoTarget(active, id);
+        if (!target) return;
+        const { previous, available } = target;
+        const row = await desktop.cloud(
+            {
+                action: "read",
+                ...clientSelection(previous),
+                observe: true,
+                archiveVisit: active.generation,
+            },
+            active.owner,
+        );
+        assertVisit(active);
+        if (!available() || row.storedOnly || row.archived || !sameClientSession(previous, row))
+            return;
+        active.unsettled.delete(id);
+        acceptExactRow(active, row);
+        ports.observeArchive?.(
+            active.owner.accountScope,
+            cardId(active.owner.accountScope, id),
+            false,
+        );
+        publish();
+        return true;
+    }
+
     async function clientSnapshot<T extends Snapshot>(
         active: Visit,
         client: Visit["client"],
@@ -1516,26 +1574,7 @@ export function createCloudBoard(
             return clientSnapshot(active, active.client, base, force, writes);
         },
         archivedPage: recheckDirectory,
-        async observeArchiveUndo(generation: unknown, id: ThreadId) {
-            const active = current();
-            if (!active || active.generation !== generation || active.client.offline) return;
-            const { previous, available } = prepareObservation(active, id);
-            if (!previous?.archived || !available() || active.unsettled.has(id)) return;
-            const row = await desktop.cloud(
-                { action: "read", ...clientSelection(previous), observe: true },
-                active.owner,
-            );
-            assertVisit(active);
-            if (!available() || row.storedOnly || row.archived || !sameClientSession(previous, row))
-                return;
-            acceptExactRow(active, row);
-            ports.observeArchive?.(
-                active.owner.accountScope,
-                cardId(active.owner.accountScope, id),
-                false,
-            );
-            publish();
-        },
+        observeArchiveUndo,
         async archivedEntry(scope: unknown, key: string) {
             const active = current();
             if (!active || active.owner.accountScope !== scope)

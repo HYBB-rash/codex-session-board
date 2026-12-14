@@ -24,6 +24,7 @@ const tests = spawnSync(
                   "acceptance/live/composer/native-composer-proof.test.mjs",
                   "acceptance/sidebar-archive.test.mjs",
                   "acceptance/cloud-obligations.test.mjs",
+                  "acceptance/archive-undo-receipt.test.mjs",
                   "acceptance/chat-work-review.test.mjs",
                   "acceptance/cloud-blocker-race.test.mjs",
               ]

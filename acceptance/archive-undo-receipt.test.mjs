@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cloudArchiveUndone } from "../dist/extensions/desktop/cloud-archive.js";
+import { facts, installation, session } from "./cloud-obligations.mjs";
+
+async function prepare(t, source, received) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const events = new EventTarget();
+    Object.defineProperty(globalThis, "window", { value: events, configurable: true });
+    t.after(() => {
+        if (prior) Object.defineProperty(globalThis, "window", prior);
+        else Reflect.deleteProperty(globalThis, "window");
+    });
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const reads = [],
+        callbacks = [];
+    let observed;
+    const app = installation(t, source, undefined, {
+        trackPending: true,
+        feedback(target) {
+            callbacks.push(target.onArchiveUndoSuccess);
+        },
+        read(command, value) {
+            if (command.action === "read")
+                reads.push([value.id, value.archived, !!value.storedOnly]);
+            if (command.action === "change" && value.status === "confirmed")
+                return received(callbacks.at(-1));
+        },
+    });
+    const initial = app.window();
+    await initial.place(await initial.read("summary"), "review");
+    const view = app.window();
+    const selection = await view.read("summary");
+    assert.deepEqual(facts(selection), ["review", null, null, null, true]);
+    assert.equal(selection.card.inputVersion, 0);
+    assert.equal(selection.card.manual, true);
+    events.addEventListener(cloudArchiveUndone, ({ detail }) => {
+        observed = view.observeUndo(detail);
+    });
+    const undo = (index = 0) => {
+        observed = undefined;
+        callbacks[index]();
+        assert.ok(observed);
+        return observed;
+    };
+    return { app, view, selection, reads, undo };
+}
+
+function lostReceipt() {
+    throw new Error("Native action succeeded but its reply was lost");
+}
+
+async function verifyReopened(t, { app, view, selection }) {
+    await view.snapshot();
+    t.mock.timers.tick(60_000);
+    await view.snapshot();
+    const reopened = app.window();
+    reopened.present("summary");
+    t.mock.timers.tick(540_000);
+    await reopened.snapshot();
+    t.mock.timers.tick(85_800_000);
+    const snapshot = await reopened.snapshot();
+    const pending = await reopened.pending();
+    const card = snapshot.sessions.find((item) => item.threadId === session);
+    const recovery = snapshot.recoveringSessions?.find((item) => item.threadId === session);
+    assert.deepEqual(app.calls, [session]);
+    assert.deepEqual(
+        {
+            pending: pending.length,
+            reason: recovery?.reason,
+            state: card?.state,
+            canArchive: card?.canArchive,
+        },
+        { pending: 0, reason: undefined, state: "review", canArchive: true },
+    );
+    assert.deepEqual(await reopened.saved(), selection.record);
+    await reopened.place({ card }, "blocked");
+    const changed = await reopened.read("summary");
+    assert.equal(changed.card.state, "blocked");
+    return { reopened, changed };
+}
+
+for (const source of ["work", "chat"]) {
+    for (const route of ["board", "sidebar"]) {
+        for (const lost of [false, true]) {
+            const receipt = lost ? "lost" : "delivered";
+            test(`${source} ${route} recovers after native Undo with a ${receipt} receipt`, async (t) => {
+                let first = true;
+                const sample = await prepare(t, source, () => {
+                    if (first && lost) lostReceipt();
+                });
+                const { view, selection, reads, undo } = sample;
+                const result = await view.archive(route, selection);
+                first = false;
+                assert.equal(result.item.status, lost ? "awaiting" : "archived");
+                const beforeUndo = reads.length;
+                await undo();
+                const { reopened, changed } = await verifyReopened(t, sample);
+                assert.ok(
+                    reads
+                        .slice(beforeUndo)
+                        .some(([id, archived, stored]) => id === session && !archived && !stored),
+                );
+                assert.equal((await reopened.archive(route, changed)).item.status, "archived");
+                assert.deepEqual(sample.app.calls, [session, session]);
+                assert.deepEqual(await reopened.pending(), []);
+            });
+        }
+    }
+}
+
+test("an older Undo and stale active reads cannot authorize another archive", async (t) => {
+    const { view, selection, undo, app } = await prepare(t, "work", lostReceipt);
+    await view.archive("board", selection);
+    await undo();
+    const next = await view.read("summary");
+    await view.archive("sidebar", next);
+    await assert.rejects(undo(0));
+    t.mock.timers.tick(86_400_000);
+    const peer = view.peer();
+    peer.present("summary");
+    for (const window of [view, peer, app.window()]) {
+        window.present("summary");
+        const snapshot = await window.snapshot();
+        assert.equal(snapshot.sessions.length, 0);
+        assert.equal(snapshot.recoveringSessions.length, 1);
+        assert.equal((await window.pending()).length, 1);
+    }
+    assert.deepEqual(app.calls, [session, session]);
+    await undo(1);
+    assert.equal((await peer.read("summary")).card.canArchive, true);
+    assert.deepEqual(await peer.pending(), []);
+});
+
+for (const lost of [true, false])
+    test(`native Undo precedes an ${lost ? "absent" : "overdue"} archive receipt`, async (t) => {
+        const released = Promise.withResolvers();
+        const started = Promise.withResolvers();
+        const sample = await prepare(t, "chat", async (undo) => {
+            undo();
+            started.resolve();
+            await released.promise;
+            if (lost) lostReceipt();
+        });
+        const { view, selection } = sample;
+        const result = view.archive("board", selection);
+        await started.promise;
+        const peer = view.peer();
+        peer.present("summary");
+        assert.equal((await peer.snapshot()).sessions.length, 0);
+        assert.equal((await peer.pending()).length, 1);
+        released.resolve();
+        assert.equal((await result).item.status, "rejected");
+        assert.deepEqual(await view.pending(), []);
+        await verifyReopened(t, sample);
+    });

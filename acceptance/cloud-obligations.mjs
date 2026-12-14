@@ -164,7 +164,7 @@ function client(source, tx, feedback, nativeReply, session) {
         eZ: () => true,
         q(_, id, target) {
             feedback.push(id);
-            const result = tx({ conversationId: id, optimistic: target.optimistic });
+            const result = tx({ conversationId: id, optimistic: target.optimistic }, target);
             void result.promise.then(target.onManualArchiveSuccess);
         },
     });
@@ -217,7 +217,8 @@ export function installation(t, source, nativeReply, stages = {}) {
     const calls = [];
     const feedback = [];
     t.after(() => assert.deepEqual(feedback, calls));
-    function tx({ conversationId, optimistic }) {
+    function tx({ conversationId, optimistic }, target) {
+        stages.feedback?.(target);
         calls.push(conversationId);
         assert.equal(optimistic, false);
         assert.equal(conversationId, stages.session ?? session);
@@ -241,10 +242,13 @@ export function installation(t, source, nativeReply, stages = {}) {
                 if (cmd.action === "change" && stages.archive) await stages.archive();
                 return host.cloud.desktop(
                     command,
-                    async () => {
+                    async (script) => {
                         if (cmd.action === "observed-blocker" && stages.capture)
                             await stages.capture();
-                        const value = await run(command);
+                        const payload = script
+                            .split("\nreturn enhancerDesktopWorld.desktopWorld(")
+                            .at(-1);
+                        const value = await run(JSON.parse(payload.slice(0, -6)));
                         await stages.read?.(cmd, value);
                         return value;
                     },
@@ -262,6 +266,9 @@ export function installation(t, source, nativeReply, stages = {}) {
             owner: () => account,
             load: access,
             save: access,
+            ...(stages.trackPending && {
+                pendingWrites: (scope) => host.cloud.pending(scope, async () => account),
+            }),
         });
         const common = { accountScope: () => accountScope, cloudAccount: () => account };
         const submit = withCloudBoard(board, common, unexpected, crypto.randomUUID());
@@ -298,6 +305,9 @@ export function installation(t, source, nativeReply, stages = {}) {
             present,
             read,
             archive,
+            observeUndo: (detail) => board.observeArchiveUndo(detail.generation, detail.id),
+            pending: () => host.cloud.pending(accountScope, async () => account),
+            snapshot: () => board.snapshot(base, true, true),
             place,
             defer: (snapshot) => place(snapshot, "deferred"),
             saved: async () => Object.values(await access(accountScope))[0],
