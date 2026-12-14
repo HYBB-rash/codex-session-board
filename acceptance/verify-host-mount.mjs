@@ -984,6 +984,18 @@ const fixture = `<!doctype html>
       key, bubbles: true, composed: true, cancelable: true, ctrlKey: true, ...options,
     }));
     releaseEscape();
+    const tip = document.createElement("div");
+    tip.popover = "manual";
+    tip.role = "tooltip";
+    expand.parentElement.shadowRoot.append(tip);
+    threadInput.focus();
+    tip.showPopover();
+    await settle();
+    if (!shortcut(threadInput, "k") || !shortcut(threadInput, "b") || document.activeElement !== threadInput)
+      throw new Error("read-only sidebar info blocked native input or navigation");
+    tip.hidePopover();
+    tip.remove();
+    expand.focus();
     const picker = document.createElement("div");
     picker.popover = "auto";
     picker.tabIndex = 0;

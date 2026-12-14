@@ -27,7 +27,8 @@ export function interactionState(
         const dialog = root?.querySelector("dialog[open]");
         if (dialog) state.edit = dialog.ariaBusy === "true" ? "saving" : "editor";
     }
-    if (root?.querySelector(":popover-open")) state.popup = "board-popup";
+    const popup = event?.key === "Escape" ? ":popover-open" : ":popover-open:not([role=tooltip])";
+    if (root?.querySelector(popup)) state.popup = "board-popup";
     else if (event?.key === "Escape") identifyPopup(state, event, root);
     return state;
 }
