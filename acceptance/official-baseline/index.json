@@ -1,0 +1,78 @@
+{
+    "commit": "f144a4e85dd98b096225b8a403628085539c1999",
+    "version": "1.0.23",
+    "sha256": {
+        "installer/official/launch.js": "1e88d101d506d8f66cdbe174deb61b932318e37bc442994d7d602e9dd30110ff",
+        "installer/official/attach.js": "da514039c866c8c595d5eeeedf2b42e8d2fcb91e25746a0c0bfa6c1838422a85",
+        "installer/official/board.js": "5ec7a2e9949176183a32760b8e15bdfdd0d33067e11c99c0752277fc76c56d0e",
+        "installer/official/windows.js": "88fa804af9a6da2d907d14d86a60268d51d53a5dec0efddbc9cf4922c2f52f83",
+        "installer/official/linux-migration.js": "0e6680d86b60a969d6a5220fb5eda2c9f1f84d858af38738d0777762317ee55a",
+        "installer/release/manifest.js": "a5ce29d64d302954bf6f8f6d0ff62cef93156161a2d722542e0766ea7b0afab1",
+        "official/inject.js": "82db7ac5b2faa2ecfd57f6a9ba663cd16d28939002c21a20e64cf28f40a288e0",
+        "extensions/desktop/connection.js": "2fb22beca05d9b34582117c4315401f0cb61b5d4cbca2c4aa4bbc7f113ca85bc"
+    },
+    "cases": {
+        "deadMac": {
+            "input": "模拟 macOS 启动进程已退出，旧端口文件仍能列出页面",
+            "required": "拒绝启动回执和注入",
+            "observed": {
+                "deadAccepted": true,
+                "staleReceipt": true
+            },
+            "evidence": "src/installer/official/launch.test.ts#L452"
+        },
+        "noSidebar": {
+            "input": "模拟 Windows 页面和桥接就绪但侧栏不存在",
+            "required": "区分登录等待、挂载失败和管理就绪，禁止误报成功",
+            "observed": {
+                "pageFound": true,
+                "binding": true,
+                "checkedMount": true,
+                "ready": false,
+                "timeout": true
+            },
+            "evidence": "acceptance/product-release-final-20261214.zh.md"
+        },
+        "windowsPaths": {
+            "input": "以 POSIX 为对照读取盘符与 UNC 主机目录",
+            "required": "按执行主机校验路径及能力，未证实账本时拒绝写入",
+            "observed": ["C:\\Users\\tester\\.codex", "\\\\host\\share\\.codex"],
+            "evidence": "src/extensions/desktop/connection.ts#L995"
+        },
+        "manifest": {
+            "input": "Linux 运行文件和清单同步缺少 official/inject.js",
+            "required": "拒绝候选",
+            "observed": {
+                "missingShimAccepted": true
+            },
+            "evidence": "src/installer/release/manifest.ts#L121"
+        },
+        "migration": {
+            "input": "旧记录与非空新目录",
+            "required": "显式报告差异，保留双方",
+            "observed": {
+                "reported": false,
+                "transferred": false
+            },
+            "evidence": "src/installer/official/linux-migration.ts#L42"
+        },
+        "controllerDeath": {
+            "input": "桥接失去应答 120 秒且无人接管",
+            "required": "自主退役运行时并拒绝旧请求",
+            "observed": {
+                "stillInstalled": true,
+                "automaticStops": 0
+            },
+            "evidence": "acceptance/runtime-isolation.zh.md#L41"
+        },
+        "endpointChange": {
+            "input": "Windows 端口文件残留，PID 重用，同号监听者在握手前或握手中替换",
+            "required": "保留拒绝附着并关闭未交付连接的保护，不得错发",
+            "observed": {
+                "lists": 1,
+                "released": 1
+            },
+            "evidence": "src/installer/official/launch.test.ts#L515"
+        }
+    }
+}
