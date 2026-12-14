@@ -10,6 +10,8 @@ import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
+    confirmedStream,
+    continuedRequest,
     contradictsSuccess,
     observeStream,
     resolveReply,
@@ -30,6 +32,7 @@ interface Binding {
     expires: number;
     ancestors: readonly string[];
     handoff?: true;
+    closedWait?: string;
     terminal?: string;
     missingUntil?: number;
     stream?: StreamBinding | undefined;
@@ -170,6 +173,25 @@ function settledBranch(
     );
 }
 
+function followResponse(get: Access, bound: Binding, current: CloudActivity) {
+    const { stream, turnId } = bound;
+    if (!stream || bound.handoff) return;
+    if (current.waiting && current.phase && confirmedStream(get, stream, turnId, get("Od"))) {
+        bound.closedWait = current.phase.key;
+        return;
+    }
+    if (
+        current.phase?.state !== "in_progress" ||
+        !bound.closedWait ||
+        !current.resolvedRequests?.includes(bound.closedWait)
+    )
+        return;
+    const resumed = continuedRequest(get, turnId, stream);
+    if (!resumed) return;
+    bound.stream = resumed;
+    delete bound.closedWait;
+}
+
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
     if (get("Wb") === true || get("HZ") != null || !agreesWithDetail(row.activity, current)) return;
     const input = selectedPath(get("Jv"), get("Od"), bound.turnId);
@@ -181,6 +203,7 @@ function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: Clo
     )
         return;
 
+    followResponse(get, bound, current);
     const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
     if (bound.terminal && bound.terminal !== message) return;
     if (message) {

@@ -22,7 +22,7 @@ function messages(origin: string | null, update_time: number | null) {
         metadata: { is_complete: true, finish_details: { type: "stop" } },
     };
     const root = { id: turn, parent: null, message: prompt, children: [] as string[] };
-    const output = { id: reply, parent: turn, children: [], message: answer };
+    const output = { id: reply, parent: turn, children: [] as string[], message: answer };
     const mapping = { [turn]: root, [reply]: output };
     const detail = (status: number | null = null) =>
         cloudConversation(
@@ -208,4 +208,75 @@ test("a bound in-flight output observes handoff changes even when the selected m
     assert(bound.check(row));
     assert.equal(row.phaseConflict, "handoff");
     assert.equal(confirmedCloudArchiveTurn(row), undefined);
+});
+
+function closedWait(origin: string | null, end: string) {
+    const trial = scenario(origin, 20);
+    const { signal, answer, bound, detail } = trial;
+    const final = {
+        ...answer,
+        id: crypto.randomUUID(),
+        metadata: { ...answer.metadata },
+        update_time: end === "untimed" ? null : 25,
+    };
+    Object.assign(answer.metadata, {
+        codex_request_user_input: { request_id: "q", is_blocking: true, status: "pending" },
+    });
+    signal();
+    close(trial);
+    const row = detail();
+    assert(bound.check(row));
+    assert.equal(row.activity?.waiting, "input");
+    const check = () => {
+        const current = detail();
+        assert(bound.check(current));
+        return current;
+    };
+    return { trial, check, final };
+}
+
+test("a fresh request can continue a closed wait only after its matched response, with an independently dated result", () => {
+    for (const origin of [null, "tpp"]) {
+        for (const end of ["correct", "stale", "unhandled", "untimed"]) {
+            const { trial, check, final } = closedWait(origin, end);
+            const { atoms, signal } = trial;
+            const response = {
+                id: crypto.randomUUID(),
+                author: { role: "user" },
+                status: "finished_successfully",
+                metadata: {
+                    is_visually_hidden_from_conversation: true,
+                    codex_request_user_input_response: {
+                        request_id: end === "unhandled" ? "other" : "q",
+                    },
+                },
+            };
+            atoms.H.value = atoms.xG.value = true;
+            atoms.R1.value = crypto.randomUUID();
+            const next = crypto.randomUUID();
+            atoms.LT.value = next;
+            const append = (message: { id: string }) => {
+                const parent = atoms.Od.value;
+                atoms.Jv.value[parent]?.children.push(message.id);
+                Object.assign(atoms.Jv.value, {
+                    [message.id]: { id: message.id, parent, children: [], message },
+                });
+                atoms.Od.value = message.id;
+                signal();
+            };
+            append(response);
+            assert.equal(
+                check().activity?.phase?.state,
+                end === "unhandled" ? "blocked" : "in_progress",
+            );
+            append(final);
+            close({ ...trial, request: end === "stale" ? trial.request : next });
+            const result = check();
+            assert.equal(result.activity?.phase?.state === "review", end === "correct", end);
+            assert.equal(
+                confirmedCloudArchiveTurn(result)?.messageId,
+                end === "correct" ? final.id : undefined,
+            );
+        }
+    }
 });

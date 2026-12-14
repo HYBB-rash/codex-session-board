@@ -12,6 +12,7 @@ export interface StreamBinding {
     id: string;
     attempt: unknown;
     lost?: true;
+    resumed?: true;
     selected?: string;
     verifiedAt?: number;
 }
@@ -39,19 +40,33 @@ function receipts(read: Read) {
     };
 }
 
-export function startStream(read: Read, turn: string): StreamBinding | undefined {
+function activeRequest(read: Read, turn: string): StreamBinding | undefined {
     const id = read("LT");
-    if (
-        !isUuid(id) ||
-        id === turn ||
-        read("H") !== true ||
-        read("Od") !== turn ||
-        !sameInput(read, turn)
-    )
-        return;
+    if (!isUuid(id) || id === turn || read("H") !== true || !sameInput(read, turn)) return;
     const { end, result, message } = receipts(read);
     if (id === end?.streamRequestId || id === result?.requestId || id === message) return;
     return { id, attempt: read("R1") };
+}
+
+export function startStream(read: Read, turn: string) {
+    return read("Od") === turn ? activeRequest(read, turn) : undefined;
+}
+
+export function continuedRequest(
+    read: Read,
+    turn: string,
+    previous: StreamBinding,
+): StreamBinding | undefined {
+    const active = activeRequest(read, turn);
+    if (
+        !active ||
+        active.id === previous.id ||
+        !isUuid(previous.attempt) ||
+        !isUuid(active.attempt) ||
+        active.attempt === previous.attempt
+    )
+        return;
+    return { ...active, resumed: true };
 }
 
 export function observeStream(read: Read, stream: StreamBinding, turn: string) {
@@ -75,6 +90,7 @@ export function contradictsSuccess(
     if (prompt && (prompt.promptMessageId !== turn || prompt.requestId !== turn)) return true;
     if (!stream) return false;
     if (stream.lost || stream.attempt !== read("R1")) return true;
+    if (stream.resumed) return !confirmedStream(read, stream, turn, reply);
     const { end, result, message } = receipts(read);
     return Boolean(
         (end && (end.streamRequestId !== stream.id || end.status !== "completed")) ||
@@ -82,6 +98,18 @@ export function contradictsSuccess(
             (message != null && message !== stream.id) ||
             (result?.terminalMessageId != null && result.terminalMessageId !== reply) ||
             (end?.terminalMessageId != null && end.terminalMessageId !== reply),
+    );
+}
+
+export function confirmedStream(read: Read, stream: StreamBinding, turn: string, reply: unknown) {
+    return (
+        typeof reply === "string" &&
+        !stream.lost &&
+        stream.attempt === read("R1") &&
+        stream.selected === reply &&
+        sameInput(read, turn) &&
+        idle(read) &&
+        settled(read, stream.id, reply)
     );
 }
 
@@ -169,12 +197,11 @@ export function resolveReply(
     if (
         read("Od") !== reply ||
         !stream ||
-        stream.selected !== reply ||
-        !sameInput(read, turnId) ||
-        !idle(read)
+        stream.resumed ||
+        !confirmedStream(read, stream, turnId, reply)
     )
         return unconfirmed();
-    if (!settled(read, stream.id, reply) || !normalReply(read, reply)) return unconfirmed();
+    if (!normalReply(read, reply)) return unconfirmed();
     stream.verifiedAt ??= Date.now();
     if (Date.now() - stream.verifiedAt < 1000) return { ...activity, checkingReply: true };
     const key = JSON.stringify([turnId, "review", ["message", reply]]);
