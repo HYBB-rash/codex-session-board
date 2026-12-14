@@ -1227,13 +1227,10 @@ export function createCloudBoard(
             !matchesClientRecord(row, record.version ? record : undefined)
         )
             throw new Error("会话已变更，请重新核对");
-        if (
-            change.kind === "archive" &&
-            change.archived &&
-            (!change.turn ||
-                cloudArchiveBlock(row, record) ||
-                !sameJsonValue(cloudArchiveSelection(row, record.version), change.turn))
-        )
+        if (change.kind !== "archive" || !change.archived) return;
+        const blocked = cloudArchiveBlock(row, record);
+        if (blocked) throw new Error(`${blocked}。状态更新后请重新确认归档轮次`);
+        if (!change.turn || !sameJsonValue(cloudArchiveSelection(row, record.version), change.turn))
             throw new Error("会话已变更，请重新确认归档目标");
     }
 

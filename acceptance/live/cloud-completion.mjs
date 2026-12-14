@@ -269,7 +269,10 @@ function boardReader(app, owner, options = {}) {
             crypto.randomUUID(),
         );
         if (card.canArchive) await request;
-        else await assert.rejects(request, /会话已变更/);
+        else
+            await assert.rejects(request, {
+                message: `${card.archiveReason}。状态更新后请重新确认归档轮次`,
+            });
         assert.equal(dispatches - before, Number(card.canArchive));
         return dispatches > before;
     }

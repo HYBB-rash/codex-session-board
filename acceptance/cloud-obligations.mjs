@@ -287,7 +287,12 @@ export function installation(t, source, nativeReply, stages = {}) {
             try {
                 return await submit("/api/archive", body);
             } catch (error) {
-                assert.match(error.message, /无法核对最新归档轮次|会话已变更|确认已失效/);
+                if (error.message.endsWith("状态更新后请重新确认归档轮次"))
+                    assert.equal(
+                        error.message,
+                        `${card.archiveReason}。状态更新后请重新确认归档轮次`,
+                    );
+                else assert.match(error.message, /无法核对最新归档轮次|会话已变更|确认已失效/);
                 return { item: { status: "rejected", message: error.message } };
             }
         }
