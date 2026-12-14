@@ -47,6 +47,7 @@ function scenario(origin: string | null, update_time: number | null) {
     );
     const atoms = {
         jS: { value: id },
+        R1: { value: String(crypto.randomUUID()) },
         fl: { value: true },
         uh: { value: origin },
         zn: { value: null },
@@ -130,4 +131,50 @@ for (const origin of [null, "tpp"]) {
             assert.equal(confirmedCloudArchiveTurn(detail(status)), undefined);
         assert(confirmedCloudArchiveTurn(detail()));
     });
+}
+
+function contradict({ answer, atoms, request }: ReturnType<typeof scenario>, kind: string) {
+    if (kind === "provisional") Object.assign(answer.metadata, { clientOnlyMessage: true });
+    if (kind === "failed") atoms.rG.value = { status: "failed", streamRequestId: request };
+    if (kind === "mismatched")
+        atoms.i4.value = {
+            result: "completed",
+            requestId: request,
+            terminalMessageId: crypto.randomUUID(),
+        };
+    if (kind === "attempt") atoms.R1.value = crypto.randomUUID();
+    if (kind === "another input") atoms.fY.value.promptMessageId = crypto.randomUUID();
+    if (kind === "old callback")
+        atoms.i4.value = { result: "completed", requestId: crypto.randomUUID() };
+}
+
+for (const origin of [null, "tpp"]) {
+    const source = origin ? "Work" : "Chat";
+    for (const time of [null, 20]) {
+        test(`${source} contradictory receipts and provisional answers cannot settle a bound reply (${time})`, (t) => {
+            t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+            for (const kind of [
+                "provisional",
+                "failed",
+                "mismatched",
+                "attempt",
+                "another input",
+                "old callback",
+            ]) {
+                const trial = scenario(origin, time);
+                const { signal, detail, bound, read } = trial;
+                signal();
+                close(trial);
+                contradict(trial, kind);
+                signal();
+                for (let i = 0; i < 2; i++) {
+                    const row = detail();
+                    if (!bound.check(row)) row.activity = read();
+                    assert.equal(row.activity?.phase?.terminal ?? false, false, kind);
+                    assert.equal(confirmedCloudArchiveTurn(row), undefined);
+                    t.mock.timers.tick(1200);
+                }
+            }
+        });
+    }
 }

@@ -99,3 +99,16 @@ test("only two matching readbacks of the bound input, request and selected final
     assert.equal(dated.phase.key, confirmed.phase.key);
     assert.equal(dated.phase.at, 5);
 });
+
+test("a contradictory intermediate read restarts verification of the same untimed message", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    const { values, resolve, bound } = attempt();
+    assert.equal(resolve().checkingReply, true);
+    t.mock.timers.tick(1100);
+    Object.assign(values, { MS: crypto.randomUUID() });
+    assert.equal(resolve().phase, null);
+    Object.assign(values, { MS: bound.id });
+    assert.equal(resolve().checkingReply, true);
+    t.mock.timers.tick(1100);
+    assert(isUndatedCloudCompletion(resolve()));
+});

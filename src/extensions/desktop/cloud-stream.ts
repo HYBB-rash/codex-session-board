@@ -10,6 +10,8 @@ import { isUuid } from "./identity.js";
 type Read = (key: keyof LoadedConversationAtoms) => unknown;
 export interface StreamBinding {
     id: string;
+    attempt: unknown;
+    lost?: true;
     selected?: string;
     verifiedAt?: number;
 }
@@ -49,16 +51,38 @@ export function startStream(read: Read, turn: string): StreamBinding | undefined
         return;
     const { end, result, message } = receipts(read);
     if (id === end?.streamRequestId || id === result?.requestId || id === message) return;
-    return { id };
+    return { id, attempt: read("R1") };
 }
 
 export function observeStream(read: Read, stream: StreamBinding, turn: string) {
+    if (stream.lost || stream.attempt !== read("R1")) return false;
     const id = read("LT");
-    if (id === null) return read("r4") === null && read("Wb") !== true && read("HZ") == null;
+    if (id === null) return read("r4") == null && read("Wb") !== true && read("HZ") == null;
     if (id !== stream.id || !sameInput(read, turn) || read("r4") != null) return false;
     const node = read("Od");
+    if (node !== stream.selected) delete stream.verifiedAt;
     if (isUuid(node) && node !== turn) stream.selected = node;
     return true;
+}
+
+export function contradictsSuccess(
+    read: Read,
+    turn: string,
+    reply: string,
+    stream?: StreamBinding,
+) {
+    const prompt = object<"promptMessageId" | "requestId">(read("fY"));
+    if (prompt && (prompt.promptMessageId !== turn || prompt.requestId !== turn)) return true;
+    if (!stream) return false;
+    if (stream.lost || stream.attempt !== read("R1")) return true;
+    const { end, result, message } = receipts(read);
+    return Boolean(
+        (end && (end.streamRequestId !== stream.id || end.status !== "completed")) ||
+            (result && (result.requestId !== stream.id || result.result !== "completed")) ||
+            (message != null && message !== stream.id) ||
+            (result?.terminalMessageId != null && result.terminalMessageId !== reply) ||
+            (end?.terminalMessageId != null && end.terminalMessageId !== reply),
+    );
 }
 
 function settled(read: Read, id: string, reply: string) {
@@ -105,6 +129,7 @@ function normalReply(read: Read, reply: string) {
             "async_source",
             "is_temporal_turn",
             "trigger_async_ux",
+            "clientOnlyMessage",
             "codex_request_user_input_async",
             "jit_plugin_data",
             "elicitation_metadata",
@@ -134,6 +159,11 @@ export function resolveReply(
     const { pendingReply: reply, turnId } = activity;
     if (!turnId || !reply || activity.unattributedInterruptionAt !== undefined) return activity;
     const { pendingReply, ...confirmed } = activity;
+    const unconfirmed = () => {
+        if (stream) delete stream.verifiedAt;
+        return activity;
+    };
+    if (contradictsSuccess(read, turnId, reply, stream)) return unconfirmed();
     const dated = sameFinalReply(activity, cached);
     if (dated) return { ...confirmed, phase: dated, replyAt: dated.at };
     if (
@@ -143,8 +173,8 @@ export function resolveReply(
         !sameInput(read, turnId) ||
         !idle(read)
     )
-        return activity;
-    if (!settled(read, stream.id, reply) || !normalReply(read, reply)) return activity;
+        return unconfirmed();
+    if (!settled(read, stream.id, reply) || !normalReply(read, reply)) return unconfirmed();
     stream.verifiedAt ??= Date.now();
     if (Date.now() - stream.verifiedAt < 1000) return { ...activity, checkingReply: true };
     const key = JSON.stringify([turnId, "review", ["message", reply]]);

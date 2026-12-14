@@ -822,7 +822,12 @@ function cloudActivityAtoms(modules: DesktopModules): LoadedConversationAtoms {
         ["Dm:", "MS:", "QJ:", "Zv:", "wb:", "f4:", "s6:"],
         false,
     );
-    return Object.assign({}, branch, { Dm: messages.Dm, MS: messages.MS });
+    const attempts: LoadedConversationAtoms = exported(
+        modules,
+        ["Mb:", "PH:", "R1:", "Z6:", "i4:", "yI:"],
+        false,
+    );
+    return Object.assign({}, branch, { Dm: messages.Dm, MS: messages.MS, R1: attempts.R1 });
 }
 
 function visibleCloudConversation(

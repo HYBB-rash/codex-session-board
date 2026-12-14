@@ -8,7 +8,13 @@ import {
 import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
-import { observeStream, resolveReply, type StreamBinding, startStream } from "./cloud-stream.js";
+import {
+    contradictsSuccess,
+    observeStream,
+    resolveReply,
+    type StreamBinding,
+    startStream,
+} from "./cloud-stream.js";
 import { isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -176,6 +182,11 @@ function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: Clo
     if (bound.terminal && bound.terminal !== message) return;
     if (message) {
         if (!settledBranch(get, row, message, bound.stream)) return;
+        if (
+            current.phase?.state !== "blocked" &&
+            contradictsSuccess(get, bound.turnId, message, bound.stream)
+        )
+            return;
         bound.terminal = message;
     }
     return resolveReply(get, current, row.activity, bound.stream);
@@ -314,7 +325,7 @@ export function boundCloudTurns(
         const checked = checkTurn(get, bound, activity, row);
         if (!checked) {
             dropConflict(row, get);
-            turns.delete(row.id);
+            if (!bound.stream) turns.delete(row.id);
             return;
         }
         checkSoon(row, bound, checked);
@@ -327,11 +338,11 @@ export function boundCloudTurns(
             runningRequest(id, reader, get, ready);
             const binding = turns.get(id);
             if (!binding) return;
-            for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4])
+            for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4, atoms.R1])
                 if (atom) reader.get(atom, id);
             observeHandoff(get, binding);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
-                delete binding.stream;
+                binding.stream.lost = true;
         },
         handedOff(id: ThreadId, turnId: string) {
             const bound = turns.get(id);

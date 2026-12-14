@@ -159,6 +159,8 @@ const meta = (entry: Message) =>
         | "finish_details"
         | "is_visually_hidden_from_conversation"
         | "is_complete"
+        | "clientOnlyMessage"
+        | "stopped_response"
         | "post_response_feedback"
     >(entry.metadata);
 const visible = (entry: Message) => meta(entry)?.is_visually_hidden_from_conversation !== true;
@@ -221,6 +223,8 @@ function finalReply(entry: Message): boolean {
     return (
         visibleAssistant(entry) &&
         !interruption(entry) &&
+        !meta(entry)?.clientOnlyMessage &&
+        !meta(entry)?.stopped_response &&
         !requestOnMessage(entry) &&
         entry.status === "finished_successfully" &&
         entry.end_turn === true &&
