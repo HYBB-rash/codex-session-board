@@ -186,6 +186,22 @@ for (const source of ["chat", "work"]) {
         await a.committed();
         assert.deepEqual(await a.saved(), v.record);
     });
+    for (const signal of [true, false]) {
+        test(`${source} first handoff must match the recorded input time, signal=${signal}`, async (t) => {
+            const { window } = installation(t, source, undefined, { reactive: true });
+            const first = window();
+            const peer = first.peer();
+            if (signal) await peer.read(frame());
+            await first.read(live());
+            const changed = structuredClone(live(output(true)));
+            changed.Jv[turn].message.create_time++;
+            if (signal) peer.present(changed);
+            else await peer.read(changed, true);
+            await peer.committed();
+            assert.equal((await first.saved()).cloudHandoffTurn, undefined);
+            assert.deepEqual(facts(await window().read(done, true)), complete);
+        });
+    }
     test(`${source} a fork visible at first read cannot persist a handoff`, async (t) => {
         const { window } = installation(t, source);
         const reader = window();

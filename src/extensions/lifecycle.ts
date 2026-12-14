@@ -444,13 +444,18 @@ function correctHandoff(before: CardRecord, activity: CloudActivity, turnId: str
 export function recordCloudHandoff(before: CardRecord, activity: CloudActivity, since?: number) {
     const { turnId, phase } = activity;
     if (!activity.handoff || !isUuid(turnId) || supersededPhase(before, activity)) return;
-    if (
-        before.execution?.turnId === turnId &&
-        before.execution.terminal &&
-        before.execution.state === "review" &&
-        !isCloudWait(activity)
-    )
-        return correctHandoff(before, activity, turnId);
+    const previous = before.execution;
+    if (previous?.turnId === turnId) {
+        if (
+            activity.handoffMessage &&
+            previous.state === "in_progress" &&
+            previous.at !== null &&
+            previous.at !== activity.promptAt
+        )
+            return;
+        if (previous.terminal && previous.state === "review" && !isCloudWait(activity))
+            return correctHandoff(before, activity, turnId);
+    }
     const active =
         phase && !phase.terminal && since !== undefined
             ? observeCloudPhase(before, activity, since)
