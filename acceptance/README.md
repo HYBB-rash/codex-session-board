@@ -1,6 +1,6 @@
 # 候选验收记录
 
-当前接入与恢复见[官方窗口三平台复验与独立恢复交付](official-window-convergence-20261214.zh.md)，按[发布门槛](release-gate.md)逐平台签收。[第一阶段交接](official-window-phase1-20261214.zh.md)保留上轮结论。[冻结基线](official-window-baseline-20261214.zh.md)固定旧实现和已知缺口。副本、原地安装、禁用沙箱的历史报告不能用作当前签收。
+当前进度见[macOS 与 Windows 登录和 Session 闭环验收](official-window-login-20261215.zh.md)。[三平台复验与独立恢复交付](official-window-convergence-20261214.zh.md)保留上轮现场结果，按[发布门槛](release-gate.md)逐平台签收。[第一阶段交接](official-window-phase1-20261214.zh.md)保留上轮结论。[冻结基线](official-window-baseline-20261214.zh.md)固定旧实现和已知缺口。副本、原地安装、禁用沙箱的历史报告不能用作当前签收。
 
 目标行为统一按[产品原则](../docs/product-principles.zh.md)验收。当前门槛直接运行生产代码测试、交付物检查和真实环境证据，不加载独立参考模型。
 [发布收尾](product-release-final-20261214.zh.md)记录后续实际交接、旧写端核查、条件回执和放行缺口。
