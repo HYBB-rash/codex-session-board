@@ -256,3 +256,20 @@ export function facts({ card, record }) {
 export const running = ["in_progress", "in_progress", "in_progress", false, false];
 export const waiting = ["blocked", "blocked", "blocked", false, false];
 export const complete = ["review", "review", "review", true, true];
+
+const form = {
+    codex_request_user_input_async: {
+        item_id: "item",
+        questions: [{ title: "First" }, { title: "Second" }],
+    },
+};
+const approval = (body) => ({
+    ...reply({ jit_plugin_data: { from_server: { type: "confirm_action", body } } }),
+    author: { role: "tool" },
+});
+export const requests = {
+    question: reply(question),
+    async: reply(form),
+    approval: approval({ actions: [{ type: "allow" }] }),
+    mcp: approval({ codex_mcp_elicitation: { status: "pending" } }),
+};
