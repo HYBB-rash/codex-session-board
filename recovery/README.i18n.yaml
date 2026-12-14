@@ -2,42 +2,42 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write recovery/README.md
-/codex-enhancer-legacy-recovery-kit-1-0-1:
-  en: 986e4cb15f06f957
-  zh: 8b167e7de700abbc
-/codex-enhancer-legacy-recovery-kit-1-0-1/obtain-the-standalone-kit:
-  en: 3b5b4f30f50ada25
-  zh: a096f49549f2e253
-/codex-enhancer-legacy-recovery-kit-1-0-1/obtain-the-standalone-kit/build-offline-from-verified-source:
+/codex-enhancer-legacy-recovery-kit-1-0-2:
+  en: e3ca4429bb2b8cbd
+  zh: 1c3a4e6e47e87b69
+/codex-enhancer-legacy-recovery-kit-1-0-2/obtain-the-standalone-kit:
+  en: f0d7bca3188e3cad
+  zh: ffec8ae07bd463f2
+/codex-enhancer-legacy-recovery-kit-1-0-2/obtain-the-standalone-kit/build-offline-from-verified-source:
   en: 173ae345874e4c57
   zh: 3105d22c99a9e2d1
-/codex-enhancer-legacy-recovery-kit-1-0-1/obtain-the-standalone-kit/verify-before-use:
-  en: 1ae09d6d8aef88de
-  zh: d45fe035d708c790
-/codex-enhancer-legacy-recovery-kit-1-0-1/obtain-the-standalone-kit/publisher-identity-and-security-updates:
+/codex-enhancer-legacy-recovery-kit-1-0-2/obtain-the-standalone-kit/verify-before-use:
+  en: 043dca9a49cd996e
+  zh: 676d1eda25f92437
+/codex-enhancer-legacy-recovery-kit-1-0-2/obtain-the-standalone-kit/publisher-identity-and-security-updates:
   en: 5608662fed1a5db7
-  zh: 01b0c9584c0d6c84
-/codex-enhancer-legacy-recovery-kit-1-0-1/inventory-each-user-and-installation:
+  zh: f7d57be3ac199884
+/codex-enhancer-legacy-recovery-kit-1-0-2/inventory-each-user-and-installation:
   en: 07ef4488706b5d0f
   zh: aac210a8fcefd241
-/codex-enhancer-legacy-recovery-kit-1-0-1/preservation-scope-and-differences:
+/codex-enhancer-legacy-recovery-kit-1-0-2/preservation-scope-and-differences:
   en: 61840c67237700a4
   zh: 12241ec7cb38c281
-/codex-enhancer-legacy-recovery-kit-1-0-1/back-up-verify-and-restore:
+/codex-enhancer-legacy-recovery-kit-1-0-2/back-up-verify-and-restore:
   en: 7356c63fbb5f35e5
   zh: 6eab34e34f08505c
-/codex-enhancer-legacy-recovery-kit-1-0-1/platform-retirement-steps:
+/codex-enhancer-legacy-recovery-kit-1-0-2/platform-retirement-steps:
   en: 202d86ee76a01dee
   zh: dea7d65e4492ad6d
-/codex-enhancer-legacy-recovery-kit-1-0-1/platform-retirement-steps/fedora:
+/codex-enhancer-legacy-recovery-kit-1-0-2/platform-retirement-steps/fedora:
   en: 13302498fac31bbc
   zh: 2d6b7c9cc998fc46
-/codex-enhancer-legacy-recovery-kit-1-0-1/platform-retirement-steps/macos:
+/codex-enhancer-legacy-recovery-kit-1-0-2/platform-retirement-steps/macos:
   en: 7407d95b48fa05ce
   zh: 8e054c278e73a9da
-/codex-enhancer-legacy-recovery-kit-1-0-1/platform-retirement-steps/windows:
+/codex-enhancer-legacy-recovery-kit-1-0-2/platform-retirement-steps/windows:
   en: 7343ad24d9388f6d
   zh: 5033071a9e9809e1
-/codex-enhancer-legacy-recovery-kit-1-0-1/validation-and-outstanding-work:
-  en: da180823c55bb565
-  zh: fede3711c08e303f
+/codex-enhancer-legacy-recovery-kit-1-0-2/validation-and-outstanding-work:
+  en: f1033c7f2ff35873
+  zh: 04bbe11e71952741

@@ -1,4 +1,4 @@
-# Codex Enhancer legacy recovery kit 1.0.1
+# Codex Enhancer legacy recovery kit 1.0.2
 
 English | [中文](README.zh.md)
 
@@ -6,7 +6,7 @@ The [offline kit](__main__.py) handles legacy installations only. It has no prod
 
 ## Obtain the standalone kit
 
-**1.0.1 is for controlled delivery validation. It has no production signature or public release.** This [Python zipapp](https://docs.python.org/3/library/zipapp.html) uses only the CPython standard library and local SQLite 3.37 or newer. It requires no Node, npm, network, external Python packages, administrator rights or running Enhancer. Obtain the kit independently of the product. Neither loads the other. Windows requires Python 3.13 or newer. The declared minimum on Linux and macOS is 3.10. Use an installed trusted interpreter.
+**1.0.2 is for controlled delivery validation. It has no production signature or public release.** This [Python zipapp](https://docs.python.org/3/library/zipapp.html) uses only the CPython standard library and local SQLite 3.37 or newer. It requires no Node, npm, network, external Python packages, administrator rights or running Enhancer. Obtain the kit independently of the product. Neither loads the other. Windows requires Python 3.13 or newer. The declared minimum on Linux and macOS is 3.10. Use an installed trusted interpreter.
 
 ### Build offline from verified source
 
@@ -16,7 +16,7 @@ Maintainers only need the verified `recovery/` directory. Work from its parent. 
 umask 077
 WORK="$HOME/enhancer-preservation-01"
 mkdir -m 700 "$WORK"
-DELIVERY="$WORK/recovery-1.0.1"
+DELIVERY="$WORK/recovery-1.0.2"
 VERIFIER="$PWD/recovery/distribution.py"
 python3 -I -B -S "$VERIFIER" build "$DELIVERY"
 ```
@@ -40,7 +40,7 @@ $KIT = Join-Path $DELIVERY 'kit.pyz'
 py -3.13 -I -B -S "$KIT" --version
 ```
 
-Require a zero exit and expected version `1.0.1`. Stop otherwise. On Windows substitute `py -3.13` or a verified newer interpreter for `python3` in later examples. Verification covers bytes and structure and always reports `publisherAuthenticated=false`. The accompanying `.sha256` can detect transfer damage. Anyone who can replace the entire directory can also replace that checksum and the manifest. Neither those files alone nor a self-calculated digest establishes trust. Protect the working directory against replacement after verification.
+Require a zero exit and expected version `1.0.2`. Stop otherwise. On Windows substitute `py -3.13` or a verified newer interpreter for `python3` in later examples. Verification covers bytes and structure and always reports `publisherAuthenticated=false`. The accompanying `.sha256` can detect transfer damage. Anyone who can replace the entire directory can also replace that checksum and the manifest. Neither those files alone nor a self-calculated digest establishes trust. Protect the working directory against replacement after verification.
 
 ### Publisher identity and security updates
 
@@ -129,9 +129,11 @@ python3 -B -m unittest discover -s recovery -v
 python3 -B recovery/drill.py "$WORK/new-drill"
 ```
 
-On 2026-12-14, Linux Btrfs runs exercised kit `d1d3921c` and [delivery checks](test_distribution.py) from `bbd47e47`. Python 3.12.14, 3.14.9 and 3.15.2 used SQLite 3.53.1, 3.53.1 and 3.54.1 respectively. Each passed four layout tests and 41 of 42 kit tests. The native Windows check was skipped. An isolated test excluded site packages and command search paths, blocked network and child processes during build, verification, backup and restore, and rejected substitution of the entire archive, checksum and manifest. All three built the same 52,466-byte `kit.pyz` with SHA-256 `59f7290bb9508c623edc72bd8a61230ae3a6bf931833ea4438260527470481d5`. This observation cannot serve as a trust anchor. Each [drill](drill.py) made 186 independent CLI invocations. Review `result.json`, manifests, original fixtures, staging material and restores under the new directory. Paths, filesystem identifiers and SQLite bytes may vary.
+The 2026-12-14 tool checkpoint is `ab98f848`. Version 1.0.2 produced a 52,838-byte `kit.pyz` with SHA-256 `9f5c2cb91728b98ff333ec805d454d20a769b1c212d299d16d27aa68b0944e79`. This observation cannot serve as a trust anchor. Python 3.15.2 on Fedora 45 x86_64 passed four layout tests and 42 kit tests, skipping one Windows check. Python 3.13.5 with SQLite 3.54.0 on macOS 27.2.1 arm64 passed four layout tests and 41 kit tests with two platform skips. The Xcode Python 3.9.6 is below the minimum. Some interpreter versions remain untested.
 
-Version 1.0.1 refuses `window-v2` as a legacy source and unknown signature metadata entries. It checks minimum Python and SQLite versions before operations. Declared minimum versions have not all been exercised. Native macOS and Windows findings must each be tied to the actual artifact and host.
+Version 1.0.1 refused `window-v2` as a legacy source and unknown signature metadata entries. It checked minimum Python and SQLite versions before operations. On a physical Mac the SQLite check rejected the `/var` link in the system temporary path, leading to six errors and one failure. Version 1.0.2 maps only the macOS `/var/folders` scratch prefix to `/private/var/folders` and rechecks privacy. Every component of input and output paths still rejects links. Choose a private workspace under the Mac user's home and check its physical path with `pwd -P`.
+
+[Delivery tests](test_distribution.py) block networking and child processes during offline build, verification, backup and restore, and reject substitution of the archive, manifest and checksum. Each [drill](drill.py) makes 186 standalone CLI calls. Review `result.json`, manifests, staging material and restores in the new directory.
 
 |Exercise|Result and scope|
 |---|---|
