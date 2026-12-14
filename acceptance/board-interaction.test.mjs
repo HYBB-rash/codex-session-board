@@ -820,8 +820,16 @@ async function checkArchive({ find }, { calls, current, holdArchive, holdRestore
         button?.getAttribute("aria-label") === "归档会话",
         "missing title archive button",
     );
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    await sleep(20);
+    requireInBrowser(
+        !calls.some(({ name }) => name === "board_archive"),
+        "repeat click reached a replacement card",
+    );
     const releaseArchive = holdArchive();
-    button.click();
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     button.click();
     await until(() => !find(".card"), "archive did not immediately remove the card");
     requireInBrowser(!current().archived, "fixture archived the card ahead of its receipt");
@@ -3854,8 +3862,10 @@ async function cloudRecentFixture(mount, connect) {
     restore.resolve({ pending: true });
     await sleep(25);
     requireInBrowser(
-        !find(".archive-feedback").textContent && !find("#feedback").textContent,
-        "unconfirmed restore was exposed as a result",
+        find(".archive-feedback").textContent.includes("恢复结果待核对") &&
+            !find("#feedback").textContent &&
+            !find(".recent-bubble"),
+        "unconfirmed restore must be pending inside history without recording success",
     );
     close();
     host.reconnect();

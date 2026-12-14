@@ -418,6 +418,17 @@ export async function exerciseSidebar() {
             "a deliberate retry at the same point stayed blocked",
         );
         const next = calls.length;
+        remote.querySelector(".task-title").focus();
+        await wait(80);
+        const replacement = remote.querySelector(".task-archive");
+        point(replacement, "pointerdown");
+        click(replacement);
+        await wait(50);
+        check(
+            calls.length === next && q(".task-toast")?.textContent.includes("移开指针"),
+            "replacement click was silent or submitted another target",
+        );
+        title.focus();
         title.dispatchEvent(new DragEvent("dragstart", { dataTransfer: new DataTransfer() }));
         await wait(20);
         info("local-session").click();

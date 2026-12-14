@@ -102,21 +102,27 @@ export function useTaskArchive(ports: SidebarPorts) {
             (!canSubmit ? "当前有其他操作正在处理" : undefined);
         return { progress, blocked };
     }
-    const gestures = archiveGestures(async (card) => {
-        if (disposed || board.accountScope() !== card.accountScope) return;
-        failure.value = undefined;
-        const current = ports
-            .snapshot()
-            .sessions.find((row) => !row.archived && matchesSession(card, row));
-        if (!current) return;
-        const { blocked } = status(current);
-        if (blocked) return announce(blocked, true, current);
-        await actions.submitCard(card);
-    });
+    const gestures = archiveGestures(
+        async (card) => {
+            if (disposed || board.accountScope() !== card.accountScope) return;
+            failure.value = undefined;
+            const current = ports
+                .snapshot()
+                .sessions.find((row) => !row.archived && matchesSession(card, row));
+            if (!current) return;
+            const { blocked } = status(current);
+            if (blocked) return announce(blocked, true, current);
+            await actions.submitCard(card);
+        },
+        (card) => announce("位置已变更，请移开指针后重新选择要归档的会话", true, card),
+    );
     return { status, message, update: actions.update, ...gestures };
 }
 
-function archiveGestures(submit: (card: BoardSession) => Promise<void>) {
+function archiveGestures(
+    submit: (card: BoardSession) => Promise<void>,
+    reselect: (card: BoardSession) => void,
+) {
     let intent: BoardSession | undefined;
     let pressed: BoardSession | undefined;
     let previous: { x: number; y: number; key: string; time: number } | undefined;
@@ -148,13 +154,12 @@ function archiveGestures(submit: (card: BoardSession) => Promise<void>) {
         const target = keyboard ? (intent ?? card) : pressed;
         pressed = undefined;
         if (
-            !target ||
             event.detail > 1 ||
-            !matchesSession(target, card) ||
             !button.isConnected ||
             !button.checkVisibility({ visibilityProperty: true, opacityProperty: true })
         )
             return;
+        if (!target || !matchesSession(target, card)) return reselect(card);
         if (!keyboard) {
             intent = undefined;
             previous = {

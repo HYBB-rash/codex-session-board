@@ -84,7 +84,30 @@ export function createBoardArchive(ports: ArchivePorts) {
         restore: (session: BoardSession, inline: () => boolean) => actions.restore(session, inline),
     };
 
-    return { ...actions, history };
+    let pressed: BoardSession | undefined;
+    let last: { key: string; x: number; y: number; at: number } | undefined;
+    function press(session: BoardSession) {
+        pressed = session;
+    }
+    function click(session: BoardSession, event: MouseEvent) {
+        const selected = pressed;
+        pressed = undefined;
+        if (!event.detail) return actions.submitCard(session);
+        const { clientX: x, clientY: y, timeStamp: at } = event;
+        const key = attemptKey(session);
+        const replaced =
+            last &&
+            last.key !== key &&
+            at - last.at < 500 &&
+            Math.hypot(x - last.x, y - last.y) <= 6;
+        if (event.detail > 1 || replaced || !selected || !matchesSession(selected, session)) {
+            ports.announce("请重新选择要归档的会话", true, session);
+            return;
+        }
+        last = { key, x, y, at };
+        return actions.submitCard(selected);
+    }
+    return { ...actions, history, click, press };
 }
 
 export function createArchiveActions(ports: ActionPorts) {
@@ -249,7 +272,7 @@ export function createArchiveActions(ports: ActionPorts) {
     ) {
         const { cloudSource, threadId, cloudWriteRetry } = session;
         if (!cloudSource || !threadId) return {};
-        return pilot.submitCloud(
+        const outcome = await pilot.submitCloud(
             account,
             {
                 key,
@@ -261,6 +284,12 @@ export function createArchiveActions(ports: ActionPorts) {
             () => ports.windowRequest(archived ? "/api/archive" : "/api/archive-restore", body),
             cloudWriteRetry === true,
         );
+        if (outcome.unconfirmed && pilot.owns(account)) {
+            const message = archived ? "归档结果待核对，请刷新查看" : "恢复结果待核对，请刷新查看";
+            if (inline()) return { ...outcome, result: message };
+            ports.announce(message, true, session);
+        }
+        return outcome;
     }
 
     async function archiveWithPilot(

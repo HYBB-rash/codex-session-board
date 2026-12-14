@@ -344,7 +344,8 @@ export function startBoardPage(
                 },
                 edit: edits.open,
                 assign: assignment.open,
-                archive: archive.submitCard,
+                archive: archive.click,
+                pressArchive: archive.press,
                 restorePlacement: archive.restorePlacement,
                 editorOpen,
                 announce,
@@ -823,7 +824,11 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
-        recoveryArchive: { submit: archive.submitCard, status: archive.cardActions },
+        recoveryArchive: {
+            press: archive.press,
+            submit: archive.click,
+            status: archive.cardActions,
+        },
         recoveringSessions: () =>
             (snapshot().recoveringSessions ?? []).filter(browse.filters.matchesRecovery),
         stateLabel: (state: string | null) => state && snapshot().states[state],

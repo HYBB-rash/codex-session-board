@@ -177,7 +177,8 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 aria-busy={actions.spinning}
                 title={archiveLabel}
                 disabled={!actions.canSubmit}
-                onClick={() => dependencies.archive(session)}>
+                onPointerdown={() => dependencies.pressArchive(session)}
+                onClick={(event) => dependencies.archive(session, event)}>
                 <span aria-hidden="true">{actions.spinning ? "" : "✓"}</span>
             </button>
         </div>

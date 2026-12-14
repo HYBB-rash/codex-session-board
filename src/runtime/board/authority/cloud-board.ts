@@ -1191,7 +1191,9 @@ export function createCloudBoard(
         const unsettled = active.unsettled.get(id);
         if (
             unsettled &&
-            (clock() < unsettled.retryAt || !sameCloudWriteTarget(change, unsettled.change))
+            (unsettled.change.kind === "archive" ||
+                clock() < unsettled.retryAt ||
+                !sameCloudWriteTarget(change, unsettled.change))
         )
             return unsettled.change;
         return active.writing.get(id);
@@ -1251,6 +1253,15 @@ export function createCloudBoard(
         await verifyNativeAction(active, card, row, change);
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
+        return writeConversation(active, row, request);
+    }
+
+    async function writeConversation(
+        active: Visit,
+        row: CloudConversation,
+        request: { boardRoute: string; change: CloudChange } | SidebarArchiveWrite,
+    ): Promise<CloudWriteResult> {
+        const { change } = request;
         active.writing.set(row.id, change);
         active.catalogRead?.newerRows.set(row.id, row);
         try {
@@ -1259,6 +1270,10 @@ export function createCloudBoard(
             await applyWriteResult(active, row.id, change, result);
             if ("sidebarArchive" in request) publish();
             return result;
+        } catch (error) {
+            if (current() === active) markUnsettled(active, row.id, change);
+            if (change.kind !== "archive") throw error;
+            return { status: "pending" };
         } finally {
             finishConversationWrite(active, row.id);
         }
@@ -1369,10 +1384,6 @@ export function createCloudBoard(
                 },
                 active.owner,
             );
-        } catch (error) {
-            if (current() === active) markUnsettled(active, row.id, change);
-            if ("sidebarArchive" in request) return { status: "pending" };
-            throw error;
         } finally {
             releaseRoute?.();
         }
@@ -1795,7 +1806,14 @@ function cloudRequest(
             return requestRename(cloud, boardRoute, id, body);
         case "/api/archive":
         case "/api/archive-restore":
-            return requestArchive(cloud, boardRoute, id, path === "/api/archive", body);
+            return requestArchive(cloud, boardRoute, id, path === "/api/archive", body).catch(
+                (error: unknown) =>
+                    archiveReply(
+                        { status: "rejected", message: errorText(error) },
+                        id,
+                        path === "/api/archive",
+                    ),
+            );
         default:
             throw new Error("此云端会话操作暂不可用");
     }

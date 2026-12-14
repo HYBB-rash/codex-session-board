@@ -35,7 +35,8 @@ export interface BoardDependencies {
     openCard: (session: BoardSession, focus?: boolean, origin?: HTMLElement) => void;
     edit: (id: string, state?: string, session?: BoardSession) => void;
     assign: (session: BoardSession) => void;
-    archive: (session: BoardSession) => void;
+    archive: ReturnType<typeof createBoardArchive>["click"];
+    pressArchive: ReturnType<typeof createBoardArchive>["press"];
     restorePlacement: (id: string) => void;
     editorOpen: () => boolean;
     refresh: () => void;

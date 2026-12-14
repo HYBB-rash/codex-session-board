@@ -128,7 +128,8 @@
                     <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
                             :disabled="!board.recoveryArchive.status(session.archiveTarget).canSubmit"
                             :title="board.recoveryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
-                            @click="board.recoveryArchive.submit(session.archiveTarget)">
+                            @pointerdown="board.recoveryArchive.press(session.archiveTarget)"
+                            @click="board.recoveryArchive.submit(session.archiveTarget, $event)">
                         {{ board.recoveryArchive.status(session.archiveTarget).progress || "归档会话" }}
                     </button>
                     <div v-if="session.retryAt && !board?.refreshing()" class="muted-caption">

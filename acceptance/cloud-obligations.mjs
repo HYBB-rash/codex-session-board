@@ -284,12 +284,7 @@ export function installation(t, source, nativeReply, stages = {}) {
                 attemptId: crypto.randomUUID(),
             };
             if (route === "sidebar") return sidebar.archive(body, card);
-            try {
-                return await submit("/api/archive", body);
-            } catch (error) {
-                assert.match(error.message, /无法核对最新归档轮次|会话已变更|确认已失效/);
-                return { item: { status: "rejected", message: error.message } };
-            }
+            return submit("/api/archive", body);
         }
         function place({ card }, cloudState) {
             return board.edit(base, {
