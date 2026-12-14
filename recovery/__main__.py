@@ -10,6 +10,7 @@ from inventory import inventory, difference
 from isolation import isolate
 from receipts import discovered, inspect
 from snapshots import backup, restore, verify
+from shortcut import shortcut
 
 
 VERSION = '1.0.0'
@@ -24,6 +25,9 @@ def options():
     discover.add_argument('--system', type=Path, default=Path('/var/lib/codex-enhancer'))
     discover.add_argument('--state', type=Path, action='append', default=[])
     actions.add_parser('inspect', help='Check historical installation evidence').add_argument('state', type=Path)
+    entry = actions.add_parser('shortcut', help='Compare recorded local .lnk hints without Shell resolution')
+    entry.add_argument('state', type=Path)
+    entry.add_argument('link', type=Path)
     for name in ('inventory', 'backup'):
         source = actions.add_parser(name)
         source.add_argument('state', type=Path)
@@ -67,6 +71,8 @@ def execute(args):
     action = args.action
     if action == 'discover':
         return discovered(args.home, args.state, args.system)
+    if action == 'shortcut':
+        return shortcut(args.state, args.link)
     if action == 'inspect':
         return inspect(args.state)
     if action in ('mac-plan', 'mac-isolate'):
