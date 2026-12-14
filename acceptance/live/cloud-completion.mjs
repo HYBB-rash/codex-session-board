@@ -191,8 +191,8 @@ function finish(mode) {
     };
 }
 
-function boardReader(app, owner) {
-    const root = mkdtempSync(join(process.env.HOME, "ledger-"));
+function boardReader(app, owner, options = {}) {
+    const root = options.ledger ?? mkdtempSync(join(process.env.HOME, "ledger-"));
     const accountScope = cloudWorkspaceScope(accountKey(owner));
     saveCloudWorkspace(root, accountScope, true);
     let writes = 0,
@@ -241,18 +241,7 @@ function boardReader(app, owner) {
         save: () => assert.fail(),
         published: () => published++,
     });
-    return async (id) => {
-        const base = {
-            accountScope,
-            sessions: [],
-            states: { review: "Review", in_progress: "Running", blocked: "Blocked" },
-        };
-        const view = await board.snapshot(base, true, true);
-        const key = encodeCloudCardId(accountScope, id);
-        const card = view.sessions.find((c) => c.id === key);
-        assert(card, JSON.stringify(view.cloudIssues));
-        const record = (await load())[key];
-        assert.equal(card.version, record?.version ?? 0);
+    async function tryArchive(card, record) {
         const before = dispatches;
         const request = board.changeConversation(
             card,
@@ -267,13 +256,33 @@ function boardReader(app, owner) {
         if (card.canArchive) await request;
         else await assert.rejects(request, record ? /归档轮次/ : /会话已变更/);
         assert.equal(dispatches - before, Number(card.canArchive));
+        return dispatches > before;
+    }
+    return async (id, attempt = true) => {
+        const base = {
+            accountScope,
+            sessions: [],
+            states: { review: "Review", in_progress: "Running", blocked: "Blocked" },
+        };
+        const view = await board.snapshot(base, true, true);
+        const key = encodeCloudCardId(accountScope, id);
+        const card = view.sessions.find((c) => c.id === key);
+        assert(card, JSON.stringify(view.cloudIssues));
+        const record = (await load())[key];
+        assert.equal(card.version, record?.version ?? 0);
+        const dispatch = attempt && (await tryArchive(card, record));
         return {
+            ...(options.ledger && {
+                terminal: record?.execution?.terminal,
+                handoff: record?.cloudHandoffTurn,
+                requests: record?.cloudRequests?.length,
+            }),
             state: card.state,
             execution: card.cloudExecution,
             manual: card.manual,
             version: card.version,
             archive: card.canArchive,
-            dispatch: dispatches > before,
+            dispatch,
             turn: record?.execution?.turnId,
             key: record?.execution?.key,
             at: record?.execution?.at,
@@ -299,7 +308,7 @@ function supplyTime(viaDetail) {
     const id = row.threadId;
     const current_node = get("Od");
     const mapping = structuredClone(get("Jv"));
-    const at = Date.now() / 1000;
+    const at = mapping[current_node].message.update_time ?? Date.now() / 1000;
     mapping[current_node].message.update_time = at;
     if (viaDetail)
         scope.queryClient.setQueryData(["chatgpt-conversation", id], {
@@ -395,7 +404,7 @@ async function sample(app, read, origin, mode) {
     return results;
 }
 
-export { boardReader, prepare, reset, start };
+export { boardReader, prepare, reset, start, supplyTime };
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const app = connect(await until(async () => (await targets())[0], "renderer"));
