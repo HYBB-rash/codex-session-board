@@ -59,17 +59,6 @@ function previousClient(write: JournalWrite, startedAt: number | undefined) {
     return issuedAt > 0 && startedAt > issuedAt;
 }
 
-function sameResult(row: CloudConversation, saved?: CloudConversation) {
-    return saved &&
-        !saved.nativeReadOnly &&
-        row.origin === saved.origin &&
-        row.archived === saved.archived &&
-        row.projectId === saved.projectId &&
-        row.updatedAt === saved.updatedAt
-        ? saved
-        : undefined;
-}
-
 export function reconcileArchiveHistory(
     scope: string,
     journal: Journal,
@@ -109,11 +98,12 @@ export function reconcileArchiveHistory(
         if (page.kind !== "history" || !targets.size) return;
         collect(page, batch);
         if (!page.archived || batch.next !== null) return;
-        const saved = knownRows(catalogue, scope);
         for (const [id, write] of targets) {
             const row = seen.get(id);
             if (!row) continue;
-            const settled = journal.settle(scope, write, () => sameResult(row, saved.get(id)));
+            const settled = journal.settle(scope, write, () =>
+                catalogue.confirmHistory(scope, row),
+            );
             if (settled) confirmed(scope, settled, write.receipt);
         }
     };

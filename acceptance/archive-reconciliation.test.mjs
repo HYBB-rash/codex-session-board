@@ -81,7 +81,7 @@ function fixture(t, archived = true, legacy = true) {
         await cloud.synchronize({ accountScope, mode: "start" }, execute, {});
         await new Promise((resolve) => setImmediate(resolve));
     };
-    return { row, write, pending, saved, run, storage };
+    return { row, write, pending, saved, run, storage, catalogue };
 }
 
 for (const archived of [true, false]) {
@@ -146,3 +146,38 @@ for (const problem of [
         assert.deepEqual(pending(), [problem === "replaced" ? next : write]);
     });
 }
+
+test("a late archive page cannot reverse explicit reconciliation at the same conversation time", async (t) => {
+    const { run, catalogue, row, pending, saved } = fixture(t);
+    await run();
+    assert.deepEqual(pending(), []);
+    t.mock.timers.tick(1234);
+    const archived = { ...row, archived: true };
+    catalogue.merge(accountScope, {
+        checkedAt: Date.now(),
+        conversations: [archived],
+        projects: [],
+    });
+    assert.equal(saved().archived, false);
+    await run({ rows: [archived] });
+    assert.equal(saved().archived, true);
+});
+
+test("a stale passive archive cannot replace the receipt of a later restore", (t) => {
+    const { catalogue, row, saved } = fixture(t, false);
+    const restored = { ...row, archived: false };
+    catalogue.confirm(accountScope, row.id, restored, {
+        kind: "archive",
+        archived: false,
+        updatedAt: 20,
+    });
+    t.mock.timers.tick(1234);
+    catalogue.merge(accountScope, { checkedAt: Date.now(), conversations: [row], projects: [] });
+    assert.equal(saved().archived, false);
+    catalogue.merge(accountScope, {
+        checkedAt: Date.now(),
+        conversations: [{ ...row, updatedAt: 21 }],
+        projects: [],
+    });
+    assert.equal(saved().archived, true);
+});

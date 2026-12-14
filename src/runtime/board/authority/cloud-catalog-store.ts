@@ -35,6 +35,7 @@ type CatalogueState = CloudCatalogueSnapshot & {
 type CatalogueWrite =
     | { kind: "merge"; input: CloudCatalogueSnapshot; explicit: boolean }
     | { kind: "confirm"; id: ThreadId; value: unknown; change: CloudChange }
+    | { kind: "confirm-history"; row: CloudConversation }
     | {
           kind: "observe";
           id: ThreadId;
@@ -147,8 +148,7 @@ function nextSummary(
     if ((previous.updatedAt ?? 0) > (row.updatedAt ?? 0)) return previous;
     if (
         protectArchive &&
-        previous.archived &&
-        !row.archived &&
+        previous.archived !== row.archived &&
         (row.updatedAt ?? 0) <= (previous.updatedAt ?? 0)
     )
         return previous;
@@ -269,6 +269,25 @@ function saveConfirmation(
     return confirmed;
 }
 
+function confirmHistory(file: string, cached: CatalogueState | null, row: CloudConversation) {
+    const { id } = row;
+    if (!cached || cached.withdrawn?.includes(id) || cached.conflicts?.includes(id)) return null;
+    const current = cached.conversations.find((item) => item.id === id);
+    if (
+        !current ||
+        current.nativeReadOnly ||
+        current.origin !== row.origin ||
+        current.archived !== row.archived ||
+        current.projectId !== row.projectId ||
+        current.updatedAt !== row.updatedAt
+    )
+        return null;
+    const now = Date.now();
+    if ((cached.confirmedAt[id] ?? 0) > now) return null;
+    saveRow(file, cached, current, now);
+    return current;
+}
+
 function saveObservation(
     file: string,
     cached: CatalogueState | null,
@@ -338,6 +357,8 @@ function catalogueStorage(directory: string) {
                         break;
                     case "confirm":
                         return saveConfirmation(file, cached, update);
+                    case "confirm-history":
+                        return confirmHistory(file, cached, update.row);
                     case "observe":
                         return saveObservation(file, cached, update) ?? null;
                 }
@@ -382,6 +403,9 @@ export function cloudCatalogueStore(directory: string) {
         },
         confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
             return write(scope, { kind: "confirm", id, value, change }) ?? undefined;
+        },
+        confirmHistory(scope: string, row: CloudConversation) {
+            return write(scope, { kind: "confirm-history", row }) ?? undefined;
         },
         observe(scope: string, id: ThreadId) {
             const snapshot = load(fileFor(scope));
