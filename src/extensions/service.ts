@@ -1596,7 +1596,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!host?.tasks || host.tasks.store.watchId !== watchId || !isLive(host)) return false;
         let changed = false;
         paths.forEach((path) => {
-            const name = typeof path === "string" && path.split("/").at(-1);
+            const name = typeof path === "string" && path.split(/[\\/]/).at(-1);
             if (!name || name.startsWith(".")) return;
             if (name !== "identity" && !/\.(json|archive|settled)$/.test(name)) return;
             const thread = name.split(".")[0];

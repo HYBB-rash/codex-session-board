@@ -1,5 +1,6 @@
 import { errorText } from "../error-text.js";
 import { serialQueue } from "../runtime/requests.js";
+import { hostPath } from "./desktop/host-path.js";
 import { normalizedPath } from "./project-identity.js";
 import {
     type ManagedProject,
@@ -272,9 +273,9 @@ function changeFor(input: ProjectSubmission, before: ProjectValue | null): Proje
         return { name, roots: before.roots };
     const path = typeof input.path === "string" ? input.path : "";
     if (!path || path.includes("\0")) throw projectError("请选择主机上已有的目录");
-    if (!path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path))
-        throw projectError("工作目录必须是目标主机上的绝对路径");
-    const roots = [normalizedPath(path), ...(before?.roots.slice(1) ?? [])];
+    const absolute = hostPath(path);
+    if (!absolute) throw projectError("工作目录必须是目标主机上的绝对路径");
+    const roots = [absolute, ...(before?.roots.slice(1) ?? [])];
     if (new Set(roots.map(normalizedPath)).size !== roots.length)
         throw projectError("该工作目录已登记在这个项目中");
     return { name, roots };

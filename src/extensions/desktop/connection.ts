@@ -8,6 +8,7 @@ import type {
     ProjectValue,
 } from "../project-management-types.js";
 import type { CloudReplies, CloudRequest } from "./cloud.js";
+import { dataHomePath } from "./host-path.js";
 import {
     type DesktopAccount,
     encodeCardId,
@@ -994,9 +995,9 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         sideChatLinks,
         dataHome(connection: HostConnection, identity: DesktopAccount): Promise<string> {
             return hostSidebar(connection, { kind: "data-home", ...identity }, (home) => {
-                if (typeof home !== "string" || !home.startsWith("/") || home.includes("\0"))
-                    throw new Error("目标主机的 Codex 数据目录无效");
-                return home.replace(/\/+$/, "");
+                const path = dataHomePath(home);
+                if (!path) throw new Error("目标主机的 Codex 数据目录无效");
+                return path;
             });
         },
         taskCommand,
