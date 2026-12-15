@@ -18,7 +18,7 @@
 
 ## 切换看板运行时
 
-[发行清单](release/manifest.ts)限定窗口协议、平台及必要载荷。[发行库](release/store.ts)核实文件与指针。Fedora 重新启动时选择当前版本。原装客户端更新使构建证据失效。内部 SHA-256 无法提供发布者签名。
+[发行清单](release/manifest.ts)限定窗口协议、平台及必要载荷。[发行库](release/store.ts)核实文件与指针。桌面入口固定到已校验的启动器，启动时再核对当前版本。控制器退役后可以[只切换运行时](official/linux-install.ts)，避免中断依赖官方窗口的 Agent。保留入口所指的原版本。原装客户端更新使构建证据失效。内部 SHA-256 无法提供发布者签名。
 
 <a id="package-origin"></a>
 

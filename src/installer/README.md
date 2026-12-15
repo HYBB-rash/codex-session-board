@@ -18,7 +18,7 @@ A [launch receipt](official/launch.ts) requires a live process, listener checks 
 
 ## Switching the board runtime
 
-The [manifest](release/manifest.ts) binds window protocol, platform and required payload. The [release store](release/store.ts) checks files and pointers. Fedora selects the current version on restart. Stock updates invalidate build evidence. Internal SHA-256 checks provide no publisher signature.
+The [manifest](release/manifest.ts) binds window protocol, platform and required payload. The [release store](release/store.ts) checks files and pointers. The desktop entry pins a verified launcher that checks the selected release on startup. After controller retirement a [runtime-only update](official/linux-install.ts) can preserve the official process hosting a running agent. Retain the release named by the shortcut. Stock updates invalidate build evidence. Internal SHA-256 checks provide no publisher signature.
 
 <a id="package-origin"></a>
 
