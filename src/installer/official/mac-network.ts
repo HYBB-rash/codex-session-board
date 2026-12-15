@@ -23,6 +23,7 @@ function listeningPort(family: string, local: string, remote: string) {
 }
 
 function recordSocket(line: string, pid: number, sample: NetworkSample) {
+    if (line === "tcp4 *:*<->*:*,Closed,") return true;
     const row = /^(tcp[46]) ([^\s,<>]+)<->([^\s,<>]+),([A-Za-z0-9_-]+),$/.exec(line);
     if (!row) return false;
     const [, family, local, remote, state] = row;

@@ -42,3 +42,25 @@ test("Mac network evidence pairs the exact controller port with the server's rev
     assert.ok(!valid(csv + reverse));
     assert.ok(!valid(csv.replace("Established", "TimeWait")));
 });
+
+test("a fully unbound Closed row from nettop supplies no listener or peer evidence", () => {
+    const closed = "tcp4 *:*<->*:*,Closed,\n";
+    const prefix = ",state,\nother.3,,\n";
+    const paired = (listing: string) => matchMacNetwork(listing, server, 10100, true, 10200);
+    assert.ok(paired(`${csv}other.3,,\n${closed}`));
+    assert.ok(paired(listener + closed + peer + reverse));
+    assert.ok(!paired(listener + closed + reverse));
+    assert.ok(!paired(csv.replace("Desktop.100", "Desktop.101") + closed));
+    assert.ok(!paired(csv.replace("Desktop.100,,\n", `${closed}Desktop.100,,\n`)));
+    assert.ok(!matchMacNetwork(prefix + closed, server, 10100, false));
+    for (const row of [
+        "tcp4 *:*<->*:*,Listen,",
+        "tcp4 *:*<->*:*,unknown,",
+        "tcp4 *:10100<->*:*,Closed,",
+        "tcp4 127.0.0.1:10100<->*:*,Closed,",
+        "tcp4 *:*<->*:*,Closed",
+        "tcp4 *:10100<->*:*,Listen,",
+        "tcp6 ::1.10100<->*.*,Listen,",
+    ])
+        assert.ok(!paired(`${csv}other.3,,\n${closed}${row}\n`), row);
+});
