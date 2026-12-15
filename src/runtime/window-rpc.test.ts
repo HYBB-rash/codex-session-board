@@ -104,7 +104,8 @@ function nativeRegistry(asset: string) {
     const scope = {
         get(atom: string, key?: string) {
             if (atom === "catalog")
-                return asset !== previous ? ["local", "remote-ssh:other"] : ["local"];
+                return asset === updated ? ["local", "remote-ssh:other"] : ["local"];
+            if (atom === "connection") return { status: "ready", hostId: key, client };
             assert.equal(atom, "host");
             assert.equal(key, "local");
             const hostId = asset === previous || state.wrongLevel ? state.host : undefined;
@@ -116,7 +117,7 @@ function nativeRegistry(asset: string) {
     const registry = {
         iDH4: asset !== previous ? { l: getBinding } : { lv: getBinding },
         PhR6: { D: "catalog" },
-        l00C: asset !== previous ? { M: "host" } : { VN: "host" },
+        l00C: asset !== previous ? { M: "host", V: "connection" } : { VN: "host" },
         Dgwo: {
             V: (current: object, id: string) => {
                 assert.equal(current, scope);
@@ -237,3 +238,77 @@ for (const asset of [updated, fedora]) {
         assert.equal(state.sends, 0);
     });
 }
+
+function fedoraHosts() {
+    const remote = "remote-ssh:fixture";
+    const control = "remote-control:fixture";
+    const registry = new Map([localHostId, remote, control].map((hostId) => [hostId, { hostId }]));
+    const state = { disconnected: "", stale: "", swap: false, sends: [] as string[] };
+    const scope = {
+        get(atom: string, id: string) {
+            if (atom === "catalog") return ["local", remote, control, "durable:private"];
+            const client = registry.get(id);
+            assert.ok(client);
+            if (atom === "raw") return { client, status: "ready" };
+            assert.equal(atom, "view");
+            return {
+                hostId: id,
+                status: state.disconnected === id ? "disconnected" : "ready",
+                client: state.stale === id ? { ...client } : client,
+            };
+        },
+    };
+    const binding = { scope, abortController: new AbortController() };
+    const rpc = pageRpc(fedora, "linux", [{ src: "app://-" + fedora }], {
+        iDH4: { l: () => binding },
+        PhR6: { D: "catalog" },
+        l00C: { M: "raw", V: "view" },
+        Dgwo: {
+            V: (_scope: object, id: string) => ({
+                async sendRequest() {
+                    state.sends.push(id);
+                    if (state.swap) registry.set(id, { hostId: id });
+                    return id;
+                },
+            }),
+        },
+    });
+    const discover = async () => (await rpc()) as { hostId: string; client: string }[];
+    const read = (id: string, client: string) =>
+        rpc({
+            hostId: hostId(id) ?? localHostId,
+            client,
+            method: "thread/loaded/list",
+            params: {},
+            timeoutMs: 1000,
+        });
+    return { remote, control, state, registry, discover, read };
+}
+
+test("Fedora pairs the native connection view with the bound client on each eligible host", async () => {
+    const { remote, control, state, registry, discover, read } = fedoraHosts();
+    const hosts = await discover();
+    assert.equal(
+        JSON.stringify(hosts.map((row) => row.hostId)),
+        JSON.stringify(["local", remote, control]),
+    );
+    const [local, ssh, rc] = hosts;
+    assert.ok(local && ssh && rc);
+    assert.equal(new Set(hosts.map((row) => row.client)).size, 3);
+    for (const row of hosts) assert.equal(await read(row.hostId, row.client), row.hostId);
+    await assert.rejects(read(remote, local.client), /连接已更换/);
+    await assert.rejects(read(remote, ""), /尚未核对/);
+    state.disconnected = remote;
+    assert.equal((await discover()).length, 2);
+    await assert.rejects(read(remote, ssh.client), /未连接/);
+    state.disconnected = "";
+    state.stale = remote;
+    await assert.rejects(read(remote, ssh.client), /未连接/);
+    state.stale = "";
+    registry.set(remote, { hostId: control });
+    await assert.rejects(read(remote, ssh.client), /未连接/);
+    assert.deepEqual(state.sends, ["local", remote, control]);
+    state.swap = true;
+    await assert.rejects(read(control, rc.client), /连接已更换/);
+    assert.notEqual((await discover()).find((h) => h.hostId === control)?.client, rc.client);
+});
