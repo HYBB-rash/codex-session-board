@@ -1,6 +1,16 @@
 # 候选验收记录
 
-当前进度见[macOS 与 Windows 登录和 Session 闭环验收](official-window-login-20261215.zh.md)。[三平台复验与独立恢复交付](official-window-convergence-20261214.zh.md)保留上轮现场结果，按[发布门槛](release-gate.md)逐平台签收。[第一阶段交接](official-window-phase1-20261214.zh.md)保留上轮结论。[冻结基线](official-window-baseline-20261214.zh.md)固定旧实现和已知缺口。副本、原地安装、禁用沙箱的历史报告不能用作当前签收。
+## 2026 年 12 月 16 日 Windows 核心流程候选
+
+固定 `1.1.80 / fecbb289ca14909652bb1d4f1c43df4b7efa0c77`，由本地 main 已合入的 Git 快照构建。主工作区 `state/acceptance/candidates/1.1.80/` 保留 `candidate.json`、`build.log` 和 `release-gate.json`。Windows 归档 `session-board-1.1.80-windows-x64.tar.gz` 的 SHA-256 为 `62bbde8987827255f2916e9487ce8f1c37ada3f0001f6e702e6624c43d6d21b7`。解包根目录的 `release.json`，含 355 个运行文件的逐项摘要。后续验收记录单独提交，不改变受测快照。
+
+**调度反例与离线验证**。在 `e04a387e` 上仅换入[最终回归](../src/installer/official/launch.test.ts)。生产监督循环首轮发现一页，异步挂载读取 1100 ms，下一轮归属检查在第 1000 ms 进入。另两例分别在挂载读前、读后保留另一笔读取。三例均失败，原对端测试通过。`25f23560` 和 `cf30e8a5` 让[控制器](../src/installer/official/board.ts)与[挂载探测](../src/installer/official/launch.ts)等待读取结束后复验。候选检查在第 1100 ms、读取完成后进入，换主或换回执均拒接。读取 1.2 秒、首挂 90 秒、重连 30 秒及心跳期限未改。未复现真实 PowerShell 超时，两次旧停止仍未归因。
+
+本地类型、lint 和文档校验通过，lint 与构建有警告。全套 1547 通过、14 跳过，公开测试 96 通过，Python 门槛 29 通过。三平台归档通过交付检查，187 项自动断言通过。[完整门槛](release-gate.md)退出 2，33 个现场组合和 24 个安装断言待验，`releaseReady=false`。主工作区 `state/acceptance/windows-closeout-20261216/` 的 `baseline-counterexamples.log`、`integrated-cf30e8a5.log`、`identify.json`、`unpacked.json` 和 `dist.sha256` 分别保留反例、合入复跑、交付物识别、独立解包与文件核对。Linux 隔离目录去掉测试、夹具和隐藏配置后已验证 CLI 帮助及运行模块加载。
+
+## 既有验收索引
+
+[macOS 与 Windows 登录和 Session 闭环验收](official-window-login-20261215.zh.md)中的 Windows 1.1.77 只读往返与 Mac 1.1.78 挂载和恢复只适用于原候选。[三平台复验与独立恢复交付](official-window-convergence-20261214.zh.md)保留上轮现场结果，按[发布门槛](release-gate.md)逐平台签收。[第一阶段交接](official-window-phase1-20261214.zh.md)保留上轮结论。[冻结基线](official-window-baseline-20261214.zh.md)固定旧实现和已知缺口。副本、原地安装、禁用沙箱的历史报告不能用作当前签收。
 
 目标行为统一按[产品原则](../docs/product-principles.zh.md)验收。当前门槛直接运行生产代码测试、交付物检查和真实环境证据，不加载独立参考模型。
 [发布收尾](product-release-final-20261214.zh.md)记录后续实际交接、旧写端核查、条件回执和放行缺口。
