@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { boardDesktopRequest } from "./main.js";
+import { boardDesktopRequest, matchesLocalProjectRoot } from "./main.js";
 
 test("disabling a workspace stops new cloud reads and drafts before App dispatch", async () => {
     let sent = 0;
@@ -44,4 +48,36 @@ test("untrusted callers cannot dispatch sync pages or supply directory checkpoin
             /Invalid App/,
         );
     }
+});
+
+test("draft projects accept a linked Git worktree only with both sides of the registration", async (t) => {
+    const base = await mkdtemp(join(tmpdir(), "enhancer-project-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const root = join(base, "primary");
+    const worktree = join(base, "linked");
+    const other = join(base, "other");
+    await mkdir(other);
+    const git = (...args: string[]) => execFileSync("git", args, { stdio: "pipe" });
+    git("init", root);
+    git(
+        "-C",
+        root,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=p0@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "fixture",
+    );
+    git("-C", root, "worktree", "add", "--detach", worktree);
+    assert.equal(await matchesLocalProjectRoot(worktree, [root]), true);
+    assert.equal(await matchesLocalProjectRoot(worktree, [other]), false);
+    await writeFile(join(other, ".git"), await readFile(join(worktree, ".git")));
+    assert.equal(await matchesLocalProjectRoot(other, [root]), false);
+    await writeFile(join(root, ".git", "worktrees", "linked", "commondir"), "../../../..");
+    assert.equal(await matchesLocalProjectRoot(worktree, [root]), false);
 });

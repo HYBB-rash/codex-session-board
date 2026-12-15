@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import {
+    boardLocalDraft,
     boardNewConversation,
     type ConversationRoute,
     type ConversationRouter,
@@ -146,6 +147,10 @@ function workspaceFixture(
         },
         setActiveOpen: (attempt: string) => {
             activeOpen = attempt;
+        },
+        bindLocalDraft(draftId: string) {
+            draftOpen = true;
+            marker.set(boardLocalDraft, draftId);
         },
         bindCloudDraft(conversation: string, project?: string) {
             draftOpen = true;
@@ -402,3 +407,24 @@ test("a narrow board retains its navigation handle across an independent native 
     await navigateBesideBoard(id, pathname, () => emit({ location: { pathname, search: "" } }));
     assert.equal(closed(), false);
 });
+
+for (const [label, current, search, accepted] of [
+    ["same local worktree draft", draftId, "", true],
+    ["different draft", `client-new-thread:${crypto.randomUUID()}`, "", false],
+    ["other host", draftId, "?hostId=remote-ssh:x", false],
+    ["ambiguous host", draftId, "?hostId=local&hostId=other", false],
+] as const) {
+    test(`a submission without pendingChatStart checks the board's own draft: ${label}`, (context) => {
+        const { emit, closed, bindLocalDraft } = workspaceFixture(context, "", "/");
+        bindLocalDraft(draftId);
+        emit({
+            historyAction: "REPLACE",
+            location: {
+                pathname: `/local/${current}`,
+                search,
+                state: { submittedThreadId: current },
+            },
+        });
+        assert.equal(closed(), !accepted);
+    });
+}

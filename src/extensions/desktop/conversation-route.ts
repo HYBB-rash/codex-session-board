@@ -27,6 +27,7 @@ export const workspaceNavigationEvent = "codex-enhancer:workspace-navigation";
 export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
 export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
 export const conversationScrim = "data-codex-enhancer-conversation-scrim";
+export const boardLocalDraft = "data-codex-enhancer-local-draft";
 export const boardNewConversation = "data-codex-enhancer-board-new-conversation";
 export const cloudDraftConversation = "data-codex-enhancer-cloud-draft-conversation";
 export const cloudDraftProject = "data-codex-enhancer-cloud-draft-project";
@@ -57,7 +58,18 @@ function targetConversation(target: ConversationRouteIdentity): string {
     return conversationKey(`/local/${encodeURIComponent(target.threadId)}`, target.hostId);
 }
 
+export function submittedLocalDraft(location: RouteState["location"], id: string) {
+    if (location?.pathname !== `/local/${id}` || !isRecord(location.state)) return false;
+    const { submittedThreadId } = location.state;
+    const hosts = new URLSearchParams(location.search).getAll("hostId");
+    return (
+        submittedThreadId === id &&
+        (hosts.length === 0 || (hosts.length === 1 && hosts[0] === "local"))
+    );
+}
+
 function draftSubmission(
+    bound: string | null,
     previous: RouteState["location"],
     { historyAction, location }: RouteState,
 ) {
@@ -67,6 +79,8 @@ function draftSubmission(
     if (!thread || !isRecord(state)) return false;
     const { submittedThreadId, pendingChatStart } = state;
     if (previous?.pathname === "/") {
+        if (historyAction === "REPLACE" && bound && submittedLocalDraft(location, bound))
+            return true;
         return (
             submittedThreadId === thread &&
             (isThreadId(thread) ||
@@ -216,8 +230,9 @@ export function watchWorkspaceRoute(
         const draft = anchor.querySelector(`[${boardNewConversation}]`);
         const submitted =
             draft !== null &&
-            (draftSubmission(previous.location, state) ||
+            (draftSubmission(anchor.getAttribute(boardLocalDraft), previous.location, state) ||
                 cloudDraftSubmission(draft, previous.location, state, submittedCloudId));
+        anchor.removeAttribute(boardLocalDraft);
         previous = state;
         const reason = workspaceChange(anchor, state, next, submitted);
         if (retireOnNavigation && reason === "native-navigation")

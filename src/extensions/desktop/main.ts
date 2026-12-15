@@ -1,5 +1,5 @@
-import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { object } from "../../object.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
@@ -52,10 +52,38 @@ async function resolvedDirectory(path: string) {
     }
 }
 
+async function gitLink(file: string, prefix = "") {
+    const stat = await lstat(file);
+    if (!stat.isFile() || stat.size > 8192) return;
+    const line = (await readFile(file, "utf8")).trimEnd();
+    if (!line.startsWith(prefix) || line.includes("\n")) return;
+    const path = line.slice(prefix.length);
+    return path && realpath(resolve(dirname(file), path));
+}
+
+async function linkedWorktree(directory: string, roots: readonly (string | undefined)[]) {
+    try {
+        const file = join(directory, ".git");
+        const admin = await gitLink(file, "gitdir: ");
+        if (!admin) return false;
+        const common = dirname(dirname(admin));
+        if (!roots.some((root) => root && join(root, ".git") === common)) return false;
+        if (dirname(admin) !== join(common, "worktrees")) return false;
+        const [backlink, registered] = await Promise.all([
+            gitLink(join(admin, "gitdir")),
+            gitLink(join(admin, "commondir")),
+        ]);
+        return backlink === file && registered === common;
+    } catch {
+        return false;
+    }
+}
+
 export async function matchesLocalProjectRoot(cwd: string, roots: readonly string[]) {
     const directory = await resolvedDirectory(cwd);
     if (directory === undefined) return false;
-    return (await Promise.all(roots.map(resolvedDirectory))).includes(directory);
+    const paths = await Promise.all(roots.map(resolvedDirectory));
+    return paths.includes(directory) || linkedWorktree(directory, paths);
 }
 
 type DesktopFields = Record<string, unknown>;

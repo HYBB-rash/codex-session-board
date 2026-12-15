@@ -23,11 +23,13 @@ import { nativeCloudMarkers } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
+    boardLocalDraft,
     type ConversationRouter,
     canonicalCloudPath,
     cloudThreadOnRoute,
     navigateBesideBoard,
     requireBoardRoute,
+    submittedLocalDraft,
     watchConversationRoute,
     watchWorkspaceRoute,
 } from "./conversation-route.js";
@@ -516,6 +518,7 @@ async function observeDraft(
         await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
     }
 
+    const router = desktopRouter();
     const key = Symbol.for("codex-enhancer.local-project-draft");
     (Reflect.get(window, key) as ObservedDraft | undefined)?.cancel();
     let stop: (() => void) | undefined;
@@ -525,9 +528,15 @@ async function observeDraft(
     });
     const finish = (threadId: string | null) => {
         complete(threadId);
-        queueMicrotask(() => stop?.());
+        queueMicrotask(() => {
+            stop?.();
+            leave?.();
+        });
     };
     const cancel = () => finish(null);
+    const leave = router.subscribe?.(({ location }) => {
+        if (location?.pathname !== "/" && !submittedLocalDraft(location, id)) cancel();
+    });
     const draft: ObservedDraft = { id, scope, result, cancel };
     Reflect.set(window, key, draft);
     stop = scope.watch(({ get }) => {
@@ -535,13 +544,14 @@ async function observeDraft(
         if (active?.type !== "local" || active.projectId !== projectId) return cancel();
         const threadId = get(Tl, id);
         if (threadId) return finish(threadId);
-        if (get(RH, "new-conversation") !== id) cancel();
+        if (get(RH, "new-conversation") !== id && !submittedLocalDraft(router.state?.location, id))
+            cancel();
     });
     return { draftId: id };
 }
 
 async function openComposer(command: ComposerOpen, modules: DesktopModules, scope: DesktopScope) {
-    requireBoardRoute(command.boardRoute);
+    const anchor = requireBoardRoute(command.boardRoute);
     const workspace: WorkspaceModule =
         command.projectId === null && command.hostId === "local" ? {} : projectAtoms(modules);
     const activeProject = composerProject(command, workspace, scope);
@@ -560,10 +570,15 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
     const previous = drafts.RH && scope.get(drafts.RH, "new-conversation");
     await navigateBesideBoard(command.boardRoute, "/", () => start(scope, options));
     if (activeProject?.projectKind === "local") {
-        return (
-            (await observeDraft(scope, drafts, workspace.Gt, activeProject.projectId, previous)) ??
-            "composer"
+        const draft = await observeDraft(
+            scope,
+            drafts,
+            workspace.Gt,
+            activeProject.projectId,
+            previous,
         );
+        if (draft) anchor?.setAttribute(boardLocalDraft, draft.draftId);
+        return draft ?? "composer";
     }
     return "composer";
 }
