@@ -34,7 +34,7 @@ type NativeBinding = { scope: NativeScope; abortController: AbortController };
 type NativeModules = {
     (key: "iDH4"): { lv(): NativeBinding | null; l(): NativeBinding | null };
     (key: "Dgwo"): { V(scope: NativeScope, host: string): NativeClient };
-    (key: "Biv6"): { qX: unknown; ok: unknown };
+    (key: "Biv6"): { qX: unknown; ok: unknown; s: unknown; hO: unknown };
     (key: "bFv1"): { P: unknown };
     (key: "PhR6"): { D: unknown };
     (key: "l00C"): { VN: unknown; M: unknown; V: unknown };
@@ -127,7 +127,7 @@ export async function windowRpc(
     window.__codexEnhancerClients ??= new WeakMap<object, string>();
     const clients = window.__codexEnhancerClients;
     if (!request) {
-        if (!updated && stopOwner && stopOwner === window.__codexEnhancerStopOwner)
+        if (platform !== "win32" && stopOwner && stopOwner === window.__codexEnhancerStopOwner)
             bind?.(stopOwner, binding.abortController.signal, localStop);
         return ready.map((hostId: string) => {
             const native = connectedHost(hostId, undefined).client;
@@ -161,7 +161,7 @@ export async function windowRpc(
         );
     }
     function observeStop(probe: WindowStopRead) {
-        if (updated) return;
+        if (platform === "win32") return;
         const observation = window.__codexEnhancerLocalStop;
         if (
             !observation ||
@@ -193,19 +193,27 @@ export async function windowRpc(
     assertBound();
     return result;
 
-    function localStop(threadId: string) {
-        const { qX, ok } = modules("Biv6");
+    function stopAtoms() {
+        const threads = modules("Biv6");
         const owner = modules("bFv1").P;
+        return updated
+            ? { owner, ownerHost: threads.s, latest: threads.hO }
+            : { owner, ownerHost: threads.qX, latest: threads.ok };
+    }
+
+    function localStop(threadId: string) {
+        if (binding.abortController.signal.aborted || currentBinding() !== binding) return;
+        const { owner, ownerHost, latest } = stopAtoms();
         const host = state("local");
-        if (!qX || !ok || !owner || scope.get(qX, threadId) !== "local") return;
-        if (host.hostId !== "local" || host.status !== "ready" || !host.client) return;
+        if (!ownerHost || !latest || !owner || scope.get(ownerHost, threadId) !== "local") return;
+        if (!readyHost("local", host)) return;
         if (
             readyHosts().some(
-                (hostId) => hostId !== "local" && scope.get(ok, { hostId, threadId }) != null,
+                (hostId) => hostId !== "local" && scope.get(latest, { hostId, threadId }) != null,
             )
         )
             return;
-        const row = scope.get(ok, { hostId: "local", threadId }) as
+        const row = scope.get(latest, { hostId: "local", threadId }) as
             | { latestTurnId?: string; latestTurnStatus?: string }
             | undefined;
         const stops = scope.get(owner, threadId);

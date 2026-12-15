@@ -3,7 +3,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import { nativeModeControl, usesWindowRpc } from "./sidebar-tasks.js";
-import { type WindowRead, windowRpc } from "./window-rpc.js";
+import { windowRpc } from "./window-rpc.js";
 
 const updated = "/assets/348410.05d7693a3f.js";
 const fedora = "/assets/348410.db75a7f5a0.js";
@@ -77,11 +77,12 @@ function pageRpc(
             return { origin, pathname: href.slice(origin.length) };
         },
         crypto,
+        Set,
         loadPinnedEntry: async (path: string) => {
             assert.equal(path, origin + asset);
             return { __webpack_require__: (id: string) => registry[id] };
         },
-    }) as (request?: WindowRead) => Promise<unknown>;
+    }) as typeof windowRpc;
     return request;
 }
 
@@ -311,4 +312,43 @@ test("Fedora pairs the native connection view with the bound client on each elig
     state.swap = true;
     await assert.rejects(read(control, rc.client), /连接已更换/);
     assert.notEqual((await discover()).find((h) => h.hostId === control)?.client, rc.client);
+});
+
+test("Fedora stops use the strict host, current binding, latest row and original native receipt set", async () => {
+    const { registry, state } = nativeRegistry(fedora);
+    const view = registry.iDH4.l?.();
+    assert.ok(view);
+    const stops = new Set<string>();
+    let owner: string | null = "local";
+    const get = view.scope.get;
+    Object.assign(view.scope, {
+        get(atom: string, key?: string) {
+            if (atom === "owner") return owner;
+            if (atom === "stops") return stops;
+            if (atom === "latest")
+                return {
+                    latestTurnId: "turn",
+                    latestTurnStatus: stops.size ? "interrupted" : "inProgress",
+                };
+            return get(atom, key);
+        },
+    });
+    const rpc = pageRpc(fedora, "linux", [{ src: "app://-" + fedora }], {
+        ...registry,
+        Biv6: { s: "owner", hO: "latest" },
+        bFv1: { P: "stops" },
+    });
+    let read: (() => { turn: string; stopped: boolean } | undefined) | undefined;
+    await rpc(undefined, "test", (_owner, _signal, observe) => {
+        read = () => observe("sample");
+    });
+    assert.ok(read);
+    assert.equal(read()?.stopped, false);
+    stops.add("turn");
+    assert.equal(read()?.stopped, true);
+    owner = null;
+    assert.equal(read(), undefined);
+    owner = "local";
+    state.current = false;
+    assert.equal(read(), undefined);
 });
