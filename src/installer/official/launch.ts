@@ -496,17 +496,26 @@ export async function probeOfficial(
 ) {
     const launch = readLaunch(receiptDirectory);
     if (!launch) return { launch, running: false, port: null, page: null, pages: [] };
-    if (expectedPid !== undefined && launch.pid !== expectedPid) {
-        reject?.({ reason: "launch-receipt" });
-        throw new Error("看板服务对应的官方 Codex 启动实例已变更");
-    }
-    const { port, fault } = inspectPort(launch);
+    const receipt = JSON.stringify(launch);
+    const checkCurrent = <T>(check: (host: OfficialLaunch) => T) =>
+        afterTargetReads(() => {
+            if (
+                (expectedPid !== undefined && launch.pid !== expectedPid) ||
+                JSON.stringify(readLaunch(receiptDirectory)) !== receipt
+            ) {
+                reject?.({ reason: "launch-receipt" });
+                throw new Error("看板服务对应的官方 Codex 启动实例已变更");
+            }
+            return check(launch);
+        });
+    const { port, fault } = await checkCurrent(inspectPort);
     if (port === null) {
         reject?.(fault);
-        return { launch, running: ownsOfficialLaunch(launch), port, page: null, pages: [] };
+        const running = await checkCurrent(ownsOfficialLaunch);
+        return { launch, running, port, page: null, pages: [] };
     }
     const pages = await findCodexPages(port);
-    const next = inspectPort(launch);
+    const next = await checkCurrent(inspectPort);
     if (next.port !== port) {
         reject?.(next.fault ?? { reason: "port-changed" });
         return { launch, running: false, port: null, page: null, pages: [] };

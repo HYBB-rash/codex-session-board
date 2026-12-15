@@ -883,6 +883,42 @@ test("the Windows supervisor waits for a single page attach read and rejects a c
     assert.deepEqual(socket.addresses, []);
 });
 
+for (const phase of ["before", "after"]) {
+    test(`Windows attach rejects a receipt replaced while waiting ${phase} target discovery`, async (t) => {
+        const { app, owner } = windowsBoard(t);
+        const socket = fakeSocket(t);
+        let release!: () => void;
+        const pending = new Promise<void>((done) => {
+            release = done;
+        });
+        const { fetch, setTargets } = fakeEndpoint(t);
+        setTargets([appPage]);
+        function holdRead() {
+            fetch.mock.mockImplementationOnce(async () => {
+                await pending;
+                return Response.json([]);
+            });
+            return app.targets(port);
+        }
+        let other = phase === "before" ? holdRead() : undefined;
+        if (phase === "after")
+            fetch.mock.mockImplementationOnce(async () => {
+                other = holdRead();
+                return Response.json([appPage]);
+            });
+        const attaching = app.attachOfficial(process.pid, appPage.id, undefined, app.stored);
+        await new Promise<void>((done) => setImmediate(done));
+        const checks = owner.mock.callCount();
+        app.writeReceipt(process.pid, "replaced");
+        release();
+        await assert.rejects(attaching, /已变更/);
+        assert.deepEqual(await other, []);
+        assert.equal(checks, phase === "before" ? 0 : 1);
+        assert.equal(owner.mock.callCount(), checks);
+        assert.deepEqual(socket.addresses, []);
+    });
+}
+
 test("a Windows peer probe waits for the active target response and still rejects a changed owner", async (t) => {
     mockPlatform(t, "win32");
     let resolve!: (value: Response) => void;
