@@ -205,8 +205,12 @@ function elementFiber(element: Element | null): Fiber | undefined {
     return element && key ? (Reflect.get(element, key) as Fiber | undefined) : undefined;
 }
 
-function shellFibers() {
-    return elementFiber(document.querySelector("[data-app-shell-workspace]"));
+function shellFibers(mark?: Mark) {
+    mark?.("workspace");
+    const workspace = document.querySelector("[data-app-shell-workspace]");
+    if (!workspace) return;
+    mark?.("fiber");
+    return elementFiber(workspace);
 }
 
 function renderedHost(marker: Element, threadId: ThreadId) {
@@ -241,12 +245,29 @@ function appScopeFromHook(state: unknown) {
         : undefined;
 }
 
-function shellScope() {
-    return findAppScope(shellFibers());
+export type ContextStage =
+    | "window"
+    | "modules"
+    | "workspace"
+    | "fiber"
+    | "app-scope"
+    | "account-atoms"
+    | "account-read"
+    | "sign-in"
+    | "sections"
+    | "remote-names"
+    | "ready";
+type Mark = (stage: ContextStage) => void;
+
+function shellScope(mark?: Mark) {
+    const fiber = shellFibers(mark);
+    if (!fiber) return;
+    mark?.("app-scope");
+    return findAppScope(fiber);
 }
 
-function appScope(): DesktopScope {
-    const scope = shellScope();
+function appScope(mark?: Mark): DesktopScope {
+    const scope = shellScope(mark);
     if (!scope) throw new Error("Codex desktop application context is unavailable");
     return scope;
 }
@@ -646,9 +667,15 @@ function readDesktopAccount(
     return accountId && userId ? { accountId, userId } : undefined;
 }
 
-function desktopAccount(modules: DesktopModules, scope: DesktopScope) {
-    const account = readDesktopAccount(scope, desktopAccountAtoms(modules));
-    if (!account) throw new Error("Codex sign-in is required");
+function desktopAccount(modules: DesktopModules, scope: DesktopScope, mark?: Mark) {
+    mark?.("account-atoms");
+    const atoms = desktopAccountAtoms(modules);
+    mark?.("account-read");
+    const account = readDesktopAccount(scope, atoms);
+    if (!account) {
+        mark?.("sign-in");
+        throw new Error("Codex sign-in is required");
+    }
     return account;
 }
 
@@ -1120,20 +1147,39 @@ async function watchDesktopWorkspace(id: string, retireOnNavigation: boolean) {
     return watching;
 }
 
+function readContext(modules: DesktopModules, mark?: Mark) {
+    const scope = appScope(mark);
+    const account = desktopAccount(modules, scope, mark);
+    mark?.("sections");
+    const { sections } = sidebarContext(modules, scope);
+    mark?.("remote-names");
+    const names = remoteHostNames(modules, scope);
+    return { ...account, sections, remoteHostNames: names };
+}
+
+export async function sampleDesktopContext(load = loadedModules) {
+    let stage: ContextStage = "window";
+    try {
+        if (!isNativeDesktopWindow()) return { stage };
+        stage = "modules";
+        const value = readContext(await load(), (step) => {
+            stage = step;
+        });
+        return { stage: "ready" as const, value };
+    } catch {
+        return { stage };
+    }
+}
+
 export async function desktopWorld(command: DesktopCommand | CloudCommand): Promise<unknown> {
     if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
     if (command.kind === "watch-workspace")
         return watchDesktopWorkspace(command.id, command.retireOnNavigation);
     const modules = await loadedModules();
     if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);
+    if (command.kind === "context") return readContext(modules);
     const scope = appScope();
     const account = desktopAccount(modules, scope);
-    if (command.kind === "context")
-        return {
-            ...account,
-            sections: sidebarContext(modules, scope).sections,
-            remoteHostNames: remoteHostNames(modules, scope),
-        };
     const owner = command.kind === "watch-conversation" ? command.target : command;
     assertDesktopAccount(owner, account, () => scope === appScope());
     switch (command.kind) {

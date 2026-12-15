@@ -93,3 +93,28 @@ test("only the main world receives bindings, and a document change invalidates i
         ]);
     }
 });
+
+test("sidebar diagnostics use the same read and never forward account data or an untrusted stage", async () => {
+    const { sidebarContext } = await import("./attach.js");
+    const value = { accountId: "private", userId: "private", sections: [] };
+    const records: unknown[] = [];
+    let calls = 0;
+    const connection: CdpConnection = {
+        onEvent: () => assert.fail(),
+        close: assert.fail,
+        async call() {
+            const stage = ["fiber", "private", "ready"][calls++];
+            return { result: { result: { value: { stage, value } } } };
+        },
+    };
+    const read = () => sidebarContext(connection, (record) => records.push(record));
+    await assert.rejects(read(), /fiber/);
+    await assert.rejects(read(), /invalid/);
+    assert.deepEqual(await read(), value);
+    assert.equal(calls, 3);
+    assert.deepEqual(records, [
+        { stage: "fiber", workspace: true, fiber: false, appScope: null },
+        { stage: "invalid", workspace: null, fiber: null, appScope: null },
+        { stage: "ready", workspace: true, fiber: true, appScope: true },
+    ]);
+});

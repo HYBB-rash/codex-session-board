@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { parseDesktopCommand } from "./main.js";
 import { findAppScope, resolveLocalProjectId, sideChatLinks } from "./world.js";
-import { desktopWorldSource } from "./world-source.js";
+import { desktopContextSource, desktopWorldSource } from "./world-source.js";
 
 test("the packaged desktop command runs only in the native top-level page", async () => {
     const location = { origin: "app://-", pathname: "/index.html" };
@@ -13,7 +13,11 @@ test("the packaged desktop command runs only in the native top-level page", asyn
         runInNewContext(source, { window, location, document: { querySelectorAll: () => [] } }),
         /Codex desktop window is unavailable/,
     );
+    const document = { querySelectorAll: () => [] };
+    const inspect = () => runInNewContext(desktopContextSource(), { window, location, document });
+    assert.equal((await inspect()).stage, "window");
     window.top = window;
+    assert.equal((await inspect()).stage, "modules");
     await assert.rejects(
         runInNewContext(source, { window, location, document: { querySelectorAll: () => [] } }),
         /Codex desktop module loader is unavailable/,
@@ -152,4 +156,35 @@ test("empty, malformed and unsupported side chat registries produce distinct res
         kind: "unavailable",
         reason: "当前 Codex 版本未提供侧边会话关系",
     });
+});
+
+test("the packaged context check distinguishes the workspace, React and AppScope in one call", async () => {
+    const location = { origin: "app://-", pathname: "/index.html" };
+    const win = {};
+    const window = Object.assign(win, { top: win });
+    const source = desktopContextSource().replace(
+        "enhancerDesktopWorld.sampleDesktopContext();",
+        "enhancerDesktopWorld.sampleDesktopContext(async()=>({m:{}}));",
+    );
+    const component = () => null;
+    const scope = { scope: { __scopeBrand: "AppScope" }, get: assert.fail, set: assert.fail };
+    const hook = { type: component, memoizedState: { memoizedState: { current: scope } } };
+    for (const [workspace, stage] of [
+        [null, "workspace"],
+        [{}, "fiber"],
+        [{ __reactFiber$fixture: {} }, "app-scope"],
+        [{ __reactFiber$fixture: hook }, "account-atoms"],
+    ] as const) {
+        let calls = 0;
+        const document = {
+            querySelector: () => {
+                calls++;
+                return workspace;
+            },
+        };
+        const result = await runInNewContext(source, { window, location, document });
+        assert.equal(result.stage, stage);
+        assert.equal(calls, 1);
+        assert.deepEqual(Object.keys(result), ["stage"]);
+    }
 });

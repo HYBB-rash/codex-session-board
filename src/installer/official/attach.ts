@@ -1,6 +1,7 @@
 import { channel } from "node:diagnostics_channel";
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
-import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
+import type { ContextStage } from "../../extensions/desktop/world.js";
+import { desktopContextSource, desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { pendingRequests, withTimeout } from "../../runtime/requests.js";
 import { bindDocument } from "./document.js";
 import {
@@ -214,8 +215,54 @@ export async function withOfficialAttachment<Result>(
     }
 }
 
-export async function sidebarContext(connection: CdpConnection): Promise<SidebarContext> {
-    const value = await evaluate<unknown>(connection, desktopWorldSource({ kind: "context" }));
+const contextStages = [
+    "window",
+    "modules",
+    "workspace",
+    "fiber",
+    "app-scope",
+    "account-atoms",
+    "account-read",
+    "sign-in",
+    "sections",
+    "remote-names",
+    "ready",
+] as const satisfies readonly ContextStage[];
+
+function contextEvidence(sample: unknown) {
+    const raw = (sample as { stage?: unknown } | null)?.stage;
+    const index = contextStages.findIndex((name) => name === raw);
+    const stage = contextStages[index] ?? "invalid";
+    function observed(name: "workspace" | "fiber" | "app-scope") {
+        const at = contextStages.indexOf(name);
+        return index < at ? null : index > at;
+    }
+    return {
+        stage,
+        workspace: observed("workspace"),
+        fiber: observed("fiber"),
+        appScope: observed("app-scope"),
+    };
+}
+
+async function sampledContext(
+    connection: CdpConnection,
+    report: (sample: ReturnType<typeof contextEvidence>) => void,
+) {
+    const sample = await evaluate<unknown>(connection, desktopContextSource());
+    const check = contextEvidence(sample);
+    report(check);
+    if (check.stage !== "ready") throw new Error(`官方窗口上下文不可用 (${check.stage})`);
+    return (sample as { value?: unknown }).value;
+}
+
+export async function sidebarContext(
+    connection: CdpConnection,
+    report?: Parameters<typeof sampledContext>[1],
+): Promise<SidebarContext> {
+    const value = report
+        ? await sampledContext(connection, report)
+        : await evaluate<unknown>(connection, desktopWorldSource({ kind: "context" }));
     if (
         typeof value !== "object" ||
         value === null ||
