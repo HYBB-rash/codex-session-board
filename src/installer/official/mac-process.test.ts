@@ -61,8 +61,11 @@ test("one macOS TCP row cannot vouch for a second process holding a listening de
     assert.ok(macSocketOwner(220, 10100, false));
     assert.ok(macSocketOwner(220, 10100, true, 10200));
     files += listener(221);
-    assert.ok(!macSocketOwner(220, 10100, false));
-    assert.ok(!macSocketOwner(220, 10100, true, 10200));
+    const failed: string[] = [];
+    const report = (reason: string) => failed.push(reason);
+    assert.ok(!macSocketOwner(220, 10100, false, undefined, report));
+    assert.ok(!macSocketOwner(220, 10100, true, 10200, report));
+    assert.deepEqual(failed, ["listener-count", "listener-count"]);
 });
 
 test("macOS reports actual loopback listener and connected peer ownership", {

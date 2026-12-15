@@ -79,30 +79,41 @@ test("Windows binds a launch to the same signed installation, session, TCP liste
     };
     let current = snapshot;
     t.mock.method(host, "windowsBuild", () => ({ ...launch, alias: null }));
-    t.mock.method(commands, "execFileSync", () => JSON.stringify(current));
+    const probe = t.mock.method(commands, "execFileSync", () => JSON.stringify(current));
     const check = () => windowsHostOwner(launch, server.local, true, client.local);
     assert.ok(check());
     assert.ok(!windowsHostOwner({ ...launch, build: "previous" }));
     assert.ok(!windowsHostOwner({ ...launch, dataDir: "C:\\other" }));
-    for (const changed of [
-        { session: 3 },
-        { sid: "S-1-5-21-1002" },
-        { instances: [{ ...instance, created: "242" }] },
-        { instances: [{ ...instance, command: `${instance.command} --no-sandbox` }] },
-        ...[
-            '"--user-data-dir=C:\\alternate"',
-            '"--no-sandbox"',
-            "--extra",
-            '"--remote-debugging-address=0.0.0.0"',
-        ].map((extra) => ({
-            instances: [{ ...instance, command: `${instance.command} ${extra}` }],
-        })),
-        { listeners: [listener, { ...listener, address: "::1" }] },
-        { listeners: [{ ...listener, address: "::" }] },
-        { peers: [client, { ...server, pid: 5101 }] },
-        { peers: [{ ...client, pid: process.pid + 1 }, server] },
-    ]) {
+    const expectReject = (changed: Partial<typeof snapshot>, reason: string) => {
         current = { ...snapshot, ...changed };
-        assert.ok(!check());
+        const failures: string[] = [];
+        const previous = probe.mock.callCount();
+        assert.equal(
+            windowsHostOwner(launch, server.local, true, client.local, (why) => failures.push(why)),
+            false,
+        );
+        assert.equal(probe.mock.callCount(), previous + 1);
+        assert.deepEqual(failures, [reason]);
+    };
+    expectReject({ session: 3 }, "user-session");
+    expectReject({ sid: "S-1-5-21-1002" }, "user-session");
+    expectReject({ instances: [] }, "process-count");
+    expectReject({ instances: [instance, instance] }, "process-count");
+    expectReject({ instances: [{ ...instance, created: "242" }] }, "process-birth");
+    expectReject({ instances: [{ ...instance, binary: "other" }] }, "process-image");
+    for (const extra of [
+        "--no-sandbox",
+        '"--user-data-dir=C:\\alternate"',
+        '"--no-sandbox"',
+        "--extra",
+        '"--remote-debugging-address=0.0.0.0"',
+    ]) {
+        const other = { ...instance, command: `${instance.command} ${extra}` };
+        expectReject({ instances: [other] }, "process-arguments");
     }
+    expectReject({ listeners: [listener, { ...listener, address: "::1" }] }, "listener-count");
+    expectReject({ listeners: [{ ...listener, address: "::" }] }, "listener-address");
+    expectReject({ listeners: [{ ...listener, pid: 5101 }] }, "listener-owner");
+    expectReject({ peers: [client, { ...server, pid: 5101 }] }, "connection-owner");
+    expectReject({ peers: [{ ...client, pid: process.pid + 1 }, server] }, "connection-owner");
 });

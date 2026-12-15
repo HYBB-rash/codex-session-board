@@ -31,6 +31,13 @@ import {
     macSocketOwner,
     requireMacNetworkEvidence,
 } from "./mac-process.js";
+import {
+    type OwnerRejection,
+    type PortCheck,
+    type ProbeStage,
+    type ReportRejection,
+    safeFault,
+} from "./proof.js";
 import { locateWindows, startWindows, windowsHostOwner, windowsRunningMessage } from "./windows.js";
 import { windowsProfile } from "./windows-host.js";
 
@@ -257,12 +264,21 @@ function eligible(launch: OfficialLaunch) {
     );
 }
 
-function ownsHost(launch: OfficialLaunch, port?: number, connected = false, clientPort?: number) {
-    if (process.platform === "win32") return windowsHostOwner(launch, port, connected, clientPort);
+function ownsHost(
+    launch: OfficialLaunch,
+    port?: number,
+    connected = false,
+    clientPort?: number,
+    report?: ReportRejection,
+) {
+    if (process.platform === "win32")
+        return windowsHostOwner(launch, port, connected, clientPort, report);
     if (process.platform === "darwin") {
         if (!ownsMacLaunch(launch)) return false;
         if (port === undefined) return true;
-        return macSocketOwner(launch.pid, port, connected, clientPort) && ownsMacLaunch(launch);
+        return (
+            macSocketOwner(launch.pid, port, connected, clientPort, report) && ownsMacLaunch(launch)
+        );
     }
     if (process.platform !== "linux" || !ownsLinuxLaunch(launch)) return false;
     if (port === undefined) return true;
@@ -276,18 +292,51 @@ export function ownsOfficialLaunch(launch: OfficialLaunch): boolean {
     return optionalRead(() => eligible(launch) && ownsHost(launch)) === true;
 }
 
-function verifiedPort(launch: OfficialLaunch, expected?: number, clientPort?: number) {
-    return optionalRead(() => {
-        if (!eligible(launch)) return null;
-        const port = readPort(launch.dataDir, launch.startedAt);
-        if (port === null || (expected !== undefined && port !== expected)) return null;
-        if (!ownsHost(launch, port, expected !== undefined, clientPort)) return null;
-        return readPort(launch.dataDir, launch.startedAt) === port ? port : null;
-    });
+export function inspectPort(
+    launch: OfficialLaunch,
+    expected?: number,
+    clientPort?: number,
+): PortCheck {
+    let stage: ProbeStage = "eligibility";
+    try {
+        if (!eligible(launch)) return { port: null, fault: { reason: "host-identity" } };
+        stage = "port-file";
+        const file = path.join(launch.dataDir, "DevToolsActivePort");
+        const port = parsePort(controlFile(file, launch.startedAt));
+        if (port === null) return { port: null, fault: { reason: "port-invalid" } };
+        if (expected !== undefined && port !== expected)
+            return { port: null, fault: { reason: "port-changed" } };
+        stage = "owner";
+        let reason: OwnerRejection = "host-identity";
+        if (
+            !ownsHost(launch, port, expected !== undefined, clientPort, (value) => {
+                reason = value;
+            })
+        )
+            return { port: null, fault: { reason } };
+        stage = "port-reread";
+        if (parsePort(controlFile(file, launch.startedAt)) !== port)
+            return { port: null, fault: { reason: "port-changed" } };
+        return { port };
+    } catch (error) {
+        return failedCheck(stage, error);
+    }
+}
+
+function failedCheck(stage: ProbeStage, error: unknown): PortCheck {
+    const code = safeFault(error);
+    if (stage === "port-file" || stage === "port-reread") {
+        if (code === "ENOENT") return { port: null, fault: { reason: "port-missing" } };
+        if (error instanceof Error && error.message === "调试端口记录已过期")
+            return { port: null, fault: { reason: "port-stale" } };
+    }
+    if (stage === "owner" && code === "package")
+        return { port: null, fault: { reason: "package-identity" } };
+    return { port: null, fault: { reason: "probe-error", stage, error: code } };
 }
 
 export function officialPort(launch: OfficialLaunch): number | null {
-    return verifiedPort(launch);
+    return inspectPort(launch).port;
 }
 
 export function ownsOfficialConnection(
@@ -299,7 +348,7 @@ export function ownsOfficialConnection(
         Number.isInteger(port) &&
         port > 0 &&
         port < 65536 &&
-        verifiedPort(launch, port, clientPort) === port
+        inspectPort(launch, port, clientPort).port === port
     );
 }
 

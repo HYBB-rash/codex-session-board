@@ -659,3 +659,32 @@ test("an unscoped check cannot choose a window by its position in discovery", {
     assert.deepEqual(socket.addresses, [second.webSocketDebuggerUrl]);
     attached.connection.close();
 });
+
+test("the rejected port sample keeps its cause without a second ownership probe", (t) => {
+    const app = officialFixture(t);
+    const file = path.join(app.stored.dataDir, "DevToolsActivePort");
+    assert.equal(app.inspectPort(app.stored).fault?.reason, "port-missing");
+    fs.writeFileSync(file, "malformed");
+    assert.equal(app.inspectPort(app.stored).fault?.reason, "port-invalid");
+    fs.writeFileSync(file, String(port));
+    assert.equal(
+        app.inspectPort({ ...app.stored, created: "other" }).fault?.reason,
+        "host-identity",
+    );
+    app.owner.mock.mockImplementationOnce(() => {
+        throw Object.assign(new Error("private user and account"), { code: "ETIMEDOUT" });
+    });
+    const error = app.inspectPort(app.stored);
+    assert.deepEqual(error, {
+        port: null,
+        fault: { reason: "probe-error", stage: "owner", error: "ETIMEDOUT" },
+    });
+    assert.equal(app.owner.mock.callCount(), 1);
+    app.owner.mock.mockImplementationOnce(() => {
+        fs.writeFileSync(file, String(port + 1));
+        return true;
+    });
+    assert.equal(app.inspectPort(app.stored).fault?.reason, "port-changed");
+    assert.equal(app.owner.mock.callCount(), 2);
+    assert.equal(app.officialPort(app.stored), port + 1);
+});

@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments, officialEnvironment } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
+import { type OwnerRejection, type ReportRejection, refused } from "./proof.js";
 import { activatePackage } from "./windows-activation.js";
 import { registrationProbe, type WindowsRegistration, windowsBuild } from "./windows-host.js";
 
@@ -145,36 +146,53 @@ function matchesActivation(command: string, binary: string) {
     return match[3] === debugArguments.join(" ");
 }
 
-export function windowsHostOwner(
+function windowsIdentityFailure(
     launch: OfficialLaunch,
-    port?: number,
-    connected = false,
-    clientPort?: number,
-) {
-    if (!launch.created || !launch.build || process.arch !== "x64") return false;
-    const snapshot = windowsSnapshot(port);
-    const installed = windowsBuild(snapshot.registration);
+    snapshot: WindowsHostSnapshot,
+    installed: ReturnType<typeof windowsBuild>,
+): OwnerRejection | undefined {
     const [instance] = snapshot.instances;
-    if (
-        snapshot.instances.length !== 1 ||
-        !instance ||
-        !windowsOwnerMatches(snapshot, instance) ||
-        instance.pid !== launch.pid ||
-        instance.created !== launch.created ||
-        !matchesActivation(instance.command, installed.binary) ||
-        !sameExecutable(instance.binary, installed.binary)
-    )
-        return false;
+    if (snapshot.instances.length !== 1 || !instance) return "process-count";
+    if (!windowsOwnerMatches(snapshot, instance)) return "user-session";
+    if (instance.pid !== launch.pid) return "process-pid";
+    if (instance.created !== launch.created) return "process-birth";
     if (
         installed.build !== launch.build ||
         installed.dataDir !== launch.dataDir ||
         installed.appDir !== launch.appDir ||
         installed.binary !== launch.binary
     )
-        return false;
+        return "package-identity";
+    if (!matchesActivation(instance.command, installed.binary)) return "process-arguments";
+    if (!sameExecutable(instance.binary, installed.binary)) return "process-image";
+    return undefined;
+}
+
+export function windowsHostOwner(
+    launch: OfficialLaunch,
+    port?: number,
+    connected = false,
+    clientPort?: number,
+    report?: ReportRejection,
+) {
+    if (!launch.created || !launch.build || process.arch !== "x64")
+        return refused(report, "host-identity");
+    const snapshot = windowsSnapshot(port);
+    const installed = windowsBuild(snapshot.registration);
+    const mismatch = windowsIdentityFailure(launch, snapshot, installed);
+    if (mismatch) return refused(report, mismatch);
     if (port === undefined) return !connected;
-    if (!windowsDebugInstance(snapshot, launch)) return false;
-    return !connected || ownsLoopbackConnection(snapshot.peers, launch.pid, port, clientPort);
+    if (!windowsDebugInstance(snapshot, launch)) {
+        const [listener] = snapshot.listeners;
+        if (!listener || snapshot.listeners.length !== 1) return refused(report, "listener-count");
+        if (listener.pid !== launch.pid) return refused(report, "listener-owner");
+        return refused(report, "listener-address");
+    }
+    return (
+        !connected ||
+        ownsLoopbackConnection(snapshot.peers, launch.pid, port, clientPort) ||
+        refused(report, "connection-owner")
+    );
 }
 
 export function windowsProcessCreated(pid: number): string | null {

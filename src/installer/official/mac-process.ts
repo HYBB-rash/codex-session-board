@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments } from "./host-integrity.js";
 import { macNetworkSample, matchMacNetwork } from "./mac-network.js";
+import { type ReportRejection, refused } from "./proof.js";
 
 function query(file: string, args: string[]) {
     return execFileSync(file, args, {
@@ -98,18 +99,15 @@ export function macDescriptorsMatch(
     port: number,
     connected: boolean,
     clientPort?: number,
+    report?: ReportRejection,
 ) {
     const sockets = socketFields(lsof);
     const listeners = sockets.filter((socket) => socket.state === "LISTEN");
     const [listener] = listeners;
-    if (
-        listeners.length !== 1 ||
-        listener?.pid !== pid ||
-        listener.uid !== uid ||
-        listener.type !== "IPv4" ||
-        listener.name !== `127.0.0.1:${port}`
-    )
-        return false;
+    if (listeners.length !== 1 || !listener) return refused(report, "listener-count");
+    if (listener.pid !== pid || listener.uid !== uid) return refused(report, "listener-owner");
+    if (listener.type !== "IPv4" || listener.name !== `127.0.0.1:${port}`)
+        return refused(report, "listener-address");
     if (!connected) return true;
     const pairs: LoopbackPeer[] = [];
     for (const socket of sockets) {
@@ -119,17 +117,36 @@ export function macDescriptorsMatch(
         if (match)
             pairs.push({ pid: socket.pid, local: Number(match[1]), remote: Number(match[2]) });
     }
-    return ownsLoopbackConnection(pairs, pid, port, clientPort);
+    const matches = ownsLoopbackConnection(pairs, pid, port, clientPort);
+    if (!matches) report?.("connection-owner");
+    return matches;
 }
 
-export function macSocketOwner(pid: number, port: number, connected: boolean, clientPort?: number) {
+export function macSocketOwner(
+    pid: number,
+    port: number,
+    connected: boolean,
+    clientPort?: number,
+    report?: ReportRejection,
+) {
     const uid = process.getuid?.();
     if (!uid) return false;
-    if (!matchMacNetwork(networkListing(), pid, port, connected, clientPort)) return false;
+    const listing = networkListing();
+    if (!matchMacNetwork(listing, pid, port, connected, clientPort)) {
+        report?.(
+            connected && matchMacNetwork(listing, pid, port, false)
+                ? "connection-owner"
+                : "listener-table",
+        );
+        return false;
+    }
     const netstat = query("/usr/sbin/netstat", ["-anW", "-p", "tcp"]).trim();
-    if (netstat && !netstatAgrees(netstat, port)) return false;
+    if (netstat && !netstatAgrees(netstat, port)) {
+        report?.("listener-table");
+        return false;
+    }
     const lsof = query("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-FpuftnT"]);
-    return macDescriptorsMatch(lsof, pid, uid, port, connected, clientPort);
+    return macDescriptorsMatch(lsof, pid, uid, port, connected, clientPort, report);
 }
 
 function networkListing() {
