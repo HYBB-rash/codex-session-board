@@ -8,6 +8,7 @@ import {
     installLinuxLauncher,
     linuxOfficialRoot,
     uninstallLinuxLauncher,
+    updateStoppedLinuxRuntime,
 } from "./linux-install.js";
 
 const directory = join(linuxOfficialRoot, "state");
@@ -57,6 +58,11 @@ export async function linuxOfficialCommand(
     if (process.arch !== "x64" || process.getuid?.() === 0)
         throw new Error("请在 Fedora x86_64 上以普通用户运行增强版。");
     const [action = "status", ...args] = argv;
+    const [candidate, option] = args;
+    if (action === "update" && args.length === 2 && candidate && option === "--keep-window")
+        return exclusiveControl("installation", () =>
+            updateStoppedLinuxRuntime(resolve(candidate)),
+        );
     const management = Object.hasOwn(managementRoutes, action)
         ? managementRoutes[action]
         : undefined;

@@ -380,6 +380,21 @@ function monitorBridge(
     return { stop, done, ended };
 }
 
+export async function requireVacantWindow(connection: CdpConnection, trace?: PageTrace) {
+    trace?.stage("legacy-editor");
+    const fresh = await evaluate<boolean>(
+        connection,
+        '!Object.hasOwn(window,"__codexEnhancerTodoNative")',
+    );
+    if (!fresh) throw new Error("旧版编辑器仍在运行，请先保存输入并退出旧窗口。");
+    trace?.stage("native-bridge");
+    const available = await evaluate<boolean>(
+        connection,
+        'window.top === window && typeof window.electronBridge?.sendMessageFromView === "function" && !window.__officialBridgeInstalled && !window.__codexEnhancerHost',
+    );
+    if (!available) throw new Error("当前窗口已有增强能力或原生桥接尚未就绪。");
+}
+
 async function attachOnce(
     launch: OfficialLaunch,
     pageId: string,
@@ -403,18 +418,7 @@ async function attachOnce(
     };
     try {
         signal.throwIfAborted();
-        trace.stage("legacy-editor");
-        const fresh = await evaluate<boolean>(
-            attached.connection,
-            '!Object.hasOwn(window,"__codexEnhancerTodoNative")',
-        );
-        if (!fresh) throw new Error("旧版编辑器仍在运行，请先保存输入并退出旧窗口。");
-        trace.stage("native-bridge");
-        const available = await evaluate<boolean>(
-            attached.connection,
-            'window.top === window && typeof window.electronBridge?.sendMessageFromView === "function" && !window.__officialBridgeInstalled && !window.__codexEnhancerHost',
-        );
-        if (!available) throw new Error("当前窗口已有增强能力或原生桥接尚未就绪。");
+        await requireVacantWindow(attached.connection, trace);
         trace.stage("before-inject");
         const owner = await readPageContext(attached.connection, trace, "before-inject");
         if (!owner.accountId || !owner.userId) throw new Error("请先在官方窗口中完成登录");

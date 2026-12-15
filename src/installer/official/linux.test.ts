@@ -343,3 +343,103 @@ test("an enhanced launcher symlink cannot touch a user stock entry", {
     assert.equal(readFileSync(enhanced, "utf8"), "custom user entry");
     assert.equal(readFileSync(stock, "utf8"), "custom user entry");
 });
+
+test("a stopped controller can change only the runtime of its single verified Fedora window", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, async (t) => {
+    const { root, install, running, uninstall } = linuxRpmFixture(t);
+    const { path } = install();
+    const shortcut = readFileSync(path);
+    const dist = join(root, "dist");
+    const load = createRequire(join(dist, "installer", "official", "linux-install.js"));
+    const control = load("./control.js") as typeof import("./control.js");
+    const attach = load("./attach.js") as typeof import("./attach.js");
+    const cli = load("./linux-command.js") as typeof import("./linux-command.js");
+    const locks = join(root, "locks");
+    const receipt = join(root, "state", "window-v2", "official");
+    const board = join(receipt, "board.json");
+    const active = join(root, "state", "releases", "active.json");
+    const pointer = () => JSON.parse(readFileSync(active, "utf8"));
+    const previous = pointer();
+    mkdirSync(receipt, { recursive: true });
+    const host = {
+        pid: 22,
+        parent: 1,
+        group: 22,
+        created: "fixture",
+        binary: "ChatGPT",
+        args: ["--class=codex-enhancer"],
+    };
+    running.mock.mockImplementation(() => [host]);
+    writeFileSync(
+        join(root, "release.json"),
+        JSON.stringify(versionManifest(dist, "1.0.1", "linux-x86_64")),
+    );
+    const acquire = control.exclusiveControl;
+    t.mock.method(control, "exclusiveControl", (...[name, run]: Parameters<typeof acquire>) =>
+        acquire(name, run, locks),
+    );
+    t.mock.method(control, "requireTrustedDevice", () => {});
+    let retired = false;
+    let current = false;
+    t.mock.method(
+        attach,
+        "withOfficialAttachment",
+        async (
+            pid: number,
+            run: (page: { connection: object; current(): boolean }) => unknown,
+            id?: string,
+            directory?: string,
+        ) => {
+            assert.equal(pid, host.pid);
+            assert.equal(id, undefined);
+            assert.equal(directory, receipt);
+            return run({ connection: {}, current: () => current });
+        },
+    );
+    const probe = t.mock.method(attach, "evaluate", async () => retired);
+    const command = (...args: string[]) => cli.linuxOfficialCommand(args, () => assert.fail());
+    const update = () => command("update", root, "--keep-window");
+    assert.throws(install, /完全退出/);
+    assert.throws(uninstall, /完全退出/);
+    await assert.rejects(command("update", root), /完全退出/);
+    await assert.rejects(command("install-launcher", "--keep-window"), /参数无效/);
+    for (const lock of ["start", "controller", "installation"] as const)
+        await acquire(lock, () => assert.rejects(update(), /其他增强入口/), locks);
+    writeFileSync(board, "{}");
+    await assert.rejects(update(), /停止/);
+    rmSync(board);
+    running.mock.mockImplementation(() => [host, { ...host, pid: 23 }]);
+    await assert.rejects(update(), /停止/);
+    running.mock.mockImplementation(() => [host]);
+    await assert.rejects(update(), /旧版编辑器/);
+    probe.mock.mockImplementationOnce(async () => true);
+    await assert.rejects(update(), /原生桥接/);
+    probe.mock.mockImplementationOnce(async () => true);
+    probe.mock.mockImplementationOnce(async () => true, probe.mock.callCount() + 1);
+    await assert.rejects(update(), /完整退出/);
+    retired = true;
+    await assert.rejects(update(), /完整退出/);
+    assert.deepEqual(pointer(), previous);
+    current = true;
+    probe.mock.mockImplementationOnce(async () => {
+        writeFileSync(board, "{}");
+        return true;
+    });
+    await assert.rejects(update(), /停止/);
+    rmSync(board);
+    probe.mock.mockImplementationOnce(async () => {
+        writeFileSync(path, "custom");
+        return true;
+    });
+    await assert.rejects(update(), /保留/);
+    assert.equal(readFileSync(path, "utf8"), "custom");
+    writeFileSync(path, shortcut);
+    assert.deepEqual(pointer(), previous);
+    assert.equal(await update(), "1.0.1");
+    assert.deepEqual(readFileSync(path), shortcut);
+    assert.equal(pointer().previous, previous.current);
+    assert.notEqual(pointer().current, previous.current);
+    assert.equal(await command("rollback"), "1.0.0");
+    assert.equal(pointer().current, previous.current);
+});

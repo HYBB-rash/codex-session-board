@@ -17,7 +17,8 @@ import { requireCompatibleRpm } from "../in-place/target.js";
 import { officialBinary } from "../official-rpm.js";
 import { verifyRelease } from "../release/manifest.js";
 import { releasePointer, selectRelease } from "../release/store.js";
-import { requireIsolatedState } from "./control.js";
+import { evaluate, withOfficialAttachment } from "./attach.js";
+import { exclusiveControl, requireIsolatedState, requireTrustedDevice } from "./control.js";
 import { linuxEnhancedId } from "./linux-launch.js";
 import { linuxDesktopProcesses } from "./linux-process.js";
 
@@ -113,14 +114,18 @@ function requireEnhancedExit() {
         throw new Error("请先保存输入并完全退出 Codex 增强版。");
 }
 
-export function installLinuxLauncher(candidate: string) {
-    requireEnhancedExit();
-    ownedEntry();
+function requireRuntime(candidate: string) {
     requireIsolatedState(join(state, "window-v2"));
     if (inPlaceStatus().kind !== "not-installed")
         throw new Error("旧安装状态待核对，请使用独立恢复工具。");
     requireCompatibleRpm();
     verifyRelease(candidate, "linux-official");
+}
+
+export function installLinuxLauncher(candidate: string) {
+    requireEnhancedExit();
+    ownedEntry();
+    requireRuntime(candidate);
     mkdirSync(applications, { recursive: true });
     mkdirSync(store, { recursive: true, mode: 0o700 });
     if (realpathSync.native(store) !== store || realpathSync.native(applications) !== applications)
@@ -131,6 +136,67 @@ export function installLinuxLauncher(candidate: string) {
     verifyRelease(join(store, selected.current), "linux-official", selected.current);
     publishEntry(selected.current);
     return { path: enhanced };
+}
+
+const receiptDirectory = join(state, "window-v2", "official");
+function stoppedRuntime() {
+    const [host, ...others] = linuxDesktopProcesses(officialBinary);
+    const entry = ownedEntry();
+    const active = releasePointer(store);
+    if (
+        !host ||
+        others.length ||
+        !host.args.includes(`--class=${linuxEnhancedId}`) ||
+        !entry ||
+        !active ||
+        realpathSync.native(store) !== store ||
+        lstatSync(join(receiptDirectory, "board.json"), { throwIfNoEntry: false }) ||
+        lstatSync(join(receiptDirectory, "stop-request.json"), { throwIfNoEntry: false })
+    )
+        throw new Error("请先停止已登记窗口的增强控制器，并保留原增强入口。");
+    for (const id of new Set([entry.id, active.current]))
+        verifyRelease(join(store, id), "linux-official", id);
+    return { pid: host.pid, entry, active };
+}
+
+async function switchStoppedRuntime(candidate: string) {
+    requireTrustedDevice();
+    requireRuntime(candidate);
+    const before = stoppedRuntime();
+    return withOfficialAttachment(
+        before.pid,
+        async ({ connection, current }) => {
+            const { requireVacantWindow } = await import("./board.js");
+            await requireVacantWindow(connection);
+            const retired = await evaluate<boolean>(
+                connection,
+                "window.__officialBridgeInstalled === false && !window.__officialBridgeStop && !window.__officialBridgeHost",
+            );
+            requireTrustedDevice();
+            requireIsolatedState(join(state, "window-v2"));
+            const after = stoppedRuntime();
+            if (
+                retired !== true ||
+                after.pid !== before.pid ||
+                after.entry.ino !== before.entry.ino ||
+                after.entry.dev !== before.entry.dev ||
+                after.entry.id !== before.entry.id ||
+                after.active.current !== before.active.current ||
+                after.active.previous !== before.active.previous ||
+                !current()
+            )
+                throw new Error("未能确认原窗口已完整退出增强，已保留原版本。");
+            return selectRelease(candidate, store).version;
+        },
+        undefined,
+        receiptDirectory,
+    );
+}
+
+export function updateStoppedLinuxRuntime(candidate: string) {
+    return exclusiveControl("start", () =>
+        exclusiveControl("controller", () => switchStoppedRuntime(candidate)),
+    );
 }
 
 export function uninstallLinuxLauncher(): void {
