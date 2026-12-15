@@ -1,0 +1,1401 @@
+{
+    "date": "2026-12-15",
+    "timezone": "Asia/Shanghai",
+    "previous": "official-window-login-approved-20261215.json",
+    "previousSha256": "8249da1ad1f4d096b43c6d31b2da1f440ae53f2ae9776c8b0739acf116e13142",
+    "previousCommit": "bd1c5ba015e081ddb69035acfdec664ff851e16f",
+    "baseline": "05217f92689759d6e22144ba0a3559317945c919",
+    "tracking": "origin/codex-enhance-demo",
+    "product": "51e9122733c9a7a19a41f948d3444d30d37ed457",
+    "signoff": {
+        "windowsOriginalUnexpectedStops": "unattributed",
+        "windowsTargetedReadOnly": "passed-after-second-normal-quit",
+        "macColdMount": "passed-1.1.74",
+        "macSession": "blocked-same-scope-v1",
+        "macLatestGraphical": "not-run-locked-incomplete-accessibility-tree",
+        "p1": false,
+        "releaseReady": false
+    },
+    "privateReceipts": {
+        "directory": "state/acceptance/window-causes-20261215",
+        "indexSha256": "6b72d564e5b8e125fc686e7a58325f8bb8afbcd3868538dad1643c89e7f19091",
+        "count": 219,
+        "replay": "python3 -B verify.py",
+        "scope": "Private, redacted projections. Timestamps in original clocks. No personal session bodies, credential material or raw kernel handles."
+    },
+    "candidates": [
+        {
+            "version": "1.1.70",
+            "commit": "9d945b69b668c9bf8069b590f217f3ee2666b33f",
+            "builtAt": "2026-12-15T18:25:10.863+08:00",
+            "sourceSha256": "735c7529498b3a7440e49e317e2efab98f6287205a38087fd88241d66ba7ff40",
+            "testRuntimeSha256": "4a5f7a1b928b55644f9deea2300c49a3062696b80d9c660f76bb2ef4a2ca4027",
+            "manifest": {
+                "path": "candidates/1.1.70/candidate.json",
+                "sha256": "8f843b9a7fb6398dda98911693348b18612cc7812d278fac8622cfd2350cc0ee"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.70/dist.sha256",
+                "sha256": "2f89e85f799449e3e57d4b2baa2711f614bba20c2309576d21b1f2487527044d"
+            },
+            "gate": {
+                "path": "candidates/1.1.70/release-gate.json",
+                "sha256": "1f500ce25033b2d044c922ca57db6edceb5059bbfc4c682d4e5ec56aaabf6ca8"
+            },
+            "full": {
+                "tests": 1549,
+                "pass": 1536,
+                "fail": 0,
+                "skip": 13
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 352,
+            "helper": null,
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "4a19ecc7a734e86d32e40c07c4e16fe04e842baf28fcfac5d37c2e87b66788bc",
+                "windows-x64": "1edab742aa6056d16fb16e44d076c02d5f6b6bf62e830cea0ba57b47e7b4cae5"
+            }
+        },
+        {
+            "version": "1.1.72",
+            "commit": "d6763c1a879f0ba737c84d5795ee9616962d4cd4",
+            "builtAt": "2026-12-15T18:55:59.894+08:00",
+            "sourceSha256": "15dd77b02042036992f8ca92019612e4001c82a35310e797bcc72053600390eb",
+            "testRuntimeSha256": "97c09f4edec13a9cd2047fc7f82adea7ebc8aa8f6a8dcb7b976b7dcbfefa0b35",
+            "manifest": {
+                "path": "candidates/1.1.72/candidate.json",
+                "sha256": "8110141200d8f16b59bf6f6da76b2915f83eddfd772ea95bc8d73d79f1de3e5d"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.72/dist.sha256",
+                "sha256": "f5c81343c8b299b71df479fc84b36bf9e41f94d74ff1a069b18a905d2a0957b8"
+            },
+            "gate": {
+                "path": "candidates/1.1.72/release-gate.json",
+                "sha256": "5f8c44882a7ad49e8dc0b07bf8afd2bc3bba19af988262dbef6a09c0f8b52866"
+            },
+            "full": {
+                "tests": 1552,
+                "pass": 1539,
+                "fail": 0,
+                "skip": 13
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "cb904536a35ad4aafc76199f5504ba988b29aaeb871fa761478b21853a76d679",
+                "windows-x64": "03b1336640a56c6b92b080a55859d586231cd97554312cf0f475df1bdd6a4324"
+            }
+        },
+        {
+            "version": "1.1.73",
+            "commit": "fec01da351682c91efaf827c6a7c9072c77b1ea9",
+            "builtAt": "2026-12-15T19:08:47.903+08:00",
+            "sourceSha256": "3e6899ff0825e8c7cde2b3e9459e859d562d1e22043936d338a1f5f3f3656903",
+            "testRuntimeSha256": "9fa62b011950c7ff412ea2c2ec754f76d3373778a328340faeb5317593e2b683",
+            "manifest": {
+                "path": "candidates/1.1.73/candidate.json",
+                "sha256": "64045869d499fead0be6192f0893f52acf76a6f623133999897e88a85af6c0a2"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.73/dist.sha256",
+                "sha256": "81425c13a6d220a2f00de43afcf5b8c3381a46ed72ab15c58b0d1f9306b5552f"
+            },
+            "gate": {
+                "path": "candidates/1.1.73/release-gate.json",
+                "sha256": "9b8c65051255c0e4ab3ffafe95e083e41af2ee7f5d2041d425bf45a6c04b2a16"
+            },
+            "full": {
+                "tests": 1553,
+                "pass": 1540,
+                "fail": 0,
+                "skip": 13
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "6443476e53cc3dd1b78b48d7660d8a96e4a6d21883a0b50188756b68865414f5",
+                "windows-x64": "1fea210ae3909c311dd92848611bda76c27b005306a447a37e31fb8e09014433"
+            }
+        },
+        {
+            "version": "1.1.74",
+            "commit": "ad57b2c3fac936c648c01ef18e1a1576156b32e1",
+            "builtAt": "2026-12-15T19:21:12.971+08:00",
+            "sourceSha256": "e8fa91ec48bcbe6454638ab1f75f231bbcb040dfb162efc8afc39cd4a066543c",
+            "testRuntimeSha256": "b7ef751d3d3f16a741541257c6bc568aee25d834e66ddb18c74a920bfb4e0ed2",
+            "manifest": {
+                "path": "candidates/1.1.74/candidate.json",
+                "sha256": "101615128dca6975e72244acff425aef8ee88120f2b944e481f7fd4e8eb0b23a"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.74/dist.sha256",
+                "sha256": "a85d11cc9fffe861e3d2b367f868df22c9afa8733807b9aa0607829ef99ad463"
+            },
+            "gate": {
+                "path": "candidates/1.1.74/release-gate.json",
+                "sha256": "a3a140ed5dc3bfcb9dcfaa03c99a0c84795bad8516a4b827394f217626ed6d06"
+            },
+            "full": {
+                "tests": 1554,
+                "pass": 1541,
+                "fail": 0,
+                "skip": 13
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "a403cb975b147af9f952ebdeca5eeaa2f18c619c98c5373f6a5d02834e5aa90a",
+                "windows-x64": "64b61992ce6a696c4ee98d46b6c54a7ff39fe20ab36b18f4b78029c40632f12f"
+            }
+        },
+        {
+            "version": "1.1.75",
+            "commit": "c85972a983635c002f9b0ce912f428971d503692",
+            "builtAt": "2026-12-15T19:41:39.169+08:00",
+            "sourceSha256": "68aedbdcb81b765e518fe437b91c91165d6242aead8bc92ff7be38c225dbc153",
+            "testRuntimeSha256": "53fe87a3c6e7319ceabb71ab6d63c2b016e9b33546fd44b3ae1447278ee1a659",
+            "manifest": {
+                "path": "candidates/1.1.75/candidate.json",
+                "sha256": "e8bc4ebe0b2cade3c75b7af475a74b2800e9b5cf7a5a4352cdaee3f24bcff798"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.75/dist.sha256",
+                "sha256": "c5461d195554b4cba9218d9c2b79e92cb400d42002fd124e6d6b22efa0c21aa7"
+            },
+            "gate": {
+                "path": "candidates/1.1.75/release-gate.json",
+                "sha256": "2e6c18425948fd6448865d9c7da31ae2660d2ba8e59bcd2a9b9dd320c959f424"
+            },
+            "full": {
+                "tests": 1555,
+                "pass": 1542,
+                "fail": 0,
+                "skip": 13
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "feb582d6553ee9819d0176321d3c1b7239117718ccd6a4001b820d37973fddb0",
+                "windows-x64": "b2dfa1caecc9befd3811e06590b43c17b27e32425d70810bcc456362b336aa9c"
+            }
+        },
+        {
+            "version": "1.1.76",
+            "commit": "9764f38723ccf83f957a17b4e2ddfd7681878f63",
+            "builtAt": "2026-12-15T19:45:47.542+08:00",
+            "sourceSha256": "dc83aeb4e05feca95dd5d0d8bfef73e29230e1e8889f8a43b85bdfd645372c46",
+            "testRuntimeSha256": "ff0d24716cc744bc76a5f8e749b9f7cc3cf033867b882a706d7ff28d0ce7951f",
+            "manifest": {
+                "path": "candidates/1.1.76/candidate.json",
+                "sha256": "7135421586167bdb101613b42bf31e8c4a99307e4c6b81575250dc6c0f6e5777"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.76/dist.sha256",
+                "sha256": "f8dce8fa323e740cf1e5acb25d5719e47e2a90d84a74591df820f448d3d88449"
+            },
+            "gate": {
+                "path": "candidates/1.1.76/release-gate.json",
+                "sha256": "95f6a0778645d56bb68b5e0cb153fac6c835397d5ffb4836f75f8f6c1e762b3a"
+            },
+            "full": {
+                "tests": 1556,
+                "pass": 1542,
+                "fail": 0,
+                "skip": 14
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "feacd8c29062b363db6e89ec1a378025b6cbcbe4ee2f60ee5a0b0a065c52601f",
+                "windows-x64": "728ec3d4590d58c9a04b928f3473aec2c0c4f9b2f761bed4be6e3bef6ae5ce26"
+            }
+        },
+        {
+            "version": "1.1.77",
+            "commit": "51e9122733c9a7a19a41f948d3444d30d37ed457",
+            "builtAt": "2026-12-15T19:54:37.055+08:00",
+            "sourceSha256": "da52c1e4c59b7d5118d85c75cab2899c92b95292fdf15ef0d261b33a64909c96",
+            "testRuntimeSha256": "d5a4f80e3bcc6aef1ff3276230c13367a4c3591458719704ec87d0f1499d36cc",
+            "manifest": {
+                "path": "candidates/1.1.77/candidate.json",
+                "sha256": "64ce46c6fceaaae34c3d9641f305a154b5c77b6908d7017ff28063c9397000ce"
+            },
+            "runtimeInventory": {
+                "path": "candidates/1.1.77/dist.sha256",
+                "sha256": "49a13acf24c52f6acea8efad145dc84895440b06e85a2ae3a5bf5d6baea70033"
+            },
+            "gate": {
+                "path": "candidates/1.1.77/release-gate.json",
+                "sha256": "c56d1d08c90c70d2b0c7329ab24bef68aa448524198392dd408eefe1e65f6321"
+            },
+            "full": {
+                "tests": 1557,
+                "pass": 1543,
+                "fail": 0,
+                "skip": 14
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "fa0ddac7a91f6368c8f5b305a0cc9c06b8946164047961bad6e1122ff9076f40",
+                "windows-x64": "16026d0949d70ae69d69148283b6ac3ca858701f8e122c94104583390eed75cc"
+            }
+        }
+    ],
+    "windows": {
+        "os": "Windows 11 x64 10.0.26100",
+        "environment": "KVM, ordinary interactive desktop, default profile",
+        "host": "Store 26.1212.2500.0",
+        "hostHashes": {
+            "AppxManifest.xml": "842cb6d72cb320a8de1921740f46a1a3adcaf4e552827e08c0f72a722a60cf05",
+            "AppxSignature.p7x": "2cc228c45d2e8c210b3c13915383eb1d404c6940c0674e293e11b9eb8a122a61",
+            "app/ChatGPT.exe": "03813c47c06889ad011d1f388a33dc16aa9b1013230a440cba0f3258e1575bd9",
+            "app/resources/app.asar": "1624e6648e2c1101286bb260797bcf1c6f7253da3313234d5b221474b0e01608",
+            "app/resources/codex.exe": "936f05bae8f0ec31aa43ca681b6fa026ee1a5ed89feff92b106a7b91a1650dee",
+            "app/resources/webview.asar": "825a89cdfadfcff02b55afcb20c02e34811df5fae83bcd4024f3335b729c9b13"
+        },
+        "node": "v24.23.0",
+        "historical": {
+            "version": "1.1.59",
+            "commit": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "unexpected": [
+                {
+                    "eventAt": "2026-12-15T08:28:08.935+08:00",
+                    "controllerPid": 4104,
+                    "reasonInProductLog": false,
+                    "signedInHostPid": 6732,
+                    "wmi5858": {
+                        "relativeMs": -1115,
+                        "recordId": 836,
+                        "client": 1100,
+                        "target": 1956,
+                        "code": "0x80041002",
+                        "provider": 3288
+                    },
+                    "parentLinkAvailable": false,
+                    "attribution": "open"
+                },
+                {
+                    "eventAt": "2026-12-15T08:40:27.796+08:00",
+                    "controllerPid": 7744,
+                    "reasonInProductLog": false,
+                    "signedInHostPid": null,
+                    "wmi5858": {
+                        "relativeMs": -2837,
+                        "recordId": 848,
+                        "client": 9328,
+                        "target": 1252,
+                        "code": "0x80041002",
+                        "provider": 3288
+                    },
+                    "parentLinkAvailable": false,
+                    "attribution": "open"
+                }
+            ],
+            "intentionalAt": "2026-12-15T08:34:39.838+08:00",
+            "windowSeconds": [-17, 3],
+            "evidence": [
+                {
+                    "path": "windows/scoped-59c.jsonl",
+                    "sha256": "89dcbae1fdfc3c61107241644d35e84e51c34abca2569d6fdcc74c378a57cc46"
+                },
+                {
+                    "path": "windows/wmi-59.jsonl",
+                    "sha256": "9d557c87636085e21c3854c9bfcd892c8dfcc4df6eb7c445255d554cd2fc31ca"
+                },
+                {
+                    "path": "windows/attribution-59.jsonl",
+                    "sha256": "e309e35e998afb428a8161ab34084e7bb90cddccb816f76570d744f63b413e97"
+                },
+                {
+                    "path": "windows/cim-59.jsonl",
+                    "sha256": "e11d3e4f5e0bac5700ebb4c18f78d7d0071a4d310c5be0b72f27b3d509d955fc"
+                }
+            ],
+            "method": "Win32_Process.GetOwnerSid. WMI identifies the caller, not its parent controller. Historical host PID is absent for the pre-mount event. A later controlled NotFound is independent evidence."
+        },
+        "attempts": [
+            {
+                "version": "1.1.70",
+                "run": "0eea67f7-a8f8-4e35-9cad-69af868b533d",
+                "hostBirth": "438028fb16ca1922e9265a9f491a9c14b8fe3804e673e5fe14f122f15d624a96",
+                "controllerBirth": "e84e14dfaac2132ec1cb89b07f0eb11eb7fee3635c91b9de4474b04708ef93fb",
+                "startObserved": "2026-12-15T18:28:04.581+08:00",
+                "guestClockRangeSeconds": [-1.554, -1.472],
+                "observerSha256": "f1eab478b69a4ce406d25050039093a30a1320b5b96f85b7969402ce94bbef70",
+                "artifacts": [
+                    {
+                        "path": "windows/w70-first.jsonl",
+                        "sha256": "658acd8c05e8d46bc87f5219130c78dbde6f5c9408002a603e69275873f46d89"
+                    },
+                    {
+                        "path": "windows/c70/identity.json",
+                        "sha256": "f744316233cc1c650768e997f0285ddb4f282a2f7e3aa294ebbfa556234f2311"
+                    }
+                ],
+                "build": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+                "controllerPid": 7404,
+                "hostPid": 8388,
+                "osRevision": null,
+                "pageAttempts": 1,
+                "productClock": [
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 1,
+                        "at": "2026-12-15T10:28:26.019Z",
+                        "elapsedMs": 9521,
+                        "monoMs": 1906746,
+                        "durationMs": 1201
+                    },
+                    {
+                        "role": "controller",
+                        "event": "board-injected",
+                        "attempt": 1,
+                        "at": "2026-12-15T10:28:31.276Z",
+                        "elapsedMs": 14778,
+                        "monoMs": 1912003
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-stopping",
+                        "at": "2026-12-15T10:31:54.759Z",
+                        "elapsedMs": 218259,
+                        "monoMs": 2115484,
+                        "reason": "stop-request"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-exit",
+                        "at": "2026-12-15T10:31:55.571Z",
+                        "elapsedMs": 219071,
+                        "monoMs": 2116296,
+                        "reason": "stop-request",
+                        "code": 0
+                    }
+                ],
+                "businessObserved": {
+                    "resumeProof": "2026-12-15T18:29:19.636+08:00",
+                    "nativeHome": "2026-12-15T18:29:57.207+08:00",
+                    "homeNote": "2026-12-15T18:30:21.795+08:00",
+                    "nativeReturn": "2026-12-15T18:30:39.736+08:00",
+                    "returnedNative": "2026-12-15T18:30:58.238+08:00",
+                    "reopenedNote": "2026-12-15T18:31:36.286+08:00",
+                    "routeContinuity": "2026-12-15T18:31:45.337+08:00",
+                    "normalRetired": "2026-12-15T18:31:57.271+08:00",
+                    "withdraw": "2026-12-15T18:32:08.964+08:00",
+                    "closed": "2026-12-15T18:32:23.140+08:00",
+                    "restored": "2026-12-15T18:32:40.519+08:00"
+                },
+                "sameProcessReadback": "passed"
+            },
+            {
+                "version": "1.1.70",
+                "run": "ad1841a3-376f-41f1-bcda-ec5bdd26ff92",
+                "hostBirth": "5f4d982333f89cf0bc37d14d9dc86f210cb62d0f52099f31c1a4611bf48f6561",
+                "controllerBirth": "d392c96d56ffbafee6e49d0ee3bc5b85c0980b6867451f219c0a0abb3d7ac9f2",
+                "startObserved": "2026-12-15T18:33:21.753+08:00",
+                "guestClockRangeSeconds": [-1.553, -1.47],
+                "observerSha256": "f1eab478b69a4ce406d25050039093a30a1320b5b96f85b7969402ce94bbef70",
+                "artifacts": [
+                    {
+                        "path": "windows/w70-second.jsonl",
+                        "sha256": "5852a2b6215b8d103b9fec3a5547d285dbb8415818ae4b620ea07ccdca78d955"
+                    },
+                    {
+                        "path": "windows/c70/identity.json",
+                        "sha256": "f744316233cc1c650768e997f0285ddb4f282a2f7e3aa294ebbfa556234f2311"
+                    }
+                ],
+                "build": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+                "controllerPid": 8640,
+                "hostPid": 2820,
+                "osRevision": null,
+                "pageAttempts": 1,
+                "productClock": [
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 1,
+                        "at": "2026-12-15T10:33:53.582Z",
+                        "elapsedMs": 8053,
+                        "monoMs": 2234308,
+                        "durationMs": 860
+                    },
+                    {
+                        "role": "controller",
+                        "event": "board-injected",
+                        "attempt": 1,
+                        "at": "2026-12-15T10:33:59.228Z",
+                        "elapsedMs": 13700,
+                        "monoMs": 2239955
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-stopping",
+                        "at": "2026-12-15T10:37:23.128Z",
+                        "elapsedMs": 217599,
+                        "monoMs": 2443854,
+                        "reason": "stop-request"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-exit",
+                        "at": "2026-12-15T10:37:23.947Z",
+                        "elapsedMs": 218417,
+                        "monoMs": 2444672,
+                        "reason": "stop-request",
+                        "code": 0
+                    }
+                ],
+                "businessObserved": {
+                    "resumeProof": "2026-12-15T18:34:48.501+08:00",
+                    "nativeHome": "2026-12-15T18:35:26.465+08:00",
+                    "homeNote": "2026-12-15T18:35:50.973+08:00",
+                    "nativeReturn": "2026-12-15T18:36:09.154+08:00",
+                    "returnedNative": "2026-12-15T18:36:27.976+08:00",
+                    "reopenedNote": "2026-12-15T18:37:05.705+08:00",
+                    "routeContinuity": "2026-12-15T18:37:14.676+08:00",
+                    "normalRetired": "2026-12-15T18:37:25.648+08:00",
+                    "withdraw": "2026-12-15T18:37:37.180+08:00",
+                    "closed": "2026-12-15T18:37:50.956+08:00",
+                    "restored": "2026-12-15T18:38:07.774+08:00"
+                },
+                "sameProcessReadback": "passed"
+            },
+            {
+                "version": "1.1.75",
+                "run": "f2f407aa-bfc0-4b94-b8a0-b352f8a77cf1",
+                "hostBirth": "e9faa27fe0db14f4fc2618cc41a50a1f64b14c48052d89dda55bd201ed686c66",
+                "controllerBirth": "e2423c3f407584b869d10bf9352b530d536d32b8eae013f93f6b428577c876e9",
+                "startObserved": "2026-12-15T19:43:57.275+08:00",
+                "guestClockRangeSeconds": [-2.465, -2.385],
+                "observerSha256": "0d90d082efb83e9b591a3c3781e58d9019f75338a892ad64e009e01742635035",
+                "artifacts": [
+                    {
+                        "path": "windows/w75-pair.jsonl",
+                        "sha256": "9dde3182dac854c4955e3f0068e47ead2ab2044bc363590e13dd2caf46077e75"
+                    },
+                    {
+                        "path": "windows/c75/identity.json",
+                        "sha256": "ebcafe493e59d566504d0f1931ae306d8acf6ee964a716505e91b2efeae94667"
+                    }
+                ],
+                "build": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:d9ef741d04e7c0a9c41c1570a678a98fdab42777d592afd03193c77207c1b745",
+                "controllerPid": 7400,
+                "hostPid": 8752,
+                "osRevision": 9974,
+                "pageAttempts": 6,
+                "productClock": [
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 1,
+                        "at": "2026-12-15T11:44:47.986Z",
+                        "elapsedMs": 19963,
+                        "monoMs": 1728660,
+                        "durationMs": 1900
+                    },
+                    {
+                        "role": "controller",
+                        "event": "target-list",
+                        "at": "2026-12-15T11:44:47.990Z",
+                        "elapsedMs": 19967,
+                        "monoMs": 1728664,
+                        "durationMs": 1906,
+                        "error": "TimeoutError"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 2,
+                        "at": "2026-12-15T11:45:04.749Z",
+                        "elapsedMs": 36726,
+                        "monoMs": 1745422,
+                        "durationMs": 1754
+                    },
+                    {
+                        "role": "controller",
+                        "event": "target-list",
+                        "at": "2026-12-15T11:45:04.750Z",
+                        "elapsedMs": 36727,
+                        "monoMs": 1745423,
+                        "durationMs": 1756,
+                        "error": "TimeoutError"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 3,
+                        "at": "2026-12-15T11:45:20.321Z",
+                        "elapsedMs": 52297,
+                        "monoMs": 1760994,
+                        "durationMs": 1701
+                    },
+                    {
+                        "role": "controller",
+                        "event": "target-list",
+                        "at": "2026-12-15T11:45:20.322Z",
+                        "elapsedMs": 52298,
+                        "monoMs": 1760995,
+                        "durationMs": 1703,
+                        "error": "TimeoutError"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 4,
+                        "at": "2026-12-15T11:45:35.936Z",
+                        "elapsedMs": 67910,
+                        "monoMs": 1776607,
+                        "durationMs": 1774
+                    },
+                    {
+                        "role": "controller",
+                        "event": "target-list",
+                        "at": "2026-12-15T11:45:35.936Z",
+                        "elapsedMs": 67911,
+                        "monoMs": 1776608,
+                        "durationMs": 1776,
+                        "error": "TimeoutError"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 5,
+                        "at": "2026-12-15T11:45:51.404Z",
+                        "elapsedMs": 83379,
+                        "monoMs": 1792076,
+                        "durationMs": 1684
+                    },
+                    {
+                        "role": "controller",
+                        "event": "target-list",
+                        "at": "2026-12-15T11:45:51.405Z",
+                        "elapsedMs": 83380,
+                        "monoMs": 1792077,
+                        "durationMs": 1685,
+                        "error": "TimeoutError"
+                    },
+                    {
+                        "role": "launcher",
+                        "event": "handoff-rejected",
+                        "at": "2026-12-15T11:46:03.192Z",
+                        "elapsedMs": 105948,
+                        "monoMs": 1803865,
+                        "reason": "launcher-timeout"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-stopping",
+                        "at": "2026-12-15T11:46:05.014Z",
+                        "elapsedMs": 96988,
+                        "monoMs": 1805685,
+                        "reason": "parent-disconnected"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "target-list",
+                        "at": "2026-12-15T11:46:06.887Z",
+                        "elapsedMs": 98862,
+                        "monoMs": 1807559,
+                        "durationMs": 1875,
+                        "error": "TimeoutError"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-exit",
+                        "at": "2026-12-15T11:46:12.502Z",
+                        "elapsedMs": 104477,
+                        "monoMs": 1813174,
+                        "reason": "parent-disconnected",
+                        "code": 1
+                    }
+                ],
+                "businessObserved": {
+                    "withdraw": "2026-12-15T19:46:31.783+08:00",
+                    "closed": "2026-12-15T19:46:48.362+08:00",
+                    "restored": "2026-12-15T19:47:08.388+08:00"
+                },
+                "sameProcessReadback": "not-run"
+            },
+            {
+                "version": "1.1.77",
+                "run": "a44a760d-9c80-40fe-a1a1-167cafaa1eeb",
+                "hostBirth": "517ab6e5cb97fcedbcfe8f66625d8d5ba0e9d82d81b1669f6da64b0f424b087f",
+                "controllerBirth": "d5b8aa3f216a0f95bc2b1309bb373cfa91b8710beaf08622ca47701628d0d4ac",
+                "startObserved": "2026-12-15T19:56:56.246+08:00",
+                "guestClockRangeSeconds": [-2.463, -2.382],
+                "observerSha256": "cc3c11458609aea17c003d733f7153cb10c2b28e185d3c2fc409eb1ccab8fec7",
+                "artifacts": [
+                    {
+                        "path": "windows/w77-pair.jsonl",
+                        "sha256": "9632bb3b7ea1a48e7fe5b76305780d6ab8ec082e80be18af8044645a307bb0ec"
+                    },
+                    {
+                        "path": "windows/c77/identity.json",
+                        "sha256": "df64d7194edb41aaf77375eb2a68a86bf8c4fb6e38f5cd53939756436acdd9cf"
+                    },
+                    {
+                        "path": "windows/w77-after.jsonl",
+                        "sha256": "44cc2fd200e0c7794abbf562ae89c4c9a16acd48da981e13e3482ee1b90619c9"
+                    },
+                    {
+                        "path": "windows/w77-exit.jsonl",
+                        "sha256": "f5832b26f0805bf0a596f142d9d3c751acd995ff24ccdbdbd13041bd912b0d08"
+                    },
+                    {
+                        "path": "windows/w77-cim.jsonl",
+                        "sha256": "95f40e77d27c9ace81a48e919485711cbb17a36693458009208736c3d542c1ae"
+                    }
+                ],
+                "build": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:d9ef741d04e7c0a9c41c1570a678a98fdab42777d592afd03193c77207c1b745",
+                "controllerPid": 4824,
+                "hostPid": 10176,
+                "osRevision": 9974,
+                "pageAttempts": 1,
+                "productClock": [
+                    {
+                        "role": "controller",
+                        "event": "peer-verified",
+                        "attempt": 1,
+                        "at": "2026-12-15T11:57:39.122Z",
+                        "elapsedMs": 17027,
+                        "monoMs": 2499794,
+                        "durationMs": 1761
+                    },
+                    {
+                        "role": "controller",
+                        "event": "board-injected",
+                        "attempt": 1,
+                        "at": "2026-12-15T11:57:47.939Z",
+                        "elapsedMs": 25844,
+                        "monoMs": 2508611
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-stopping",
+                        "at": "2026-12-15T12:04:17.319Z",
+                        "elapsedMs": 415225,
+                        "monoMs": 2897991,
+                        "reason": "stop-request"
+                    },
+                    {
+                        "role": "controller",
+                        "event": "controller-exit",
+                        "at": "2026-12-15T12:04:19.240Z",
+                        "elapsedMs": 417146,
+                        "monoMs": 2899912,
+                        "reason": "stop-request",
+                        "code": 0
+                    }
+                ],
+                "businessObserved": {
+                    "resumeProof": "2026-12-15T19:59:32.841+08:00",
+                    "nativeHome": "2026-12-15T20:00:41.334+08:00",
+                    "homeNote": "2026-12-15T20:01:26.427+08:00",
+                    "nativeReturn": "2026-12-15T20:01:58.626+08:00",
+                    "returnedNative": "2026-12-15T20:02:31.710+08:00",
+                    "reopenedNote": "2026-12-15T20:03:43.633+08:00",
+                    "routeContinuity": "2026-12-15T20:03:57.810+08:00",
+                    "normalRetired": "2026-12-15T20:04:21.923+08:00",
+                    "withdraw": "2026-12-15T20:04:45.872+08:00",
+                    "recoverHost": "2026-12-15T20:07:54.394+08:00",
+                    "quitCheck": "2026-12-15T20:08:04.965+08:00",
+                    "closed": "2026-12-15T20:08:16.979+08:00",
+                    "restored": "2026-12-15T20:08:37.003+08:00"
+                },
+                "sameProcessReadback": "passed",
+                "firstQuit": "process-and-window-still-present"
+            }
+        ],
+        "release": {
+            "path": "windows/detached.json",
+            "sha256": "7727bacea2ebc8d553e396bdee3959fd24f4bda0dfdec0490bb36439da99e5b4"
+        },
+        "nativeChecks": [
+            {
+                "version": "1.1.75",
+                "evidence": {
+                    "path": "windows/w75-check.jsonl",
+                    "sha256": "9f8899edb1abe6dcb2b720b7eaf0554503164ac5b36a6aa2a46c86ac201962c5"
+                },
+                "observedAt": "2026-12-15T19:43:53.963+08:00",
+                "passed": 19,
+                "tests": 19
+            },
+            {
+                "version": "1.1.77",
+                "evidence": {
+                    "path": "windows/w77-check.jsonl",
+                    "sha256": "543a98e22290b06ff1d16093d46e6481083176613aaeae81513b41497e1c906e"
+                },
+                "observedAt": "2026-12-15T19:56:53.022+08:00",
+                "passed": 19,
+                "tests": 19
+            }
+        ],
+        "isolatedProbe": {
+            "observedAt": "2026-12-15T20:10:23.111+08:00",
+            "probePid": 9360,
+            "targetPid": 3308,
+            "failure": "not-found",
+            "reason": "process-owner-query",
+            "oneSample": true,
+            "fixture": true,
+            "events": [
+                {
+                    "record": 998,
+                    "resultCode": "0x80041002",
+                    "id": 5858
+                }
+            ]
+        },
+        "overlapRegressionBefore": {
+            "path": "checks/overlap-before",
+            "sha256": "5438875de6a95431c5314b449d55bcf2b301afd9403edb430a8efeef4c28b277"
+        }
+    },
+    "macOS": {
+        "os": "macOS 27.2.1 (26B131)",
+        "environment": "MacBookPro17,1 physical arm64, ordinary console user, default profile",
+        "node": "v24.21.0",
+        "historical": {
+            "version": "1.1.42",
+            "commit": "448b7ea17722efb6555ceb93a65d88f7efd8becc",
+            "host": "26.1209.41427",
+            "sameBuildReproduction": false
+        },
+        "host": "26.1212.21740",
+        "before": {
+            "path": "mac/original.out",
+            "sha256": "e9d9ae06b2d9fa102aff1dd7b9c9b434613dc221f76cbf32ef7f4ab047eea45e"
+        },
+        "after": {
+            "path": "mac/post-apple.out",
+            "sha256": "4adc71aff4f3ad9083a7d7a67720ea29e31cfc9398bcded6c7273a1774829a8b"
+        },
+        "signature": "78591d3955d9d131ca26909fa5d01d141abe3fc4",
+        "attempts": [
+            {
+                "version": "1.1.70",
+                "run": "d19677f2-a250-4fa5-9761-c4dd66495d08",
+                "host": "26.1212.21740:bd83fb2ac4c4869599b16fdc004c9aab1924c692d98df3129396d8749022e041",
+                "entry": "2026-12-15T18:41:24.783+08:00",
+                "preflightMs": 87,
+                "entryReturnedMs": 13168,
+                "samples": 54,
+                "rangeMs": [51, 249],
+                "mounted": false,
+                "attempts": 1,
+                "offsetFromEntryMs": [
+                    {
+                        "offset": 8433,
+                        "event": "document-bound",
+                        "attempt": 1,
+                        "generation": "d1092209910d0f3bff415bcabf2cc0a8a2853df738cf1f32248add8cad33c6d8"
+                    },
+                    {
+                        "offset": 8727,
+                        "event": "page-ended",
+                        "attempt": 1,
+                        "workspace": false,
+                        "appScope": null,
+                        "fiber": null,
+                        "generation": "d1092209910d0f3bff415bcabf2cc0a8a2853df738cf1f32248add8cad33c6d8",
+                        "stage": "workspace",
+                        "reason": "context-unavailable"
+                    },
+                    {
+                        "offset": 12939,
+                        "event": "controller-stopping",
+                        "reason": "listener-count"
+                    },
+                    {
+                        "offset": 12942,
+                        "event": "controller-exit",
+                        "code": 0,
+                        "reason": "listener-count"
+                    },
+                    {
+                        "offset": 13006,
+                        "event": "handoff-rejected",
+                        "reason": "child-exited"
+                    }
+                ],
+                "clear": "2026-12-15T18:42:48.317+08:00",
+                "stockAt": "2026-12-15T18:43:04.355+08:00",
+                "evidence": [
+                    {
+                        "path": "mac/live-70-one.out",
+                        "sha256": "8e3b1e62d9f1a3cf87961b3a8de75fd3d8906e19f21baf2fe4a27bc88764a36c"
+                    },
+                    {
+                        "path": "mac/restored-70.out",
+                        "sha256": "0ff8e3c43ad43ac689e9a105dfe435ecfb191392317b2ee636ee157973c85121"
+                    }
+                ],
+                "hostPid": 59093,
+                "hostBirth": "3fb1734b860e71b85c39cb7ba2610d48a6f22b1a4ac654c7d2bb87a2cdfbfab4",
+                "controllerBirth": "aa22b259b6a4a2f8015f57d0bfd8e827d5ba6cc589a488cad3d48fcd21027b9f",
+                "controllerPid": 59270,
+                "verifiedHolder": {
+                    "childPid": 59594,
+                    "childBirth": "70a0cdb0d3a51e8d99618f1bd1f90c99e357672713e2d90a9cf93f007ef30247",
+                    "hostPid": 59093,
+                    "mapped": true,
+                    "signed": true,
+                    "cdhash": "8f3fd59e0a4240579ef3b0a8d222d99ad55bfe1e",
+                    "imageSha256": "47d0768721f52efdd65ea0d701de5dbe38240cb55e18d7d254a65b42da57b229",
+                    "direct": true,
+                    "sameGroup": true,
+                    "outsideHost": true
+                },
+                "kernelObservationOffsetsUs": {
+                    "pre-exec-shared": 12540836,
+                    "service-seen": 12729190,
+                    "pair": 12729648
+                },
+                "probeExit": 48,
+                "qualification": "The guarded pair sample succeeded before a later parent stability guard failed. Not a continuous observation after that point."
+            },
+            {
+                "version": "1.1.72",
+                "run": "37fbadaa-2eb9-41bc-8e99-80dfa7312d18",
+                "host": "26.1212.21740:bd83fb2ac4c4869599b16fdc004c9aab1924c692d98df3129396d8749022e041",
+                "entry": "2026-12-15T18:57:14.736+08:00",
+                "preflightMs": 70,
+                "entryReturnedMs": 41335,
+                "samples": 105,
+                "rangeMs": [64, 289],
+                "mounted": false,
+                "attempts": 9,
+                "offsetFromEntryMs": [
+                    {
+                        "offset": 8617,
+                        "event": "document-bound",
+                        "attempt": 1,
+                        "generation": "7d319774905fe5676bc99770f1fab246babcf3a8bfdba0dd5b9177ccbe1dbaba"
+                    },
+                    {
+                        "offset": 8785,
+                        "event": "page-ended",
+                        "attempt": 1,
+                        "workspace": false,
+                        "appScope": null,
+                        "fiber": null,
+                        "generation": "7d319774905fe5676bc99770f1fab246babcf3a8bfdba0dd5b9177ccbe1dbaba",
+                        "stage": "workspace",
+                        "reason": "context-unavailable"
+                    },
+                    {
+                        "offset": 14792,
+                        "event": "page-ended",
+                        "attempt": 2,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 19126,
+                        "event": "page-ended",
+                        "attempt": 3,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 22249,
+                        "event": "page-ended",
+                        "attempt": 4,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 25195,
+                        "event": "page-ended",
+                        "attempt": 5,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 28184,
+                        "event": "page-ended",
+                        "attempt": 6,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 31157,
+                        "event": "page-ended",
+                        "attempt": 7,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 34232,
+                        "event": "page-ended",
+                        "attempt": 8,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 37230,
+                        "event": "page-ended",
+                        "attempt": 9,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 38312,
+                        "event": "controller-stopping",
+                        "reason": "mount-timeout"
+                    },
+                    {
+                        "offset": 41054,
+                        "event": "handoff-rejected",
+                        "reason": "launcher-timeout"
+                    }
+                ],
+                "clear": "2026-12-15T19:00:49.281+08:00",
+                "stockAt": "2026-12-15T19:01:05.449+08:00",
+                "evidence": [
+                    {
+                        "path": "mac/live-72-one.out",
+                        "sha256": "d65e1a6418a23e98411307ff43e2f91ef38bf9e1b7cae74b6bce051f480fa1a5"
+                    },
+                    {
+                        "path": "mac/restored-72.out",
+                        "sha256": "1cb8fa10d84ef018f0b4f4a4c19448f830ddffc1922d6715b71cde61113976aa"
+                    },
+                    {
+                        "path": "mac/after72.out",
+                        "sha256": "36b05480d8cba4e763151ee0c0fa689192c71ec03c45d05fe5e71da8e16f654e"
+                    },
+                    {
+                        "path": "mac/peers72.out",
+                        "sha256": "5abead4dc13d822638bcd3ed97063f471cd9ddcbd88432bda5adfe95e213d48d"
+                    },
+                    {
+                        "path": "mac/residue72.out",
+                        "sha256": "f9949664314a94c1ba0d2a9f2afa251b5d9ea2cbe25f310103c2e5fa0a480845"
+                    },
+                    {
+                        "path": "mac/fixture-72.out",
+                        "sha256": "9e036aa72f88dd236d09d1c36d88b5a08a7520da746a4fa6f9a59e6002ee53b6"
+                    }
+                ],
+                "hostPid": 61084,
+                "hostBirth": "cc9732ac760ea9d7d0b20c8b091ceddb3950d4d0b14aafc4051a9fe9783bac29",
+                "controllerBirth": "18c67b48d3a20d3951e516db1d657816c36c7503843dc1282591bbfa11e1cf6b",
+                "controllerPid": 61245
+            },
+            {
+                "version": "1.1.73",
+                "run": "2f2e64e0-a002-4537-85d6-95be88c33faf",
+                "host": "26.1212.21740:bd83fb2ac4c4869599b16fdc004c9aab1924c692d98df3129396d8749022e041",
+                "entry": "2026-12-15T19:10:47.454+08:00",
+                "preflightMs": 74,
+                "entryReturnedMs": 38108,
+                "samples": 101,
+                "rangeMs": [67, 301],
+                "mounted": false,
+                "attempts": 10,
+                "offsetFromEntryMs": [
+                    {
+                        "offset": 8031,
+                        "event": "document-bound",
+                        "attempt": 1,
+                        "generation": "d6f1458f798fccad1351167b2419d72eaacee96d1d3086c849616be9d68ed75a"
+                    },
+                    {
+                        "offset": 8196,
+                        "event": "page-ended",
+                        "attempt": 1,
+                        "workspace": false,
+                        "appScope": null,
+                        "fiber": null,
+                        "generation": "d6f1458f798fccad1351167b2419d72eaacee96d1d3086c849616be9d68ed75a",
+                        "stage": "workspace",
+                        "reason": "context-unavailable"
+                    },
+                    {
+                        "offset": 12291,
+                        "event": "document-bound",
+                        "attempt": 2,
+                        "generation": "d6f1458f798fccad1351167b2419d72eaacee96d1d3086c849616be9d68ed75a"
+                    },
+                    {
+                        "offset": 12470,
+                        "event": "page-ended",
+                        "attempt": 2,
+                        "workspace": false,
+                        "appScope": null,
+                        "fiber": null,
+                        "generation": "d6f1458f798fccad1351167b2419d72eaacee96d1d3086c849616be9d68ed75a",
+                        "stage": "workspace",
+                        "reason": "context-unavailable"
+                    },
+                    {
+                        "offset": 16631,
+                        "event": "page-ended",
+                        "attempt": 3,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 17135,
+                        "event": "page-transport-released",
+                        "attempt": 3
+                    },
+                    {
+                        "offset": 19768,
+                        "event": "page-ended",
+                        "attempt": 4,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 22771,
+                        "event": "page-ended",
+                        "attempt": 5,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 25788,
+                        "event": "page-ended",
+                        "attempt": 6,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 28764,
+                        "event": "page-ended",
+                        "attempt": 7,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 31730,
+                        "event": "page-ended",
+                        "attempt": 8,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 34718,
+                        "event": "page-ended",
+                        "attempt": 9,
+                        "reason": "connection-owner"
+                    },
+                    {
+                        "offset": 37375,
+                        "event": "controller-stopping",
+                        "reason": "mount-timeout"
+                    },
+                    {
+                        "offset": 37375,
+                        "event": "page-ended",
+                        "attempt": 10,
+                        "reason": "controller-stopping"
+                    },
+                    {
+                        "offset": 37686,
+                        "event": "controller-exit",
+                        "code": 1,
+                        "reason": "mount-timeout"
+                    },
+                    {
+                        "offset": 37837,
+                        "event": "handoff-rejected",
+                        "reason": "child-exited"
+                    }
+                ],
+                "clear": "2026-12-15T19:14:35.440+08:00",
+                "stockAt": "2026-12-15T19:14:51.518+08:00",
+                "evidence": [
+                    {
+                        "path": "mac/live-73-one.out",
+                        "sha256": "9f06d6e3ed67b2ed0432b913bce55c1851357ee3b863884b74ee4faf76ff8c7e"
+                    },
+                    {
+                        "path": "mac/restored-73.out",
+                        "sha256": "77ce2737a282c2d6bcd8c01c526f25d8309322545f6dd9405b542afed4bbeb12"
+                    },
+                    {
+                        "path": "mac/after73.out",
+                        "sha256": "ec091d769eff74221922fbcf4f477e8c7f20205cacf2471fdbf326625b3b14d8"
+                    },
+                    {
+                        "path": "mac/fixture-73.out",
+                        "sha256": "acc21f89fd307011f5135ac6cf2012aadfbbfe1c9ffaf1cf4727c43fa8bdfc24"
+                    },
+                    {
+                        "path": "mac/warm73.out",
+                        "sha256": "9ddd8351bbe0debb00a26bbb68b10b8dca4140050d5d661d356fb9f39700eddc"
+                    },
+                    {
+                        "path": "mac/warm73-live.out",
+                        "sha256": "526dae51c8623b5444e06c6f29e0318f07b789b0b015e434820967c7ade9e57f"
+                    }
+                ],
+                "hostPid": 64089,
+                "hostBirth": "16446774bf2bf517176836bcdf6bbda559aab660adb9ba0e84b77bffe711af04",
+                "controllerBirth": "077e85fff8bffb75280c67e99622981352fbe1ce4082a877a01491eb596b293d",
+                "controllerPid": 64254,
+                "reentry": "dc28e532-6f57-4228-9faf-57e90a417234",
+                "reentryMounted": true
+            },
+            {
+                "version": "1.1.74",
+                "run": "d2c1d6f4-a5ec-4627-b09c-2f8d87493c40",
+                "host": "26.1212.21740:bd83fb2ac4c4869599b16fdc004c9aab1924c692d98df3129396d8749022e041",
+                "entry": "2026-12-15T19:22:45.330+08:00",
+                "preflightMs": 71,
+                "entryReturnedMs": 17633,
+                "samples": 58,
+                "rangeMs": [57, 251],
+                "mounted": true,
+                "attempts": 3,
+                "offsetFromEntryMs": [
+                    {
+                        "offset": 7799,
+                        "event": "document-bound",
+                        "attempt": 1,
+                        "generation": "8b575d96790573fc0dafb321ad602c75abad4c59597a1830d897c5386bb5cbbd"
+                    },
+                    {
+                        "offset": 7977,
+                        "event": "page-ended",
+                        "attempt": 1,
+                        "workspace": false,
+                        "appScope": null,
+                        "fiber": null,
+                        "generation": "8b575d96790573fc0dafb321ad602c75abad4c59597a1830d897c5386bb5cbbd",
+                        "stage": "workspace",
+                        "reason": "context-unavailable"
+                    },
+                    {
+                        "offset": 13696,
+                        "event": "page-ended",
+                        "attempt": 2,
+                        "reason": "connection-owner",
+                        "peer": {
+                            "source": "lsof",
+                            "currentPaired": false,
+                            "client": "websocket",
+                            "serverCount": 2,
+                            "hostCount": 1,
+                            "holderCount": 1
+                        }
+                    },
+                    {
+                        "offset": 14348,
+                        "event": "page-transport-released",
+                        "attempt": 2
+                    },
+                    {
+                        "offset": 16868,
+                        "event": "document-bound",
+                        "attempt": 3,
+                        "generation": "8b575d96790573fc0dafb321ad602c75abad4c59597a1830d897c5386bb5cbbd"
+                    },
+                    {
+                        "offset": 17201,
+                        "event": "context-ready",
+                        "attempt": 3,
+                        "workspace": true,
+                        "appScope": true,
+                        "fiber": true,
+                        "generation": "8b575d96790573fc0dafb321ad602c75abad4c59597a1830d897c5386bb5cbbd",
+                        "stage": "ready"
+                    },
+                    {
+                        "offset": 17347,
+                        "event": "context-ready",
+                        "attempt": 3,
+                        "workspace": true,
+                        "appScope": true,
+                        "fiber": true,
+                        "generation": "8b575d96790573fc0dafb321ad602c75abad4c59597a1830d897c5386bb5cbbd",
+                        "stage": "ready"
+                    },
+                    {
+                        "offset": 17539,
+                        "event": "board-injected",
+                        "attempt": 3,
+                        "generation": "8b575d96790573fc0dafb321ad602c75abad4c59597a1830d897c5386bb5cbbd"
+                    }
+                ],
+                "clear": "2026-12-15T19:25:35.667+08:00",
+                "stockAt": "2026-12-15T19:25:51.724+08:00",
+                "evidence": [
+                    {
+                        "path": "mac/live-74-one.out",
+                        "sha256": "1e12a1891be93c63e2d755628c2eca6a656bf353cf447c46412056a1bfe83537"
+                    },
+                    {
+                        "path": "mac/restored-74.out",
+                        "sha256": "4d830111ceaed0d584b44fdb51a9440fdd177229cd2a626dff0bc140384e571c"
+                    },
+                    {
+                        "path": "mac/binding74.out",
+                        "sha256": "f3045f722cee8d9116bf65e980318f8343bcb329b01ce068716a771e202b5d9a"
+                    }
+                ],
+                "hostPid": 70125,
+                "hostBirth": "bca61124c4120b38a280b9c8d840aaffda23a93941127a105e6c36be33cf9426",
+                "controllerBirth": "18aed9db1ccf10ab2525bdd3570a288cc83df6df48ba04327c1ee5132a89d755",
+                "controllerPid": 70281,
+                "legacyGuard": "legacy-guard",
+                "managementAllowed": false
+            }
+        ],
+        "scope": {
+            "tasks-v1": {
+                "present": true,
+                "json": 168,
+                "symlinks": false
+            },
+            "tasks-v2": {
+                "present": false
+            },
+            "priorities-v1": {
+                "present": true,
+                "json": 7,
+                "symlinks": false
+            },
+            "priorities-v2": {
+                "present": false
+            }
+        },
+        "controls": [
+            {
+                "path": "mac/fd2-9d945b69.out",
+                "sha256": "91ee15ad08f70cf81ea16d1770ffbf7564eb58ce53c6e28d0a1911ca368e584e"
+            },
+            {
+                "path": "mac/native-v2.out",
+                "sha256": "cff13657a37b759282a8e5d5590adee253aeb3c22f67c5ef9f911815848a04e4"
+            },
+            {
+                "path": "mac/inherited-list-74.out",
+                "sha256": "2666852bb63d61f7739d1d451ca1941258324800c2ff68f4c2e48c12bc070319"
+            },
+            {
+                "path": "mac/inherited-list-76.out",
+                "sha256": "ed1f06ff9dcd871fc5f9a076e1b713d82490d703948a4f00f717516d9ff82b62"
+            },
+            {
+                "path": "mac/inherited-list-51e91227.out",
+                "sha256": "884a1692c65f1f362bd6c6ff53e0b570d7ca7a9472e3bbe78bc9764b9669e3f7"
+            },
+            {
+                "path": "mac/fixture-51e91227.out",
+                "sha256": "934c541d003f328a4626132940cbef92214bc1eefb4a91fc8619803dc8569642"
+            },
+            {
+                "path": "mac/native-only-51e91227.out",
+                "sha256": "b13c6fa52a1b35256e53c44166e81e423284dcc4e3a96d990124beb5f0416f92"
+            },
+            {
+                "path": "mac/visibility-77.out",
+                "sha256": "f9b3fa2165b0ae7b9bb6cc7bab0cb0b98545f19090a4f3c7116e20e95bd56e97"
+            },
+            {
+                "path": "mac/solo-77.out",
+                "sha256": "24adb7f0a4afc5f46d5710fc8c5b59e0aeaac97b339ac89878acb19880f75ed1"
+            },
+            {
+                "path": "mac/serial-77.out",
+                "sha256": "6acc842094f0f54d0130829edf40aa56d5dadc9173046dad73c912ae45c887d0"
+            },
+            {
+                "path": "mac/unchanged-stock.out",
+                "sha256": "788be9c76cfa744967c9a9b40bddd3bcebdd2d932def17274cba0d6c75aa8a73"
+            },
+            {
+                "path": "mac/stock-eligibility77.out",
+                "sha256": "5c6a7e29ba6c1f6b0b976b5c7fc72decab7edd60b9c8e4ddbf107ad0126d5c8e"
+            }
+        ],
+        "entries": "mac/51e91227/",
+        "hostHashes": {
+            "MacOS/ChatGPT": "e45b8f16cee95b844b841b895f08e4fef2b3ea6c2732378880209575f27a6bcd",
+            "Info.plist": "8d45734a7f474d9f5b28e880c8b75fadb5c7e62794f4341e9bc8051133fbe798",
+            "_CodeSignature/CodeResources": "011f6e42b803c64863da7159ffba1e85c8748ff75cc6b8718f94439e972dbdee",
+            "Resources/app.asar": "51a569e4bc9be31730acab40f443b1898481d5dce136a3897176fe953a738773",
+            "Resources/webview.asar": "1e1290b835735baed2759f63a8c9deaacf1d25755ce2c1a8babe89abecec3917"
+        },
+        "latestEligibility": {
+            "at": "2026-12-15T12:16:45.813693+00:00",
+            "locked": true,
+            "sameStockAfter74": true,
+            "consoleUser": true
+        },
+        "nativeRegression": {
+            "parallel": {
+                "passed": 34,
+                "skipped": 1,
+                "failed": 1,
+                "attribution": "unknown"
+            },
+            "serial": {
+                "passed": 35,
+                "skipped": 1,
+                "failed": 0
+            }
+        }
+    },
+    "changes": [
+        "157728bedde4e33a5cb8f45ed6a81450f75ede5a",
+        "4520fe26711ba0861883218169cbfa6f04ce66a0",
+        "9ec396fa9dd5123030f1c9af796631e084a74741",
+        "4eca3e4025d71410f4c66a7776f20190a26ca7f2",
+        "c1a831d55f290a2874ce04cebb6539e821fee5da",
+        "0d5cd41c3b54b7cd81d28a5f7a144af4392b4400",
+        "9d945b69b668c9bf8069b590f217f3ee2666b33f",
+        "6883059063e7cc87388f7e2c8dfec4740c323d9b",
+        "d6763c1a879f0ba737c84d5795ee9616962d4cd4",
+        "fec01da351682c91efaf827c6a7c9072c77b1ea9",
+        "ad57b2c3fac936c648c01ef18e1a1576156b32e1",
+        "c85972a983635c002f9b0ce912f428971d503692",
+        "9764f38723ccf83f957a17b4e2ddfd7681878f63",
+        "51e9122733c9a7a19a41f948d3444d30d37ed457",
+        "71a7cb22f50e5105ead92c8b5ae6cb3df88b292b"
+    ]
+}
