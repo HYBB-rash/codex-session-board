@@ -14,7 +14,7 @@ A [launch receipt](official/launch.ts) requires a live process, listener checks 
 
 [Mac checks](official/mac-network.ts) require one IPv4 loopback listener. Compare `nettop`, `lsof` and available `netstat` rows. For the pinned host and CUAService only, the [native check](official/mac-listener.c) verifies process births, images, live signatures and kernel object identity for the inherited listener. Missing evidence blocks attachment. Only the main process may own the server end of each established connection.
 
-[Windows shortcut](official/windows-shortcut.ts) updates require the original directory, file identity and digest. Synchronous peer checks wait for pending target reads to avoid blocking their responses. First mount and reconnection have separate deadlines. The [log](official/trace.ts) correlates handoff, document generations, page retirement and the first controller stop reason by run. Process exit is recorded separately.
+[Windows shortcut](official/windows-shortcut.ts) updates require the original directory, file identity and digest. Even a [single page attachment](official/launch.test.ts) can overlap the next discovery cycle. Synchronous controller and peer checks wait for pending target reads to avoid blocking their responses, then recheck receipts and ownership. First mount and reconnection have separate deadlines. The [log](official/trace.ts) correlates handoff, document generations, page retirement and the first controller stop reason by run. Process exit is recorded separately.
 
 ## Switching the board runtime
 
