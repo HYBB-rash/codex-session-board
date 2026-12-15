@@ -326,8 +326,10 @@ export function inspectPort(
         stage = "owner";
         let fault: PortFault = { reason: "host-identity" };
         if (
-            !ownsHost(launch, port, expected !== undefined, clientPort, (reason, peer) => {
-                fault = peer ? { reason, peer } : { reason };
+            !ownsHost(launch, port, expected !== undefined, clientPort, (reason, detail) => {
+                if (!detail) fault = { reason };
+                else if (detail.source === "GetOwnerSid") fault = { reason, query: detail };
+                else fault = { reason, peer: detail };
             })
         )
             return { port: null, fault };

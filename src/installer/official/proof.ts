@@ -5,6 +5,7 @@ export type OwnerRejection =
     | "process-pid"
     | "process-birth"
     | "process-image"
+    | "process-owner-query"
     | "process-arguments"
     | "user-session"
     | "listener-count"
@@ -24,7 +25,16 @@ export interface PeerEvidence {
     holderCount: number;
 }
 
-export type ReportRejection = (why: OwnerRejection, peer?: PeerEvidence) => void;
+export interface OwnerQuery {
+    source: "GetOwnerSid";
+    probePid: number;
+    targetPid: number;
+    candidates: number;
+    hasCommand: boolean;
+    failure: "not-found" | "owner-denied" | "exception";
+}
+
+export type ReportRejection = (why: OwnerRejection, detail?: PeerEvidence | OwnerQuery) => void;
 
 export function refused(report: ReportRejection | undefined, reason: OwnerRejection): false {
     report?.(reason);
@@ -58,6 +68,7 @@ export type PortFault =
     | {
           reason: OwnerRejection | "port-missing" | "port-invalid" | "port-changed" | "port-stale";
           peer?: PeerEvidence;
+          query?: OwnerQuery;
       }
     | {
           reason: "probe-error";

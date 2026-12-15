@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments, officialEnvironment } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
-import { type OwnerRejection, type ReportRejection, refused } from "./proof.js";
+import { type OwnerQuery, type OwnerRejection, type ReportRejection, refused } from "./proof.js";
 import { activatePackage } from "./windows-activation.js";
 import { registrationProbe, type WindowsRegistration, windowsBuild } from "./windows-host.js";
 
@@ -88,7 +88,25 @@ $session = (Get-Process -Id $PID).SessionId
 $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'ChatGPT.exe' AND SessionId = $session" |
     Where-Object { $_.CommandLine -notmatch '\\s--type=' })`;
 
-export function windowsSnapshot(port?: number) {
+function unreadableOwner(record: OwnerQuery): OwnerQuery {
+    const { probePid, targetPid, candidates, hasCommand, failure } = record;
+    if (
+        ![probePid, targetPid, candidates].every((id) => Number.isSafeInteger(id) && id > 0) ||
+        typeof hasCommand !== "boolean" ||
+        !["not-found", "owner-denied", "exception"].includes(failure)
+    )
+        throw new Error("进程身份探测结果不完整");
+    return {
+        source: "GetOwnerSid",
+        probePid,
+        targetPid,
+        candidates,
+        hasCommand,
+        failure,
+    };
+}
+
+function readWindowsSnapshot(port?: number) {
     if (port !== undefined && (!Number.isSafeInteger(port) || port <= 0 || port > 65535))
         throw new Error("无效的 TCP 端口");
     const sockets =
@@ -98,23 +116,44 @@ export function windowsSnapshot(port?: number) {
 $tcp = @(Get-NetTCPConnection | Where-Object {
     $_.LocalPort -eq ${port} -or $_.RemotePort -eq ${port}
 })`;
-    return windowsPowerShell<WindowsHostSnapshot>(`${desktopProcesses}
+    const result = windowsPowerShell<
+        WindowsHostSnapshot | { ownerError: OwnerQuery }
+    >(`${desktopProcesses}
 ${registrationProbe}
 ${sockets}
-$instances = @($processes | ForEach-Object {
-    $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
-    if ($owner.ReturnValue -ne 0) { throw 'Unverifiable process owner' }
+$ownerError = $null
+$instances = @(foreach ($item in $processes) {
+    $failure = $null
+    try {
+        $owner = Invoke-CimMethod -InputObject $item -MethodName GetOwnerSid
+        if ($owner.ReturnValue -ne 0) { $failure = 'owner-denied' }
+    } catch {
+        $failure = 'exception'
+        if ($_.Exception -is [Microsoft.Management.Infrastructure.CimException] -and
+            $_.Exception.NativeErrorCode.ToString() -eq 'NotFound') { $failure = 'not-found' }
+    }
+    if ($failure) {
+        $ownerError = @{
+            probePid = $PID
+            targetPid = $item.ProcessId
+            candidates = $processes.Count
+            hasCommand = [bool]$item.CommandLine
+            failure = $failure
+        }
+        break
+    }
     $created = $null
-    if ($_.CreationDate) { $created = $_.CreationDate.ToUniversalTime().Ticks.ToString() }
+    if ($item.CreationDate) { $created = $item.CreationDate.ToUniversalTime().Ticks.ToString() }
     @{
-        pid = $_.ProcessId
-        binary = $_.ExecutablePath
+        pid = $item.ProcessId
+        binary = $item.ExecutablePath
         created = $created
-        command = $_.CommandLine
+        command = $item.CommandLine
         sid = $owner.Sid
-        session = $_.SessionId
+        session = $item.SessionId
     }
 })
+if ($ownerError) { @{ownerError=$ownerError} | ConvertTo-Json -Compress -Depth 3; exit }
 $listeners = @($tcp | Where-Object { $_.State -eq 'Listen' } |
     ForEach-Object { @{ pid = $_.OwningProcess; address = $_.LocalAddress } })
 $peers = @($tcp | Where-Object {
@@ -128,6 +167,12 @@ $peers = @($tcp | Where-Object {
     listeners = $listeners
     peers = $peers
 } | ConvertTo-Json -Compress -Depth 4`);
+    return "ownerError" in result ? { ownerError: unreadableOwner(result.ownerError) } : result;
+}
+export function windowsSnapshot(port?: number): WindowsHostSnapshot {
+    const sample = readWindowsSnapshot(port);
+    if ("ownerError" in sample) throw new Error("无法确认 Windows 进程所有者");
+    return sample;
 }
 
 export function windowsOwnerMatches(current: WindowsOwner, owner: WindowsOwner) {
@@ -177,7 +222,11 @@ export function windowsHostOwner(
 ) {
     if (!launch.created || !launch.build || process.arch !== "x64")
         return refused(report, "host-identity");
-    const snapshot = windowsSnapshot(port);
+    const snapshot = readWindowsSnapshot(port);
+    if ("ownerError" in snapshot) {
+        report?.("process-owner-query", snapshot.ownerError);
+        return false;
+    }
     const installed = windowsBuild(snapshot.registration);
     const mismatch = windowsIdentityFailure(launch, snapshot, installed);
     if (mismatch) return refused(report, mismatch);

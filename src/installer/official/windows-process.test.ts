@@ -117,3 +117,44 @@ test("Windows binds a launch to the same signed installation, session, TCP liste
     expectReject({ peers: [client, { ...server, pid: 5101 }] }, "connection-owner");
     expectReject({ peers: [{ ...client, pid: process.pid + 1 }, server] }, "connection-owner");
 });
+
+test("owner lookup failure records the originating PowerShell process and refuses the very same sample", {
+    skip: process.arch !== "x64",
+}, (t) => {
+    const load = createRequire(__filename);
+    const commands = load("node:child_process") as typeof import("node:child_process");
+    const env = process.env;
+    process.env = { ...env, SystemRoot: "C:Windows" };
+    t.after(() => {
+        process.env = env;
+    });
+    const launch = {
+        pid: 8890,
+        created: "birth",
+        startedAt: new Date().toISOString(),
+        build: "release",
+        dataDir: "private",
+        binary: "private",
+        appDir: "private",
+    };
+    const query = {
+        probePid: 1234,
+        targetPid: 8891,
+        candidates: 2,
+        hasCommand: false,
+        failure: "not-found",
+    };
+    const response = { ownerError: { ...query, command: "private", sid: "private" } };
+    const run = t.mock.method(commands, "execFileSync", () => JSON.stringify(response));
+    const reasons: unknown[] = [];
+    assert.equal(
+        windowsHostOwner(launch, 35001, false, undefined, (why, detail) =>
+            reasons.push([why, detail]),
+        ),
+        false,
+    );
+    assert.equal(run.mock.callCount(), 1);
+    assert.deepEqual(reasons, [["process-owner-query", { source: "GetOwnerSid", ...query }]]);
+    response.ownerError.failure = "private";
+    assert.throws(() => windowsSnapshot(35001), /不完整/);
+});
