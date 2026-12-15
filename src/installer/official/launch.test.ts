@@ -135,13 +135,16 @@ function officialFixture(context: TestContext) {
     return { ...launch, ...attach, ...board, directory, receipt, stored, writeReceipt, owner };
 }
 
-function terminal(directory: string, reason: string) {
+function eventsFor(directory: string) {
     const file = path.resolve(directory, "../../../logs/official-board.log");
-    const rows = fs
+    return fs
         .readFileSync(file, "utf8")
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
+}
+function terminal(directory: string, reason: string) {
+    const rows = eventsFor(directory);
     const first = rows.filter((r) => r.event === "controller-stopping");
     assert.equal(first.length, 1);
     assert.equal(first[0].reason, reason);
@@ -193,11 +196,13 @@ function fakeSocket(context: TestContext, autoOpen = true) {
                 const request = JSON.parse(body) as SocketCall;
                 calls.push(request);
                 commands.push(request);
-                const value = request.params?.expression?.includes(
-                    'desktopWorld({"kind":"context"})',
-                )
-                    ? { accountId: "fixture", userId: "user", sections: [] }
-                    : true;
+                const expression = request.params?.expression;
+                const account = { accountId: "fixture", userId: "user", sections: [] };
+                const value = expression?.includes("enhancerDesktopWorld.sampleDesktopContext()")
+                    ? { stage: "ready", value: account }
+                    : expression?.includes('desktopWorld({"kind":"context"})')
+                      ? account
+                      : true;
                 const frame = { id: "main", loaderId: "doc", url: appPage.url };
                 const targetInfo = {
                     targetId: endpoint.pathname.split("/").at(-1),
@@ -446,6 +451,22 @@ test("the official board attaches new windows and retires only the closing windo
     }
     assert.equal(fs.existsSync(receipt), false);
     assert.deepEqual(socket.closed, [first, second, second]);
+    const events = eventsFor(app.directory);
+    const attempts = events.filter((row) => row.event === "page-attempt");
+    assert.equal(attempts.length, 3);
+    assert.equal(attempts[1].page, attempts[2].page);
+    assert.notEqual(attempts[0].page, attempts[1].page);
+    assert.deepEqual(
+        events.filter((row) => row.event === "page-ended").map((row) => row.reason),
+        ["target-absent", "Page.loadEventFired", "controller-stopping"],
+    );
+    for (const name of ["document-bound", "peer-verified", "board-injected", "page-retired"]) {
+        assert.deepEqual(
+            events.filter((row) => row.event === name).map((row) => row.attempt),
+            [1, 2, 3],
+        );
+    }
+    terminal(app.directory, "signal");
 });
 
 test("status and attach keep each unavailable endpoint distinct", {

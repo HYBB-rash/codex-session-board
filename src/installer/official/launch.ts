@@ -170,15 +170,24 @@ export function isRunning(pid: number): boolean {
     }
 }
 
-export async function targets(port: number, timeoutMs = 1200): Promise<unknown[]> {
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
-    if (environmentProxyEnabled()) return [];
+type DiscoveryError = (reason: string) => void;
+export async function targets(
+    port: number,
+    timeoutMs = 1200,
+    report?: DiscoveryError,
+): Promise<unknown[]> {
+    function rejected(reason: string) {
+        report?.(reason);
+        return [];
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return rejected("invalid-port");
+    if (environmentProxyEnabled()) return rejected("proxy");
     try {
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
             signal: AbortSignal.timeout(timeoutMs),
             redirect: "error",
         });
-        if (!response.ok || response.redirected || !response.body) return [];
+        if (!response.ok || response.redirected || !response.body) return rejected("http-response");
         const reader = response.body.getReader();
         const chunks: Uint8Array[] = [];
         let bytes = 0;
@@ -188,14 +197,14 @@ export async function targets(port: number, timeoutMs = 1200): Promise<unknown[]
             bytes += next.value.length;
             if (bytes > 1024 * 1024) {
                 await reader.cancel();
-                return [];
+                return rejected("target-size");
             }
             chunks.push(next.value);
         }
         const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        return Array.isArray(value) ? value : [];
-    } catch {
-        return [];
+        return Array.isArray(value) ? value : rejected("target-list");
+    } catch (error) {
+        return rejected(safeFault(error));
     }
 }
 
@@ -222,15 +231,18 @@ export function codexPage(
     };
 }
 
-export async function findCodexPages(port: number | null) {
+export async function findCodexPages(port: number | null, report?: DiscoveryError) {
     const pages: NonNullable<ReturnType<typeof codexPage>>[] = [];
     if (port === null) return pages;
-    for (const value of await targets(port)) {
+    for (const value of await targets(port, undefined, report)) {
         const page = codexPage(value);
         if (!page) continue;
         if (page.webSocketDebuggerUrl !== `ws://127.0.0.1:${port}/devtools/page/${page.id}`)
             continue;
-        if (pages.some(({ id }) => id === page.id)) return [];
+        if (pages.some(({ id }) => id === page.id)) {
+            report?.("duplicate-target");
+            return [];
+        }
         pages.push(page);
     }
     return pages;

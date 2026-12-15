@@ -51,3 +51,17 @@ test("stopping the enhancer does not signal the user's host", async (t) => {
     assert.equal(await stopOfficial(), false);
     assert.equal(kill.mock.callCount(), 0);
 });
+
+test("an exception during discovery is distinct from an empty list without retrying or logging URLs", async (t) => {
+    const failures: string[] = [];
+    const read = () => findCodexPages(35000, (reason) => failures.push(reason));
+    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json([]));
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(failures, []);
+    fetch.mock.mockImplementation(async () => {
+        throw new DOMException("private", "TimeoutError");
+    });
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(failures, ["TimeoutError"]);
+    assert.equal(fetch.mock.callCount(), 2);
+});

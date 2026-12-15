@@ -42,6 +42,8 @@ import {
     controllerPort,
     logBoard,
     observeChild,
+    type PageTrace,
+    pageTrace,
 } from "./trace.js";
 import { windowsProcessCreated } from "./windows.js";
 
@@ -79,7 +81,12 @@ export function officialBoardChannels(
 type OfficialChannels = ReturnType<typeof officialBoardChannels>;
 
 type WindowWatches = ReturnType<typeof createWindowWatches>;
-type OfficialPage = { connection: CdpConnection; binding: string; watches?: WindowWatches };
+type OfficialPage = {
+    connection: CdpConnection;
+    binding: string;
+    watches?: WindowWatches;
+    proof?: () => void;
+};
 type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
 
 const item = boardSidebarItem();
@@ -129,7 +136,7 @@ function bridgeReply(
         connection,
         `${ownsBridge(binding)} && window.__officialBridgeReply?.(${JSON.stringify(id)}, ${ok}, ${payload})`,
         5000,
-    ).catch((error: unknown) => logBoard("bridge-reply-failed", { error: String(error) }));
+    ).catch((error: unknown) => logBoard("bridge-reply-failed", { error: safeFault(error) }));
 }
 
 function deliverBoardEvent({ connection, binding }: OfficialPage, channel: string, value: unknown) {
@@ -220,7 +227,7 @@ function receive(
     if (request.method === "send") {
         switch (request.channel) {
             case "codex-enhancer:proof":
-                logBoard("proof", { received: true });
+                page.proof?.();
                 break;
             case "codex-enhancer:board-authority":
                 relay?.publish(page, request.args[0]);
@@ -249,14 +256,17 @@ async function inject(
     channels: OfficialChannels,
     relay: OfficialRelay | undefined,
     signal: AbortSignal,
+    trace: PageTrace,
 ): Promise<void> {
     const { connection, binding } = page;
+    trace.stage("add-binding");
     const added = await connection.call("Runtime.addBinding", { name: binding });
     if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
     connection.onEvent((method, params) => {
         if (!signal.aborted && method === "Runtime.bindingCalled")
             receive(page, channels, relay, params);
     });
+    trace.stage("bridge");
     const shim = readFileSync(path.join(outputDir, "official", "inject.js"), "utf8");
     await evaluate(
         connection,
@@ -268,6 +278,7 @@ async function inject(
         "window.__officialBridgeInstalled === true",
     );
     if (!installed) throw new Error("官方窗口没有接受看板桥接");
+    trace.stage("sidebar-bootstrap");
     await evaluate(
         connection,
         `(async () => {
@@ -279,6 +290,7 @@ async function inject(
         20000,
     );
     signal.throwIfAborted();
+    trace.stage("preload");
     const preload = readFileSync(path.join(outputDir, "runtime", "preload.js"), "utf8");
     await evaluate(
         connection,
@@ -291,6 +303,7 @@ async function inject(
         })()`,
         30000,
     );
+    trace.stage("sidebar-mount");
     const ready = await pollOfficial(10000, async () => {
         signal.throwIfAborted();
         return (await readMountedSidebar(connection, binding)) === true || undefined;
@@ -298,40 +311,66 @@ async function inject(
     if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
+function readPageContext(
+    connection: CdpConnection,
+    trace: PageTrace,
+    phase: "before-inject" | "after-inject" | "monitor",
+) {
+    const start = performance.now();
+    return sidebarContext(connection, (check) => {
+        const durationMs = Math.round(performance.now() - start);
+        if (check.stage !== "ready") {
+            trace.end("context-unavailable", { ...check, phase, durationMs });
+        } else if (phase !== "monitor")
+            trace.event("context-ready", { ...check, phase, durationMs });
+    });
+}
+
 function monitorBridge(
     page: OfficialPage,
     signal: AbortSignal,
     current: () => boolean,
     owner: { accountId: string; userId: string },
+    trace: PageTrace,
 ) {
     const { connection, binding } = page;
     const controller = new AbortController();
     const stop = () => controller.abort();
     const off = connection.onEvent((method) => {
-        if (method === null || method === "Page.loadEventFired") stop();
+        if (method === null || method === "Page.loadEventFired") {
+            trace.end(method ?? "transport-closed");
+            stop();
+        }
     });
     const ended = AbortSignal.any([signal, controller.signal]);
+    let check = "peer";
+    async function renew() {
+        check = "peer";
+        if (!current()) return false;
+        check = "context";
+        const now = await readPageContext(connection, trace, "monitor");
+        if (ended.aborted) return false;
+        if (now.accountId !== owner.accountId || now.userId !== owner.userId) {
+            trace.end("account-changed");
+            return false;
+        }
+        check = "pulse";
+        const renewed = await evaluate<boolean>(
+            connection,
+            `${ownsBridge(binding)} && window.__officialBridgePulse?.()`,
+            5000,
+        );
+        if (renewed !== true) trace.end("pulse-refused");
+        return renewed === true;
+    }
     const done = (async () => {
         try {
             while (!ended.aborted) {
                 await delay(3000, undefined, { signal: ended });
-                if (!current()) break;
-                const now = await sidebarContext(connection);
-                if (
-                    now.accountId !== owner.accountId ||
-                    now.userId !== owner.userId ||
-                    ended.aborted
-                )
-                    break;
-                const renewed = await evaluate<boolean>(
-                    connection,
-                    `${ownsBridge(binding)} && window.__officialBridgePulse?.()`,
-                    5000,
-                );
-                if (renewed !== true) break;
+                if (!(await renew())) break;
             }
-        } catch {
-            return;
+        } catch (error) {
+            if (!ended.aborted) trace.end("monitor-failed", { check, error: safeFault(error) });
         } finally {
             off();
             stop();
@@ -348,40 +387,61 @@ async function attachOnce(
     signal: AbortSignal,
     relay: OfficialRelay | undefined,
     ready: (port: number) => void,
+    trace: PageTrace,
 ) {
-    const attached = await attachOfficial(launch.pid, pageId, undefined, launch);
+    const attached = await attachOfficial(launch.pid, pageId, undefined, launch, trace);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
-    const page = { connection: attached.connection, binding, watches };
+    const page: OfficialPage = {
+        connection: attached.connection,
+        binding,
+        watches,
+        proof() {
+            delete page.proof;
+            trace.event("proof", { received: true });
+        },
+    };
     try {
         signal.throwIfAborted();
+        trace.stage("legacy-editor");
         const fresh = await evaluate<boolean>(
             attached.connection,
             '!Object.hasOwn(window,"__codexEnhancerTodoNative")',
         );
         if (!fresh) throw new Error("旧版编辑器仍在运行，请先保存输入并退出旧窗口。");
+        trace.stage("native-bridge");
         const available = await evaluate<boolean>(
             attached.connection,
             'window.top === window && typeof window.electronBridge?.sendMessageFromView === "function" && !window.__officialBridgeInstalled && !window.__codexEnhancerHost',
         );
         if (!available) throw new Error("当前窗口已有增强能力或原生桥接尚未就绪。");
-        const owner = await sidebarContext(attached.connection);
+        trace.stage("before-inject");
+        const owner = await readPageContext(attached.connection, trace, "before-inject");
         if (!owner.accountId || !owner.userId) throw new Error("请先在官方窗口中完成登录");
         signal.throwIfAborted();
-        const lease = monitorBridge(page, signal, attached.current, owner);
+        const lease = monitorBridge(page, signal, attached.current, owner, trace);
         try {
-            await inject(page, channels, relay, lease.ended);
-            const actual = await sidebarContext(attached.connection);
-            if (owner.accountId !== actual.accountId || owner.userId !== actual.userId)
+            await inject(page, channels, relay, lease.ended, trace);
+            trace.stage("after-inject");
+            const actual = await readPageContext(attached.connection, trace, "after-inject");
+            if (owner.accountId !== actual.accountId || owner.userId !== actual.userId) {
+                trace.end("account-changed");
                 throw new Error("官方账号已更换");
+            }
             lease.ended.throwIfAborted();
             if (!attached.current()) throw new Error("官方窗口连接已变更");
             channels.pages.add(page);
+            trace.stage("publish-receipt");
             ready(attached.port);
+            trace.ready(launch.pid);
             await lease.done;
         } finally {
             lease.stop();
         }
+    } catch (error) {
+        trace.end("attach-failed", { error: safeFault(error) });
+        throw error;
     } finally {
+        trace.end("lease-ended");
         channels.pages.delete(page);
         if (attached.current())
             await evaluate(
@@ -408,28 +468,63 @@ export function mountDeadline(platform: NodeJS.Platform, startedAt: number) {
     };
 }
 
+function discoverPages(trace: BoardTrace) {
+    let previous = "";
+    return async (port: number) => {
+        const start = performance.now();
+        let error: string | undefined;
+        const pages = await findCodexPages(port, (reason) => {
+            error = reason;
+        });
+        const status = error ?? String(pages.length);
+        if (status !== previous) {
+            previous = status;
+            trace.event("target-list", {
+                count: pages.length,
+                error,
+                durationMs: Math.round(performance.now() - start),
+            });
+        }
+        return pages;
+    };
+}
+
 async function superviseOfficialWindows(
     trace: BoardTrace,
     samplePort: ReturnType<typeof controllerPort>,
     controller: AbortController,
-    attach: (id: string, watches: WindowWatches, signal: AbortSignal) => Promise<void>,
+    attach: (
+        id: string,
+        watches: WindowWatches,
+        signal: AbortSignal,
+        page: PageTrace,
+    ) => Promise<void>,
     current: () => boolean,
     mounted: () => boolean,
 ) {
     const { signal } = controller;
     const windows = new Map<string, { end: AbortController; done: Promise<void> }>();
     const expired = mountDeadline(process.platform, Date.now());
+    const discover = discoverPages(trace);
+    let attempt = 0;
     function start(id: string) {
         if (signal.aborted || windows.has(id)) return;
         const end = new AbortController();
         const lifetime = AbortSignal.any([end.signal, signal]);
-        const done = attach(id, createWindowWatches(), lifetime)
+        const page = pageTrace(trace, id, ++attempt);
+        const retired = () => page.end(signal.aborted ? "controller-stopping" : "target-absent");
+        lifetime.addEventListener("abort", retired, { once: true });
+        const done = attach(id, createWindowWatches(), lifetime, page)
             .catch(async (error: unknown) => {
+                page.end("attach-failed", { error: safeFault(error) });
                 if (lifetime.aborted) return;
-                logBoard("board-attach-failed", { window: id, error: errorText(error) });
                 await delay(2000, undefined, { signal: lifetime }).catch(() => undefined);
             })
-            .finally(() => windows.delete(id));
+            .finally(() => {
+                lifetime.removeEventListener("abort", retired);
+                windows.delete(id);
+                page.event("page-retired");
+            });
         windows.set(id, { end, done });
     }
     function reconcile(pages: { id: string }[]) {
@@ -440,7 +535,7 @@ async function superviseOfficialWindows(
         while (!signal.aborted && current()) {
             const port = samplePort("before-targets");
             if (port === null) break;
-            const pages = await findCodexPages(port);
+            const pages = await discover(port);
             if (!current() || samplePort("after-targets") === null) break;
             reconcile(pages);
             if (expired(Date.now(), mounted())) {
@@ -543,7 +638,7 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
         process.once("disconnect", abandoned);
         if (!process.connected) abandoned();
     }
-    const mounted = (window: string, boundPort: number) => {
+    const mounted = (boundPort: number) => {
         if (!ready) {
             writeBoard({
                 sessionProtocol,
@@ -557,17 +652,14 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
             });
             ready = true;
         }
-        trace.event("board-injected", { window, appPid: launch.pid });
     };
     try {
         await superviseOfficialWindows(
             trace,
             samplePort,
             controller,
-            (id, watches, signal) =>
-                attachOnce(launch, id, watches, channels, signal, relay, (port) =>
-                    mounted(id, port),
-                ),
+            (id, watches, signal, page) =>
+                attachOnce(launch, id, watches, channels, signal, relay, mounted, page),
             () => stillOwned(trace, launch, instance, ready, Boolean(expected)),
             () => channels.pages.size > 0,
         );
