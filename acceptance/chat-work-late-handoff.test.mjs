@@ -327,10 +327,13 @@ for (const source of ["chat", "work"]) {
     }
 
     for (const [promptTime, replyTime] of [
+        [10, 10],
         [10, 15],
+        [10, 26],
         [11, 15],
         [20, 15],
         [10, 9],
+        [10, 27],
     ]) {
         test(`${source} late handoff verifies stored input and reply times (${promptTime}, ${replyTime})`, async (t) => {
             const { window, calls } = installation(t, source, undefined, { reactive: true });
@@ -346,7 +349,7 @@ for (const source of ["chat", "work"]) {
             await restored.read(changed);
             await restored.committed();
             const reopened = await window().read(done, true);
-            const valid = promptTime === 10 && replyTime >= promptTime;
+            const valid = promptTime === 10 && replyTime >= promptTime && replyTime <= 26;
             assert.deepEqual(facts(reopened), valid ? held : complete);
             if (!valid) assert.deepEqual(reopened.record, success.record);
             assert.deepEqual(calls, []);

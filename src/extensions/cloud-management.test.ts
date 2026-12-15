@@ -29,6 +29,39 @@ function activity(
 function observe(record: CardRecord, next: CloudActivity) {
     return observeCloudRecord(record, next, 1000) ?? record;
 }
+
+test("a legacy cloud record keeps known input times and checks late evidence against available clocks", () => {
+    const turnId = crypto.randomUUID();
+    const message = crypto.randomUUID();
+    const running = { ...observe(emptyRecord, activity(turnId, 10)) };
+    delete running.cloudInputAt;
+    const reply = activity(turnId, 26, true);
+    assert(reply.phase);
+    reply.phase.key = JSON.stringify([turnId, "review", ["message", message]]);
+    reply.replyAt = 26;
+    const saved = observe(running, reply);
+    assert.equal(saved.cloudInputAt, 10);
+    const late: CloudActivity = {
+        turnId,
+        phase: null,
+        promptAt: 10,
+        replyAt: null,
+        handoff: true,
+        handoffMessage: message,
+        handoffMessageCreatedAt: 15,
+    };
+    assert.equal(observe(saved, { ...late, promptAt: 11 }), saved);
+    const legacy = { ...saved };
+    delete legacy.cloudInputAt;
+    assert.equal(observe(legacy, { ...late, promptAt: 20 }), legacy);
+    assert.equal(observe(legacy, { ...late, handoffMessageCreatedAt: 27 }), legacy);
+    assert.equal(observe(legacy, late).cloudHandoffTurn, turnId);
+    const next = activity(crypto.randomUUID(), 50, false, [turnId, message]);
+    const successor = observe(saved, { ...next, promptAt: 50 });
+    assert.equal(successor.cloudInputAt, 50);
+    assert.equal(observe(successor, late), successor);
+});
+
 const choose = (before: CardRecord, state: string) =>
     decideCloudWrite(before, "key", { kind: "place", at: 100, state });
 

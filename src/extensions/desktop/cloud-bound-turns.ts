@@ -2,6 +2,7 @@ import { object, sameJsonValue } from "../../object.js";
 import {
     type CloudActivity,
     cloudTerminalMessage,
+    cloudTime,
     hasCloudHandoff,
     isCloudWait,
     isLoadedCloudActivity,
@@ -16,6 +17,7 @@ import {
     confirmedStream,
     continuedRequest,
     contradictsSuccess,
+    matchesClosedOutput,
     observeStream,
     resolveReply,
     type StreamBinding,
@@ -42,7 +44,7 @@ interface Binding {
     expires: number;
     ancestors: readonly string[];
     handoff?: true;
-    handoffMessage?: string;
+    handoffMessage?: { id: string; createdAt: number | null };
     late?: { id: string; attempt: string };
     output?: { path: string[]; at: unknown };
     backgroundOnly?: true;
@@ -311,7 +313,7 @@ function closingRequest(get: Access, activity: CloudActivity | null) {
 
 function watchSelectedReply(get: Access, bound: Binding) {
     const { stream } = bound;
-    if (!stream || stream.lost || bound.handoff || Date.now() >= bound.expires) return;
+    if (!stream || stream.lost || bound.handoffMessage || Date.now() >= bound.expires) return;
     if (
         !isUuid(stream.attempt) ||
         stream.attempt !== get("R1") ||
@@ -349,15 +351,16 @@ function outputRequest(get: Access, bound: Binding, head: string) {
         return;
     if (get("LT") !== null)
         return get("LT") === request.id && get("H") === true ? request : undefined;
-    if (bound.handoff || output?.path[0] !== head || !isUuid(request.attempt)) return;
+    if (bound.handoffMessage || output?.path[0] !== head || !isUuid(request.attempt)) return;
     const observed = stream ?? { ...request, selected: output.path[0] };
-    return confirmedStream(get, observed, turnId, head) ? request : undefined;
+    return matchesClosedOutput(get, observed, turnId, head) ? request : undefined;
 }
 
 function currentOutput(get: Access, bound: Binding) {
     const head = get("Od");
     if (!isUuid(head)) return;
-    if (get("gh") != null || get("r4") != null) return;
+    const status = get("r4");
+    if (get("gh") != null || (status != null && !isCloudHandoffStatus(status))) return;
     const request = outputRequest(get, bound, head);
     if (!request) return;
     const tree = object(get("Jv"));
@@ -369,7 +372,7 @@ function currentOutput(get: Access, bound: Binding) {
     )
         return;
     const closed = get("LT") === null;
-    if (closed && !hasCloudHandoff(message)) return;
+    if ((closed || status != null) && !hasCloudHandoff(message)) return;
     if (bound.late && !closed && !generating(get, message)) return;
     return { head, tree, message, request, closed };
 }
@@ -389,16 +392,18 @@ function selectedOutput(get: Access, bound: Binding) {
     const selected = currentOutput(get, bound);
     if (!selected) return;
     const { head, tree, message, request, closed } = selected;
-    const pending = !!stream && !!requestOnMessage(message);
+    const pending = !!stream && get("r4") == null && !!requestOnMessage(message);
     const handoff = hasCloudHandoff(message);
     if (!pending && !handoff && output?.path[0] === head) return;
     const input = selectedPath(tree, head, turnId);
     if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return;
     if (output && !extendsOutput(input.path, output, message.create_time)) return;
     if (!closed && activeRequest(get, turnId)?.id !== request.id) return;
+    const createdAt = cloudTime(message.create_time);
+    if (handoff && createdAt !== null && createdAt < bound.promptAt) return;
     bound.output = { path: input.path, at: message.create_time };
     if (!pending && !handoff) return;
-    return { head, handoff: handoff && isUuid(request.attempt), pending };
+    return { head, createdAt, handoff: handoff && isUuid(request.attempt), pending };
 }
 
 function observeStatus(get: Access, bound: Binding) {
@@ -418,9 +423,11 @@ function observeStatus(get: Access, bound: Binding) {
 }
 
 function transfer(bound: Binding) {
+    const message = bound.handoffMessage;
     return {
         handoff: true as const,
-        ...(bound.handoffMessage && { handoffMessage: bound.handoffMessage }),
+        ...(message && { handoffMessage: message.id }),
+        ...(message?.createdAt != null && { handoffMessageCreatedAt: message.createdAt }),
     };
 }
 
@@ -438,7 +445,12 @@ function sameBinding(get: Access, id: ThreadId, bound: Binding) {
 
 function withoutHandoff(activity: CloudActivity) {
     if (!activity.handoff) return activity;
-    const { handoff: _handoff, handoffMessage: _output, ...rest } = activity;
+    const {
+        handoff: _handoff,
+        handoffMessage: _output,
+        handoffMessageCreatedAt: _created,
+        ...rest
+    } = activity;
     return rest;
 }
 
@@ -551,6 +563,7 @@ export function boundCloudTurns(
         const row = available(id);
         if (!row) {
             reader.get(atoms.Jv, id);
+            if (atoms.r4) reader.get(atoms.r4, id);
             return;
         }
         if (!matchesRow(row, get)) return;
@@ -580,7 +593,7 @@ export function boundCloudTurns(
         if (activity?.turnId !== bound.turnId || activity.promptAt !== bound.promptAt) return;
         if (selected.handoff && activity.handoff) {
             bound.handoff = true;
-            bound.handoffMessage ??= selected.head;
+            bound.handoffMessage ??= { id: selected.head, createdAt: selected.createdAt };
         }
         if (selected.pending && current === undefined && isCloudWait(activity))
             rememberWait(get, bound, withoutHandoff(activity));
@@ -641,10 +654,11 @@ export function boundCloudTurns(
             const observed = access(id, snapshot);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
-            const { handoff, wait } = binding;
+            const { handoff, handoffMessage, wait } = binding;
             observeOutput(id, snapshot, binding);
             if (
                 handoff !== binding.handoff ||
+                handoffMessage !== binding.handoffMessage ||
                 !sameJsonValue(wait?.activity.requests, binding.wait?.activity.requests)
             )
                 wake?.(id);

@@ -19,6 +19,7 @@ export type CloudActivity = {
     recordEvidence?: CloudRecordEvidence;
     handoff?: true;
     handoffMessage?: string;
+    handoffMessageCreatedAt?: number;
     resolvedRequests?: readonly string[];
     requests?: readonly RequestIdentity[];
     responses?: ResponsePath;
