@@ -40,7 +40,19 @@ import {
     watchMainConversation,
 } from "./main-conversation.js";
 import { protectNativeModeCommands } from "./mode-commands.js";
-import { type DesktopModules, exported, modeCommands, sidebarMode } from "./native-modules.js";
+import {
+    conversationHosts,
+    type DesktopModules,
+    draftAtoms,
+    exported,
+    hostMessages,
+    modeCommands,
+    projectAtoms,
+    remoteConnections,
+    sidebarMode,
+    sidebarSections,
+    sideChatIndex,
+} from "./native-modules.js";
 import { productModeAttribute, readProductMode } from "./product-mode.js";
 
 export { isThreadId } from "./identity.js";
@@ -188,6 +200,8 @@ interface RemoteConnectionsModule {
 }
 
 interface SideChatRelationModule {
+    parents?: DesktopAtom<unknown>;
+    children?: DesktopAtom<unknown>;
     O_?: DesktopAtom<unknown>;
 }
 
@@ -285,15 +299,6 @@ export function resolveLocalProjectId(projects: LocalProjects, projectId: string
     if (matches.length > 1)
         throw new Error("Codex 中有多个本机项目使用相同目录，无法确定要打开的项目");
     return matches[0]?.[0];
-}
-
-function workspaceModule(modules: DesktopModules): WorkspaceModule {
-    return exported(modules, [
-        "THREAD_PROJECT_ASSIGNMENTS",
-        "LOCAL_PROJECTS",
-        "REMOTE_PROJECTS",
-        "n8:()=>",
-    ]);
 }
 
 const projectMethodSuffix = (hostId: string) => (hostId === "local" ? "Local" : "Remote");
@@ -474,10 +479,7 @@ function registerRemoteProject(command: ComposerOpen, modules: DesktopModules) {
     const initialPath = command.roots[0];
     if (command.hostId === "local" || command.roots.length !== 1 || !initialPath)
         throw new Error("Codex 尚未登记此项目，请在原生项目设置中核对目录");
-    const host: HostMessageModule = exported(modules, [
-        "dispatchHostMessage(e){",
-        "mcp-request-delivery",
-    ]);
+    const host: HostMessageModule = hostMessages(modules);
     if (!host.O1) throw new Error("Codex 原生项目登记入口不可用");
     host.O1.dispatchHostMessage({
         type: "remote-workspace-root-requested",
@@ -540,8 +542,8 @@ async function observeDraft(
 
 async function openComposer(command: ComposerOpen, modules: DesktopModules, scope: DesktopScope) {
     requireBoardRoute(command.boardRoute);
-    const workspace =
-        command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
+    const workspace: WorkspaceModule =
+        command.projectId === null && command.hostId === "local" ? {} : projectAtoms(modules);
     const activeProject = composerProject(command, workspace, scope);
     if (activeProject === undefined) return registerRemoteProject(command, modules);
     const composer: ComposerModule = exported(modules, nativeNewConversationMarkers);
@@ -554,14 +556,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
         prefillComposerMode: "local" as const,
         ...(command.hostId === "local" ? {} : { prefillRemoteExecutionHostId: command.hostId }),
     };
-    const drafts: DraftModule =
-        activeProject?.projectKind === "local"
-            ? exported(
-                  modules,
-                  ["draft-thread-identities-v1", "getThreadScopeRouteId:", "Tl:()=>"],
-                  false,
-              )
-            : {};
+    const drafts: DraftModule = activeProject?.projectKind === "local" ? draftAtoms(modules) : {};
     const previous = drafts.RH && scope.get(drafts.RH, "new-conversation");
     await navigateBesideBoard(command.boardRoute, "/", () => start(scope, options));
     if (activeProject?.projectKind === "local") {
@@ -611,11 +606,7 @@ async function loadedModules(): Promise<DesktopModules> {
 }
 
 function remoteHostNames(modules: DesktopModules, scope: DesktopScope): Record<string, string> {
-    const connections: RemoteConnectionsModule = exported(
-        modules,
-        ["remoteSshConnections:", "remoteWslConnections:", "oneToOnePairingInAppEnabled:", "u8:"],
-        false,
-    );
+    const connections: RemoteConnectionsModule = remoteConnections(modules);
     return Object.fromEntries(
         (connections.u8 ? (scope.get(connections.u8) ?? []) : []).flatMap(
             ({ hostId, displayName }) => {
@@ -705,13 +696,23 @@ function watchMain(modules: DesktopModules, id: string) {
 }
 
 function sidebarContext(modules: DesktopModules, scope: DesktopScope) {
-    const sidebar: SidebarModule = exported(
-        modules,
-        ["sidebar-accountless-section-order-v1", "threadHostId", "wasPinned"],
-        false,
-    );
+    const sidebar: SidebarModule = sidebarSections(modules);
     const current = sidebar.QV && scope.get(sidebar.QV);
     return { sections: Array.isArray(current) ? current : [], move: sidebar.f2 };
+}
+
+const invalidSideChats = { kind: "unavailable", reason: "Codex 侧边会话登记表无效" } as const;
+
+function sideChatSource({ parents, children, O_ }: SideChatRelationModule, scope: DesktopScope) {
+    if (O_) {
+        const registry = scope.get(O_);
+        if (!(registry instanceof Map)) return invalidSideChats;
+        return { parents: registry.keys(), children: (id: ThreadId): unknown => registry.get(id) };
+    }
+    if (!parents || !children) return;
+    const index = scope.get(parents);
+    if (!(index instanceof Set)) return invalidSideChats;
+    return { parents: index, children: (id: ThreadId) => scope.get(children, id) };
 }
 
 export function sideChatLinks(
@@ -719,39 +720,20 @@ export function sideChatLinks(
     scope: DesktopScope,
     hostId: string,
 ): SideChatLinks {
-    const relation: SideChatRelationModule = exported(
-        modules,
-        ["Bs:", "O_:", "w1:", "new Map"],
-        false,
-    );
-    const host: ConversationHostModule = exported(
-        modules,
-        ["lG:", "qX:", "sb:", "managerHostId??null", '??"local"'],
-        false,
-    );
-    if (!relation.O_ || !host.sb)
-        return { kind: "unavailable", reason: "当前 Codex 版本未提供侧边会话关系" };
+    const host: ConversationHostModule = conversationHosts(modules);
     const hostAtom = host.sb;
-    return linksForHost(scope.get(relation.O_), hostId, (id) => scope.get(hostAtom, id));
-}
-
-function linksForHost(
-    registry: unknown,
-    hostId: string,
-    conversationHost: (id: ThreadId) => unknown,
-): SideChatLinks {
-    if (!(registry instanceof Map))
-        return { kind: "unavailable", reason: "Codex 侧边会话登记表无效" };
+    const source = sideChatSource(sideChatIndex(modules), scope);
+    if (!hostAtom || !source)
+        return { kind: "unavailable", reason: "当前 Codex 版本未提供侧边会话关系" };
+    if ("kind" in source) return source;
     const links = [];
-    for (const [parentThreadId, children] of registry) {
-        if (!isThreadId(parentThreadId) || !Array.isArray(children) || !children.every(isThreadId))
-            return { kind: "unavailable", reason: "Codex 侧边会话登记表无效" };
-        const parentHost = conversationHost(parentThreadId);
-        if (parentHost !== hostId) continue;
-        for (const childThreadId of children) {
-            if (conversationHost(childThreadId) === hostId)
-                links.push({ parentThreadId, childThreadId });
-        }
+    for (const parentThreadId of source.parents) {
+        if (!isThreadId(parentThreadId)) return invalidSideChats;
+        if (scope.get(hostAtom, parentThreadId) !== hostId) continue;
+        const rows = source.children(parentThreadId);
+        if (!Array.isArray(rows) || !rows.every(isThreadId)) return invalidSideChats;
+        const owned = rows.filter((id) => scope.get(hostAtom, id) === hostId);
+        for (const childThreadId of owned) links.push({ parentThreadId, childThreadId });
     }
     return { kind: "available", links };
 }

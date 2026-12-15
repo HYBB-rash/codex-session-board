@@ -188,3 +188,52 @@ test("the packaged context check distinguishes the workspace, React and AppScope
         assert.deepEqual(Object.keys(result), ["stage"]);
     }
 });
+
+function indexedSideChats(modern: boolean, parents: unknown, children: unknown) {
+    const index = { value: parents };
+    const family = { value: children };
+    const strict = { value: null };
+    const table: Record<string, Record<string, unknown>> = {
+        LATD: modern ? { I: index, B: family } : { Is: index, Bs: family },
+        ds4y: modern ? { s: strict } : { sb: strict },
+    };
+    const modules = Object.assign((key: string) => table[key] ?? {}, {
+        m: {
+            LATD:
+                "retainOnWrite: new Set .resolve( .delete( " +
+                (modern ? "B: I: w:function" : "Bs: Is: w1:function"),
+            ds4y:
+                'managerHostId??null ??"local" conversationHostId ' +
+                (modern ? "q: s:" : "lG: qX: sb:"),
+        },
+    });
+    const scope = {
+        get<T>(atom: { value: T }, id?: string) {
+            if (atom === strict)
+                return (id === remoteChild || id === remoteParent ? remote : "local") as T;
+            if (atom === family) assert.equal(id, parent);
+            return atom.value;
+        },
+        set: assert.fail,
+    };
+    return sideChatLinks(modules, scope, "local");
+}
+
+test("indexed Side Chat parents resolve child families only on their strict host", () => {
+    for (const modern of [true, false]) {
+        assert.deepEqual(
+            indexedSideChats(modern, new Set([parent, remoteParent]), [child, remoteChild]),
+            {
+                kind: "available",
+                links: [{ parentThreadId: parent, childThreadId: child }],
+            },
+        );
+        assert.deepEqual(indexedSideChats(modern, new Set(), undefined), {
+            kind: "available",
+            links: [],
+        });
+        assert.equal(indexedSideChats(modern, new Set(["invalid"]), []).kind, "unavailable");
+        assert.equal(indexedSideChats(modern, new Set([parent]), [false]).kind, "unavailable");
+        assert.equal(indexedSideChats(modern, new Map(), []).kind, "unavailable");
+    }
+});

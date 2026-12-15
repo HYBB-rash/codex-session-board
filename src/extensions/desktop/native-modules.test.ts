@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { modeCommands, sidebarMode } from "./native-modules.js";
+import {
+    draftAtoms,
+    hostMessages,
+    modeCommands,
+    projectAtoms,
+    remoteConnections,
+    sidebarMode,
+    sidebarSections,
+} from "./native-modules.js";
 
 function modules(id: string, source: string, values: Record<string, unknown>) {
     return Object.assign(
@@ -35,4 +43,34 @@ test("a partial command registry cannot mix generations", () => {
         zf: z,
     });
     assert.deepEqual(modeCommands(modules("q3HK", signature, { aP: a, Z, z })), {});
+});
+
+test("project selection, assigned draft and host-specific sidebar operations stay distinct", () => {
+    const native = { G: {}, Z: {}, n: {}, R: {}, T: {}, Q: {}, f: () => {}, O: {}, u: {} };
+    const projects = modules(
+        "ndjw",
+        "THREAD_PROJECT_ASSIGNMENTS LOCAL_PROJECTS REMOTE_PROJECTS SELECTED_PROJECT G:()=> Z:()=> n:()=>",
+        native,
+    );
+    assert.deepEqual(projectAtoms(projects), { Gv: native.G, Gt: native.Z, n8: native.n });
+    const draft = modules(
+        "V3rO",
+        'draft-thread-identities-v1 getThreadScopeRouteId: "new-conversation" R:()=> T:()=>',
+        native,
+    );
+    assert.deepEqual(draftAtoms(draft), { RH: native.R, Tl: native.T });
+    const sidebar = modules(
+        "jFzS",
+        "sidebar-accountless-section-order-v1 threadHostId wasPinned onPlacementSettled Q: f:",
+        native,
+    );
+    assert.deepEqual(sidebarSections(sidebar), { QV: native.Q, f2: native.f });
+    const hosts = modules(
+        "kx7U",
+        "remoteSshConnections: remoteWslConnections: oneToOnePairingInAppEnabled: remoteControlConnections: u:",
+        native,
+    );
+    assert.deepEqual(remoteConnections(hosts), { u8: native.u });
+    const messages = modules("TL6G", "dispatchHostMessage(e){ mcp-request-delivery O:", native);
+    assert.deepEqual(hostMessages(messages), { O1: native.O });
 });
