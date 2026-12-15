@@ -4,6 +4,7 @@ import {
     cloudTerminalMessage,
     isLoadedCloudActivity,
 } from "../cloud-activity.js";
+import { isCloudHandoffStatus } from "../cloud-directory.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { isUuid } from "./identity.js";
 
@@ -41,7 +42,7 @@ function receipts(read: Read) {
     };
 }
 
-function activeRequest(read: Read, turn: string): StreamBinding | undefined {
+export function activeRequest(read: Read, turn: string): StreamBinding | undefined {
     const id = read("LT");
     if (!isUuid(id) || id === turn || read("H") !== true || !sameInput(read, turn)) return;
     const { end, result, message } = receipts(read);
@@ -72,9 +73,11 @@ export function continuedRequest(
 
 export function observeStream(read: Read, stream: StreamBinding, turn: string) {
     if (stream.lost || stream.attempt !== read("R1")) return false;
+    const status = read("r4");
+    if (status != null && !isCloudHandoffStatus(status)) return false;
     const id = read("LT");
-    if (id === null) return read("r4") == null && read("Wb") !== true && read("HZ") == null;
-    if (id !== stream.id || !sameInput(read, turn) || read("r4") != null) return false;
+    if (id === null) return read("Wb") !== true && read("HZ") == null;
+    if (id !== stream.id || !sameInput(read, turn)) return false;
     const node = read("Od");
     if (node !== stream.selected) delete stream.verifiedAt;
     if (isUuid(node) && node !== turn) stream.selected = node;
@@ -103,13 +106,22 @@ export function contradictsSuccess(
 }
 
 export function confirmedStream(read: Read, stream: StreamBinding, turn: string, reply: unknown) {
+    return read("r4") === null && matchesClosedOutput(read, stream, turn, reply);
+}
+
+export function matchesClosedOutput(
+    read: Read,
+    stream: StreamBinding,
+    turn: string,
+    reply: unknown,
+) {
     return (
         typeof reply === "string" &&
         !stream.lost &&
         stream.attempt === read("R1") &&
         stream.selected === reply &&
         sameInput(read, turn) &&
-        idle(read) &&
+        requestClosed(read) &&
         settled(read, stream.id, reply)
     );
 }
@@ -127,13 +139,25 @@ function settled(read: Read, id: string, reply: string) {
     );
 }
 
-function idle(read: Read) {
+function closedOutputStatus(read: Read) {
+    const status = read("r4");
+    const idle = read("F1") === "idle" && read("H") === false;
+    const busy = read("xG");
+    if (busy === false) return idle && (status === null || isCloudHandoffStatus(status));
+    if (busy !== true) return false;
+    if (status === 7) return idle;
+    return (
+        (status === 5 || status === 6) &&
+        read("uh") === null &&
+        read("F1") === "active-async-turn" &&
+        read("H") === true
+    );
+}
+
+function requestClosed(read: Read) {
     return (
         read("LT") === null &&
-        read("F1") === "idle" &&
-        read("H") === false &&
-        read("xG") === false &&
-        read("r4") === null &&
+        closedOutputStatus(read) &&
         read("HZ") === null &&
         read("Wb") === false &&
         read("gh") === null &&

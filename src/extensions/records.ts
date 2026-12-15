@@ -4,6 +4,7 @@ import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-fil
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
+import { cloudTime } from "./cloud-activity.js";
 import {
     type CloudConversation,
     cloudPhaseConflict,
@@ -108,6 +109,8 @@ function validLifecycle({
     execution,
     decision,
     cloudChoice,
+    inputKey,
+    cloudInputAt,
     cloudHandoffTurn,
     cloudRequests,
     cloudPhaseInvalidated,
@@ -117,6 +120,10 @@ function validLifecycle({
 }: CardRecord): boolean {
     return (
         (execution === undefined || isExecutionPhase(execution)) &&
+        (cloudInputAt === undefined ||
+            (typeof inputKey === "string" &&
+                typeof cloudInputAt === "number" &&
+                cloudTime(cloudInputAt) !== null)) &&
         (cloudHandoffTurn === undefined || isUuid(cloudHandoffTurn)) &&
         (cloudRequests === undefined ||
             (execution?.terminal === false && validRequests(cloudRequests))) &&

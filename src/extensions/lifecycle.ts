@@ -7,6 +7,7 @@ import {
     isCloudWait,
     isLoadedCloudActivity,
     isUndatedCloudCompletion,
+    runningCloudPhase,
 } from "./cloud-activity.js";
 import { additionalRequests, answersRequests, validRequests } from "./cloud-requests.js";
 import { isUuid } from "./desktop/identity.js";
@@ -195,6 +196,7 @@ const lifecycleKeys = [
     "manual",
     "manualTurnId",
     "phaseKey",
+    "cloudInputAt",
     "cloudPhaseAt",
     "cloudObservedAt",
     "cloudHandoffTurn",
@@ -299,6 +301,20 @@ export type CloudLifecycleWrite =
           at: number;
       };
 
+function validHandoff(activity: {
+    handoff?: unknown;
+    handoffMessage?: unknown;
+    handoffMessageCreatedAt?: unknown;
+}) {
+    const { handoff, handoffMessage, handoffMessageCreatedAt: created } = activity;
+    if (handoffMessage === undefined) return created === undefined;
+    return (
+        handoff === true &&
+        isUuid(handoffMessage) &&
+        (created === undefined || (typeof created === "number" && cloudTime(created) !== null))
+    );
+}
+
 export function validCloudActivity(value: unknown): value is CloudActivity {
     const activity = object<
         | "phase"
@@ -306,6 +322,9 @@ export function validCloudActivity(value: unknown): value is CloudActivity {
         | "waiting"
         | "requests"
         | "verifiedReply"
+        | "handoffMessage"
+        | "handoffMessageCreatedAt"
+        | "handoff"
         | "promptAt"
         | "replyAt"
         | "ancestors"
@@ -319,6 +338,7 @@ export function validCloudActivity(value: unknown): value is CloudActivity {
             !activity.ancestors.every((id) => typeof id === "string"))
     )
         return false;
+    if (!validHandoff(activity)) return false;
     if (activity.requests !== undefined && !validRequests(activity.requests)) return false;
     if (activity.phase === null) return true;
     if (activity.unattributedInterruptionAt !== undefined) return false;
@@ -410,9 +430,47 @@ export function resolvesCloudInterruption(pending: CloudInterruption, activity: 
     return laterCloudTurn(activity, pending.turnId, pending.at ?? 0);
 }
 
+function correctHandoff(before: CardRecord, activity: CloudActivity, turnId: string) {
+    const { handoffMessage, handoffMessageCreatedAt, promptAt } = activity;
+    if (
+        !handoffMessage ||
+        handoffMessage !== cloudTerminalMessage(before.execution) ||
+        typeof promptAt !== "number" ||
+        cloudTime(promptAt) === null
+    )
+        return;
+    const created = handoffMessageCreatedAt ?? promptAt;
+    if (created < promptAt || (before.execution?.at != null && before.execution.at < created))
+        return;
+    const phase = runningCloudPhase(turnId, promptAt);
+    if (!phase) return;
+    const next = applyCloudPhase(
+        { ...before, phaseKey: phase.key, cloudPhaseAt: promptAt },
+        phase,
+        false,
+    );
+    return { ...next, cloudHandoffTurn: turnId, version: before.version + 1 };
+}
+
+function recordedInputTime(record: CardRecord, turnId: string) {
+    if (record.inputKey === turnId && record.cloudInputAt !== undefined) return record.cloudInputAt;
+    const prior = record.execution;
+    return prior?.turnId === turnId && prior.state === "in_progress" ? prior.at : null;
+}
+
 export function recordCloudHandoff(before: CardRecord, activity: CloudActivity, since?: number) {
     const { turnId, phase } = activity;
     if (!activity.handoff || !isUuid(turnId) || supersededPhase(before, activity)) return;
+    const started = recordedInputTime(before, turnId);
+    if (activity.handoffMessage && started !== null && started !== activity.promptAt) return;
+    const previous = before.execution;
+    if (
+        previous?.turnId === turnId &&
+        previous.terminal &&
+        previous.state === "review" &&
+        !isCloudWait(activity)
+    )
+        return correctHandoff(before, activity, turnId);
     const active =
         phase && !phase.terminal && since !== undefined
             ? observeCloudPhase(before, activity, since)
@@ -528,6 +586,17 @@ export function observeCloudRecord(
     return observeCloudPhase(before, activity, since);
 }
 
+function observeCloudInput(next: CardRecord, { turnId, promptAt }: CloudActivity) {
+    if (turnId === null) return;
+    const started = recordedInputTime(next, turnId) ?? cloudTime(promptAt);
+    if (turnId !== next.inputKey) {
+        next.inputKey = turnId;
+        next.inputVersion++;
+        delete next.cloudInputAt;
+    }
+    if (started !== null) next.cloudInputAt = started;
+}
+
 function observeCloudPhase(
     before: CardRecord,
     activity: CloudActivity,
@@ -551,11 +620,11 @@ function observeCloudPhase(
     if (!placement && (before.manual || wasCloudRunning(before) || !freshInput)) return;
     const next = {
         ...withCloudRequests(before, activity),
-        ...(freshInput && { inputKey: turnId, inputVersion: before.inputVersion + 1 }),
         ...(placement && { phaseKey: placement.key }),
         ...(placement && at !== null && { cloudPhaseAt: at }),
         version: before.version + 1,
     };
+    observeCloudInput(next, activity);
     if (!placement) return next;
     return applyCloudPhase(next, placement, followsChoice(before, activity));
 }
