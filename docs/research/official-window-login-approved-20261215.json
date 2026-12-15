@@ -317,7 +317,7 @@
                 "experimentCount": 6
             }
         },
-        "loop": "One business cycle including a return across cold restart and a controlled loss verified. Intermittent unplanned controller stops before and after mounting remain unexplained.",
+        "loop": "Passed for one local Codex session and note on the listed Store build and Windows 11 VM. Two unexpected controller stops remain separate reliability failures.",
         "p1Approved": false,
         "releaseReady": false,
         "draftCheck": {
@@ -664,6 +664,51 @@
                 "guestMinusRecorderSeconds": [0.006, 0.084],
                 "experimentCount": 1
             }
+        },
+        "sameProcessNavigation": {
+            "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+            "originalSessionReidentifiedAt": "2026-12-15T08:45:59.940+08:00",
+            "previousRouteAbsentOnEmptyHomeAt": "2026-12-15T08:46:39.349+08:00",
+            "matchingBoardAndLedgerOnHomeAt": "2026-12-15T08:47:04.587+08:00",
+            "sameThreadReopenedAt": "2026-12-15T08:47:23.168+08:00",
+            "nativeReturnedAt": "2026-12-15T08:47:42.313+08:00",
+            "noAdditionalRequestsOrSaves": true,
+            "beforeSwitchAt": "2026-12-15T08:46:15.479+08:00",
+            "afterReturnAt": "2026-12-15T08:48:07.709+08:00",
+            "matchingBoardAndLedgerAfterReturnAt": "2026-12-15T08:48:22.129+08:00",
+            "sameApplicationPageControllerAccountAndLedgerAt": "2026-12-15T08:48:31.505+08:00",
+            "normalStopAcknowledgedAt": "2026-12-15T08:48:43.924+08:00",
+            "oldReadOnlyIpcRejectedAndUIRemovedAt": "2026-12-15T08:48:43.924+08:00",
+            "appAliveWithLocalPortAndNoControllerAt": "2026-12-15T08:48:48.088+08:00",
+            "newConsentWithdrawnAt": "2026-12-15T08:48:56.579+08:00",
+            "noProcessOrListenerAt": "2026-12-15T08:49:10.759+08:00",
+            "registeredStockRestoredAt": "2026-12-15T08:49:27.819+08:00",
+            "evidence": {
+                "directory": "approved/windows-navigation-recheck",
+                "files": 4,
+                "indexSha256": "7e6803a46b1f5656c1d269afdc5d8f39a58545ee9a41fa051b6cea409c3c19ff",
+                "firstAt": "2026-12-15T08:43:56.825+08:00",
+                "lastAt": "2026-12-15T08:49:27.819+08:00",
+                "guestMinusRecorderSeconds": [0.003, 0.08],
+                "experimentCount": 1
+            }
+        },
+        "offlineVerification": {
+            "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "command": "python3 -B verify-nav.py",
+            "evidence": {
+                "directory": "approved/windows-offline-check",
+                "files": 18,
+                "indexSha256": "8d831c2b47f378cc514521fe0cdc53becc0ed43ac2ecbe2f43024a7eeb04e59e"
+            },
+            "detachedAt": "2026-12-15T08:50:26.000+08:00",
+            "nonForcedEject": true,
+            "removedDuplicateTestArtifacts": 24,
+            "finalReceiptSha256": "0093aa837eab2d4ef5a19ddb1f49978ab07c289cfa1aa0bd3fe41976b4de6ac1",
+            "fullPrivateObserverIndexSha256": "931640a6d30ae7e18acf1d9be39c12bd0ec98025cbb75e7eda11a642ff6696b3",
+            "fullPrivateObserverReceipts": 53,
+            "fullPrivateObserverFiles": 727
         }
     },
     "localValidation": {
