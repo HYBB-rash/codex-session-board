@@ -8,6 +8,7 @@ import {
     holdModelResponse,
     model,
     seedIdentity,
+    seedWindowPlatform,
     targets,
     until,
 } from "./composer/native-composer-cdp.mjs";
@@ -169,6 +170,7 @@ async function exercise(owner, host, { active, scheduled }) {
 
 try {
     const owner = await seedIdentity(app);
+    await seedWindowPlatform(app);
     const host = await until(
         async () => (await call()).find((row) => row.hostId === "local"),
         "local connection",

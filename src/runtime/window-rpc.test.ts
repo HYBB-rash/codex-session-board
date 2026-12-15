@@ -189,7 +189,7 @@ test("window RPC rejects platform mismatches, discards stale readback and refuse
 });
 
 for (const asset of [updated, fedora]) {
-    test(`${asset} requires client identity and leaves unverified secondary operations unavailable`, async () => {
+    test(`${asset} rejects mismatched clients, missing stop ownership and absent archive handlers`, async () => {
         const { discover, read, state, request } = fixture(asset);
         const hosts = await discover();
         assert.equal(hosts.length, 1);
@@ -351,4 +351,39 @@ test("Fedora stops use the strict host, current binding, latest row and original
     owner = "local";
     state.current = false;
     assert.equal(read(), undefined);
+});
+
+test("the updated Fedora renderer selects the current archive contract with a live owner", async () => {
+    const { discover, request, state } = fixture(fedora);
+    const [client] = await discover();
+    assert.ok(client);
+    const threadId = crypto.randomUUID();
+    assert.ok(isThreadId(threadId));
+    let invoked = 0;
+    const result = await request(
+        {
+            kind: "archive",
+            action: "prepare",
+            active: false,
+            interactive: true,
+            accountId: "a",
+            userId: "u",
+            threadId,
+            hostId: localHostId,
+            client: client.client,
+        },
+        undefined,
+        undefined,
+        async (_load, _scope, _command, current, signal, modern) => {
+            invoked++;
+            assert.equal(modern, true);
+            assert.equal(signal.aborted, false);
+            assert.equal(current(), true);
+            state.current = false;
+            assert.equal(current(), false);
+            return { status: "rejected", message: "retired" };
+        },
+    );
+    assert.equal(invoked, 1);
+    assert.deepEqual(result, { status: "rejected", message: "retired" });
 });

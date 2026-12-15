@@ -10,21 +10,33 @@ type Schedule = { id: string; name: string; targetThreadId: string; status: stri
 type ThreadView = {
     threadRuntimeStatus?: { type: string };
     latestTurnId?: string;
+    summary?: { threadRuntimeStatus?: { type: string } };
 };
+type OpenModal = (
+    scope: Scope,
+    modal: object,
+    props: object,
+    options: { onDispose(): void },
+) => void;
+type CloseModal = (scope: Scope, modal: object) => void;
 interface ArchiveModules {
     (
         key: "SPnB",
     ): { chatGptAuthenticatedAccountId$: unknown; chatGptAuthenticatedUserId$: unknown };
-    (key: "Biv6"): { M5: unknown; ok: unknown };
-    (key: "qKlE"): { Pu: unknown };
+    (key: "Biv6"): { M5: unknown; ok: unknown; Bt: unknown; hO: unknown };
+    (key: "qKlE"): { Pu: unknown; P: unknown };
+    (key: "Y0tG"): { F$(item: unknown): item is Schedule; uL(id: string): string };
     (key: "meUz"): { Qj8(item: unknown): item is Schedule; JXB(id: string): string };
     (key: "nu0B"): { P: object };
     (
         key: "X6Vn",
     ): {
         O0: unknown;
-        qf(scope: Scope, modal: object, props: object, options: { onDispose(): void }): void;
-        Oo(scope: Scope, modal: object): void;
+        qf: OpenModal;
+        Oo: CloseModal;
+        v: unknown;
+        q: OpenModal;
+        O: CloseModal;
     };
     (
         key: "PupU",
@@ -61,7 +73,7 @@ interface ArchiveModules {
             ): Promise<unknown>;
         };
     };
-    (key: "ay73"): { XF: unknown };
+    (key: "ay73"): { XF: unknown; _(): boolean };
 }
 
 type Schedules = {
@@ -76,6 +88,7 @@ export async function windowArchive(
     request: ArchiveOperation,
     current: () => boolean,
     signal: AbortSignal,
+    currentRenderer = false,
 ): Promise<ArchiveReply> {
     const { hostId, threadId, accountId, userId } = request;
     const target = { hostId, threadId };
@@ -91,11 +104,20 @@ export async function windowArchive(
         )
             throw new Error("账号或原生连接已变更，请刷新后重试");
     }
-    async function refreshSchedule() {
-        const { Pu } = load("qKlE");
+    function scheduleTools() {
+        const queries = load("qKlE");
+        if (currentRenderer) {
+            const { F$, uL } = load("Y0tG");
+            return { atom: queries.P, heartbeat: F$, canonicalId: uL };
+        }
         const { Qj8, JXB } = load("meUz");
-        if (!Pu || !Qj8 || !JXB) throw new Error(unavailable);
-        const query = await (scope.get(Pu) as Schedules).refetch({ throwOnError: true });
+        return { atom: queries.Pu, heartbeat: Qj8, canonicalId: JXB };
+    }
+    async function refreshSchedule() {
+        const { atom, heartbeat, canonicalId } = scheduleTools();
+        if (!atom || typeof heartbeat !== "function" || typeof canonicalId !== "function")
+            throw new Error(unavailable);
+        const query = await (scope.get(atom) as Schedules).refetch({ throwOnError: true });
         check();
         const owner = query.data?.fetchedFor;
         if (
@@ -106,33 +128,43 @@ export async function windowArchive(
             throw new Error(unavailable);
         const task = query.data.items.find(
             (item): item is Schedule =>
-                Qj8(item) && item.status === "ACTIVE" && JXB(item.targetThreadId) === threadId,
+                heartbeat(item) &&
+                item.status === "ACTIVE" &&
+                canonicalId(item.targetThreadId) === threadId,
         );
         if (task && (typeof task.name !== "string" || !task.id)) throw new Error(unavailable);
         return task ? { id: task.id, name: task.name } : null;
     }
     function impact(active: boolean, task: ArchiveImpact["task"]): ArchiveImpact {
-        const { M5, ok } = load("Biv6");
-        if (!M5 || !ok) throw new Error(unavailable);
-        const view = scope.get(M5, target) as ThreadView | undefined;
-        const summary = scope.get(ok, target) as ThreadView | undefined;
+        const threads = load("Biv6");
+        const metadata = currentRenderer ? threads.Bt : threads.M5;
+        const listState = currentRenderer ? threads.hO : threads.ok;
+        if (!metadata || !listState) throw new Error(unavailable);
+        const view = scope.get(metadata, target) as ThreadView | undefined;
+        const row = scope.get(listState, target) as ThreadView | undefined;
         const status = view?.threadRuntimeStatus?.type;
+        const summary = row?.summary ?? row;
         const runtime =
             !status || status === "notLoaded" ? summary?.threadRuntimeStatus?.type : status;
         return {
             running: active || runtime === "active",
-            turn: summary?.latestTurnId ?? null,
+            turn: row?.latestTurnId ?? null,
             task,
         };
     }
     function confirm(effect: ArchiveImpact) {
         const modals = load("X6Vn");
         const modal = load("nu0B").P;
-        if (!modal || !modals.O0 || scope.get(modals.O0))
+        const open = currentRenderer ? modals.q : modals.qf;
+        const dismiss = currentRenderer ? modals.O : modals.Oo;
+        const occupied = currentRenderer ? modals.v : modals.O0;
+        if (typeof open !== "function" || typeof dismiss !== "function")
+            throw new Error(unavailable);
+        if (!modal || !occupied || scope.get(occupied))
             throw new Error("请先处理客户端中已打开的对话框");
         return new Promise<boolean>((resolve) => {
-            const close = () => modals.Oo(scope, modal);
-            modals.qf(
+            const close = () => dismiss(scope, modal);
+            open(
                 scope,
                 modal,
                 {
@@ -193,36 +225,38 @@ export async function windowArchive(
         if (rejectedWrite(error)) return rejected("客户端拒绝了操作，请在官方会话中核对权限和状态");
         return { status: "pending" };
     }
+    async function restore() {
+        const client = load("Dgwo").V(scope, hostId);
+        const pins = currentRenderer ? load("ay73")._() : scope.get(load("ay73").XF);
+        if (typeof pins !== "boolean" || typeof client.unarchiveConversation !== "function")
+            return rejected(unavailable);
+        check();
+        sent = true;
+        await client.unarchiveConversation(threadId, { useAppServerPins: pins });
+        return;
+    }
     async function write() {
-        if (request.action === "restore") {
-            const client = load("Dgwo").V(scope, hostId);
-            const pins = scope.get(load("ay73").XF);
-            if (typeof pins !== "boolean" || typeof client.unarchiveConversation !== "function")
-                return rejected(unavailable);
-            check();
-            sent = true;
-            await client.unarchiveConversation(threadId, { useAppServerPins: pins });
-        } else if (request.action === "archive") {
-            const currentImpact = impact(request.active, await refreshSchedule());
-            if (JSON.stringify(currentImpact) !== JSON.stringify(request.approved))
-                return rejected("执行或定时任务已变化，请重新确认归档");
-            const archive = load("PupU").Q;
-            const feedback = load("H4Rl").W;
-            if (typeof archive !== "function" || typeof feedback !== "function")
-                return rejected(unavailable);
-            check();
-            sent = true;
-            await archive(scope, {
-                hostId,
-                conversationId: threadId,
-                archiveSource: "sidebar_context_menu",
-                onFeedback: (history) =>
-                    feedback(scope, history, {
-                        conversationId: threadId,
-                        isSideChat: request.sideChat,
-                    }),
-            });
-        }
+        if (request.action === "restore") return restore();
+        if (request.action !== "archive") return rejected(unavailable);
+        const currentImpact = impact(request.active, await refreshSchedule());
+        if (JSON.stringify(currentImpact) !== JSON.stringify(request.approved))
+            return rejected("执行或定时任务已变化，请重新确认归档");
+        const archive = load("PupU").Q;
+        const feedback = load("H4Rl").W;
+        if (typeof archive !== "function" || typeof feedback !== "function")
+            return rejected(unavailable);
+        check();
+        sent = true;
+        await archive(scope, {
+            hostId,
+            conversationId: threadId,
+            archiveSource: "sidebar_context_menu",
+            onFeedback: (history) =>
+                feedback(scope, history, {
+                    conversationId: threadId,
+                    isSideChat: request.sideChat,
+                }),
+        });
         return;
     }
 }

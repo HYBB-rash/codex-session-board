@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -277,6 +277,16 @@ async function seedIdentity(client, worktreePicker = false) {
 }
 
 export { connect, mark, model, modelSeen, seedIdentity, targets, until };
+
+export async function seedWindowPlatform(client) {
+    assert.equal(process.platform, "linux");
+    assert.equal(await readlink(`/proc/${process.env.APP_PID}/exe`), "/usr/lib/chatgpt/ChatGPT");
+    await client.call((platform) => {
+        if (window.__officialPlatform && window.__officialPlatform !== platform)
+            throw new Error("Isolated window platform mismatch");
+        window.__officialPlatform = platform;
+    }, process.platform);
+}
 
 export async function openNativeWindow() {
     if (window.electronBridge.getInitialSidebarBootstrap) {

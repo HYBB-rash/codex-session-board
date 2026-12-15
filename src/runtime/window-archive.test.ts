@@ -17,7 +17,7 @@ const task = {
     status: "ACTIVE",
     targetThreadId: target.threadId,
 };
-function fixture() {
+function fixture(currentRenderer = false) {
     const state = {
         live: true,
         user: "u",
@@ -102,21 +102,40 @@ function fixture() {
                     },
                 };
             assert.deepEqual(key, { hostId: target.hostId, threadId: target.threadId });
+            if (currentRenderer && atom === "summary")
+                return {
+                    summary: { threadRuntimeStatus: { type: state.fallback } },
+                    latestTurnId: state.turn,
+                };
             return atom === "view"
                 ? { threadRuntimeStatus: { type: state.status } }
                 : { threadRuntimeStatus: { type: state.fallback }, latestTurnId: state.turn };
         },
     };
-    const load = ((key: keyof typeof modules) => modules[key]) as unknown as Parameters<
-        typeof windowArchive
-    >[0];
+    const current = {
+        ...modules,
+        Biv6: { Bt: "view", hO: "summary" },
+        qKlE: { P: "query" },
+        Y0tG: { F$: modules.meUz.Qj8, uL: modules.meUz.JXB },
+        X6Vn: { v: "open", q: modules.X6Vn.qf, O: modules.X6Vn.Oo },
+        ay73: { _: () => true },
+        Dgwo: {
+            V: () => ({
+                unarchiveConversation(id: string, opts: object) {
+                    state.writes.push({ id, ...opts });
+                },
+            }),
+        },
+    };
+    const table: Record<string, unknown> = currentRenderer ? current : modules;
+    const load = ((key: string) => table[key]) as Parameters<typeof windowArchive>[0];
     const run = (operation: Parameters<typeof windowArchive>[2]) =>
-        windowArchive(load, scope, operation, () => state.live, abort.signal);
+        windowArchive(load, scope, operation, () => state.live, abort.signal, currentRenderer);
     const prepare = (interactive = true) =>
         run({ ...target, action: "prepare", interactive, active: false });
     const archive = (approved: ArchiveImpact) =>
         run({ ...target, action: "archive", approved, active: false, sideChat: true });
-    return { state, prepare, archive };
+    return { state, prepare, archive, restore: () => run({ ...target, action: "restore" }) };
 }
 
 for (const running of [false, true])
@@ -183,4 +202,24 @@ test("a fresh heartbeat must block a noninteractive archive while the derived si
     state.task = task;
     assert.equal((await prepare(false)).status, "rejected");
     assert.deepEqual(state.writes, []);
+});
+
+test("the current native list row nests runtime status but keeps the turn on the row", async () => {
+    const { state, prepare, archive, restore } = fixture(true);
+    state.fallback = "active";
+    state.task = task;
+    assert.equal((await prepare(false)).status, "rejected");
+    assert.equal((await prepare()).status, "rejected");
+    assert.deepEqual(state.dialogs, [{ running: true, name: task.name }]);
+    assert.deepEqual(state.writes, []);
+    state.confirm = true;
+    const approved = await prepare();
+    assert(approved.status === "approved");
+    assert.equal(approved.impact.turn, state.turn);
+    state.task = null;
+    assert.equal((await archive(approved.impact)).status, "rejected");
+    state.task = task;
+    assert.equal((await archive(approved.impact)).status, "done");
+    assert.equal((await restore()).status, "done");
+    assert.deepEqual(state.writes[1], { id: target.threadId, useAppServerPins: true });
 });

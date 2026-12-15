@@ -150,14 +150,16 @@ export async function windowRpc(
     if ("kind" in request)
         return request.kind === "archive" ? dispatchArchive(request) : observeStop(request);
     function dispatchArchive(request: Extract<WindowRead, { kind: "archive" }>) {
-        if (updated) return { status: "rejected", message: "请在官方会话菜单中归档" };
-        if (!archive || !request.client || !binding) throw new Error("客户端未提供原生归档能力");
+        if (platform === "win32" || !archive || /^remote-control[-:]/.test(hostId))
+            return { status: "rejected", message: "请在官方会话菜单中归档" };
+        if (!request.client || !binding) throw new Error("客户端未提供原生归档能力");
         return archive(
             modules as NativeModules & Parameters<typeof archive>[0],
             scope,
             request,
             stillBound,
             binding.abortController.signal,
+            platform === "linux",
         );
     }
     function observeStop(probe: WindowStopRead) {

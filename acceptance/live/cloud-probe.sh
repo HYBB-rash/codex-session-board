@@ -40,7 +40,7 @@ cd "$HOME"
 if [[ $TEST_FILE == history ]]; then
     APP_CDP_PORT=1 node "$PROJECT/acceptance/live/history-seed.mjs"
 fi
-exec xvfb-run -a dbus-run-session -- bash -eu -c '
+exec setpriv --inh-caps=-all --ambient-caps=-all xvfb-run -a dbus-run-session -- bash -eu -c '
     setsid /usr/lib/chatgpt/ChatGPT --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
         --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
         --user-data-dir="$HOME/profile" >app.log 2>&1 &

@@ -11,6 +11,7 @@ import {
     model,
     modelSeen,
     seedIdentity,
+    seedWindowPlatform,
     targets,
     until,
 } from "./composer/native-composer-cdp.mjs";
@@ -22,6 +23,7 @@ const call = (request) =>
     );
 async function probe() {
     const owner = await seedIdentity(app);
+    await seedWindowPlatform(app);
     const host = await until(
         async () => (await call()).find((c) => c.hostId === "local"),
         "native host",
