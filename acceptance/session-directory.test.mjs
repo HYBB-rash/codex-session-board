@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openCloudComposer } from "../dist/extensions/desktop/cloud-composer.js";
+import {
+    assignedCloudDraft,
+    openCloudComposer,
+} from "../dist/extensions/desktop/cloud-composer.js";
 import { encodeCardId, encodeCloudCardId } from "../dist/extensions/desktop/identity.js";
 import { activeIdentities, clientDirectory, entry, workspace } from "./session-directory.mjs";
 
@@ -153,7 +156,7 @@ for (const [mode, row] of [
         await Promise.resolve();
         assert.deepEqual(publications, []);
         await open();
-        settle(row.threadId);
+        settle({ id: row.threadId, mode });
         assert.deepEqual(publications, [
             {
                 generation,
@@ -384,6 +387,66 @@ for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
         assert.deepEqual(client.saves, [saved.id]);
     });
 }
+
+test("a native send can assign a different source than the composer preference", async (context) => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    await snapshot();
+    const generation = board.generation();
+    const { open, publications, settle } = openDraft(context, "chat", generation);
+    await open();
+    const draftId = `local-chatgpt:${third}`;
+    const selected = crypto.randomUUID();
+    const node = { id: selected, message: { id: selected } };
+    const atoms = {
+        jS: "id",
+        fl: "loaded",
+        uh: "origin",
+        zn: "project",
+        Od: "selected",
+        Jv: "nodes",
+    };
+    const formal = {
+        id,
+        loaded: true,
+        origin: "tpp",
+        project: null,
+        selected,
+        nodes: { [selected]: node },
+    };
+    let alias = { ...formal };
+    const reader = { get: (atom, key) => (key === draftId ? alias : formal)[atom] };
+    const assignment = () => assignedCloudDraft(reader, atoms, draftId, null);
+    for (const invalid of [
+        { loaded: false },
+        { id: other },
+        { selected: other },
+        { nodes: {} },
+        { origin: null },
+        { project: "g-p-other" },
+    ]) {
+        alias = { ...formal, ...invalid };
+        assert.equal(assignment(), undefined);
+    }
+    alias = { ...formal };
+    assert.equal(assignedCloudDraft(reader, atoms, draftId, "g-p-other"), undefined);
+    assert.deepEqual(assignment(), { id, mode: "work" });
+    settle(assignment());
+    assert.equal(publications.length, 1);
+    const { mode, projectId } = publications[0];
+    assert.equal(mode, "work");
+    assert(board.followSubmission(generation, id, { mode, projectId, draftId }));
+    const listed = { ...entry(id, "work"), asyncStatus: 3 };
+    client.pages = [[listed]];
+    client.queries = [runningDetail(listed)];
+    const confirmed = await snapshot();
+    assert.equal(confirmed.sessions.length, 1);
+    assert.equal(confirmed.sessions[0].cloudSource, "work");
+    assert.equal(confirmed.sessions[0].state, "in_progress");
+    assert.deepEqual(confirmed.recoveringSessions, []);
+    assert.deepEqual(client.saves, [key(id)]);
+    formal.origin = alias.origin = null;
+    assert.deepEqual(assignment(), { id, mode: "chat" });
+});
 
 test("neither a draft acknowledgement nor a stale detail overrides a conflicting client origin", async () => {
     const { client, board, snapshot } = clientDirectory(owner);

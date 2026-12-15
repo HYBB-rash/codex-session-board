@@ -9,7 +9,11 @@ import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { finishedArchives } from "./cloud-archive.js";
 import type { NativeReplyCheck } from "./cloud-bound-turns.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
-import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
+import {
+    assignedCloudDraft,
+    nativeNewConversationMarkers,
+    openCloudComposer,
+} from "./cloud-composer.js";
 import { historyCommand } from "./cloud-history.js";
 import {
     type LoadedConversationAtoms,
@@ -997,16 +1001,16 @@ async function desktopCloudCommand(
                 current,
                 (route, start) => navigateBesideBoard(route, "/", start),
                 (id, settled) => {
-                    const serverId = draftServerAtom(modules);
-                    if (!serverId) return undefined;
+                    const activity = cloudActivityAtoms(modules);
+                    if (!activity.jS) return undefined;
                     return scope.watch?.((reader) => {
                         const identity = readDesktopAccount(reader, atoms);
                         if (!identity || accountKey(identity) !== accountKey(account)) {
                             settled(null);
                             return;
                         }
-                        const result = reader.get(serverId, id);
-                        if (!isThreadId(result)) return;
+                        const result = assignedCloudDraft(reader, activity, id, command.projectId);
+                        if (!result) return;
                         try {
                             current();
                         } catch {

@@ -1,5 +1,6 @@
 import { object } from "../../object.js";
 import { isCloudProjectId } from "../cloud-directory.js";
+import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import {
     boardNewConversation,
     cloudDraftConversation,
@@ -75,14 +76,46 @@ type NativeCloudComposer = (
     },
 ) => unknown;
 
+type CloudAssignment = Pick<CloudDraftSubmission, "id" | "mode">;
+
+function hasSelectedMessage(mapping: unknown, node: string) {
+    const selected = object<"id" | "message">(object(mapping)?.[node]);
+    return selected?.id === node && object<"id">(selected.message)?.id === node;
+}
+
+export function assignedCloudDraft(
+    reader: Pick<DesktopScope, "get">,
+    { jS, fl, uh, zn, Od, Jv }: LoadedConversationAtoms,
+    draftId: string,
+    projectId: string | null,
+): CloudAssignment | undefined {
+    if (!isLocalCloudDraftId(draftId) || !jS || !fl || !uh || !zn || !Od || !Jv) return;
+    const id = reader.get(jS, draftId);
+    if (!isThreadId(id) || reader.get(jS, id) !== id) return;
+    const origin = reader.get(uh, id);
+    const node = reader.get(Od, id);
+    if ((origin !== null && origin !== "tpp") || !isThreadId(node)) return;
+    for (const key of [id, draftId]) {
+        if (
+            reader.get(fl, key) !== true ||
+            reader.get(uh, key) !== origin ||
+            reader.get(zn, key) !== projectId ||
+            reader.get(Od, key) !== node
+        )
+            return;
+        if (!hasSelectedMessage(reader.get(Jv, key), node)) return;
+    }
+    return { id, mode: origin === "tpp" ? "work" : "chat" };
+}
+
 type WatchCloudDraft = (
     id: string,
-    settled: (id: ThreadId | null) => void,
+    settled: (assignment: CloudAssignment | null) => void,
 ) => (() => void) | undefined;
 
 function publishCloudSubmission(
     panel: Element,
-    { generation, mode, projectId }: CloudDraftRequest,
+    { generation, projectId }: CloudDraftRequest,
     id: string,
     watch: WatchCloudDraft,
 ) {
@@ -95,16 +128,16 @@ function publishCloudSubmission(
         release?.();
     };
     panel.addEventListener(stopCloudDraftWatch, stop, { signal: lifetime.signal });
-    detach = watch(id, (serverId) => {
+    detach = watch(id, (assignment) => {
         if (
-            serverId &&
+            assignment &&
             !lifetime.signal.aborted &&
             panel.isConnected &&
             panel.getAttribute(cloudGeneration) === generation
         )
             panel.setAttribute(
                 cloudSubmittedConversation,
-                JSON.stringify({ generation, id: serverId, draftId: id, mode, projectId }),
+                JSON.stringify({ generation, ...assignment, draftId: id, projectId }),
             );
         queueMicrotask(stop);
     });
