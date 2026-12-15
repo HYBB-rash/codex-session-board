@@ -4,8 +4,9 @@ import { statSync } from "node:fs";
 import { createServer } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments } from "./host-integrity.js";
+import { sharedListenerRejection } from "./mac-listener.js";
 import { macNetworkSample, matchMacNetwork } from "./mac-network.js";
-import { type ReportRejection, refused } from "./proof.js";
+import { type OwnerRejection, type ReportRejection, refused } from "./proof.js";
 
 function query(file: string, args: string[]) {
     return execFileSync(file, args, {
@@ -73,6 +74,7 @@ function socketFields(listing: string) {
             return files.map((file) => ({
                 pid,
                 uid,
+                fd: Number(/^([1-9]\d*)$/m.exec(file.split("\n", 1)[0] ?? "")?.[1]),
                 type: /^t(.+)$/m.exec(file)?.[1],
                 name: /^n(.+)$/m.exec(file)?.[1],
                 state: /^TST=(.+)$/m.exec(file)?.[1],
@@ -92,6 +94,35 @@ export function netstatAgrees(netstat: string, port: number) {
     );
 }
 
+function listenerRejection(
+    listeners: ReturnType<typeof socketFields>,
+    pid: number,
+    uid: number,
+    port: number,
+    build?: string,
+): OwnerRejection | undefined {
+    if (!listeners.length || listeners.length > 2) return "listener-count";
+    if (listeners.some((s) => s.uid !== uid) || !listeners.some((s) => s.pid === pid))
+        return "listener-owner";
+    if (listeners.some((s) => s.type !== "IPv4" || s.name !== `127.0.0.1:${port}`))
+        return "listener-address";
+    if (listeners.length === 1) return;
+    if (!build || !/^26\.1212\.21740:[a-f0-9]{64}$/.test(build)) return "listener-count";
+    const master = listeners.find((s) => s.pid === pid);
+    const second = listeners.find((s) => s.pid !== pid);
+    if (
+        !master ||
+        !second ||
+        !Number.isSafeInteger(second.pid) ||
+        second.pid <= 0 ||
+        !Number.isSafeInteger(master.fd) ||
+        master.fd < 3 ||
+        second.fd !== master.fd
+    )
+        return "listener-count";
+    return sharedListenerRejection(pid, second.pid, master.fd, port);
+}
+
 export function macDescriptorsMatch(
     lsof: string,
     pid: number,
@@ -100,14 +131,12 @@ export function macDescriptorsMatch(
     connected: boolean,
     clientPort?: number,
     report?: ReportRejection,
+    build?: string,
 ) {
     const sockets = socketFields(lsof);
     const listeners = sockets.filter((socket) => socket.state === "LISTEN");
-    const [listener] = listeners;
-    if (listeners.length !== 1 || !listener) return refused(report, "listener-count");
-    if (listener.pid !== pid || listener.uid !== uid) return refused(report, "listener-owner");
-    if (listener.type !== "IPv4" || listener.name !== `127.0.0.1:${port}`)
-        return refused(report, "listener-address");
+    const reason = listenerRejection(listeners, pid, uid, port, build);
+    if (reason) return refused(report, reason);
     if (!connected) return true;
     const pairs: LoopbackPeer[] = [];
     for (const socket of sockets) {
@@ -128,6 +157,7 @@ export function macSocketOwner(
     connected: boolean,
     clientPort?: number,
     report?: ReportRejection,
+    build?: string,
 ) {
     const uid = process.getuid?.();
     if (!uid) return false;
@@ -146,7 +176,7 @@ export function macSocketOwner(
         return false;
     }
     const lsof = query("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-FpuftnT"]);
-    return macDescriptorsMatch(lsof, pid, uid, port, connected, clientPort, report);
+    return macDescriptorsMatch(lsof, pid, uid, port, connected, clientPort, report, build);
 }
 
 function networkListing() {

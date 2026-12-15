@@ -10,6 +10,8 @@ export type OwnerRejection =
     | "listener-count"
     | "listener-address"
     | "listener-owner"
+    | "listener-proof"
+    | "listener-object"
     | "listener-table"
     | "connection-owner";
 

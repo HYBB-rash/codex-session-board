@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 
@@ -8,6 +10,22 @@ process.chdir(resolve(import.meta.dirname, ".."));
 const runNode = (...args) => execFileSync(process.execPath, args, { stdio: "inherit" });
 runNode("node_modules/vue-tsc/bin/vue-tsc.js", "-p", "tsconfig.json");
 runNode("scripts/emit-node.mjs");
+const { CODEX_ENHANCER_MAC_LISTENER: listenerInput } = process.env;
+const { listenerTool, listenerDigest } = createRequire(import.meta.url)(
+    "../dist/installer/official/mac-listener.js",
+);
+function checkedListener(file) {
+    const bytes = readFileSync(file);
+    if (createHash("sha256").update(bytes).digest("hex") !== listenerDigest)
+        throw new Error("Mac listener proof binary does not match this source revision");
+    return bytes;
+}
+if (existsSync(listenerTool)) checkedListener(listenerTool);
+if (listenerInput) {
+    const bytes = checkedListener(listenerInput);
+    if (!existsSync(listenerTool)) writeFileSync(listenerTool, bytes, { flag: "wx", mode: 0o755 });
+}
+
 await build({
     entryPoints: ["src/extensions/preview.ts"],
     bundle: true,

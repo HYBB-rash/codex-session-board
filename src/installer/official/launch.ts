@@ -290,7 +290,8 @@ function ownsHost(
         if (!ownsMacLaunch(launch)) return false;
         if (port === undefined) return true;
         return (
-            macSocketOwner(launch.pid, port, connected, clientPort, report) && ownsMacLaunch(launch)
+            macSocketOwner(launch.pid, port, connected, clientPort, report, launch.build) &&
+            ownsMacLaunch(launch)
         );
     }
     if (process.platform !== "linux" || !ownsLinuxLaunch(launch)) return false;
