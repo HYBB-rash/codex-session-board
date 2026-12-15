@@ -34,6 +34,7 @@ import {
 import {
     type OwnerRejection,
     type PortCheck,
+    type PortFault,
     type ProbeStage,
     type ReportRejection,
     safeFault,
@@ -455,17 +456,28 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
     throw new Error("当前系统不支持 Codex 增强版启动器。");
 }
 
-export async function probeOfficial(expectedPid?: number, receiptDirectory?: string) {
+export async function probeOfficial(
+    expectedPid?: number,
+    receiptDirectory?: string,
+    reject?: (fault: PortFault | { reason: "launch-receipt" }) => void,
+) {
     const launch = readLaunch(receiptDirectory);
     if (!launch) return { launch, running: false, port: null, page: null, pages: [] };
-    if (expectedPid !== undefined && launch.pid !== expectedPid)
+    if (expectedPid !== undefined && launch.pid !== expectedPid) {
+        reject?.({ reason: "launch-receipt" });
         throw new Error("看板服务对应的官方 Codex 启动实例已变更");
-    const port = officialPort(launch);
-    if (port === null)
+    }
+    const { port, fault } = inspectPort(launch);
+    if (port === null) {
+        reject?.(fault);
         return { launch, running: ownsOfficialLaunch(launch), port, page: null, pages: [] };
+    }
     const pages = await findCodexPages(port);
-    if (officialPort(launch) !== port)
+    const next = inspectPort(launch);
+    if (next.port !== port) {
+        reject?.(next.fault ?? { reason: "port-changed" });
         return { launch, running: false, port: null, page: null, pages: [] };
+    }
     return { launch, running: true, port, page: pages[0] ?? null, pages };
 }
 

@@ -4,12 +4,9 @@ import type { ContextStage } from "../../extensions/desktop/world.js";
 import { desktopContextSource, desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { pendingRequests, withTimeout } from "../../runtime/requests.js";
 import { bindDocument } from "./document.js";
-import {
-    type OfficialLaunch,
-    ownsOfficialConnection,
-    probeOfficial,
-    readLaunch,
-} from "./launch.js";
+import { inspectPort, type OfficialLaunch, probeOfficial, readLaunch } from "./launch.js";
+import { safeFault } from "./proof.js";
+import type { PageTrace } from "./trace.js";
 
 export interface CdpReply {
     id?: number;
@@ -167,35 +164,57 @@ export async function attachOfficial(
     pageId?: string,
     receiptDirectory?: string,
     expected?: OfficialLaunch,
+    trace?: PageTrace,
 ): Promise<{
     connection: CdpConnection;
     current(): boolean;
     port: number;
     page: { id: string; url: string; webSocketDebuggerUrl: string };
 }> {
-    const { launch, running, port, pages } = await probeOfficial(expectedPid, receiptDirectory);
-    if (!launch) throw new Error("官方 Codex 尚未通过看板启动器启动");
+    const { launch, running, port, pages } = await probeOfficial(
+        expectedPid,
+        receiptDirectory,
+        (fault) => trace?.end(fault.reason, fault),
+    );
+    if (!launch) {
+        trace?.end("launch-receipt");
+        throw new Error("官方 Codex 尚未通过看板启动器启动");
+    }
     if (!running) throw new Error("官方 Codex 进程已退出");
     if (port === null) throw new Error("官方 Codex 没有可用的调试端口");
     if (pageId === undefined && pages.length > 1)
         throw new Error("存在多个官方窗口，无法确定请求所属窗口");
     const page = pageId === undefined ? pages[0] : pages.find(({ id }) => id === pageId);
-    if (!page) throw new Error("官方 Codex 窗口尚未准备好");
+    if (!page) {
+        trace?.end("target-missing");
+        throw new Error("官方 Codex 窗口尚未准备好");
+    }
     const receipt = JSON.stringify(launch);
-    if (expected && JSON.stringify(expected) !== receipt) throw new Error("官方启动实例已更换");
+    if (expected && JSON.stringify(expected) !== receipt) {
+        trace?.end("launch-receipt");
+        throw new Error("官方启动实例已更换");
+    }
     let local = 0;
-    const current = () =>
-        JSON.stringify(readLaunch(receiptDirectory)) === receipt &&
-        ownsOfficialConnection(launch, port, local);
+    const current = () => {
+        if (JSON.stringify(readLaunch(receiptDirectory)) !== receipt) {
+            trace?.end("launch-receipt");
+            return false;
+        }
+        const read = () => inspectPort(launch, port, local);
+        return trace ? trace.connection(read) : read().port === port;
+    };
+    trace?.stage("connect");
     const socket = await connect(page.webSocketDebuggerUrl, 4000, (clientPort) => {
         local = clientPort;
         return current();
     });
     try {
-        const connection = await bindDocument(socket, page.id);
+        trace?.stage("bind-document");
+        const connection = await bindDocument(socket, page.id, trace);
         if (!current()) throw new Error("官方 Codex 调试端口的进程归属已变更");
         return { connection, port, page, current };
     } catch (error) {
+        trace?.end("document-bind-failed", { error: safeFault(error) });
         socket.close();
         throw error;
     }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CdpConnection } from "./attach.js";
 import { bindDocument } from "./document.js";
+import { boardTrace, type PageTrace, pageTrace } from "./trace.js";
 
 function fixture(
     overrides: { frame?: object; context?: object; target?: object; changeLoader?: boolean } = {},
@@ -45,7 +46,7 @@ function fixture(
         },
     };
     return {
-        bind: () => bindDocument(socket, "A"),
+        bind: (trace?: PageTrace) => bindDocument(socket, "A", trace),
         emit: (name: string, params: object) => notify(name, params),
         commands,
     };
@@ -117,4 +118,25 @@ test("sidebar diagnostics use the same read and never forward account data or an
         { stage: "invalid", workspace: null, fiber: null, appScope: null },
         { stage: "ready", workspace: true, fiber: true, appScope: true },
     ]);
+});
+
+test("navigation retires the bound document without stopping the controller or exposing CDP IDs", async () => {
+    const events: { name: string; generation?: string; reason?: string }[] = [];
+    const controller = boardTrace("controller", "test", (name, data) =>
+        events.push({ name, ...data }),
+    );
+    const page = pageTrace(controller, "privateTarget", 1);
+    const { bind, emit } = fixture({ context: { uniqueId: "privateContext" } });
+    const connection = await bind(page);
+    emit("Page.navigatedWithinDocument", { frameId: "main", url: "privateRoute" });
+    connection.close();
+    assert.equal(controller.reason, undefined);
+    assert.deepEqual(
+        events.map((row) => row.name),
+        ["page-attempt", "document-bound", "page-ended"],
+    );
+    assert.equal(events[2]?.reason, "Page.navigatedWithinDocument");
+    assert.equal(events[1]?.generation, events[2]?.generation);
+    assert.ok(events[1]?.generation);
+    assert.ok(!JSON.stringify(events).includes("private"));
 });

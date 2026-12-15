@@ -123,3 +123,55 @@ export function observeChild(child: ChildProcess, trace: BoardTrace) {
     );
     return () => failed || child.exitCode !== null || child.signalCode !== null;
 }
+
+export type PageTrace = ReturnType<typeof pageTrace>;
+
+export function pageTrace(trace: BoardTrace, id: string, attempt: number) {
+    const page = sha256(JSON.stringify([trace.run, id]));
+    let ended = false;
+    let mounted = false;
+    let phase = "attach";
+    let verified = false;
+    let peakMs = 0;
+    let generation: string | undefined;
+    function event(name: string, fields: object = {}) {
+        trace.event(name, { ...fields, page, attempt, generation });
+    }
+    function end(reason: string, fields: object = {}) {
+        if (ended) return;
+        ended = true;
+        event("page-ended", { phase, mounted, reason, ...fields });
+    }
+    event("page-attempt");
+    return {
+        event,
+        end,
+        stage(next: string) {
+            phase = next;
+        },
+        bound(frame: string, loader: string, context: string) {
+            generation = sha256(JSON.stringify([trace.run, frame, loader, context]));
+            event("document-bound");
+        },
+        ready(appPid: number) {
+            mounted = true;
+            phase = "monitor";
+            event("board-injected", { appPid });
+        },
+        connection(read: () => PortCheck) {
+            const start = performance.now();
+            const { fault } = read();
+            const durationMs = Math.round(performance.now() - start);
+            if (fault) {
+                end(fault.reason, { ...fault, durationMs });
+                return false;
+            }
+            if (!ended && (!verified || durationMs >= Math.max(1500, peakMs * 2))) {
+                peakMs = durationMs;
+                verified = true;
+                event("peer-verified", { durationMs });
+            }
+            return true;
+        },
+    };
+}

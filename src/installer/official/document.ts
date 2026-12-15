@@ -1,4 +1,5 @@
 import type { CdpConnection } from "./attach.js";
+import type { PageTrace } from "./trace.js";
 
 type Frame = { id?: string; loaderId?: string; parentId?: string; url?: string };
 type Context = {
@@ -34,7 +35,7 @@ async function mainFrame(connection: CdpConnection, pageId: string) {
         !documentUrl(frame.url)
     )
         throw new Error("无法验证官方窗口主文档");
-    return frame;
+    return { ...frame, id: frame.id, loaderId: frame.loaderId };
 }
 
 function replacesDocument(
@@ -87,15 +88,20 @@ function validContext(value: Context) {
     );
 }
 
-export async function bindDocument(socket: CdpConnection, pageId: string): Promise<CdpConnection> {
+export async function bindDocument(
+    socket: CdpConnection,
+    pageId: string,
+    trace?: PageTrace,
+): Promise<CdpConnection> {
     if ((await socket.call("Page.enable")).error) throw new Error("无法监听窗口导航");
     const frame = await mainFrame(socket, pageId);
     const listeners = new Set<Parameters<CdpConnection["onEvent"]>[0]>();
     let context: Context | undefined;
     let closed = false;
-    function close() {
+    function close(reason = "connection-closed") {
         if (closed) return;
         closed = true;
+        trace?.end(reason);
         socket.close();
         for (const listener of listeners) listener(null, undefined);
         listeners.clear();
@@ -103,14 +109,19 @@ export async function bindDocument(socket: CdpConnection, pageId: string): Promi
     function check() {
         if (closed) throw new Error("官方窗口主文档已失效");
     }
+    function acceptContext(method: string | null, next?: Context) {
+        if (method !== "Runtime.executionContextCreated" || !next || !mainContext(next, frame))
+            return true;
+        if (context || !validContext(next)) return false;
+        context = next;
+        return true;
+    }
     function observe(method: string | null, params: unknown) {
         const event = (params ?? {}) as PageEvent;
-        if (closed || replacesDocument(method, event, frame, context)) return close();
-        const next = event.context;
-        if (method === "Runtime.executionContextCreated" && next && mainContext(next, frame)) {
-            if (context || !validContext(next)) return close();
-            context = next;
-        }
+        if (closed) return;
+        if (replacesDocument(method, event, frame, context))
+            return close(method ?? "transport-closed");
+        if (!acceptContext(method, event.context)) return close("main-context-replaced");
         if (!sameWorld(method, event, context)) return;
         for (const listener of listeners) listener(method, params);
     }
@@ -121,6 +132,7 @@ export async function bindDocument(socket: CdpConnection, pageId: string): Promi
     if (enabled.error || !context || current.id !== frame.id || current.loaderId !== frame.loaderId)
         throw new Error("无法确认官方窗口主执行上下文");
     const { id, uniqueId } = context;
+    trace?.bound(frame.id, frame.loaderId, uniqueId);
     return {
         close,
         onEvent(listener) {
