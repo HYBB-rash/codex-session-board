@@ -352,3 +352,68 @@ test("an undated displayed candidate needs the same draft mapping and reads each
     assert.equal(readCurrentCloudActivity(reader, atoms, id, draft), null);
     assert.equal(readLoadedCloudActivity(reader, atoms, id), null);
 });
+
+test("a hidden model context leaf beside the selected reply is not a second answer", () => {
+    const { id, prompt, atoms, scope } = loadedTurn();
+    const exchange = crypto.randomUUID();
+    const hidden = crypto.randomUUID();
+    const message = {
+        id: hidden,
+        author: { role: "assistant" },
+        recipient: "all",
+        status: "finished_successfully",
+        end_turn: null,
+        channel: null,
+        content: { content_type: "model_editable_context" },
+        metadata: {
+            is_visually_hidden_from_conversation: true,
+            parent_id: prompt,
+            turn_exchange_id: exchange,
+        },
+    };
+    const children = [hidden, "reply"];
+    const branch = {
+        [prompt]: {
+            id: prompt,
+            parent: null,
+            children,
+            message: { ...atoms.Jv.value.prompt.message, metadata: { turn_exchange_id: exchange } },
+        },
+        [hidden]: { id: hidden, parent: prompt, children: [], message },
+        reply: { ...atoms.Jv.value.reply, id: "reply", parent: prompt, children: [] },
+    };
+    const read = (overrides: object = {}, node: object = {}) =>
+        readCurrentCloudActivity(
+            scope,
+            {
+                ...atoms,
+                Jv: {
+                    value: {
+                        ...branch,
+                        [hidden]: {
+                            ...branch[hidden],
+                            message: { ...message, ...overrides },
+                            ...node,
+                        },
+                    },
+                },
+            },
+            id,
+        );
+    assert.equal(read()?.phase?.state, "review");
+    for (const invalid of [
+        { content: { content_type: "text" } },
+        { status: "in_progress" },
+        { end_turn: true },
+        { author: { role: "tool" } },
+        { metadata: { ...message.metadata, trigger_async_ux: true } },
+        { metadata: { ...message.metadata, is_visually_hidden_from_conversation: false } },
+        { metadata: { ...message.metadata, parent_id: crypto.randomUUID() } },
+        { metadata: { ...message.metadata, turn_exchange_id: crypto.randomUUID() } },
+    ])
+        assert.equal(read(invalid), null);
+    assert.equal(read({}, { parent: "wrong" }), null);
+    assert.equal(read({}, { children: ["reply"] }), null);
+    children.push("other");
+    assert.equal(read(), null);
+});

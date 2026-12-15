@@ -55,6 +55,66 @@ interface Binding {
     priorMessages?: ReadonlySet<string> | undefined;
 }
 
+function hiddenContextLeaf(tree: Record<string, unknown>, id: unknown, turn: string) {
+    if (!isUuid(id) || !Object.hasOwn(tree, id)) return false;
+    const leaf = object<"id" | "message" | "parent" | "children">(tree[id]);
+    if (
+        leaf?.id !== id ||
+        leaf.parent !== turn ||
+        !Array.isArray(leaf.children) ||
+        leaf.children.length
+    )
+        return false;
+    const message = object<
+        "id" | "author" | "metadata" | "content" | "status" | "end_turn" | "recipient" | "channel"
+    >(leaf.message);
+    if (
+        message?.id !== id ||
+        message.status !== "finished_successfully" ||
+        message.end_turn !== null ||
+        message.channel !== null ||
+        message.recipient !== "all"
+    )
+        return false;
+    const prompt = object<"metadata" | "author">(object<"message">(tree[turn])?.message);
+    const exchange = object<"turn_exchange_id">(prompt?.metadata)?.turn_exchange_id;
+    const metadata = object<
+        "parent_id" | "is_visually_hidden_from_conversation" | "turn_exchange_id"
+    >(message.metadata);
+    return (
+        isUuid(exchange) &&
+        metadata?.turn_exchange_id === exchange &&
+        metadata.parent_id === turn &&
+        object<"role">(prompt?.author)?.role === "user" &&
+        object<"role">(message.author)?.role === "assistant" &&
+        object<"content_type">(message.content)?.content_type === "model_editable_context" &&
+        metadata.is_visually_hidden_from_conversation === true &&
+        !hasCloudHandoff(message) &&
+        !requestOnMessage(message)
+    );
+}
+
+function singleChild(
+    tree: Record<string, unknown>,
+    children: unknown[],
+    child: string | undefined,
+    id: string,
+    turn: string,
+) {
+    if (child === undefined) return children.length === 0;
+    if (children.length === 1) return children[0] === child;
+    return (
+        id === turn &&
+        children.length === 2 &&
+        children.includes(child) &&
+        hiddenContextLeaf(
+            tree,
+            children.find((value) => value !== child),
+            turn,
+        )
+    );
+}
+
 export function selectedPath(mapping: unknown, node: unknown, turn: string) {
     const tree = object(mapping);
     const path: string[] = [];
@@ -64,7 +124,7 @@ export function selectedPath(mapping: unknown, node: unknown, turn: string) {
         const entry = object<"id" | "message" | "parent" | "children">(tree[id]);
         const message = object<"id" | "create_time">(entry?.message);
         if (entry?.id !== id || message?.id !== id || !Array.isArray(entry.children)) return;
-        if (entry.children.length !== (child ? 1 : 0) || entry.children[0] !== child) return;
+        if (!singleChild(tree, entry.children, child, id, turn)) return;
         if (id === turn) return { parent: entry.parent, at: message.create_time, path };
         path.push(id);
         child = id;
