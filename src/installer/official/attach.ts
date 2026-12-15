@@ -1,4 +1,5 @@
 import { channel } from "node:diagnostics_channel";
+import { Socket } from "node:net";
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
 import type { ContextStage } from "../../extensions/desktop/world.js";
 import { desktopContextSource, desktopWorldSource } from "../../extensions/desktop/world-source.js";
@@ -29,13 +30,54 @@ function replyError(reply: CdpReply): string | null {
 
 type VerifyPeer = (localPort: number) => boolean;
 
+function trackLocalUpgrades(endpoint: URL) {
+    const headers = channel("undici:client:sendHeaders");
+    const sockets = new Map<number, Socket>();
+    function track(value: unknown) {
+        const { request, socket } = value as {
+            request?: { upgrade?: string; path?: string };
+            socket?: Socket;
+        };
+        if (
+            request?.upgrade === "websocket" &&
+            request.path === endpoint.pathname &&
+            socket instanceof Socket &&
+            socket.localAddress === "127.0.0.1" &&
+            socket.remoteAddress === "127.0.0.1" &&
+            socket.remotePort === Number(endpoint.port || 80) &&
+            socket.localPort
+        )
+            sockets.set(socket.localPort, socket);
+    }
+    headers.subscribe(track);
+    return { sockets, unsubscribe: () => headers.unsubscribe(track) };
+}
+
+function closePageSocket(socket: WebSocket, transport?: Socket, trace?: PageTrace) {
+    socket.close();
+    if (!transport || transport.destroyed) return;
+    const started = performance.now();
+    const force = setTimeout(() => {
+        if (transport.destroyed) return;
+        transport.destroy();
+        trace?.event("page-transport-released", {
+            durationMs: Math.round(performance.now() - started),
+        });
+    }, 500);
+    force.unref();
+    transport.once("close", () => clearTimeout(force));
+}
+
 async function openSocket(
     endpoint: URL,
     timeoutMs: number,
     verify?: VerifyPeer,
-): Promise<WebSocket> {
+    trace?: PageTrace,
+) {
     const socket = new WebSocket(endpoint);
+    const upgrades = verify ? trackLocalUpgrades(endpoint) : undefined;
     const openings = channel("undici:websocket:open");
+    let transport: Socket | undefined;
     let clientPort: number | undefined;
     function observe(value: unknown) {
         const { websocket, address } = value as {
@@ -47,8 +89,10 @@ async function openSocket(
             address?.address === "127.0.0.1" &&
             address.family === "IPv4" &&
             Number.isSafeInteger(address.port)
-        )
+        ) {
             clientPort = address.port;
+            transport = upgrades?.sockets.get(address.port);
+        }
     }
     if (verify) openings.subscribe(observe);
     const handshake = new AbortController();
@@ -65,11 +109,12 @@ async function openSocket(
         await withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
         if (verify && (!clientPort || !verify(clientPort)))
             throw new Error("官方 Codex 调试端口的进程归属已变更");
-        return socket;
+        return { socket, closeSocket: () => closePageSocket(socket, transport, trace) };
     } catch (error) {
-        socket.close();
+        closePageSocket(socket, transport, trace);
         throw error;
     } finally {
+        upgrades?.unsubscribe();
         if (verify) openings.unsubscribe(observe);
         handshake.abort();
     }
@@ -79,6 +124,7 @@ export async function connect(
     webSocketDebuggerUrl: string,
     timeoutMs = 4000,
     verify?: VerifyPeer,
+    trace?: PageTrace,
 ): Promise<CdpConnection> {
     const endpoint = new URL(webSocketDebuggerUrl);
     if (
@@ -90,7 +136,7 @@ export async function connect(
         endpoint.search
     )
         throw new Error("Codex 调试入口不是本机回环地址");
-    const socket = await openSocket(endpoint, timeoutMs, verify);
+    const { socket, closeSocket } = await openSocket(endpoint, timeoutMs, verify, trace);
     const pending = pendingRequests<number, CdpReply>();
     const events = new Set<Parameters<CdpConnection["onEvent"]>[0]>();
     let disconnected = false;
@@ -113,7 +159,7 @@ export async function connect(
     function close(): void {
         if (disconnected) return;
         disconnected = true;
-        socket.close();
+        closeSocket();
         pending.cancel("Codex 调试入口已断开");
         for (const listener of events) listener(null, undefined);
     }
@@ -204,10 +250,15 @@ export async function attachOfficial(
         return trace ? trace.connection(read) : read().port === port;
     };
     trace?.stage("connect");
-    const socket = await connect(page.webSocketDebuggerUrl, 4000, (clientPort) => {
-        local = clientPort;
-        return current();
-    });
+    const socket = await connect(
+        page.webSocketDebuggerUrl,
+        4000,
+        (clientPort) => {
+            local = clientPort;
+            return current();
+        },
+        trace,
+    );
     try {
         trace?.stage("bind-document");
         const connection = await bindDocument(socket, page.id, trace);
