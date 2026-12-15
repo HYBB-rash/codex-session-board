@@ -180,7 +180,12 @@ function interceptHistory({ markers, account }) {
         const items = Array.from({ length: Math.min(total - offset, 100) }, (_, index) =>
             row(archived ? 162 : index + offset, archived),
         );
-        return { items, offset, limit: 100, total };
+        if (!archived && offset === 100) {
+            items.unshift({ ...row(164, false), id: "bad" });
+            items.splice(31, 0, { ...row(165, false), gizmo_id: "bad" });
+            items.push(row(166, true));
+        }
+        return { items, offset, limit: 100, total: archived ? total : total + 3 };
     }
     transport.get = async function (url, headers, signal, current, expected, ...rest) {
         if (
@@ -241,6 +246,10 @@ async function verifyHistory(client, read, account) {
         const progress = resumed.progress(scope);
         assert.equal(progress.state, "read", progress.message);
         assert.equal(progress.count, 164);
+        assert.match(progress.message, /跳过 3 条/);
+        const recovered = cloudCatalogueStore(root).snapshot(scope);
+        assert.equal(recovered.conversations.length, 164);
+        assert.equal(recovered.conflicts.length, 2);
         assert.equal(progress.requests, 7);
         const { conversations } = store.snapshot(scope);
         assert.equal(conversations.filter((row) => row.archived).length, 1);
@@ -248,6 +257,8 @@ async function verifyHistory(client, read, account) {
         return {
             requests: progress.requests,
             count: progress.count,
+            malformed: 3,
+            recovered: recovered.conversations.length,
             aborted: 1,
             limited: 1,
             ms: Math.round(performance.now() - start),

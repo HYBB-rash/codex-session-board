@@ -122,3 +122,68 @@ test("only an explicit Chat or Work origin can enter a history or project page",
         assert.equal(result.skipped, 2);
     }
 });
+
+for (const position of [0, 13, 26]) {
+    test(`row ${position + 1} cannot block the other 26 conversations or change pagination`, async () => {
+        const normal = Array.from({ length: 27 }, (_, i) => ({
+            ...item,
+            id: crypto.randomUUID(),
+            conversation_origin: i % 2 ? "tpp" : null,
+        }));
+        for (const bad of [
+            { id: "bad" },
+            { is_archived: true },
+            { is_archived: null },
+            { gizmo_id: "bad" },
+            { id: null, is_accessible: false },
+        ]) {
+            const items = normal.map((entry, i) => (i === position ? { ...entry, ...bad } : entry));
+            const batch = await read(active, { items, offset: 0, limit: 27, total: 28 });
+            assert.equal(batch.next, 27);
+            assert.deepEqual(
+                batch.rows.map((row) => row.id),
+                normal.filter((_, i) => i !== position).map((row) => row.id),
+            );
+            assert.equal(batch.skipped + batch.conflicts.length, 1);
+            assert.equal(batch.withdrawn, undefined);
+        }
+        const foreign = normal.map((row, i) =>
+            i === position ? { ...row, workspace_id: "foreign", id: null } : row,
+        );
+        await assert.rejects(
+            read(active, { items: foreign, offset: 0, limit: 27, total: 28 }),
+            /工作区/,
+        );
+    });
+}
+
+test("quarantine blocks same-id duplicates and unrelated project summaries still recover", async () => {
+    for (const items of [
+        [item, { ...item, is_archived: true }],
+        [{ ...item, is_archived: true }, item],
+    ]) {
+        const batch = await read(active, { items, offset: 0, limit: 2, total: 2 });
+        assert.deepEqual(batch.conflicts, [item.id]);
+        assert.deepEqual(batch.rows, []);
+    }
+    const valid = { gizmo: { gizmo: { id: "g-p-ok" } } };
+    const result = await read(
+        { kind: "projects", cursor: null },
+        { items: [null, valid, valid], cursor: "second" },
+    );
+    assert.equal(result.next, "second");
+    assert.equal(result.projects.length, 1);
+    assert.equal(result.skipped, 2);
+    const nested = await read(
+        { kind: "project", projectId: "g-p-ok", cursor: null },
+        {
+            items: [
+                { ...item, gizmo_id: "g-p-other" },
+                { ...item, id: crypto.randomUUID() },
+            ],
+            cursor: null,
+        },
+    );
+    assert.deepEqual(nested.conflicts, [item.id]);
+    assert.equal(nested.rows.length, 1);
+});

@@ -108,29 +108,34 @@ function continuation(page: HistoryPageRequest, value: unknown, count: number) {
 }
 function projectSummary(item: unknown) {
     const { id, display } = object(object<"gizmo">(object<"gizmo">(item)?.gizmo)?.gizmo) ?? {};
-    if (!isCloudProjectId(id)) throw new Error("项目目录身份无效");
+    if (!isCloudProjectId(id)) return;
     const name = object<"name">(display)?.name;
     return { id, title: (typeof name === "string" && name.trim()) || "未命名项目" };
 }
-function withdrawal(item: unknown) {
-    const raw = object<"id" | "is_temporary_chat" | "is_deleted" | "is_accessible">(item);
-    if (!raw || raw.is_temporary_chat || (raw.is_deleted !== true && raw.is_accessible !== false))
-        return;
-    if (!isThreadId(raw.id)) throw new Error("目录撤回身份无效");
-    return raw.id;
-}
-function summary(page: Exclude<HistoryPageRequest, { kind: "projects" }>, item: unknown) {
-    const raw = object<"is_temporary_chat" | "is_deleted" | "conversation_origin">(item);
-    if (raw?.is_temporary_chat || raw?.is_deleted || !validCloudOrigin(raw?.conversation_origin))
-        return;
-    const row = cloudConversation(raw);
+function historyEntry(page: Exclude<HistoryPageRequest, { kind: "projects" }>, item: unknown) {
+    const raw = object<
+        "id" | "is_temporary_chat" | "is_deleted" | "is_accessible" | "conversation_origin"
+    >(item);
+    if (!raw || raw.is_temporary_chat || !isThreadId(raw.id)) return;
+    const id = raw.id;
+    if (raw.is_deleted === true || raw.is_accessible === false)
+        return { kind: "withdrawn", id } as const;
+    if (raw.is_deleted || !validCloudOrigin(raw.conversation_origin)) return;
+    let row: CloudConversation;
+    try {
+        row = cloudConversation(raw);
+    } catch {
+        return { kind: "conflict", id } as const;
+    }
     if (!writableCloudOrigin(row.origin)) return;
     if (page.kind === "history") {
-        if (row.archived !== page.archived) throw new Error("归档目录与会话信息冲突");
-        return row;
+        if (row.archived !== page.archived) return { kind: "conflict", id } as const;
+    } else {
+        if (row.projectId && row.projectId !== page.projectId)
+            return { kind: "conflict", id } as const;
+        row = { ...row, projectId: page.projectId };
     }
-    if (row.projectId && row.projectId !== page.projectId) throw new Error("项目归属冲突");
-    return { ...row, projectId: page.projectId };
+    return { kind: "conversation", row } as const;
 }
 export async function readHistoryBatch(
     page: HistoryPageRequest,
@@ -162,30 +167,39 @@ function collectMetadata(page: HistoryPageRequest, owner: DesktopAccount, items:
         rows: new Map<ThreadId, CloudConversation>(),
         conflicts: new Set<ThreadId>(),
     };
-    const projects: CloudProject[] = [];
+    const projects = new Map<string, CloudProject>();
     const withdrawn = new Set<ThreadId>();
     let skipped = 0;
     for (const item of items) {
         const source = object<"workspace_id">(item)?.workspace_id;
         if (source != null && source !== owner.accountId) throw new Error("目录所属工作区不符");
         if (page.kind === "projects") {
-            projects.push(projectSummary(item));
+            const project = projectSummary(item);
+            if (project && !projects.has(project.id)) projects.set(project.id, project);
+            else skipped++;
             continue;
         }
-        const id = withdrawal(item);
-        if (id) {
-            withdrawn.add(id);
-            continue;
+        const entry = historyEntry(page, item);
+        switch (entry?.kind) {
+            case "withdrawn":
+                withdrawn.add(entry.id);
+                break;
+            case "conflict":
+                collection.conflicts.add(entry.id);
+                break;
+            case "conversation":
+                addClientRow(collection, entry.row);
+                break;
+            case undefined:
+                skipped++;
+                break;
         }
-        const row = summary(page, item);
-        if (row) addClientRow(collection, row);
-        else skipped++;
     }
     for (const id of withdrawn) collection.rows.delete(id);
     for (const id of collection.conflicts) collection.rows.delete(id);
     return {
         rows: [...collection.rows.values()],
-        projects,
+        projects: [...projects.values()],
         conflicts: [...collection.conflicts],
         ...(withdrawn.size && { withdrawn: [...withdrawn] }),
         skipped,
