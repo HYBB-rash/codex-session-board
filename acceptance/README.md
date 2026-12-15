@@ -1,8 +1,8 @@
 # 候选验收记录
 
-## 2026 年 12 月 16 日 Windows 核心流程候选
+## 2026 年 12 月 16 日 Windows 核心流程验收
 
-**候选与安装准备完成。真实业务闭环待验。** 计时见主工作区 `state/acceptance/windows-closeout-20261216/clock.json`。北京时间 12 月 16 日 03:38:24 开始，第一阶段截止 05:38:24，总截止 11:38:24。接手沿用原时钟。
+**GO，仅限下述 Windows 来宾、已登录的专用账号、本机 Codex 会话和单窗口试用。** 主工作区 `state/acceptance/windows-trial-20261216/` 提供双包、`README.zh.md`、`REPORT.zh.md` 和逐步证据。北京时间 03:38:24 开始，11:38:24 硬截止。原时钟和第一阶段材料保留在 `state/acceptance/windows-closeout-20261216/`。
 
 固定 `1.1.80 / fecbb289ca14909652bb1d4f1c43df4b7efa0c77`，由本地 main 已合入的 Git 快照构建。主工作区 `state/acceptance/candidates/1.1.80/` 保留 `candidate.json`、`build.log` 和 `release-gate.json`。Windows 归档 `session-board-1.1.80-windows-x64.tar.gz` 的 SHA-256 为 `62bbde8987827255f2916e9487ce8f1c37ada3f0001f6e702e6624c43d6d21b7`。解包根目录的 `release.json` 含 355 个运行文件的逐项摘要。后续验收记录单独提交，不改变受测快照。
 
@@ -10,24 +10,25 @@
 
 本地类型、lint 和文档校验通过，lint 与构建有警告。全套 1547 通过、14 跳过，公开测试 96 通过，Python 门槛 29 通过。三平台归档通过交付检查，187 项自动断言通过。[完整门槛](release-gate.md)退出 2，33 个现场组合和 24 个安装断言待验，`releaseReady=false`。主工作区 `state/acceptance/windows-closeout-20261216/` 的 `baseline-counterexamples.log`、`integrated-cf30e8a5.log`、`identify.json`、`unpacked.json` 和 `dist.sha256` 分别保留反例、合入复跑、交付物识别、独立解包与文件核对。Linux 隔离目录去掉测试、夹具和隐藏配置后已验证 CLI 帮助及运行模块加载。
 
-### Windows 11 x64 来宾与下阶段入口
+### Windows 11 x64 来宾准备与夹具范围
 
 KVM 普通用户桌面 10.0.26100，官方 Store 26.1212.2500.0。原归档不含 Node。另备 `windows/node-v24.23.0-win-x64.zip`，其中 `node.exe` 与[上轮运行时](../docs/research/official-window-login-recheck-20261215.json)摘要一致，来宾 Authenticode 有效。首次预检没有把整个 LocalAppData 认作私有目录，解包前停止。随后只新建并核验了用户私有的 `%LOCALAPPDATA%\CodexEnhancer`，未更改现有目录权限。
 
-已在该目录固定运行时和候选，复核 355 个文件、SQLite、`detect`、默认资料及无本次启动回执的 `status`。调度夹具 7/7，模拟读取 1112 ms，下一次核验在第 1113 ms 进入。控制、快捷方式和连接组通过 24 项，跳过 2 项 Mac 测试，含真实回环监听和连接两端。路径及账本组 10/10，写入限临时夹具。原装进程仍在，信任未变，测试介质已弹出。回执在上述收尾目录 `windows/stage01.jsonl` 和 `windows/stage02.jsonl`，后者 SHA-256 为 `82b7a2b30fb419259328c47eec08f2d19d209be855bb1a31d0c0528a93c51b68`。在收尾目录执行 `python3 -B verify-phase1.py` 可离线复核。
+第一阶段在该目录固定运行时和候选，复核 355 个文件、SQLite、`detect`、默认资料及无本次启动回执的 `status`。调度夹具 7/7，模拟读取 1112 ms，下一次核验在第 1113 ms 进入。控制、快捷方式和连接组通过 24 项，跳过 2 项 Mac 测试，含真实回环监听和连接两端。路径及账本组 10/10，写入限临时夹具。该阶段结束时原装进程仍在，信任未变，测试介质已弹出。回执在上述收尾目录 `windows/stage01.jsonl` 和 `windows/stage02.jsonl`，后者 SHA-256 为 `82b7a2b30fb419259328c47eec08f2d19d209be855bb1a31d0c0528a93c51b68`。在收尾目录执行 `python3 -B verify-phase1.py` 可离线复核。
 
-下一阶段先确认同一专用账号、默认本机与原会话，保存草稿并完全退出原版。打开 PowerShell，逐步执行[随包说明](../scripts/package-install.md)，每步检查退出码。当前来宾的入口如下。
+### 同一 Windows 归档的真实单窗口证据
 
-```powershell
-$base = Join-Path $env:LOCALAPPDATA 'CodexEnhancer'
-$nodeExe = Join-Path $base 'node-v24.23.0-win-x64\node.exe'
-Set-Location -LiteralPath (Join-Path $base 'session-board-1.1.80-windows-x64')
-$cli = '.\dist\bin\codex-enhancer.js'
-& $nodeExe $cli detect
-& $nodeExe $cli install
-```
+运行及恢复见[随包说明](../scripts/package-install.md)。在上述试用目录运行 `python3 -B verify.py` 可离线交叉核对。`evidence/field-index.json` 的 SHA-256 为 `c4945778fbb7932f96947ddf47e03ceb9b2f6e7f392f32e280fce8c7aaafa6ee`。以下编号对应 `evidence/field/` 下按时间保存的 JSONL。原始记录和观察脚本在主工作区 `state/acceptance/windows-core-20261216/`。
 
-明确接受本机风险后才执行 `& $nodeExe $cli official trust-local`。从桌面「Codex 看板」启动，核对 `status`、`official check` 和实际挂载。在「会话看板」确认[已有专用本机会话](official-window-login-20261215.zh.md#业务结果)的身份、轮次、原备注和写入资格。可搁置时从「调整」选择「待处理」，保留原备注并加本轮标记，保存一次，核对回执与读回。完全停止并冷重启同一安装，复核状态和备注，点卡片标题返回同一会话。最后用 `stop` 退役，仅撤销本轮新增确认，完全退出官方客户端，复查进程及监听消失后用原图标冷启动。以上现场步骤、实体机和完整发布均未签收。
+| 环节 | 来宾现场结果 | 编号 |
+| --- | --- | --- |
+| 安装与接入 | 普通用户在私有 NTFS 目录安装。两次从同一桌面「Codex 看板」启动，官方 PID 9832、10776 分别独占回环端口 58019、52598。`status`、`official check`、连接两端、侧栏和实际看板均相符。 | 01–04、10 |
+| 本轮唯一写入 | [原专用会话](official-window-login-20261215.zh.md#业务结果)的账号、来源、本机、身份和已完成轮次一致。通过「调整」选择「待处理」，保留 23 字原备注，追加一个空格和 `[CE-1216-80]`，仅一次提交。操作 `6532877f-5b2d-82b2-8b62-d687abceb4d2` 与预期一致，版本 2 → 3，输入版本 1。 | 05–07 |
+| 冷启动与导航 | 先退役增强且完整退出，核实旧进程、控制器与监听消失。冷启动前后均从空白原生首页打开看板，读回同一条决定和备注，点标题返回同一会话，复核浮层和原生主界面。 | 08–10、13–14 |
+| 有界观察 | 两次实例累计挂载约 20 分钟。冷启动后的只读核验遇到 `GetOwnerSid` 对另一 PID 返回 `not-found`，旧挂载退役，同一控制器复验后 19.167 秒内重挂同一文档。未再次写入。保留该次中断，不推定此前两次停止的原因。 | 09、11–15 |
+| 恢复 | `stop` 后旧桥拒接且增强界面消失。仅撤销本轮新增确认，文件菜单完全退出后从注册原图标打开默认资料。原进程与监听均消失。PID 复用经创建时间和会话区分。保留双包和快捷方式，重新解包的 931 个文件与实装副本一致。 | 15–18 |
+
+保留未通过的中间检查。02 账号菜单未立即收起，03 复核已关闭再继续。11 的读取落在重挂间隙，12 观察器误选初始条件后停止，13 重新确认当前归属。16 原版界面尚在加载，旧 PID 数字被复用，17 和 18 均复验了同一原版实例与进程身份。现场结论只覆盖这个窗口与观察期，实体机、多账号、多窗、其他平台和商业发行仍未签收。
 
 ## 既有验收索引
 
