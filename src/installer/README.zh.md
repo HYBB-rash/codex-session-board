@@ -12,7 +12,9 @@
 
 [启动回执](official/launch.ts)只有结合当前进程、实际监听与[已连接端点](official/attach.ts)才可使用。回环不验证调试客户端。[主文档](official/document.ts)限定执行和消息来源。[控制器](official/board.ts)核对账号、实际挂载和心跳。切换窗口不会转让旧权限。无法核实则停止并保留官方入口。
 
-[Mac 采样](official/mac-network.ts)要求唯一 IPv4 回环监听与客户端反向连接。`nettop` 报告和 `lsof` 归属须一致，`netstat` 有输出时也须匹配。空表不能单独授信。即使子进程签名一致，若同时持有监听描述符，也无法证明主进程独占。[Windows 快捷方式](official/windows-shortcut.ts)按文件身份和摘要登记，更新仅限同一解包目录。冲突时保全两份文件。Windows 冷启动时，官方账号与工作区可能晚于窗口就绪。只有首次挂载会延长等待，丢失挂载后的重连期限与身份核验保持不变。
+[Mac 采样](official/mac-network.ts)要求单一 IPv4 回环监听。交叉核对 `nettop`、`lsof` 和可用的 `netstat`。仅对已固定的宿主和 CUAService，[原生核验](official/mac-listener.c)按进程出生、映像、运行签名和内核对象确认继承的同一监听。缺证即拒接。已建立连接的服务端仍须唯一归属主进程。
+
+[Windows 快捷方式](official/windows-shortcut.ts)仅在原目录按身份和摘要更新。同步核验须让在途页面发现先结束，以免阻塞响应。首次挂载与重连各有期限。[日志](official/trace.ts)按运行标识关联交接、页面代次、退役和控制器首个停止原因。进程退出另记。
 
 ## 切换看板运行时
 

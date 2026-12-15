@@ -16,6 +16,8 @@ npm run build
 node dist/bin/codex-enhancer.js detect
 ```
 
+Apple Silicon 验收包可携带[监听核验程序](src/installer/official/mac-listener.c)。从源码验证双持有者场景时，在 Mac 用 `sh scripts/build-mac-listener.sh "$PWD/logs/mac-build"` 构建到空目录，在构建命令前加 `CODEX_ENHANCER_MAC_LISTENER="$PWD/logs/mac-build/mac-listener-arm64"`。只接受已固定的二进制摘要。缺少该程序时，多持有者仍会被拒接。启动时不会调用编译器。
+
 先在官方图标冷启动、登录并完全退出。确认发布者、构建、原生入口和默认资料后，再在没有旧写入端的独立测试环境安装。遇到未知构建、旧目录、账号不明、旧账本或端口不可核实时，保留现场，从官方图标继续使用。启动器不会强制关闭 Codex。
 
 **调试端口不验证客户端身份。** 同机的其他应用或其他用户可能连接它。只在完全可信的个人设备、受控测试账号且明确理解风险时执行下面的 `trust-local`。共用、不可信或要求强制隔离的设备不启用增强。本机确认仅记录风险选择，不能提供强制隔离或商业授权。
@@ -101,6 +103,8 @@ Save drafts, attachments and worktrees. Check the manifest digest and verifier i
 ### Install, verify and remove
 
 On a controlled personal test machine, use Node.js 24. Run `npm ci --include=dev`, `npm run build`, then `node dist/bin/codex-enhancer.js detect`. Sign in through stock Codex and quit it fully. Run `npm run install` from source or `node dist/bin/codex-enhancer.js install` from an inspected archive. Keep the source or extracted files on macOS and Windows.
+
+An Apple Silicon engineering package can include the [listener verifier](src/installer/official/mac-listener.c). For shared-listener tests from source, run `sh scripts/build-mac-listener.sh "$PWD/logs/mac-build"` on a Mac with an empty output directory. Prefix the build command with `CODEX_ENHANCER_MAC_LISTENER="$PWD/logs/mac-build/mac-listener-arm64"`. Only the pinned digest is accepted. Without the tool, multiple holders block attachment. Launch never invokes a compiler.
 
 Loopback CDP has no client authentication. Other local processes can connect. On shared or untrusted machines use stock Codex only. After accepting that risk on a trusted device, run `node dist/bin/codex-enhancer.js official trust-local`, then `node dist/bin/codex-enhancer.js start`. Run `status` and `official check` through the same CLI. A detected page alone cannot establish readiness. Unknown builds, legacy writers and missing socket evidence block enhancement.
 
