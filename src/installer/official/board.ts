@@ -16,11 +16,6 @@ import { createWindowWatches, fileWatchChannel } from "../../runtime/board/file-
 import { logs, outputDir, windowStateDir } from "../paths.js";
 import { sessionProtocol } from "../release/manifest.js";
 import { boardUpdateStatus } from "../release/store.js";
-import { safeFault } from "./proof.js";
-import { type BoardTrace, boardLogPath, boardTrace, controllerPort, logBoard } from "./trace.js";
-
-export { logBoard };
-
 import {
     attachOfficial,
     type CdpConnection,
@@ -34,13 +29,23 @@ import {
     inspectPort,
     isRunning,
     type OfficialLaunch,
-    officialPort,
     officialReceipt,
     pollOfficial,
     probeOfficial,
     readLaunch,
 } from "./launch.js";
+import { safeFault } from "./proof.js";
+import {
+    type BoardTrace,
+    boardLogPath,
+    boardTrace,
+    controllerPort,
+    logBoard,
+    observeChild,
+} from "./trace.js";
 import { windowsProcessCreated } from "./windows.js";
+
+export { logBoard };
 
 export interface BoardService {
     sessionProtocol?: number;
@@ -604,41 +609,62 @@ function currentService(appPid: number) {
     return service;
 }
 
-export async function startOfficialBoard(appPid: number): Promise<BoardService> {
+export async function startOfficialBoard(
+    appPid: number,
+    trace = boardTrace("launcher"),
+): Promise<BoardService> {
     const active = currentService(appPid);
     if (active) {
         if (!(await boardStatus()).injected)
             throw new Error("当前控制器没有可核实的增强窗口，请稍后重试。");
+        trace.event("controller-reused", { childPid: active.pid });
         return active;
     }
+    return startController(appPid, trace);
+}
+
+async function startController(appPid: number, trace: BoardTrace) {
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const launch = readLaunch();
-    if (launch?.pid !== appPid || !officialPort(launch)) throw new Error("官方启动实例已失效");
+    const ownership = launch?.pid === appPid ? inspectPort(launch) : null;
+    if (!launch || !ownership?.port) {
+        trace.event("launch-rejected", ownership?.fault ?? { reason: "launch-receipt" });
+        throw new Error("官方启动实例已失效");
+    }
+    trace.identity(launch);
     const child = spawn(
         process.execPath,
         [path.join(outputDir, "bin", "codex-enhancer.js"), "official", "serve"],
         {
             cwd: path.dirname(outputDir),
-            env: process.env,
+            env: { ...process.env, CODEX_ENHANCER_LAUNCH_RUN: trace.run },
             detached: true,
             windowsHide: true,
             stdio: ["ignore", "ignore", "ignore", "ipc"],
         },
     );
-    let failed = false;
-    child.once("error", () => {
-        failed = true;
-    });
+    const exited = observeChild(child, trace);
     try {
+        trace.event("handoff-sending");
         child.send(JSON.stringify(launch));
         const service = await pollOfficial(initialMountMs(process.platform) + 5000, () => {
-            if (failed || child.exitCode !== null || child.signalCode !== null) return null;
+            if (exited()) return null;
             return currentService(appPid);
         });
-        if (!service || service.pid !== child.pid)
+        if (!service || service.pid !== child.pid) {
+            trace.event("handoff-rejected", {
+                reason: exited()
+                    ? "child-exited"
+                    : service
+                      ? "controller-receipt"
+                      : "launcher-timeout",
+            });
             throw new Error(`看板服务没有启动，请查看 ${boardLogPath}`);
+        }
+        trace.event("handoff-accepted", { childPid: service.pid });
         return service;
     } finally {
+        trace.event("handoff-release", { connected: child.connected });
         if (child.connected) child.disconnect();
         child.unref();
     }

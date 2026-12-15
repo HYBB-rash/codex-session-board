@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { fork, spawn } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
-import { getEventListeners } from "node:events";
+import { getEventListeners, once } from "node:events";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,6 +13,7 @@ import { createSidebarRegistry } from "../../runtime/registry.js";
 import { connect } from "./attach.js";
 import { initialMountMs, mountDeadline, readMountedSidebar } from "./board.js";
 import { codexPage, parseLaunch, parsePort } from "./launch.js";
+import { boardTrace, observeChild } from "./trace.js";
 
 const load = createRequire(__filename);
 const port = 59578;
@@ -740,3 +742,68 @@ for (const file of ["board", "launch"]) {
         terminal(app.directory, file === "board" ? "controller-receipt" : "launch-receipt");
     });
 }
+
+test("the launcher and a controller refused before the board loads share only a diagnostic run", {
+    skip: process.platform === "win32",
+}, async (t) => {
+    const { directory } = officialFixture(t);
+    const root = path.resolve(directory, "../../..");
+    const records: object[] = [];
+    const trace = boardTrace("launcher", undefined, (event, fields) =>
+        records.push({ event, ...fields }),
+    );
+    const proc = fork(
+        path.join(root, "dist/bin/codex-enhancer.js"),
+        ["official", "serve", "private-marker"],
+        {
+            execArgv: [],
+            silent: true,
+            env: { ...process.env, CODEX_ENHANCER_LAUNCH_RUN: trace.run },
+        },
+    );
+    const exited = observeChild(proc, trace);
+    const [code] = await once(proc, "exit");
+    assert.equal(code, 1);
+    assert.ok(exited());
+    const text = fs.readFileSync(path.join(root, "logs/official-board.log"), "utf8");
+    const rows = text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+    assert.ok(
+        rows.every(
+            (row) =>
+                row.run === trace.run &&
+                row.pid === proc.pid &&
+                row.monoMs > 0 &&
+                row.processOrigin > 0,
+        ),
+    );
+    assert.deepEqual(
+        rows.map((row) => row.event),
+        ["child-entry", "controller-stopping", "serve-failed", "controller-exit"],
+    );
+    assert.equal(rows[1].phase, "ipc");
+    assert.equal(rows[3].code, code);
+    assert.equal(rows[3].reason, "handoff-failed");
+    assert.ok(!text.includes("private-marker"));
+    assert.ok(JSON.stringify(records.at(-1)).includes('"code":1'));
+});
+
+test("an early child signal has a separate result even without a controller log", {
+    skip: process.platform === "win32",
+}, async () => {
+    const records: object[] = [];
+    const trace = boardTrace("launcher", undefined, (event, fields) =>
+        records.push({ event, ...fields }),
+    );
+    const child = spawn(process.execPath, ["-e", 'process.kill(process.pid,"SIGTERM")'], {
+        stdio: "ignore",
+    });
+    const exited = observeChild(child, trace);
+    const [code, signal] = await once(child, "exit");
+    assert.equal(code, null);
+    assert.equal(signal, "SIGTERM");
+    assert.ok(exited());
+    assert.ok(JSON.stringify(records.at(-1)).includes('"signal":"SIGTERM"'));
+});

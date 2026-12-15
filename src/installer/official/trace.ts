@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { sha256 } from "../file-hash.js";
@@ -29,6 +30,8 @@ export function boardTrace(
     write = logBoard,
 ) {
     const start = performance.now();
+    const processOrigin = Math.round(performance.timeOrigin);
+    let warned = false;
     let first: ExitReason | undefined;
     function event(name: string, fields: object = {}) {
         try {
@@ -37,10 +40,13 @@ export function boardTrace(
                 run,
                 role,
                 pid: process.pid,
+                processOrigin,
                 elapsedMs: Math.round(performance.now() - start),
                 monoMs: Number(process.hrtime.bigint() / 1000000n),
             });
         } catch {
+            if (warned) return;
+            warned = true;
             process.emitWarning("无法记录官方窗口诊断。");
         }
     }
@@ -93,4 +99,27 @@ export function controllerPort(trace: BoardTrace, read: () => PortCheck) {
         port = next;
         return next;
     };
+}
+
+export function childTrace() {
+    const { CODEX_ENHANCER_LAUNCH_RUN: run } = process.env;
+    const trace = boardTrace(
+        "controller",
+        run && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(run) ? run : undefined,
+    );
+    process.once("exit", (code) => trace.event("controller-exit", { code, reason: trace.reason }));
+    return trace;
+}
+
+export function observeChild(child: ChildProcess, trace: BoardTrace) {
+    trace.event("child-created", { childPid: child.pid });
+    let failed = false;
+    child.once("error", (error) => {
+        failed = true;
+        trace.event("child-error", { error: safeFault(error) });
+    });
+    child.once("exit", (code, signal) =>
+        trace.event("child-exit", { code, signal, childPid: child.pid }),
+    );
+    return () => failed || child.exitCode !== null || child.signalCode !== null;
 }
