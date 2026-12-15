@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import extension from "../../extensions/extension.js";
 import { createSidebarRegistry } from "../../runtime/registry.js";
@@ -89,12 +90,15 @@ test("the launch receipt requires every recorded identity", () => {
     assert.equal(parseLaunch(""), null);
 });
 
-function officialFixture(context: TestContext) {
+function mockPlatform(context: TestContext, value: NodeJS.Platform) {
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    if (process.platform === "linux" && platform) {
-        Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
-        context.after(() => Object.defineProperty(process, "platform", platform));
-    }
+    assert.ok(platform);
+    Object.defineProperty(process, "platform", { ...platform, value });
+    context.after(() => Object.defineProperty(process, "platform", platform));
+}
+
+function officialFixture(context: TestContext) {
+    if (process.platform === "linux") mockPlatform(context, "darwin");
     const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), "enhancer-official-")));
     context.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const output = path.join(root, "dist");
@@ -829,11 +833,58 @@ test("an early child signal has a separate result even without a controller log"
     assert.ok(JSON.stringify(records.at(-1)).includes('"signal":"SIGTERM"'));
 });
 
+function windowsBoard(t: TestContext) {
+    mockPlatform(t, "win32");
+    const app = officialFixture(t);
+    const root = path.dirname(app.stored.appDir);
+    const env = process.env;
+    process.env = { ...env, APPDATA: root };
+    t.after(() => {
+        process.env = env;
+    });
+    app.stored.dataDir = app.defaultDataDir();
+    fs.mkdirSync(app.stored.dataDir, { recursive: true });
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), String(port));
+    app.writeReceipt(process.pid);
+    const windows = load(
+        path.join(root, "dist/installer/official/windows.js"),
+    ) as typeof import("./windows.js");
+    t.mock.method(windows, "windowsProcessCreated", () => "controller");
+    const owner = t.mock.method(windows, "windowsHostOwner", () => true);
+    return { app, owner };
+}
+
+test("the Windows supervisor waits for a single page attach read and rejects a changed listener", async (t) => {
+    const { app, owner } = windowsBoard(t);
+    const socket = fakeSocket(t);
+    let reads = 0;
+    let started = 0;
+    let finished = 0;
+    let checked = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        if (++reads === 2) {
+            started = performance.now();
+            await delay(1100);
+            finished = performance.now();
+        }
+        return Response.json([appPage]);
+    });
+    owner.mock.mockImplementation(() => {
+        if (started && !checked) checked = performance.now();
+        return !finished;
+    });
+    await app.serveOfficialBoard();
+    t.diagnostic(
+        `attach read ${Math.round(finished - started)} ms, next owner check +${Math.round(checked - started)} ms`,
+    );
+    assert.ok(started && finished && checked >= finished);
+    assert.equal(reads, 2);
+    assert.equal(terminal(app.directory, "host-identity").phase, "before-targets");
+    assert.deepEqual(socket.addresses, []);
+});
+
 test("a Windows peer probe waits for the active target response and still rejects a changed owner", async (t) => {
-    const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    assert.ok(platform);
-    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
-    t.after(() => Object.defineProperty(process, "platform", platform));
+    mockPlatform(t, "win32");
     let resolve!: (value: Response) => void;
     const promise = new Promise<Response>((done) => {
         resolve = done;

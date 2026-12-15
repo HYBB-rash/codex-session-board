@@ -533,12 +533,15 @@ async function superviseOfficialWindows(
         for (const [id, job] of windows) if (!pages.some((page) => page.id === id)) job.end.abort();
         for (const { id } of pages) start(id);
     }
+    function currentPort(phase: "before-targets" | "after-targets") {
+        return afterTargetReads(() => (!signal.aborted && current() ? samplePort(phase) : null));
+    }
     try {
-        while (!signal.aborted && current()) {
-            const port = samplePort("before-targets");
+        while (!signal.aborted) {
+            const port = await currentPort("before-targets");
             if (port === null) break;
             const pages = await discover(port);
-            if (!current() || samplePort("after-targets") === null) break;
+            if ((await currentPort("after-targets")) === null) break;
             reconcile(pages);
             if (expired(Date.now(), mounted())) {
                 trace.stop("mount-timeout");
