@@ -54,6 +54,23 @@
                 "files": 13,
                 "indexSha256": "d2e9cc47f64a9043aa61bdab3bb915fbe572f728f082f569a5b1795f8b394880"
             }
+        },
+        {
+            "version": "1.1.59",
+            "commit": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "manifestSha256": "3184b6b2444027f9589734268fc9fa1975b7a79c75afe0653460d9ee4830b790",
+            "builtAt": "2026-12-15T08:00:35.638+08:00",
+            "sourceSha256": "3b079e7c056cd478efe2372ba112c0be9caf743f69968d893ddb0d298dfb790c",
+            "testRuntimeSha256": "24cbc8e7354c2b652990ff78cb3b0a0fdb8f9036ef0270b30fbb49515eb67f59",
+            "windowsArchiveSha256": "f3978db686d25dc703faa07e409d16bc86c3d56dceee5bd13d1eb5287ad3754c",
+            "gateSha256": "8585ba0a4168632e539b015b540ac4f0fdf6726cdad12a0212e24e7e7d3a4aa3",
+            "runtimeFiles": 349,
+            "windowsMediumSha256": "73c1977e621b0f30108278fa34c6a27ecce76bab207625912785af0b16dfa64e",
+            "archive": {
+                "directory": "approved/1.1.59",
+                "files": 13,
+                "indexSha256": "776a499c6a731f176986c158c71bcd17964f32bf25a34e4b3772eacd3a83c670"
+            }
         }
     ],
     "macos": {
@@ -447,6 +464,63 @@
                 }
             },
             "ledgerCheckAt": "2026-12-15T07:06:25.365+08:00"
+        },
+        "adapterChecks": {
+            "candidate": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
+            "kind": "Verified window, read-only observer. No session or ledger write from this probe.",
+            "at": "2026-12-15T07:57:49.571+08:00",
+            "oldScopeEntryMissing": true,
+            "oldHostFieldMissing": true,
+            "separateWrappers": true,
+            "sharedAppScope": true,
+            "bothAccountsMatched": true,
+            "sameClientAfterRead": true,
+            "statusOnRecord": true,
+            "hostIdOnClient": true,
+            "method": "thread/loaded/list",
+            "limit": 1,
+            "validPage": true,
+            "otherHostPresent": true,
+            "remoteUsed": false,
+            "restoredAt": "2026-12-15T07:58:28.991+08:00",
+            "evidence": {
+                "directory": "approved/windows-rpc-binding",
+                "files": 24,
+                "indexSha256": "c1f753e5a2cf3c6a55267daf05b4aee39b648ac7c9962c0eca330bf9981997fa",
+                "firstAt": "2026-12-15T07:31:23.780+08:00",
+                "lastAt": "2026-12-15T07:58:28.991+08:00",
+                "guestMinusRecorderSeconds": [-0.004, 0.082],
+                "experimentCount": 6
+            }
+        },
+        "localClient": {
+            "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "version": "1.1.59",
+            "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+            "privateShortcutSha256": "b7506f42bf734eabe200406f1038bad6e1062ffd25db6f92b7f69550347f5f7d",
+            "coldAt": "2026-12-15T08:03:26.037+08:00",
+            "pairedDocumentAt": "2026-12-15T08:04:53.181+08:00",
+            "duplicateReusedController": true,
+            "scopeAndLedgerContinuous": true,
+            "readyLocalAt": "2026-12-15T08:05:47.890+08:00",
+            "readCount": 3,
+            "activeClientMatches": true,
+            "newLocalOverlayAt": "2026-12-15T08:06:11.038+08:00",
+            "typedAt": "2026-12-15T08:06:32.664+08:00",
+            "preClickGuard": "An ambiguous global submit control stopped the observer before click or Enter. Only the dedicated native editor contained the authorized test text.",
+            "dispatchInThisVisit": false,
+            "controllerRetiredAt": "2026-12-15T08:06:40.111+08:00",
+            "withdrawnAt": "2026-12-15T08:06:40.833+08:00",
+            "officialWindowRetainedForDraft": true,
+            "evidence": {
+                "directory": "approved/windows-1.1.59",
+                "files": 8,
+                "indexSha256": "371493188fd9640171ab46f89fb1b8c48687de2564bd48a3048939ca8ea4babe",
+                "firstAt": "2026-12-15T08:02:22.318+08:00",
+                "lastAt": "2026-12-15T08:06:47.641+08:00",
+                "guestMinusRecorderSeconds": [0.001, 0.081],
+                "experimentCount": 3
+            }
         }
     },
     "localValidation": {
@@ -465,7 +539,8 @@
         "initialWindowsMount": "195168d94b32756974cc1e893e556f389eb3337e",
         "macDescriptorRegression": "6a4777c4762399e398ea07f05077de69f60326f5",
         "defaultHomeAcl": "cb9b3a5b2d28bc963683d36e6a083516fea7de45",
-        "storeUpdate": "6cdf5d3d60812fee7195341fa418d424aeed10d1"
+        "storeUpdate": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
+        "localWindowRpc": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0"
     },
     "newHostValidation": {
         "candidate": "6cdf5d3d60812fee7195341fa418d424aeed10d1",
@@ -473,6 +548,18 @@
         "lint": "pass with warnings",
         "npmTest": {
             "passed": 1331,
+            "skipped": 13,
+            "failed": 0
+        },
+        "automatedGatePassed": 187,
+        "releaseReady": false
+    },
+    "windowRpcValidation": {
+        "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+        "typecheck": "pass",
+        "lint": "pass with warnings",
+        "npmTest": {
+            "passed": 1337,
             "skipped": 13,
             "failed": 0
         },
