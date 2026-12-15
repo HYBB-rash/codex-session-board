@@ -37,9 +37,9 @@ export async function navigate(path) {
 }
 
 export function transport(mode) {
-    const { scope, atoms, stream, get, row, load } = window.lab;
+    const { scope, atoms, stream, get, row } = window.lab;
     const old = window.previousStream;
-    const attempt = scope.get(load("PFzG").R1, row.threadId);
+    const attempt = scope.get(window.lab.attempt, row.threadId);
     if (old?.id === row.threadId) {
         old.stream.options.onComplete({ requestId: old.stream.requestId, reason: "done" });
         if (get("LT") !== stream.requestId || attempt === old.attempt)
@@ -63,10 +63,10 @@ function question() {
 }
 
 function interrupt(mode) {
-    const { scope, row, load, stream } = window.lab;
+    const { scope, row, stream } = window.lab;
     const { options, requestId } = stream;
     if (mode === "cancel") {
-        load("bGxe").SY(scope, row.threadId);
+        window.lab.cancel(scope, row.threadId);
         options.onComplete({ requestId, reason: "aborted" });
     } else
         options.onError({

@@ -188,17 +188,8 @@ function watchConversation(read, publish) {
 }
 
 export async function observe() {
-    const script = document.querySelector('script[type=module][src*="/assets/348410."]');
-    const load = (await import(script.src)).__webpack_require__;
-    const scope = load("iDH4").lv().scope,
-        branch = load("Kktf");
-    const atoms = {
-        ...branch,
-        Dm: load("p0Ph").Dm,
-        MS: load("p0Ph").MS,
-        R1: load("PFzG").R1,
-        trail: load("CTBG").g4,
-    };
+    const { load, scope, atoms: branch, messages, attempt, trail } = window.lab;
+    const atoms = { ...branch, Dm: messages.Dm, MS: messages.MS, R1: attempt, trail };
     const strict = load("CG6G").X;
     const active = new Map(),
         events = [];

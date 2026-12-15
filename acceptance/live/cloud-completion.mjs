@@ -21,10 +21,66 @@ import { connect, model, seedIdentity, targets, until } from "./composer/native-
 async function prepare(account) {
     const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
     const load = (await import(entry.src)).__webpack_require__;
-    const scope = load("iDH4").lv().scope;
+    const current = typeof load("iDH4").l === "function";
+    const scope = (current ? load("iDH4").l() : load("iDH4").lv()).scope;
     const hostId = `chatgpt:${account.accountId}:${account.userId}`;
-    const lab = { load, scope, atoms: load("Kktf"), messages: load("p0Ph"), revision: 0, hostId };
-    scope.get(load("xbQv").e).startCompletionStream = async (options) => {
+    function atomsFor(id, names) {
+        const mod = load(id);
+        return Object.fromEntries(
+            Object.entries(names).map(([key, name]) => {
+                const value = mod[current ? name : key];
+                if (!value) throw Error(`Missing native fixture field ${id}.${key}`);
+                return [key, value];
+            }),
+        );
+    }
+    const atoms = atomsFor("Kktf", {
+        jS: "C",
+        fl: "f",
+        xG: "N",
+        mD: "Y",
+        Jv: "a",
+        Od: "v",
+        H: "cK",
+        iU: "R",
+        uh: "u",
+        zn: "S",
+        fY: "YK",
+        LT: "q4",
+        i4: "i",
+        rG: "K",
+        F1: "Wf",
+        r4: "r",
+        Wb: "W",
+        HZ: "H",
+        gh: "d",
+    });
+    const messages = atomsFor("p0Ph", {
+        Q8: "Q",
+        f4: "y",
+        wb: "w",
+        Zv: "J",
+        pG: "p",
+        Dm: "D",
+        MS: "M",
+    });
+    const { R1 } = atomsFor("PFzG", { R1: "R" });
+    const { g4 } = atomsFor("CTBG", { g4: "P" });
+    const { SY } = atomsFor("bGxe", { SY: "S" });
+    const submit = load(current ? "mDkL" : "zPtK").S;
+    const lab = {
+        load,
+        scope,
+        atoms,
+        messages,
+        attempt: R1,
+        trail: g4,
+        cancel: SY,
+        submit,
+        revision: 0,
+        hostId,
+    };
+    scope.get(load(current ? "HNP0" : "xbQv").e).startCompletionStream = async (options) => {
         const requestId = crypto.randomUUID();
         lab.stream = { requestId, options };
         options.onRequestStart("stream_post");
@@ -89,7 +145,7 @@ function reset(origin) {
 
 async function start({ mode, round }) {
     const { lab } = window;
-    const { scope, row, get, load, status } = lab;
+    const { scope, row, get, status } = lab;
     const repeat = round && ["retry", "regenerate"].includes(mode);
     const message = repeat ? lab.input : lab.message("user", get("Od"), null);
     lab.input = message;
@@ -105,7 +161,7 @@ async function start({ mode, round }) {
         args.regenerateFromMessageId = message.id;
         args.regeneration = { message };
     }
-    const result = await load("zPtK").S(scope, args);
+    const result = await lab.submit(scope, args);
     const { requestId, options } = lab.stream;
     const bound =
         get("LT") === requestId &&
@@ -132,7 +188,7 @@ async function start({ mode, round }) {
 
 function finish(mode) {
     const { lab } = window;
-    const { input, event, load, get, scope, row, status } = lab;
+    const { input, event, get, scope, row, status } = lab;
     const { requestId, options } = lab.stream;
     const answer = lab.message("assistant", input.id, true);
     if (mode === "sparse") {
@@ -177,7 +233,7 @@ function finish(mode) {
     if (mode === "subsequent")
         event({ type: "message", message: lab.message("assistant", answer.id, false) });
     if (mode === "cancel") {
-        load("bGxe").SY(scope, row.threadId);
+        lab.cancel(scope, row.threadId);
         options.onComplete({ requestId, reason: "aborted" });
     } else {
         if (mode !== "nomarker") event({ type: "complete" });

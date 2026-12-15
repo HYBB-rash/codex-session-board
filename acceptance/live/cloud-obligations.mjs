@@ -36,7 +36,7 @@ function update({ mode, widget }) {
         question: !!selected.metadata?.codex_request_user_input,
         active: get("H"),
         request: get("LT"),
-        attempt: lab.scope.get(lab.load("PFzG").R1, lab.row.threadId),
+        attempt: lab.scope.get(lab.attempt, lab.row.threadId),
     };
 }
 function revise(widget) {

@@ -17,7 +17,8 @@ import {
 async function observe(script) {
     const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
     const loader = (await import(entry.src)).__webpack_require__;
-    const cache = loader("iDH4").lv().scope.queryClient.getQueryCache();
+    const binding = loader("iDH4");
+    const cache = (binding.lv ?? binding.l)().scope.queryClient.getQueryCache();
     const fetches = { directory: 0, detail: 0, features: 0, other: 0 };
     const stop = cache.subscribe(({ query, action }) => {
         const name = query?.queryKey?.[0];
@@ -146,8 +147,11 @@ async function measure({ connection }) {
 }
 const directory = join(
     process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"),
-    "codex-enhancer/official/state/official",
+    "codex-enhancer/official/state/window-v2/official",
 );
 const registered = await probeOfficial(undefined, directory);
-assert.ok(registered.running && registered.port && registered.page, "需要已登记的官方窗口");
+assert.ok(
+    registered.running && registered.port && registered.pages.length === 1 && registered.page,
+    "需要唯一已登记的官方窗口",
+);
 await withOfficialAttachment(registered.launch.pid, measure, registered.page.id, directory);

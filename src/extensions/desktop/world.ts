@@ -19,6 +19,7 @@ import {
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
 } from "./cloud-loaded-activity.js";
+import { cloudActivityAtoms, draftServerAtom, loadedTrail } from "./cloud-modules.js";
 import { nativeCloudMarkers } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
@@ -679,7 +680,7 @@ function watchMain(modules: DesktopModules, id: string) {
         desktopRouter(),
         renderedHost,
         (draftId) => {
-            serverId ??= cloudServerIdAtom(modules);
+            serverId ??= draftServerAtom(modules);
             return serverId && owner?.get(serverId, draftId);
         },
         () => {
@@ -820,11 +821,13 @@ function nativeReplyCheck(modules: DesktopModules, scope: DesktopScope): NativeR
     let trail: unknown, classify: unknown;
     return (id, turn, reply, prior) => {
         try {
-            trail ??= loadedExport(
-                modules,
-                ["g4:()=>", "gd:()=>", "current_node:", "mapping:", "follow-up"],
-                "g4",
-            );
+            trail ??=
+                loadedTrail(modules) ??
+                loadedExport(
+                    modules,
+                    ["g4:()=>", "gd:()=>", "current_node:", "mapping:", "follow-up"],
+                    "g4",
+                );
             classify ??= loadedExport(
                 modules,
                 [
@@ -844,35 +847,6 @@ function nativeReplyCheck(modules: DesktopModules, scope: DesktopScope): NativeR
             return false;
         }
     };
-}
-
-function cloudActivityAtoms(modules: DesktopModules): LoadedConversationAtoms {
-    const branch: LoadedConversationAtoms = exported(
-        modules,
-        [
-            "jS:()=>",
-            "jT:()=>",
-            "BC:()=>",
-            "qG:()=>",
-            "Lk:()=>",
-            "Jv:()=>",
-            "Od:()=>",
-            "H:()=>",
-            "iU:()=>",
-        ],
-        false,
-    );
-    const messages: LoadedConversationAtoms = exported(
-        modules,
-        ["Dm:", "MS:", "QJ:", "Zv:", "wb:", "f4:", "s6:"],
-        false,
-    );
-    const attempts: LoadedConversationAtoms = exported(
-        modules,
-        ["Mb:", "PH:", "R1:", "Z6:", "i4:", "yI:"],
-        false,
-    );
-    return Object.assign({}, branch, { Dm: messages.Dm, MS: messages.MS, R1: attempts.R1 });
 }
 
 function visibleCloudConversation(
@@ -1018,7 +992,7 @@ async function desktopCloudCommand(
                 current,
                 (route, start) => navigateBesideBoard(route, "/", start),
                 (id, settled) => {
-                    const serverId = cloudServerIdAtom(modules);
+                    const serverId = draftServerAtom(modules);
                     if (!serverId) return undefined;
                     return scope.watch?.((reader) => {
                         const identity = readDesktopAccount(reader, atoms);
@@ -1065,18 +1039,9 @@ async function desktopCloudCommand(
     }
 }
 
-function cloudServerIdAtom(modules: DesktopModules) {
-    const native: { jS?: DesktopAtom<unknown> } = exported(
-        modules,
-        ["jS:()=>", "jT:()=>", "BC:()=>", "qG:()=>", "Lk:()=>"],
-        false,
-    );
-    return native.jS;
-}
-
 function cloudDraftResolver(modules: DesktopModules) {
     try {
-        const serverId = cloudServerIdAtom(modules);
+        const serverId = draftServerAtom(modules);
         if (!serverId) return undefined;
         const scope = appScope();
         const atoms = desktopAccountAtoms(modules);
