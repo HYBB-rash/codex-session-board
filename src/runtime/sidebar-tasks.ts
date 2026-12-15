@@ -9,7 +9,9 @@ export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
 const windowsStoreBuild = "26.1212.2500.0";
+const fedoraBuild = "26.1212.21740";
 const windowRpcBuilds = new Map([
+    ["/assets/348410.db75a7f5a0.js", fedoraBuild],
     ["/assets/348410.05d7693a3f.js", windowsStoreBuild],
     ["/assets/348410.ea3d945f39.js", "26.1209.41427"],
     ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
@@ -34,11 +36,12 @@ function rendererBuild() {
 
 function sidebarBuild() {
     const build = rendererBuild();
-    return build === windowsStoreBuild ? "legacy" : build;
+    return build === windowsStoreBuild || build === fedoraBuild ? "legacy" : build;
 }
 
 export function usesWindowRpc() {
     const build = rendererBuild();
+    if (build === fedoraBuild) return window.__officialPlatform === "linux";
     if (build === windowsStoreBuild) return window.__officialPlatform === "win32";
     return [...windowRpcBuilds.values()].includes(build);
 }

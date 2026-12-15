@@ -6,9 +6,10 @@ import { nativeModeControl, usesWindowRpc } from "./sidebar-tasks.js";
 import { type WindowRead, windowRpc } from "./window-rpc.js";
 
 const updated = "/assets/348410.05d7693a3f.js";
+const fedora = "/assets/348410.db75a7f5a0.js";
 const previous = "/assets/348410.ea3d945f39.js";
 
-test("the pinned Windows renderer gets window RPC without changing the sidebar entry", (t) => {
+test("the pinned local renderers get window RPC without changing the sidebar entry", (t) => {
     const location = { origin: "https://fixture.invalid" };
     const scripts = [{ src: location.origin + updated }];
     const window = { __officialPlatform: "win32" };
@@ -36,6 +37,12 @@ test("the pinned Windows renderer gets window RPC without changing the sidebar e
     scripts.pop();
     window.__officialPlatform = "darwin";
     assert.equal(usesWindowRpc(), false);
+    scripts[0] = { src: location.origin + fedora };
+    assert.equal(usesWindowRpc(), false);
+    window.__officialPlatform = "linux";
+    assert.equal(usesWindowRpc(), true);
+    assert.equal(nativeModeControl(), undefined);
+    assert.equal(modeQueries, 0);
     window.__officialPlatform = "win32";
     scripts.splice(0, 1, { src: `https://other.invalid${updated}` });
     assert.equal(usesWindowRpc(), false);
@@ -82,13 +89,13 @@ function nativeRegistry(asset: string) {
     };
     const client = {
         get hostId() {
-            return asset === updated ? state.host : undefined;
+            return asset !== previous ? state.host : undefined;
         },
     };
     const scope = {
         get(atom: string, key?: string) {
             if (atom === "catalog")
-                return asset === updated ? ["local", "remote-ssh:other"] : ["local"];
+                return asset !== previous ? ["local", "remote-ssh:other"] : ["local"];
             assert.equal(atom, "host");
             assert.equal(key, "local");
             const hostId = asset === previous || state.wrongLevel ? state.host : undefined;
@@ -98,9 +105,9 @@ function nativeRegistry(asset: string) {
     const binding = { scope, abortController: controller };
     const getBinding = () => (state.current ? binding : null);
     const registry = {
-        iDH4: asset === updated ? { l: getBinding } : { lv: getBinding },
+        iDH4: asset !== previous ? { l: getBinding } : { lv: getBinding },
         PhR6: { D: "catalog" },
-        l00C: asset === updated ? { M: "host" } : { VN: "host" },
+        l00C: asset !== previous ? { M: "host" } : { VN: "host" },
         Dgwo: {
             V: (current: object, id: string) => {
                 assert.equal(current, scope);
@@ -120,7 +127,7 @@ function nativeRegistry(asset: string) {
     return { controller, state, registry };
 }
 
-function fixture(asset = updated, platform = "win32") {
+function fixture(asset = updated, platform = asset === fedora ? "linux" : "win32") {
     const origin = "app://-";
     const scripts = [{ src: origin + asset }];
     const { controller, state, registry } = nativeRegistry(asset);
@@ -137,7 +144,7 @@ function fixture(asset = updated, platform = "win32") {
     return { read, discover, state, controller, scripts, request };
 }
 
-for (const asset of [updated, previous]) {
+for (const asset of [updated, fedora, previous]) {
     test(`window RPC binds ${asset} to the original live client`, async () => {
         const { discover, read, state, controller } = fixture(asset);
         const [local] = await discover();
@@ -157,7 +164,8 @@ for (const asset of [updated, previous]) {
     });
 }
 
-test("Windows discards stale readback and refuses an ambiguous document", async () => {
+test("window RPC rejects platform mismatches, discards stale readback and refuses an ambiguous document", async () => {
+    await assert.rejects(fixture(fedora, "win32").discover(), /无法确认/);
     await assert.rejects(fixture(updated, "darwin").discover(), /无法确认/);
     const { discover, read, state, scripts } = fixture();
     const [local] = await discover();
@@ -169,52 +177,54 @@ test("Windows discards stale readback and refuses an ambiguous document", async 
     assert.equal(state.sends, 1);
 });
 
-test("the updated host requires client identity and leaves unverified secondary operations unavailable", async () => {
-    const { discover, read, state, request } = fixture();
-    const hosts = await discover();
-    assert.equal(hosts.length, 1);
-    const local = hosts[0];
-    assert.ok(local);
-    const remote = hostId("remote-ssh:other");
-    const threadId = crypto.randomUUID();
-    assert.ok(remote && isThreadId(threadId));
-    const extra = { hostId: localHostId, client: local.client, threadId };
-    await assert.rejects(
-        request({
-            ...extra,
-            hostId: remote,
-            method: "thread/loaded/list",
-            params: { limit: 1 },
-            timeoutMs: 1200,
-        }),
-        /原生主机未连接/,
-    );
-    assert.equal(
-        await request({ ...extra, kind: "read-user-stop", clickedAt: 50, turnId: "turn" }),
-        undefined,
-    );
-    assert.equal(
-        JSON.stringify(
-            await request({
+for (const asset of [updated, fedora]) {
+    test(`${asset} requires client identity and leaves unverified secondary operations unavailable`, async () => {
+        const { discover, read, state, request } = fixture(asset);
+        const hosts = await discover();
+        assert.equal(hosts.length, 1);
+        const local = hosts[0];
+        assert.ok(local);
+        const remote = hostId("remote-ssh:other");
+        const threadId = crypto.randomUUID();
+        assert.ok(remote && isThreadId(threadId));
+        const extra = { hostId: localHostId, client: local.client, threadId };
+        await assert.rejects(
+            request({
                 ...extra,
-                kind: "archive",
-                action: "restore",
-                accountId: "a",
-                userId: "u",
+                hostId: remote,
+                method: "thread/loaded/list",
+                params: { limit: 1 },
+                timeoutMs: 1200,
             }),
-        ),
-        JSON.stringify({ status: "rejected", message: "请在官方会话菜单中归档" }),
-    );
-    state.wrongLevel = true;
-    await assert.rejects(read(local.client), /原生主机未连接/);
-    assert.equal(state.sends, 0);
-});
+            /原生主机未连接/,
+        );
+        assert.equal(
+            await request({ ...extra, kind: "read-user-stop", clickedAt: 50, turnId: "turn" }),
+            undefined,
+        );
+        assert.equal(
+            JSON.stringify(
+                await request({
+                    ...extra,
+                    kind: "archive",
+                    action: "restore",
+                    accountId: "a",
+                    userId: "u",
+                }),
+            ),
+            JSON.stringify({ status: "rejected", message: "请在官方会话菜单中归档" }),
+        );
+        state.wrongLevel = true;
+        await assert.rejects(read(local.client), /原生主机未连接/);
+        assert.equal(state.sends, 0);
+    });
 
-test("a Windows dispatcher changing scope during lookup cannot start a native request", async () => {
-    const { discover, read, state } = fixture();
-    const [host] = await discover();
-    assert.ok(host);
-    state.swapOnLookup = true;
-    await assert.rejects(read(host.client), /原生连接已更换/);
-    assert.equal(state.sends, 0);
-});
+    test(`a dispatcher changing scope during lookup cannot start a native request on ${asset}`, async () => {
+        const { discover, read, state } = fixture(asset);
+        const [host] = await discover();
+        assert.ok(host);
+        state.swapOnLookup = true;
+        await assert.rejects(read(host.client), /原生连接已更换/);
+        assert.equal(state.sends, 0);
+    });
+}
