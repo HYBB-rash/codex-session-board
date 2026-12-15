@@ -317,7 +317,7 @@
                 "experimentCount": 6
             }
         },
-        "loop": "pending real session",
+        "loop": "Real local turn, note, reentry and normal restoration verified. A distinct native page change remains to be checked.",
         "p1Approved": false,
         "releaseReady": false,
         "draftCheck": {
@@ -519,6 +519,46 @@
                 "firstAt": "2026-12-15T08:02:22.318+08:00",
                 "lastAt": "2026-12-15T08:06:47.641+08:00",
                 "guestMinusRecorderSeconds": [0.001, 0.081],
+                "experimentCount": 3
+            }
+        },
+        "session": {
+            "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+            "entry": "Private shortcut on the same launch and default user profile. Two earlier observer checks stopped before any click. No retyping.",
+            "scope": "Local Windows 11 Desktop, Codex, same signed-in account, local dataHome, no remote host. The prompt was entered in the native editor opened from the board.",
+            "observationsBeforeClick": 3,
+            "sentAt": "2026-12-15T08:18:38.639+08:00",
+            "clicks": 1,
+            "completedAt": "2026-12-15T08:18:54.663+08:00",
+            "source": "window-rpc via the current official local client, thread/read and thread/turns/list",
+            "exactSingleTurn": true,
+            "exactEcho": true,
+            "noToolOrFileItems": true,
+            "initialNoteEmpty": true,
+            "reviewCard": true,
+            "saveReservedAt": "2026-12-15T08:19:06.598+08:00",
+            "noteSaveAttempts": 1,
+            "boardReadAt": "2026-12-15T08:19:21.901+08:00",
+            "ledger": "Read-only cross-check of the corresponding local enhancer-tasks-v2 account ledger. Identity, operation, revision and exact note verified.",
+            "ledgerReadAt": "2026-12-15T08:19:23.743+08:00",
+            "reopenedSameActiveThreadAt": "2026-12-15T08:19:38.641+08:00",
+            "nativePageChangeProvenByReopen": false,
+            "firstStopNativeOnlyAt": "2026-12-15T08:20:13.881+08:00",
+            "newControllerSameHostAt": "2026-12-15T08:21:12.908+08:00",
+            "freshBoardAndLedgerMatchedAt": "2026-12-15T08:21:34.947+08:00",
+            "stopAcknowledgedAt": "2026-12-15T08:21:38.712+08:00",
+            "nativeWithoutRuntimeAt": "2026-12-15T08:21:42.156+08:00",
+            "newConsentWithdrawnAt": "2026-12-15T08:21:42.797+08:00",
+            "portAndProcessGoneAt": "2026-12-15T08:21:56.973+08:00",
+            "registeredStockRestoredAt": "2026-12-15T08:22:14.032+08:00",
+            "evidence": {
+                "directory": "approved/windows-session",
+                "files": 12,
+                "indexSha256": "1eeb13d372cb7e33d4eeb44bf93720e86eb3fc86d4ed281cd1964cc642adb8db",
+                "firstAt": "2026-12-15T08:10:52.369+08:00",
+                "lastAt": "2026-12-15T08:22:14.032+08:00",
+                "guestMinusRecorderSeconds": [-0.0, 0.083],
                 "experimentCount": 3
             }
         }
