@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloudActivityAtoms, draftServerAtom, loadedTrail } from "./cloud-modules.js";
+import { cloudRouteMarkers } from "./cloud.js";
+import { archiveIdentityMarkers, archiveOwnerMarkers } from "./cloud-archive.js";
+import {
+    cloudActivityAtoms,
+    cloudOperation,
+    draftServerAtom,
+    loadedTrail,
+} from "./cloud-modules.js";
+import { nativeCloudMarkers } from "./cloud-native-actions.js";
 
 function renderer() {
     const fields = "C f N Y a v cK R u S YK q4 i K Wf r W H d".split(" ");
@@ -45,4 +53,58 @@ test("the native branch path is read only after the client loads it", () => {
     const path = {};
     Object.assign(modules.c, { CTBG: { exports: { P: path } } });
     assert.equal(loadedTrail(modules), path);
+});
+
+test("current cloud writes require the complete operation family and retain native ownership", () => {
+    const writes = {
+        W: () => "rename",
+        M: () => "archive",
+        $6: () => "restore",
+        A: () => true,
+        m: { value: "lock" },
+        o: { value: "busy" },
+    };
+    const values = {
+        QmkR: writes,
+        SPnB: { K: { value: "accountUser" }, M: { value: "personal" } },
+        sfmI: { e: () => false },
+    };
+    const registry: Record<string, Record<string, unknown>> = values;
+    const modules = Object.assign((id: string) => registry[id] ?? assert.fail(id), {
+        m: {
+            QmkR: '"chatgpt-archived-conversations" "archived" "undone" "/conversation/id/{conversation_id}/rename" lockedProjectId: assertRequestCurrent: is_archived:!1 M:()=> $6:()=> W:()=>',
+            SPnB: [...archiveIdentityMarkers, "K:()=>", "M:()=>"].join(" "),
+            sfmI: "is_temporary_chat owner?.user_id e:",
+        },
+    });
+    assert.deepEqual(cloudOperation(modules, nativeCloudMarkers), {
+        Ad: writes.A,
+        Nw: writes.W,
+        tx: writes.M,
+        iG: writes.$6,
+        V6: writes.m,
+        oi: writes.o,
+    });
+    assert.deepEqual(cloudOperation(modules, archiveIdentityMarkers), {
+        Kw: values.SPnB.K,
+        MS: values.SPnB.M,
+    });
+    assert.deepEqual(cloudOperation(modules, archiveOwnerMarkers), { eZ: values.sfmI.e });
+    Object.assign(writes, { W: {} });
+    assert.throws(() => cloudOperation(modules, nativeCloudMarkers));
+    Reflect.deleteProperty(writes, "W");
+    assert.throws(() => cloudOperation(modules, nativeCloudMarkers));
+    assert.deepEqual(cloudOperation(modules, nativeCloudMarkers, false), {});
+});
+
+test("native ChatGPT project routes keep the previous matching contract", () => {
+    const path = () => "/c/fixture";
+    const legacy = Object.assign(() => ({ mv: path }), {
+        m: { legacy: cloudRouteMarkers.join(" ") },
+    });
+    const current = Object.assign(() => ({ m: path }), {
+        m: { jAnS: "temporary-chat fromChatGptFirstSend workTurnVisit m:()=>" },
+    });
+    for (const resolver of [legacy, current])
+        assert.deepEqual(cloudOperation(resolver, cloudRouteMarkers), { mv: path });
 });

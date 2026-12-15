@@ -104,6 +104,12 @@ export function nativeUndo(owner: DesktopAccount, id: ThreadId, generation?: str
     return undefined;
 }
 
+export const activeConversationMarkers = ["Vv:", "renameActiveChatGptConversation:"];
+export const archiveOwnerMarkers = ["is_temporary_chat", "owner?.user_id", "eZ:"];
+export const archiveIdentityMarkers = [
+    "chatGptAuthenticatedAccountId$:()=>",
+    "chatGptAuthenticatedUserId$:()=>",
+];
 export const feedbackMarkers = [
     '"archiveChatgptConversationWithFeedback.undoArchive.unarchiveError"',
     "onManualArchiveSuccess",
@@ -171,12 +177,9 @@ export function clientArchive(
 ) {
     const { id, projectId } = row;
     const { q } = resolve(feedbackMarkers);
-    const { Vv } = resolve(["Vv:", "renameActiveChatGptConversation:"]);
-    const { eZ } = resolve(["is_temporary_chat", "owner?.user_id", "eZ:"]);
-    const { Kw, MS } = resolve([
-        "chatGptAuthenticatedAccountId$:()=>",
-        "chatGptAuthenticatedUserId$:()=>",
-    ]);
+    const { Vv } = resolve(activeConversationMarkers);
+    const { eZ } = resolve(archiveOwnerMarkers);
+    const { Kw, MS } = resolve(archiveIdentityMarkers);
     if (!q || !Ad || !V6 || !Vv || !eZ || !Kw || !MS) throw new Error(unavailable);
     checkedSummary(row, fact);
     const cached = archiveCandidate(Vv(scope, id), row, owner);

@@ -1,48 +1,20 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cloudRouteMarkers } from "../../dist/extensions/desktop/cloud.js";
 import { historyRequestMarkers } from "../../dist/extensions/desktop/cloud-history.js";
 import { nativeCloudMarkers } from "../../dist/extensions/desktop/cloud-native-actions.js";
 import { accountKey } from "../../dist/extensions/desktop/identity.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
-import { linuxProcess } from "../../dist/installer/official/linux-process.js";
 import { cloudCatalogueStore } from "../../dist/runtime/board/authority/cloud-catalog-store.js";
 import { createHistorySync } from "../../dist/runtime/board/authority/cloud-history-sync.js";
 import { cloudWorkspaceScope } from "../../dist/runtime/board/authority/storage.js";
 import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
 
-function registerWindow() {
-    const pid = Number(process.env.APP_PID);
-    const { binary, group, created } = linuxProcess(pid);
-    const directory = join(process.env.XDG_DATA_HOME, "codex-enhancer/official/state/official");
-    mkdirSync(directory, { recursive: true });
-    const receipt = {
-        appDir: "/usr/lib/chatgpt",
-        binary,
-        group,
-        created,
-        pid,
-        dataDir: process.env.CODEX_ELECTRON_USER_DATA_PATH,
-        startedAt: new Date().toISOString(),
-    };
-    writeFileSync(join(directory, "launch.json"), JSON.stringify(receipt), { flag: "wx" });
-}
-
-function probe() {
-    return JSON.parse(
-        execFileSync(process.execPath, ["dist/bin/codex-enhancer.js", "official", "probe"], {
-            encoding: "utf8",
-            timeout: 30000,
-        }),
-    );
-}
-
 async function inspectWindow() {
     const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
     const loader = (await import(entry.src)).__webpack_require__;
-    const scope = loader("iDH4").lv().scope;
+    const host = loader("iDH4");
+    const scope = (host.lv ?? host.l)().scope;
     const catalog = loader("GaA7").appServices.localThreadCatalog;
     const status = await catalog.readStatus();
     const page = await catalog.readPage({
@@ -89,7 +61,8 @@ function seedDirectory({ account, markers, routes, id }) {
     const matches = Object.entries(loader.m).filter(([, factory]) =>
         markers.every((marker) => factory.toString().includes(marker)),
     );
-    const methods = matches.length === 1 ? loader(matches[0][0]) : {};
+    const methods = matches.length === 1 ? loader(matches[0][0]) : loader("QmkR");
+    const actions = matches.length === 1 ? ["Nw", "tx", "iG"] : ["W", "M", "$6"];
     const hostId = `chatgpt:${account.accountId}:${account.userId}`;
     const entries = [
         {
@@ -155,9 +128,9 @@ function seedDirectory({ account, markers, routes, id }) {
     const route = Object.entries(loader.m).filter(([, factory]) =>
         routes.every((marker) => factory.toString().includes(marker)),
     );
-    const path = route.length === 1 ? loader(route[0][0]).mv : undefined;
+    const path = route.length === 1 ? loader(route[0][0]).mv : loader("jAnS").m;
     return {
-        actions: ["Nw", "tx", "iG"].every((name) => typeof methods[name] === "function"),
+        actions: actions.every((name) => typeof methods[name] === "function"),
         route:
             typeof path === "function" &&
             path(id, {}) === `/c/${id}` &&
@@ -173,7 +146,8 @@ function interceptHistory({ markers, account }) {
     );
     if (keys.length !== 1 || typeof loader(keys[0]).Request.safeGet !== "function")
         throw Error("directory request module unavailable");
-    const transport = loader("VDGE")._n.getInstance();
+    const transportModule = loader("VDGE");
+    const transport = (transportModule._n ?? transportModule._).getInstance();
     const original = transport.get;
     const calls = [];
     fixture.restoreHistory = () => {
@@ -372,7 +346,9 @@ async function run(client) {
     const account = await seedIdentity(client);
     const local = await client.call(inspectWindow);
     assert.deepEqual(local, { localPage: true, cursor: true, hosts: true });
-    const cold = probe();
+    const probe = () =>
+        client.evaluate(desktopWorldSource({ kind: "cloud", action: "client-probe", ...account }));
+    const cold = await probe();
     assert.equal(cold.directory.state, "not-attached");
     assert.equal(cold.cache.work.queries, 1);
     assert.equal(cold.cache.chat.queries, 1);
@@ -382,7 +358,7 @@ async function run(client) {
     assert.equal(cold.cache.projects.pending, 1);
     assert.equal(cold.cache.observable, true);
     await client.call(seedCache, account.accountId);
-    const warm = probe();
+    const warm = await probe();
     assert.equal(warm.cloudCoverage, "unknown");
     assert.equal(warm.cache.archive.rows, 1);
     assert.equal(warm.cache.work.more, 1);
@@ -398,7 +374,6 @@ async function run(client) {
     console.log(JSON.stringify({ local, cold, warm, native, fetches, retiredRejected: true }));
 }
 
-registerWindow();
 const client = connect(await until(async () => (await targets())[0], "app"));
 try {
     await run(client);

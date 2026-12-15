@@ -19,7 +19,12 @@ import {
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
 } from "./cloud-loaded-activity.js";
-import { cloudActivityAtoms, draftServerAtom, loadedTrail } from "./cloud-modules.js";
+import {
+    cloudActivityAtoms,
+    cloudOperation,
+    draftServerAtom,
+    loadedTrail,
+} from "./cloud-modules.js";
 import { nativeCloudMarkers } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
@@ -948,12 +953,12 @@ async function desktopCloudCommand(
         current();
         if (command.action === "sync-page" || command.action === "stop-sync") {
             const finished = finishedArchives(command, account, scope, () =>
-                exported(modules, nativeCloudMarkers, false),
+                cloudOperation(modules, nativeCloudMarkers, false),
             );
             const page = await historyCommand(
                 command,
                 account,
-                (markers) => exported(modules, markers),
+                (markers) => cloudOperation(modules, markers),
                 current,
                 lifetime.signal,
             );
@@ -988,7 +993,7 @@ async function desktopCloudCommand(
             await openCloudComposer(
                 command,
                 scope,
-                (markers) => exported(modules, markers),
+                (markers) => cloudOperation(modules, markers),
                 current,
                 (route, start) => navigateBesideBoard(route, "/", start),
                 (id, settled) => {
@@ -1019,7 +1024,7 @@ async function desktopCloudCommand(
         return await cloudWorld(
             command,
             scope,
-            (markers) => exported(modules, markers),
+            (markers) => cloudOperation(modules, markers),
             current,
             (path, route) =>
                 navigateBesideBoard(

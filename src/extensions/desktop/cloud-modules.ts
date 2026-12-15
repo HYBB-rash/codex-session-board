@@ -1,4 +1,11 @@
+import { cloudRouteMarkers } from "./cloud.js";
+import {
+    activeConversationMarkers,
+    archiveIdentityMarkers,
+    archiveOwnerMarkers,
+} from "./cloud-archive.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
+import { nativeCloudMarkers } from "./cloud-native-actions.js";
 import { type DesktopModules, exported, mappedExports } from "./native-modules.js";
 
 const branchSignature = ['"fwnP"', '"p0Ph"', '"PFzG"', "cK:()=>", "q4:()=>", "Wf:()=>"];
@@ -74,4 +81,61 @@ export function draftServerAtom(modules: DesktopModules) {
         mappedExports(modules, "Kktf", branchSignature, { jS: branchNames.jS }) ??
         exported(modules, ["jS:()=>", "jT:()=>", "BC:()=>", "qG:()=>", "Lk:()=>"], false);
     return identity.jS;
+}
+
+function currentOperation(modules: DesktopModules, markers: string[]) {
+    if (markers === cloudRouteMarkers)
+        return mappedExports(
+            modules,
+            "jAnS",
+            ["temporary-chat", "fromChatGptFirstSend", "workTurnVisit", "m:()=>"],
+            { mv: "m" },
+        );
+    if (markers === nativeCloudMarkers)
+        return mappedExports(
+            modules,
+            "QmkR",
+            [
+                '"chatgpt-archived-conversations"',
+                '"archived"',
+                '"undone"',
+                '"/conversation/id/{conversation_id}/rename"',
+                "lockedProjectId:",
+                "assertRequestCurrent:",
+                "is_archived:!1",
+                "M:()=>",
+                "$6:()=>",
+                "W:()=>",
+            ],
+            { Ad: "A", Nw: "W", iG: "$6", V6: "m", oi: "o", tx: "M" },
+        );
+    if (markers === activeConversationMarkers)
+        return mappedExports(
+            modules,
+            "eKlv",
+            ["renameActiveChatGptConversation:", "chatGptConversationQueryById$", "V:"],
+            { Vv: "V" },
+        );
+    if (markers === archiveOwnerMarkers)
+        return mappedExports(modules, "sfmI", ["is_temporary_chat", "owner?.user_id", "e:"], {
+            eZ: "e",
+        });
+    if (markers === archiveIdentityMarkers)
+        return mappedExports(modules, "SPnB", [...archiveIdentityMarkers, "K:()=>", "M:()=>"], {
+            Kw: "K",
+            MS: "M",
+        });
+    return undefined;
+}
+
+export function cloudOperation(modules: DesktopModules, markers: string[], required = true) {
+    const resolved = currentOperation(modules, markers);
+    if (!resolved) return exported(modules, markers, required);
+    for (const method of ["Ad", "Nw", "iG", "tx", "Vv", "eZ", "mv"]) {
+        if (Object.hasOwn(resolved, method) && typeof resolved[method] !== "function") {
+            if (!required) return {};
+            throw new Error("客户端会话操作接口异常");
+        }
+    }
+    return resolved;
 }

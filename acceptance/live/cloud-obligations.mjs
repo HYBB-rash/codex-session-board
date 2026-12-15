@@ -182,6 +182,76 @@ async function sample(app, owner, origin, mode) {
     console.log(JSON.stringify(trace));
     grade(trace);
 }
+async function probeRename(app, owner, origin) {
+    const id = await app.call(reset, origin);
+    const boardRoute = crypto.randomUUID();
+    const generation = crypto.randomUUID();
+    const target = { kind: "cloud", ...owner, id, expectedOrigin: origin };
+    const read = () => app.evaluate(desktopWorldSource({ ...target, action: "read" }));
+    const { title: previousTitle } = await read();
+    const title = "Revised fixture";
+    await app.call(
+        ({ boardRoute, generation }) => {
+            const { lab } = window;
+            const panel = document.createElement("div");
+            panel.setAttribute("data-codex-enhancer-cloud-generation", generation);
+            panel.setAttribute("data-codex-enhancer-cloud-page", boardRoute);
+            document.body.append(panel);
+            const api = lab.load("Kwur").Request;
+            lab.writes = [];
+            Object.defineProperty(api, "safePost", {
+                configurable: true,
+                value: async (path, input) => {
+                    lab.writes.push({
+                        path,
+                        id: input.parameters.path.conversation_id,
+                        body: input.requestBody,
+                        owner: input.expectedIdentity,
+                    });
+                    lab.row.displayTitle = input.requestBody.title;
+                    lab.revision++;
+                    return { success: true };
+                },
+            });
+            lab.removeRenameFixture = () => {
+                panel.remove();
+                delete api.safePost;
+            };
+        },
+        { boardRoute, generation },
+    );
+    try {
+        const rename = (previousTitle) =>
+            app.evaluate(
+                desktopWorldSource({
+                    ...target,
+                    action: "change",
+                    boardRoute,
+                    generation,
+                    change: { kind: "rename", previousTitle, title },
+                }),
+            );
+        assert.equal((await rename("stale")).status, "rejected");
+        assert.deepEqual(await app.evaluate("window.lab.writes"), []);
+        const result = await rename(previousTitle);
+        assert.equal(result.status, "confirmed", JSON.stringify(result));
+        assert.equal((await read()).title, title);
+        assert.deepEqual(await app.evaluate("window.lab.writes"), [
+            {
+                path: "/conversation/id/{conversation_id}/rename",
+                id,
+                body: { title },
+                owner,
+            },
+        ]);
+        console.log(
+            JSON.stringify({ local: "native-rename", origin, readBack: true, staleRejected: true }),
+        );
+    } finally {
+        await app.evaluate("window.lab.removeRenameFixture()");
+    }
+}
+
 async function archiveInput(app, mode) {
     if (["summary", "lost", "sync", "failed", "restore"].includes(mode)) return;
     const first = await app.call(start, { mode, round: 0 });
@@ -335,6 +405,7 @@ const app = connect(await until(async () => (await targets())[0], "renderer"));
 try {
     const owner = await seedIdentity(app);
     await app.call(prepare, owner);
+    for (const origin of [null, "tpp"]) await probeRename(app, owner, origin);
     for (const origin of [null, "tpp"])
         for (const mode of [
             "control",
