@@ -185,6 +185,7 @@ export async function targets(
     const finish = process.platform === "darwin" ? observeDiscovery(port) : undefined;
     try {
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
+            ...(process.platform === "darwin" ? { headers: { Connection: "close" } } : {}),
             signal: AbortSignal.timeout(timeoutMs),
             redirect: "error",
         });

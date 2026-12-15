@@ -65,3 +65,34 @@ test("an exception during discovery is distinct from an empty list without retry
     assert.deepEqual(failures, ["TimeoutError"]);
     assert.equal(fetch.mock.callCount(), 2);
 });
+
+test("Mac target discovery releases its own HTTP socket even when the server requests keep-alive", {
+    skip: process.platform !== "darwin",
+}, async (t) => {
+    const { createServer } = await import("node:http");
+    const { once } = await import("node:events");
+    const policies: string[] = [];
+    let ended = 0;
+    const server = createServer((request, response) => {
+        policies.push(request.headers.connection ?? "");
+        request.socket.once("end", () => {
+            ended++;
+        });
+        response.writeHead(200, { Connection: "keep-alive", "Content-Type": "application/json" });
+        response.end("[]");
+    });
+    t.after(() => {
+        server.closeAllConnections();
+        server.close();
+    });
+    server.keepAliveTimeout = 30000;
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const faults: string[] = [];
+    assert.deepEqual(await findCodexPages(address.port, (reason) => faults.push(reason)), []);
+    assert.deepEqual(faults, []);
+    await t.waitFor(() => assert.equal(ended, 1), { timeout: 1600 });
+    assert.deepEqual(policies, ["close"]);
+});
