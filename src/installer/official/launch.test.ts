@@ -133,6 +133,22 @@ function officialFixture(context: TestContext) {
     return { ...launch, ...attach, ...board, directory, receipt, stored, writeReceipt, owner };
 }
 
+function terminal(directory: string, reason: string) {
+    const file = path.resolve(directory, "../../../logs/official-board.log");
+    const rows = fs
+        .readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+    const first = rows.filter((r) => r.event === "controller-stopping");
+    assert.equal(first.length, 1);
+    assert.equal(first[0].reason, reason);
+    assert.equal(rows.at(-1).event, "board-stopped");
+    assert.equal(rows.at(-1).reason, reason);
+    assert.equal(rows.at(-1).run, first[0].run);
+    return first[0];
+}
+
 function fakeEndpoint(context: TestContext) {
     let targets: unknown[] = [];
     const fetch = context.mock.method(globalThis, "fetch", async (url: URL | Request | string) => {
@@ -364,6 +380,7 @@ test("the official sidebar returns the entry registered by the ordinary extensio
             stop();
         }
         await service;
+        terminal(app.directory, "signal");
         assert.ok(
             socket.calls.some(({ params }) =>
                 params?.expression?.endsWith("&& window.__officialBridgeStop?.()"),
@@ -600,6 +617,7 @@ test("the controller accepts only its own stop request and never signals a recei
     assert.ok(fs.existsSync(board));
     assert.equal(await app.stopOfficialBoard(), true);
     await service;
+    terminal(app.directory, "stop-request");
     assert.ok(kill.mock.calls.every(({ arguments: args }) => args[1] === 0));
     assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
     assert.ok(!fs.existsSync(board) && fs.existsSync(app.receipt));
@@ -688,3 +706,37 @@ test("the rejected port sample keeps its cause without a second ownership probe"
     assert.equal(app.owner.mock.callCount(), 2);
     assert.equal(app.officialPort(app.stored), port + 1);
 });
+
+test("an orphaned child records pre-mount IPC loss before aborting", {
+    skip: process.platform === "win32" || Boolean(process.connected),
+}, async (t) => {
+    const app = officialFixture(t);
+    app.writeReceipt(process.pid);
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), String(port));
+    await app.serveOfficialBoard(JSON.stringify(app.stored));
+    terminal(app.directory, "parent-disconnected");
+    assert.ok(!fs.existsSync(path.join(app.directory, "board.json")));
+});
+
+for (const file of ["board", "launch"]) {
+    test(`${file} receipt replacement is logged before controller cleanup`, {
+        skip: process.platform === "win32",
+    }, async (t) => {
+        const app = officialFixture(t);
+        app.writeReceipt(process.pid);
+        fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), String(port));
+        fakeEndpoint(t).setTargets([appPage]);
+        fakeSocket(t);
+        const service = app.serveOfficialBoard();
+        await t.waitFor(() => assert.ok(fs.existsSync(path.join(app.directory, "board.json"))));
+        const replaced = path.join(app.directory, `${file}.json`);
+        const contents = JSON.stringify({
+            ...JSON.parse(fs.readFileSync(replaced, "utf8")),
+            instance: "other",
+        });
+        fs.writeFileSync(replaced, contents);
+        await service;
+        assert.equal(fs.readFileSync(replaced, "utf8"), contents);
+        terminal(app.directory, file === "board" ? "controller-receipt" : "launch-receipt");
+    });
+}

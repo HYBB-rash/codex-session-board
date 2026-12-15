@@ -16,7 +16,11 @@ import { createWindowWatches, fileWatchChannel } from "../../runtime/board/file-
 import { logs, outputDir, windowStateDir } from "../paths.js";
 import { sessionProtocol } from "../release/manifest.js";
 import { boardUpdateStatus } from "../release/store.js";
-import { processLog } from "../system-files.js";
+import { safeFault } from "./proof.js";
+import { type BoardTrace, boardLogPath, boardTrace, controllerPort, logBoard } from "./trace.js";
+
+export { logBoard };
+
 import {
     attachOfficial,
     type CdpConnection,
@@ -27,6 +31,7 @@ import {
 import { requireIsolatedState, requireTrustedDevice } from "./control.js";
 import {
     findCodexPages,
+    inspectPort,
     isRunning,
     type OfficialLaunch,
     officialPort,
@@ -75,9 +80,6 @@ type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
 const item = boardSidebarItem();
 const mountedHost =
     "window.__officialBridgeInstalled === true && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && window.__officialBridgeHost.sidebarMounted?.() === true";
-
-const logPath = path.join(logs, "official-board.log");
-export const logBoard = processLog(logPath);
 
 const {
     read: readBoard,
@@ -402,7 +404,8 @@ export function mountDeadline(platform: NodeJS.Platform, startedAt: number) {
 }
 
 async function superviseOfficialWindows(
-    launch: OfficialLaunch,
+    trace: BoardTrace,
+    samplePort: ReturnType<typeof controllerPort>,
     controller: AbortController,
     attach: (id: string, watches: WindowWatches, signal: AbortSignal) => Promise<void>,
     current: () => boolean,
@@ -411,7 +414,6 @@ async function superviseOfficialWindows(
     const { signal } = controller;
     const windows = new Map<string, { end: AbortController; done: Promise<void> }>();
     const expired = mountDeadline(process.platform, Date.now());
-    let port: number | null = null;
     function start(id: string) {
         if (signal.aborted || windows.has(id)) return;
         const end = new AbortController();
@@ -431,28 +433,63 @@ async function superviseOfficialWindows(
     }
     try {
         while (!signal.aborted && current()) {
-            const bound = officialPort(launch);
-            if (!bound || (port !== null && port !== bound)) break;
-            port = bound;
+            const port = samplePort("before-targets");
+            if (port === null) break;
             const pages = await findCodexPages(port);
-            if (!current() || officialPort(launch) !== port) break;
+            if (!current() || samplePort("after-targets") === null) break;
             reconcile(pages);
-            if (expired(Date.now(), mounted()))
+            if (expired(Date.now(), mounted())) {
+                trace.stop("mount-timeout");
                 throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
+            }
             await delay(1000, undefined, { signal }).catch(() => undefined);
         }
+    } catch (error) {
+        trace.stop("supervision-failed", { error: safeFault(error) });
+        throw error;
     } finally {
         controller.abort();
         await Promise.allSettled([...windows.values()].map(({ done }) => done));
     }
 }
 
-async function runOfficialBoard(expected: string | undefined): Promise<void> {
+function stillOwned(
+    trace: BoardTrace,
+    launch: OfficialLaunch,
+    instance: string,
+    ready: boolean,
+    controlled: boolean,
+) {
+    if (controlled) {
+        try {
+            requireTrustedDevice();
+            requireIsolatedState(windowStateDir);
+        } catch (error) {
+            trace.stop("host-identity", { stage: "local-policy", error: safeFault(error) });
+            throw error;
+        }
+    }
+    if (JSON.stringify(readLaunch()) !== JSON.stringify(launch)) trace.stop("launch-receipt");
+    else if (ready && readBoard()?.instance !== instance) trace.stop("controller-receipt");
+    else if (ready && stopRequest.read()?.instance === instance) trace.stop("stop-request");
+    else return true;
+    return false;
+}
+
+async function runOfficialBoard(expected: string | undefined, trace: BoardTrace): Promise<void> {
     const launch = readLaunch();
-    if (!launch || (expected && expected !== JSON.stringify(launch)) || !officialPort(launch))
+    if (!launch || (expected && expected !== JSON.stringify(launch))) {
+        trace.stop("launch-receipt", { phase: "startup" });
         throw new Error("请先通过看板启动器启动官方 Codex");
+    }
+    const samplePort = controllerPort(trace, () => inspectPort(launch));
+    if (!samplePort("startup")) throw new Error("请先通过看板启动器启动官方 Codex");
     const created = controllerBirth(process.pid);
-    if (!created) throw new Error("无法确认看板控制器进程");
+    if (!created) {
+        trace.stop("process-birth", { phase: "controller" });
+        throw new Error("无法确认看板控制器进程");
+    }
+    trace.identity(launch, created);
     const instance = randomUUID();
     const directory = path.join(windowStateDir, "session-board");
     function publishBoardEvent(channel: string, value: unknown) {
@@ -479,20 +516,27 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
           })
         : undefined;
     const controller = new AbortController();
-    const stop = () => controller.abort();
+    const stop = (signal: NodeJS.Signals) => {
+        trace.stop("signal", { signal });
+        controller.abort();
+    };
     const server = await relay?.listen(logBoard).catch((error: unknown) => {
         if (process.platform === "linux") throw error;
-        logBoard("board-listen-failed", { error: errorText(error) });
+        trace.event("board-listen-failed", { error: safeFault(error) });
     });
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
     let ready = false;
     const abandoned = () => {
-        if (!ready) stop();
+        trace.event("parent-disconnect", { ready });
+        if (!ready) {
+            trace.stop("parent-disconnected");
+            controller.abort();
+        }
     };
     if (expected) {
         process.once("disconnect", abandoned);
-        if (!process.connected) stop();
+        if (!process.connected) abandoned();
     }
     const mounted = (window: string, boundPort: number) => {
         if (!ready) {
@@ -508,28 +552,18 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
             });
             ready = true;
         }
-        logBoard("board-injected", { window, appPid: launch.pid, port: boundPort });
+        trace.event("board-injected", { window, appPid: launch.pid });
     };
     try {
         await superviseOfficialWindows(
-            launch,
+            trace,
+            samplePort,
             controller,
             (id, watches, signal) =>
                 attachOnce(launch, id, watches, channels, signal, relay, (port) =>
                     mounted(id, port),
                 ),
-            () => {
-                if (expected) {
-                    requireTrustedDevice();
-                    requireIsolatedState(windowStateDir);
-                }
-                return (
-                    JSON.stringify(readLaunch()) === JSON.stringify(launch) &&
-                    (!ready ||
-                        (readBoard()?.instance === instance &&
-                            stopRequest.read()?.instance !== instance))
-                );
-            },
+            () => stillOwned(trace, launch, instance, ready, Boolean(expected)),
             () => channels.pages.size > 0,
         );
     } finally {
@@ -540,18 +574,20 @@ async function runOfficialBoard(expected: string | undefined): Promise<void> {
         process.removeListener("SIGTERM", stop);
         await server?.close();
     }
-    logBoard("board-stopped", { pid: process.pid });
 }
 
-export async function serveOfficialBoard(expected?: string): Promise<void> {
+export async function serveOfficialBoard(
+    expected?: string,
+    trace = boardTrace("controller"),
+): Promise<void> {
     try {
-        await runOfficialBoard(expected);
+        await runOfficialBoard(expected, trace);
     } catch (error) {
-        logBoard("serve-failed", {
-            error: errorText(error),
-            stack: error instanceof Error ? (error.stack ?? null) : null,
-        });
+        trace.stop("startup-failed", { error: safeFault(error) });
+        trace.failure("controller", error);
         throw error;
+    } finally {
+        trace.event("board-stopped", { reason: trace.reason });
     }
 }
 
@@ -600,7 +636,7 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
             return currentService(appPid);
         });
         if (!service || service.pid !== child.pid)
-            throw new Error(`看板服务没有启动，请查看 ${logPath}`);
+            throw new Error(`看板服务没有启动，请查看 ${boardLogPath}`);
         return service;
     } finally {
         if (child.connected) child.disconnect();
