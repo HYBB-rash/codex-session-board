@@ -317,7 +317,7 @@
                 "experimentCount": 6
             }
         },
-        "loop": "Business outcome verified across cold restart, including native page return and controlled loss. One prior unplanned stop remains unexplained.",
+        "loop": "One business cycle including a return across cold restart and a controlled loss verified. Intermittent unplanned controller stops before and after mounting remain unexplained.",
         "p1Approved": false,
         "releaseReady": false,
         "draftCheck": {
@@ -637,6 +637,32 @@
                 "lastAt": "2026-12-15T08:39:19.971+08:00",
                 "guestMinusRecorderSeconds": [0.0, 0.083],
                 "experimentCount": 3
+            }
+        },
+        "earlyStop": {
+            "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+            "shortcutAt": "2026-12-15T08:40:09.200+08:00",
+            "boardStoppedGuestLogAt": "2026-12-15T08:40:27.796+08:00",
+            "guestSecondsFromShortcut": 18.553,
+            "priorInjectionObserved": false,
+            "attemptedNavigation": false,
+            "controllerLossDrill": false,
+            "sameLaunchWithUnenhancedDocumentAt": "2026-12-15T08:42:10.540+08:00",
+            "stillSignedInAt": "2026-12-15T08:42:11.502+08:00",
+            "oneListenerAndHostVerifiedLaterAt": "2026-12-15T08:42:15.667+08:00",
+            "cause": "No stop reason recorded. Later ownership checks do not reconstruct the state at controller exit.",
+            "consentWithdrawnAt": "2026-12-15T08:42:23.996+08:00",
+            "portGoneAt": "2026-12-15T08:42:36.985+08:00",
+            "registeredStockRestoredAt": "2026-12-15T08:42:53.968+08:00",
+            "evidence": {
+                "directory": "approved/windows-early-stop",
+                "files": 4,
+                "indexSha256": "476eb27bba1d42e8700acb4060d171ff4e1f97ae4d1e0a60484d7ba0ad40b1c9",
+                "firstAt": "2026-12-15T08:39:48.773+08:00",
+                "lastAt": "2026-12-15T08:42:53.968+08:00",
+                "guestMinusRecorderSeconds": [0.006, 0.084],
+                "experimentCount": 1
             }
         }
     },
