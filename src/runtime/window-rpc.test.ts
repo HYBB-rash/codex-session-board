@@ -9,16 +9,18 @@ const updated = "/assets/348410.05d7693a3f.js";
 const fedora = "/assets/348410.db75a7f5a0.js";
 const previous = "/assets/348410.ea3d945f39.js";
 
-test("the pinned local renderers get window RPC without changing the sidebar entry", (t) => {
+test("Fedora enables the native menu only for one matching renderer and platform", (t) => {
     const location = { origin: "https://fixture.invalid" };
     const scripts = [{ src: location.origin + updated }];
     const window = { __officialPlatform: "win32" };
+    const control = { checkVisibility: () => true };
+    const controls = [control];
     let modeQueries = 0;
     const document = {
         querySelectorAll(selector: string) {
             if (selector.startsWith("script")) return scripts;
             modeQueries++;
-            return [];
+            return controls;
         },
     };
     for (const [name, value] of Object.entries({ document, location, window })) {
@@ -39,10 +41,17 @@ test("the pinned local renderers get window RPC without changing the sidebar ent
     assert.equal(usesWindowRpc(), false);
     scripts[0] = { src: location.origin + fedora };
     assert.equal(usesWindowRpc(), false);
-    window.__officialPlatform = "linux";
-    assert.equal(usesWindowRpc(), true);
     assert.equal(nativeModeControl(), undefined);
     assert.equal(modeQueries, 0);
+    window.__officialPlatform = "linux";
+    assert.equal(usesWindowRpc(), true);
+    assert.equal(nativeModeControl(), control);
+    controls.push(control);
+    assert.equal(nativeModeControl(), undefined);
+    controls.pop();
+    scripts.push({ src: location.origin + previous });
+    assert.equal(nativeModeControl(), undefined);
+    scripts.pop();
     window.__officialPlatform = "win32";
     scripts.splice(0, 1, { src: `https://other.invalid${updated}` });
     assert.equal(usesWindowRpc(), false);

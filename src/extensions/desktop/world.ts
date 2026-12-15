@@ -40,6 +40,7 @@ import {
     watchMainConversation,
 } from "./main-conversation.js";
 import { protectNativeModeCommands } from "./mode-commands.js";
+import { type DesktopModules, exported, modeCommands, sidebarMode } from "./native-modules.js";
 import { productModeAttribute, readProductMode } from "./product-mode.js";
 
 export { isThreadId } from "./identity.js";
@@ -164,12 +165,6 @@ interface HostMessageModule {
 interface Hook {
     next?: Hook;
     memoizedState?: unknown;
-}
-
-interface DesktopModules {
-    (key: string): Record<string, unknown>;
-    m: Record<string, { toString(): string }>;
-    c?: Record<string, { exports?: Record<string, unknown> }>;
 }
 
 interface AuthModule {
@@ -615,22 +610,6 @@ async function loadedModules(): Promise<DesktopModules> {
     throw new Error("Codex desktop module loader is unavailable");
 }
 
-function exported(
-    modules: DesktopModules,
-    markers: string[],
-    required = true,
-): Record<string, unknown> {
-    const keys = Object.keys(modules.m).filter((key) => {
-        const source = modules.m[key]?.toString() ?? "";
-        return markers.every((marker) => source.includes(marker));
-    });
-    if (keys.length !== 1 || keys[0] === undefined) {
-        if (!required) return {};
-        throw new Error("This desktop build does not expose the required sidebar operation");
-    }
-    return modules(keys[0]);
-}
-
 function remoteHostNames(modules: DesktopModules, scope: DesktopScope): Record<string, string> {
     const connections: RemoteConnectionsModule = exported(
         modules,
@@ -684,11 +663,7 @@ function watchMain(modules: DesktopModules, id: string) {
     if (!anchor) return false;
     protectWindowCommands(modules);
     const atoms = desktopAccountAtoms(modules);
-    const mode: { lP?: DesktopAtom<unknown> } = exported(
-        modules,
-        ["sidebarProductModeAccountKey:", "sidebarProductMode:", "lP:", '?"work":"codex"'],
-        false,
-    );
+    const mode: { lP?: DesktopAtom<unknown> } = sidebarMode(modules);
     let serverId: DesktopAtom<unknown> | undefined;
     let owner: DesktopScope | undefined;
     let refresh: (() => void) | undefined;
@@ -1127,12 +1102,7 @@ function cloudDraftResolver(modules: DesktopModules) {
 }
 
 function protectWindowCommands(modules: DesktopModules) {
-    const registry = exported(
-        modules,
-        ["chat-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
-        false,
-    );
-    protectNativeModeCommands(document.documentElement, registry);
+    protectNativeModeCommands(document.documentElement, modeCommands(modules));
 }
 
 async function watchDesktopWorkspace(id: string, retireOnNavigation: boolean) {

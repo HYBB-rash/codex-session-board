@@ -36,7 +36,8 @@ function rendererBuild() {
 
 function sidebarBuild() {
     const build = rendererBuild();
-    return build === windowsStoreBuild || build === fedoraBuild ? "legacy" : build;
+    if (build === fedoraBuild && window.__officialPlatform !== "linux") return "legacy";
+    return build === windowsStoreBuild ? "legacy" : build;
 }
 
 export function usesWindowRpc() {

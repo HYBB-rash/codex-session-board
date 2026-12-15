@@ -207,6 +207,14 @@ async function seedIdentity(client, worktreePicker = false) {
             }
             throw new Error("Missing native module registry");
         }
+        function authState(module, id) {
+            const identity = module.PO ?? (id === "SPnB" && module.P);
+            if (!identity) throw new Error("Missing isolated native auth atom");
+            const native = scope.get(identity);
+            if (!native || !("authenticatedAccountId" in native) || !("userId" in native))
+                throw new Error("Missing isolated native auth state");
+            return { native, identity };
+        }
         const scope = findScope();
         const loader = await findLoader();
         if (worktreePicker) {
@@ -251,9 +259,9 @@ async function seedIdentity(client, worktreePicker = false) {
                 };
             }
         } else {
-            const native = scope.get(a.PO);
-            window.restoreAcceptanceAccount ??= () => scope.set(a.PO, native);
-            scope.set(a.PO, {
+            const { native, identity } = authState(a, candidates[0]);
+            window.restoreAcceptanceAccount ??= () => scope.set(identity, native);
+            scope.set(identity, {
                 ...native,
                 authenticatedAccountId: accountId,
                 authenticatedUserId: userId,
