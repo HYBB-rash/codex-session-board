@@ -38,6 +38,22 @@ interface FollowedSubmission {
     loaded?: true;
 }
 
+function nextSubmission(
+    existing: FollowedSubmission | undefined,
+    hint: CloudTurnHint | undefined,
+    draftId: string | undefined,
+    now: number,
+): FollowedSubmission | undefined {
+    const previous = existing?.hint;
+    if (existing && !hint) {
+        if (!draftId || existing.loaded || previous?.terminal || existing.draftId) return;
+        hint = previous;
+    } else if (hint && previous?.turnId === hint.turnId && (previous.terminal || !hint.terminal))
+        return;
+    if (!previous && !hint?.terminal) draftId ??= existing?.draftId;
+    return { expiresAt: now + submittedLifetime, hint, ...(draftId && { draftId }) };
+}
+
 function hasLoadedCompletion(submission: FollowedSubmission | undefined, turnId: string) {
     return (
         submission?.loaded === true &&
@@ -290,19 +306,9 @@ export function createCloudObservation(
             });
         },
         followSubmission(id: ThreadId, hint?: CloudTurnHint, draftId?: string) {
-            const existing = submitted.get(id);
-            const previous = existing?.hint;
-            if (
-                existing &&
-                (!hint ||
-                    (previous?.turnId === hint.turnId && (previous.terminal || !hint.terminal)))
-            )
-                return false;
-            submitted.set(id, {
-                expiresAt: clock() + submittedLifetime,
-                hint,
-                ...(draftId && { draftId }),
-            });
+            const next = nextSubmission(submitted.get(id), hint, draftId, clock());
+            if (!next) return false;
+            submitted.set(id, next);
             checked.delete(id);
             if (hint?.terminal && detailSlotBusy(id))
                 void inspectLoadedCompletion(id, hint.turnId, true)?.catch(() => {});

@@ -63,6 +63,7 @@ function fixture(
     readConfirmation = async (): Promise<CloudConfirmation | undefined> => undefined,
     checkSave?: (id: string) => void,
     pendingWrites?: CloudBoardPorts["pendingWrites"],
+    submitted?: CloudConversation["activity"],
 ) {
     const records: Record<string, CardRecord> = {};
     let directory: ClientDirectory = {
@@ -84,6 +85,7 @@ function fixture(
             if (command.kind === "context") return owner;
             assert.equal(command.kind, "cloud");
             calls.push(command.action);
+            if (submitted && command.action === "submitted-activity") return submitted;
             assert.equal(command.action, "read");
             return directory.conversations.find((row) => row.id === command.id);
         },
@@ -707,3 +709,81 @@ test("native Undo wakes only its original visit and requires a matching live act
     assert.equal((await board.snapshot(base, false, true)).sessions[0]?.id, archive.id);
     assert.deepEqual(calls, ["read", "read"]);
 });
+
+for (const order of ["draft", "hint-first", "hint-after"] as const)
+    test(`a confirmed first send is visible read-only before local indexing (${order})`, async () => {
+        const turnId = complete.activity?.turnId;
+        assert(turnId);
+        const running = {
+            turnId,
+            promptAt: 10,
+            ancestors: [],
+            replyAt: null,
+            phase: {
+                turnId,
+                terminal: false,
+                state: "in_progress" as const,
+                reason: "running",
+                key: "start",
+                at: 10,
+            },
+        };
+        const { board, records, snapshot, rows, calls, offline } = fixture(
+            undefined,
+            undefined,
+            undefined,
+            running,
+        );
+        rows();
+        await snapshot();
+        const generation = board.generation();
+        assert(generation);
+        const draft = {
+            mode: "work" as const,
+            projectId: null,
+            draftId: `local-chatgpt:${crypto.randomUUID()}`,
+        };
+        const hint = () =>
+            board.followTurn(
+                generation,
+                { ...owner, threadId: summary.id },
+                { turnId, terminal: false },
+            );
+        if (order === "hint-first") hint();
+        board.followSubmission(generation, summary.id, draft);
+        if (order === "hint-after") hint();
+        await board.observeInBackground();
+        const live = await snapshot();
+        const card = live.sessions[0];
+        assert(calls.includes("submitted-activity"));
+        assert(card);
+        assert.equal(records[card.id]?.execution?.state, "in_progress");
+        assert.equal(card.state, "in_progress");
+        assert.equal(card.cloudExecution, "in_progress");
+        assert.equal(card.canOpen, false);
+        assert.equal(card.canArchive, false);
+        assert.equal(card.readOnly, true);
+        assert.equal(card.canRename, false);
+        assert.equal(card.priorityRevision, undefined);
+        assert.equal(card.sessionLink, undefined);
+        assert.equal(card.cloudArchiveTurn, undefined);
+        await assert.rejects(board.verifyEdit(card.id), /确认首发/);
+        await assert.rejects(board.open(card.id), /确认首发/);
+        assert.equal(live.recoveringSessions.length, 0);
+        rows({ ...summary, origin: null });
+        const conflict = await snapshot();
+        assert.equal(conflict.sessions.length, 0);
+        assert.equal(conflict.recoveringSessions.length, 1);
+        assert.equal(records[card.id]?.cloudOrigin, "tpp");
+        rows({ ...summary, running: true, activity: running });
+        const indexed = await snapshot();
+        assert.equal(indexed.sessions.length, 1);
+        assert.equal(indexed.sessions[0]?.id, card.id);
+        assert.equal(indexed.sessions[0]?.canOpen, true);
+        assert.equal(indexed.sessions[0]?.readOnly, false);
+        assert.equal(indexed.sessions[0]?.state, "in_progress");
+        rows(complete);
+        assert.equal((await snapshot()).sessions[0]?.state, "review");
+        offline();
+        assert.equal((await snapshot()).sessions.length, 0);
+    });

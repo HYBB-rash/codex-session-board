@@ -313,7 +313,7 @@ function executionCaption(
 }
 
 function projectCard(
-    { owner: { accountScope: scope }, generation, client }: Visit,
+    { owner: { accountScope: scope }, generation, client, submittedDrafts }: Visit,
     row: CloudConversation,
     projects: readonly CloudProject[],
     states: Snapshot["states"],
@@ -330,6 +330,8 @@ function projectCard(
     const phase = projectedExecution(row, record);
     const reason = phase?.reason;
     const cloudStatus = executionCaption(row, record, phase);
+    const awaitingIndex = submittedDrafts.has(row.id);
+    const editable = !awaitingIndex && !row.archived && writableCloudOrigin(row.origin);
     return {
         id,
         ...projectTitle(row, retryable ? undefined : pending),
@@ -347,11 +349,11 @@ function projectCard(
         cloudManaged: true,
         cloudStatus,
         ...(phase && { cloudExecution: phase.state }),
-        canDefer: !row.archived && writableCloudOrigin(row.origin),
+        canDefer: editable,
         lifecycleManaged: true,
-        readOnly: row.archived || !writableCloudOrigin(row.origin),
+        readOnly: !editable,
         priority: record.priority ?? undefined,
-        ...activeCloudActions(row, generation, id, version),
+        ...(awaitingIndex ? { canOpen: false } : activeCloudActions(row, generation, id, version)),
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
@@ -379,7 +381,8 @@ function recoveryReason(active: Visit, row: CloudConversation, record?: CardReco
     if (active.client.unavailable.has(row.id)) return "等待客户端重新确认会话信息";
     if (active.unsettled.get(row.id)?.change.kind === "archive") return archiveRecovery;
     if (active.unsettled.has(row.id)) return "等待客户端确认上次操作";
-    if (active.submittedDrafts.has(row.id)) return "等待客户端确认首发会话";
+    if (active.submittedDrafts.has(row.id) && (!record || !currentExecution(row, record)))
+        return "等待客户端确认首发会话";
     if (
         !writableCloudOrigin(row.origin) ||
         (record?.cloudOrigin !== undefined && record.cloudOrigin !== row.origin)
