@@ -317,7 +317,7 @@
                 "experimentCount": 6
             }
         },
-        "loop": "One local session, board note, normal reentry and restoration verified. Native home reached, return interrupted by a controller stop.",
+        "loop": "Business outcome verified across cold restart, including native page return and controlled loss. One prior unplanned stop remains unexplained.",
         "p1Approved": false,
         "releaseReady": false,
         "draftCheck": {
@@ -585,6 +585,58 @@
                 "lastAt": "2026-12-15T08:28:50.218+08:00",
                 "guestMinusRecorderSeconds": [0.002, 0.082],
                 "experimentCount": 1
+            }
+        },
+        "returnAndLoss": {
+            "nativeReturn": {
+                "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+                "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+                "originalSessionReidentifiedAt": "2026-12-15T08:32:40.643+08:00",
+                "previousRouteAbsentOnEmptyHomeAt": "2026-12-15T08:32:56.505+08:00",
+                "matchingBoardAndLedgerOnHomeAt": "2026-12-15T08:33:21.655+08:00",
+                "sameThreadReopenedAt": "2026-12-15T08:33:40.885+08:00",
+                "nativeReturnedAt": "2026-12-15T08:34:00.110+08:00",
+                "noAdditionalRequestsOrSaves": true,
+                "previousStopLogAt": "2026-12-15T08:28:08.935+08:00",
+                "startedOnHome": true,
+                "sameHostAndControllerThroughoutReturn": true,
+                "fromAnEarlierColdStart": true
+            },
+            "controllerLoss": {
+                "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+                "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+                "target": "Our test controller only. Checked held process handle, birth time, binary and command line, executable hash, owner, login session and service receipt.",
+                "exitObservedAt": "2026-12-15T08:34:39.838+08:00",
+                "oldBridgeAndUiGoneAt": "2026-12-15T08:34:54.738+08:00",
+                "observerWindowMs": 19356,
+                "oldReadOnlyIpcRejected": true,
+                "hostAvailableAndServiceGoneAt": "2026-12-15T08:35:00.184+08:00",
+                "sameOfficialInstanceWithNewControllerAt": "2026-12-15T08:36:00.813+08:00",
+                "sameSessionNoteAndLedgerAt": "2026-12-15T08:36:24.843+08:00",
+                "noAdditionalWritesOrMessages": true,
+                "guestReceiptIntervalMs": 14907,
+                "intervalMeaning": "From the observed controller exit receipt to completed checks of retirement and the stale IPC failure. Observation began before the exit. No test write attempted."
+            },
+            "finalStop": {
+                "stoppedAt": "2026-12-15T08:36:36.937+08:00",
+                "bridgeAndSidebarGoneAt": "2026-12-15T08:36:40.306+08:00",
+                "consentWithdrawnAt": "2026-12-15T08:36:41.027+08:00",
+                "windowStillPresentAfterFirstNormalQuit": "2026-12-15T08:36:53.282+08:00",
+                "noActiveWorkConfirmedAt": "2026-12-15T08:37:23.775+08:00",
+                "sameLaunchNoPeersAt": "2026-12-15T08:38:49.855+08:00",
+                "secondNormalQuitAt": "2026-12-15T08:38:55.462+08:00",
+                "noProcessOrListenerAt": "2026-12-15T08:39:02.991+08:00",
+                "registeredStockRestoredAt": "2026-12-15T08:39:19.971+08:00",
+                "forceQuitHost": false
+            },
+            "evidence": {
+                "directory": "approved/windows-return-and-loss",
+                "files": 9,
+                "indexSha256": "9332fdd873fd452aaf1d0c7245afe7d6d253b908dc68d28ffcda38b84231c76b",
+                "firstAt": "2026-12-15T08:30:39.139+08:00",
+                "lastAt": "2026-12-15T08:39:19.971+08:00",
+                "guestMinusRecorderSeconds": [0.0, 0.083],
+                "experimentCount": 3
             }
         }
     },
