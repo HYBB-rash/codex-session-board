@@ -74,3 +74,51 @@ test("a shared listener cannot be authorized by a family relationship or cached 
 test("an absent native tool or a fake caller cannot attest a CUA listener", () => {
     assert.ok(sharedListenerRejection(process.pid, process.pid, 68, 10100));
 });
+
+test("failed peer evidence separates the selected channel from an earlier client's retained reverse endpoint", (t) => {
+    const native = createRequire(__filename)(
+        "./mac-listener.js",
+    ) as typeof import("./mac-listener.js");
+    t.mock.method(native, "sharedListenerRejection", () => undefined);
+    const problems: unknown[] = [];
+    const check = (files: string) =>
+        macDescriptorsMatch(
+            files,
+            220,
+            501,
+            10100,
+            true,
+            10200,
+            (why, peer) => problems.push({ why, peer }),
+            build,
+        );
+    const earlier = client.replace("10200", "10400");
+    assert.ok(
+        !check(host + reverse + child + reverse.replace("10200", "10400") + client + earlier),
+    );
+    assert.ok(!check(host + child + reverse + client));
+    assert.deepEqual(problems, [
+        {
+            why: "connection-owner",
+            peer: {
+                source: "lsof",
+                currentPaired: true,
+                client: "other",
+                serverCount: 1,
+                hostCount: 0,
+                holderCount: 1,
+            },
+        },
+        {
+            why: "connection-owner",
+            peer: {
+                source: "lsof",
+                currentPaired: false,
+                client: "websocket",
+                serverCount: 1,
+                hostCount: 0,
+                holderCount: 1,
+            },
+        },
+    ]);
+});

@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments } from "./host-integrity.js";
 import { sharedListenerRejection } from "./mac-listener.js";
-import { macNetworkSample, matchMacNetwork } from "./mac-network.js";
+import { failedPeer, macNetworkSample, matchMacNetwork } from "./mac-network.js";
 import { type OwnerRejection, type ReportRejection, refused } from "./proof.js";
 
 function query(file: string, args: string[]) {
@@ -147,7 +147,18 @@ export function macDescriptorsMatch(
             pairs.push({ pid: socket.pid, local: Number(match[1]), remote: Number(match[2]) });
     }
     const matches = ownsLoopbackConnection(pairs, pid, port, clientPort);
-    if (!matches) report?.("connection-owner");
+    if (!matches)
+        report?.(
+            "connection-owner",
+            failedPeer(
+                "lsof",
+                pairs,
+                pid,
+                port,
+                clientPort,
+                listeners.find((l) => l.pid !== pid)?.pid,
+            ),
+        );
     return matches;
 }
 
@@ -163,11 +174,12 @@ export function macSocketOwner(
     if (!uid) return false;
     const listing = networkListing();
     if (!matchMacNetwork(listing, pid, port, connected, clientPort)) {
-        report?.(
-            connected && matchMacNetwork(listing, pid, port, false)
-                ? "connection-owner"
-                : "listener-table",
-        );
+        if (connected && matchMacNetwork(listing, pid, port, false))
+            report?.(
+                "connection-owner",
+                failedPeer("nettop", macNetworkSample(listing)?.peers ?? [], pid, port, clientPort),
+            );
+        else report?.("listener-table");
         return false;
     }
     const netstat = query("/usr/sbin/netstat", ["-anW", "-p", "tcp"]).trim();

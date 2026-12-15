@@ -1,4 +1,7 @@
+import { channel } from "node:diagnostics_channel";
+import { Socket } from "node:net";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
+import type { PeerEvidence } from "./proof.js";
 
 interface Listener {
     pid: number;
@@ -76,4 +79,58 @@ export function matchMacNetwork(
         (peer) => peer.local === clientPort && peer.remote === port,
     );
     return clients.length === 1 && ownsLoopbackConnection(sample.peers, pid, port, clientPort);
+}
+
+const discoverySockets = new Map<number, Socket>();
+
+export function observeDiscovery(port: number) {
+    const headers = channel("undici:client:sendHeaders");
+    const onSend = (value: unknown) => {
+        const { request, socket } = value as { request?: { path?: string }; socket?: Socket };
+        if (
+            request?.path !== "/json/list" ||
+            !(socket instanceof Socket) ||
+            socket.remotePort !== port ||
+            socket.localAddress !== "127.0.0.1" ||
+            socket.remoteAddress !== "127.0.0.1"
+        )
+            return;
+        const local = socket.localPort;
+        if (!local || discoverySockets.get(local) === socket) return;
+        discoverySockets.set(local, socket);
+        socket.once("close", () => {
+            if (discoverySockets.get(local) === socket) discoverySockets.delete(local);
+        });
+    };
+    headers.subscribe(onSend);
+    return () => headers.unsubscribe(onSend);
+}
+
+export function failedPeer(
+    source: PeerEvidence["source"],
+    peers: readonly LoopbackPeer[],
+    host: number,
+    port: number,
+    clientPort?: number,
+    holder?: number,
+): PeerEvidence {
+    const clients = peers.filter((p) => p.pid === process.pid && p.remote === port);
+    const servers = (local?: number) => peers.filter((p) => p.local === port && p.remote === local);
+    const owned = (local?: number) => {
+        const reverse = servers(local);
+        return reverse.length === 1 && reverse[0]?.pid === host;
+    };
+    const currentPaired =
+        clients.filter((c) => c.local === clientPort).length === 1 && owned(clientPort);
+    const failed = currentPaired ? clients.find((c) => !owned(c.local))?.local : clientPort;
+    const reverse = servers(failed);
+    const discovery = failed !== undefined && discoverySockets.get(failed)?.remotePort === port;
+    return {
+        source,
+        currentPaired,
+        client: failed === clientPort ? "websocket" : discovery ? "target-list" : "other",
+        serverCount: reverse.length,
+        hostCount: reverse.filter((p) => p.pid === host).length,
+        holderCount: reverse.filter((p) => p.pid === holder).length,
+    };
 }

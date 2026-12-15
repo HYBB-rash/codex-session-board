@@ -25,6 +25,7 @@ import {
 import { linuxDataDir } from "./linux-host.js";
 import { linuxConnectionOwner, linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
 import { locateMac, macDataDir, ownsMacLaunch } from "./mac-host.js";
+import { observeDiscovery } from "./mac-network.js";
 import {
     macCreated,
     macHasDesktop,
@@ -32,7 +33,6 @@ import {
     requireMacNetworkEvidence,
 } from "./mac-process.js";
 import {
-    type OwnerRejection,
     type PortCheck,
     type PortFault,
     type ProbeStage,
@@ -182,6 +182,7 @@ export async function targets(
     }
     if (!Number.isInteger(port) || port < 1 || port > 65535) return rejected("invalid-port");
     if (environmentProxyEnabled()) return rejected("proxy");
+    const finish = process.platform === "darwin" ? observeDiscovery(port) : undefined;
     try {
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
             signal: AbortSignal.timeout(timeoutMs),
@@ -205,6 +206,8 @@ export async function targets(
         return Array.isArray(value) ? value : rejected("target-list");
     } catch (error) {
         return rejected(safeFault(error));
+    } finally {
+        finish?.();
     }
 }
 
@@ -321,13 +324,13 @@ export function inspectPort(
         if (expected !== undefined && port !== expected)
             return { port: null, fault: { reason: "port-changed" } };
         stage = "owner";
-        let reason: OwnerRejection = "host-identity";
+        let fault: PortFault = { reason: "host-identity" };
         if (
-            !ownsHost(launch, port, expected !== undefined, clientPort, (value) => {
-                reason = value;
+            !ownsHost(launch, port, expected !== undefined, clientPort, (reason, peer) => {
+                fault = peer ? { reason, peer } : { reason };
             })
         )
-            return { port: null, fault: { reason } };
+            return { port: null, fault };
         stage = "port-reread";
         if (parsePort(controlFile(file, launch.startedAt)) !== port)
             return { port: null, fault: { reason: "port-changed" } };

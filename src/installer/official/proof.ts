@@ -15,7 +15,16 @@ export type OwnerRejection =
     | "listener-table"
     | "connection-owner";
 
-export type ReportRejection = (why: OwnerRejection) => void;
+export interface PeerEvidence {
+    source: "nettop" | "lsof";
+    currentPaired: boolean;
+    client: "websocket" | "target-list" | "other";
+    serverCount: number;
+    hostCount: number;
+    holderCount: number;
+}
+
+export type ReportRejection = (why: OwnerRejection, peer?: PeerEvidence) => void;
 
 export function refused(report: ReportRejection | undefined, reason: OwnerRejection): false {
     report?.(reason);
@@ -46,7 +55,10 @@ export function safeFault(error: unknown) {
 
 export type ProbeStage = "eligibility" | "port-file" | "owner" | "port-reread";
 export type PortFault =
-    | { reason: OwnerRejection | "port-missing" | "port-invalid" | "port-changed" | "port-stale" }
+    | {
+          reason: OwnerRejection | "port-missing" | "port-invalid" | "port-changed" | "port-stale";
+          peer?: PeerEvidence;
+      }
     | {
           reason: "probe-error";
           stage: ProbeStage;
