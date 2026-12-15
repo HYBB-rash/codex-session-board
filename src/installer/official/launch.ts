@@ -171,9 +171,23 @@ export function isRunning(pid: number): boolean {
 }
 
 type DiscoveryError = (reason: string) => void;
-export async function targets(
+const windowsReads = new Set<Promise<unknown[]>>();
+
+export async function afterTargetReads<T>(check: () => T): Promise<T> {
+    while (windowsReads.size) await Promise.allSettled(windowsReads);
+    return check();
+}
+
+export function targets(port: number, timeoutMs = 1200, report?: DiscoveryError) {
+    const read = readTargets(port, timeoutMs, report);
+    if (process.platform !== "win32") return read;
+    windowsReads.add(read);
+    return read.finally(() => windowsReads.delete(read));
+}
+
+async function readTargets(
     port: number,
-    timeoutMs = 1200,
+    timeoutMs: number,
     report?: DiscoveryError,
 ): Promise<unknown[]> {
     function rejected(reason: string) {

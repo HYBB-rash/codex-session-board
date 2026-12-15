@@ -12,7 +12,7 @@ import extension from "../../extensions/extension.js";
 import { createSidebarRegistry } from "../../runtime/registry.js";
 import { connect } from "./attach.js";
 import { initialMountMs, mountDeadline, readMountedSidebar } from "./board.js";
-import { codexPage, parseLaunch, parsePort } from "./launch.js";
+import { codexPage, parseLaunch, parsePort, targets } from "./launch.js";
 import { boardTrace, observeChild } from "./trace.js";
 
 const load = createRequire(__filename);
@@ -827,4 +827,35 @@ test("an early child signal has a separate result even without a controller log"
     assert.equal(signal, "SIGTERM");
     assert.ok(exited());
     assert.ok(JSON.stringify(records.at(-1)).includes('"signal":"SIGTERM"'));
+});
+
+test("a Windows peer probe waits for the active target response and still rejects a changed owner", async (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    assert.ok(platform);
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    t.after(() => Object.defineProperty(process, "platform", platform));
+    let resolve!: (value: Response) => void;
+    const promise = new Promise<Response>((done) => {
+        resolve = done;
+    });
+    t.mock.method(globalThis, "fetch", () => promise);
+    const socket = fakeSocket(t);
+    const listing = targets(port);
+    const order: string[] = [];
+    let approved = true;
+    const opening = connect(appPage.webSocketDebuggerUrl, 4000, () => {
+        order.push("peer");
+        return approved;
+    });
+    await new Promise<void>((done) => setImmediate(done));
+    approved = false;
+    order.push("response");
+    resolve(Response.json([appPage]));
+    const result = await opening.catch(() => null);
+    result?.close();
+    assert.deepEqual(await listing, [appPage]);
+    assert.deepEqual(order, ["response", "peer"]);
+    assert.equal(result, null);
+    assert.equal(socket.calls.length, 0);
+    assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
 });

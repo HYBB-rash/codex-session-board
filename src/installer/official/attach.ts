@@ -5,7 +5,13 @@ import type { ContextStage } from "../../extensions/desktop/world.js";
 import { desktopContextSource, desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { pendingRequests, withTimeout } from "../../runtime/requests.js";
 import { bindDocument } from "./document.js";
-import { inspectPort, type OfficialLaunch, probeOfficial, readLaunch } from "./launch.js";
+import {
+    afterTargetReads,
+    inspectPort,
+    type OfficialLaunch,
+    probeOfficial,
+    readLaunch,
+} from "./launch.js";
 import { safeFault } from "./proof.js";
 import type { PageTrace } from "./trace.js";
 
@@ -107,8 +113,11 @@ async function openSocket(
     });
     try {
         await withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
-        if (verify && (!clientPort || !verify(clientPort)))
-            throw new Error("官方 Codex 调试端口的进程归属已变更");
+        if (verify) {
+            const local = clientPort;
+            if (!local || !(await afterTargetReads(() => verify(local))))
+                throw new Error("官方 Codex 调试端口的进程归属已变更");
+        }
         return { socket, closeSocket: () => closePageSocket(socket, transport, trace) };
     } catch (error) {
         closePageSocket(socket, transport, trace);
@@ -262,7 +271,8 @@ export async function attachOfficial(
     try {
         trace?.stage("bind-document");
         const connection = await bindDocument(socket, page.id, trace);
-        if (!current()) throw new Error("官方 Codex 调试端口的进程归属已变更");
+        if (!(await afterTargetReads(current)))
+            throw new Error("官方 Codex 调试端口的进程归属已变更");
         return { connection, port, page, current };
     } catch (error) {
         trace?.end("document-bind-failed", { error: safeFault(error) });

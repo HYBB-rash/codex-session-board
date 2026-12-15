@@ -25,6 +25,7 @@ import {
 } from "./attach.js";
 import { requireIsolatedState, requireTrustedDevice } from "./control.js";
 import {
+    afterTargetReads,
     findCodexPages,
     inspectPort,
     isRunning,
@@ -346,7 +347,7 @@ function monitorBridge(
     let check = "peer";
     async function renew() {
         check = "peer";
-        if (!current()) return false;
+        if (!(await afterTargetReads(current)) || ended.aborted) return false;
         check = "context";
         const now = await readPageContext(connection, trace, "monitor");
         if (ended.aborted) return false;
@@ -428,7 +429,8 @@ async function attachOnce(
                 throw new Error("官方账号已更换");
             }
             lease.ended.throwIfAborted();
-            if (!attached.current()) throw new Error("官方窗口连接已变更");
+            if (!(await afterTargetReads(attached.current))) throw new Error("官方窗口连接已变更");
+            lease.ended.throwIfAborted();
             channels.pages.add(page);
             trace.stage("publish-receipt");
             ready(attached.port);
@@ -443,7 +445,7 @@ async function attachOnce(
     } finally {
         trace.end("lease-ended");
         channels.pages.delete(page);
-        if (attached.current())
+        if (await afterTargetReads(attached.current))
             await evaluate(
                 attached.connection,
                 `${ownsBridge(binding)} && window.__officialBridgeStop?.()`,
