@@ -12,12 +12,30 @@ import { macCreated, macHasDesktop } from "./mac-process.js";
 
 const verify = buildVerifier();
 const arm64 = 0x0100000c;
-const candidate = {
-    version: "26.1209.41427",
-    code: "188b01c171d52d96a17b52921a8c208b680f1fb6",
-    archive: "5263f5ab0f2f08a8648e47b3b80adeada62d7718b75d894d4cca9b9044e5e86e",
-    renderer: "a2f3c118a012a47870f97351c6d2375cdceff0c477a45e439a3bca4814cb11e1",
-};
+const candidates = [
+    {
+        version: "26.1209.41427",
+        code: "188b01c171d52d96a17b52921a8c208b680f1fb6",
+        archive: "5263f5ab0f2f08a8648e47b3b80adeada62d7718b75d894d4cca9b9044e5e86e",
+        renderer: "a2f3c118a012a47870f97351c6d2375cdceff0c477a45e439a3bca4814cb11e1",
+    },
+    {
+        version: "26.1212.21740",
+        code: "78591d3955d9d131ca26909fa5d01d141abe3fc4",
+        archive: "51a569e4bc9be31730acab40f443b1898481d5dce136a3897176fe953a738773",
+        renderer: "1e1290b835735baed2759f63a8c9deaacf1d25755ce2c1a8babe89abecec3917",
+    },
+] as const;
+
+export function matchesMacBuild(version: string, code: string, archive: string, renderer: string) {
+    return candidates.some(
+        (candidate) =>
+            version === candidate.version &&
+            code === candidate.code &&
+            archive === candidate.archive &&
+            renderer === candidate.renderer,
+    );
+}
 
 export function macArm64(header: Buffer): boolean {
     if (header.length < 32) return false;
@@ -62,12 +80,15 @@ function macBuild(appDir: string, binary: string) {
             return macArm64(header.subarray(0, readSync(fd, header)));
         });
         if (
-            version !== candidate.version ||
+            !candidates.some((candidate) => version === candidate.version) ||
             !native ||
             locateApp(appDir).binary !== binary ||
-            verifyMacSignature(appDir, true) !== candidate.code ||
-            sha256File(archive) !== candidate.archive ||
-            sha256File(renderer) !== candidate.renderer
+            !matchesMacBuild(
+                version,
+                verifyMacSignature(appDir, true),
+                sha256File(archive),
+                sha256File(renderer),
+            )
         )
             throw new Error("此 macOS 构建未通过完整性或兼容性检查，请从官方图标启动。");
         return version;
