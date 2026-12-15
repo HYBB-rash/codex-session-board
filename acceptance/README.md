@@ -2,11 +2,32 @@
 
 ## 2026 年 12 月 16 日 Windows 核心流程候选
 
-固定 `1.1.80 / fecbb289ca14909652bb1d4f1c43df4b7efa0c77`，由本地 main 已合入的 Git 快照构建。主工作区 `state/acceptance/candidates/1.1.80/` 保留 `candidate.json`、`build.log` 和 `release-gate.json`。Windows 归档 `session-board-1.1.80-windows-x64.tar.gz` 的 SHA-256 为 `62bbde8987827255f2916e9487ce8f1c37ada3f0001f6e702e6624c43d6d21b7`。解包根目录的 `release.json`，含 355 个运行文件的逐项摘要。后续验收记录单独提交，不改变受测快照。
+**候选与安装准备完成。真实业务闭环待验。** 计时见主工作区 `state/acceptance/windows-closeout-20261216/clock.json`。北京时间 12 月 16 日 03:38:24 开始，第一阶段截止 05:38:24，总截止 11:38:24。接手沿用原时钟。
+
+固定 `1.1.80 / fecbb289ca14909652bb1d4f1c43df4b7efa0c77`，由本地 main 已合入的 Git 快照构建。主工作区 `state/acceptance/candidates/1.1.80/` 保留 `candidate.json`、`build.log` 和 `release-gate.json`。Windows 归档 `session-board-1.1.80-windows-x64.tar.gz` 的 SHA-256 为 `62bbde8987827255f2916e9487ce8f1c37ada3f0001f6e702e6624c43d6d21b7`。解包根目录的 `release.json` 含 355 个运行文件的逐项摘要。后续验收记录单独提交，不改变受测快照。
 
 **调度反例与离线验证**。在 `e04a387e` 上仅换入[最终回归](../src/installer/official/launch.test.ts)。生产监督循环首轮发现一页，异步挂载读取 1100 ms，下一轮归属检查在第 1000 ms 进入。另两例分别在挂载读前、读后保留另一笔读取。三例均失败，原对端测试通过。`25f23560` 和 `cf30e8a5` 让[控制器](../src/installer/official/board.ts)与[挂载探测](../src/installer/official/launch.ts)等待读取结束后复验。候选检查在第 1100 ms、读取完成后进入，换主或换回执均拒接。读取 1.2 秒、首挂 90 秒、重连 30 秒及心跳期限未改。未复现真实 PowerShell 超时，两次旧停止仍未归因。
 
 本地类型、lint 和文档校验通过，lint 与构建有警告。全套 1547 通过、14 跳过，公开测试 96 通过，Python 门槛 29 通过。三平台归档通过交付检查，187 项自动断言通过。[完整门槛](release-gate.md)退出 2，33 个现场组合和 24 个安装断言待验，`releaseReady=false`。主工作区 `state/acceptance/windows-closeout-20261216/` 的 `baseline-counterexamples.log`、`integrated-cf30e8a5.log`、`identify.json`、`unpacked.json` 和 `dist.sha256` 分别保留反例、合入复跑、交付物识别、独立解包与文件核对。Linux 隔离目录去掉测试、夹具和隐藏配置后已验证 CLI 帮助及运行模块加载。
+
+### Windows 11 x64 来宾与下阶段入口
+
+KVM 普通用户桌面 10.0.26100，官方 Store 26.1212.2500.0。原归档不含 Node。另备 `windows/node-v24.23.0-win-x64.zip`，其中 `node.exe` 与[上轮运行时](../docs/research/official-window-login-recheck-20261215.json)摘要一致，来宾 Authenticode 有效。首次预检没有把整个 LocalAppData 认作私有目录，解包前停止。随后只新建并核验了用户私有的 `%LOCALAPPDATA%\CodexEnhancer`，未更改现有目录权限。
+
+已在该目录固定运行时和候选，复核 355 个文件、SQLite、`detect`、默认资料及无本次启动回执的 `status`。调度夹具 7/7，模拟读取 1112 ms，下一次核验在第 1113 ms 进入。控制、快捷方式和连接组通过 24 项，跳过 2 项 Mac 测试，含真实回环监听和连接两端。路径及账本组 10/10，写入限临时夹具。原装进程仍在，信任未变，测试介质已弹出。回执在上述收尾目录 `windows/stage01.jsonl` 和 `windows/stage02.jsonl`，后者 SHA-256 为 `82b7a2b30fb419259328c47eec08f2d19d209be855bb1a31d0c0528a93c51b68`。在收尾目录执行 `python3 -B verify-phase1.py` 可离线复核。
+
+下一阶段先确认同一专用账号、默认本机与原会话，保存草稿并完全退出原版。打开 PowerShell，逐步执行[随包说明](../scripts/package-install.md)，每步检查退出码。当前来宾的入口如下。
+
+```powershell
+$base = Join-Path $env:LOCALAPPDATA 'CodexEnhancer'
+$nodeExe = Join-Path $base 'node-v24.23.0-win-x64\node.exe'
+Set-Location -LiteralPath (Join-Path $base 'session-board-1.1.80-windows-x64')
+$cli = '.\dist\bin\codex-enhancer.js'
+& $nodeExe $cli detect
+& $nodeExe $cli install
+```
+
+明确接受本机风险后才执行 `& $nodeExe $cli official trust-local`。从桌面「Codex 看板」启动，核对 `status`、`official check` 和实际挂载。在「会话看板」确认[已有专用本机会话](official-window-login-20261215.zh.md#业务结果)的身份、轮次、原备注和写入资格。可搁置时从「调整」选择「待处理」，保留原备注并加本轮标记，保存一次，核对回执与读回。完全停止并冷重启同一安装，复核状态和备注，点卡片标题返回同一会话。最后用 `stop` 退役，仅撤销本轮新增确认，完全退出官方客户端，复查进程及监听消失后用原图标冷启动。以上现场步骤、实体机和完整发布均未签收。
 
 ## 既有验收索引
 
