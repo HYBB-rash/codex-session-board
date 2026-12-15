@@ -317,7 +317,7 @@
                 "experimentCount": 6
             }
         },
-        "loop": "Real local turn, note, reentry and normal restoration verified. A distinct native page change remains to be checked.",
+        "loop": "One local session, board note, normal reentry and restoration verified. Native home reached, return interrupted by a controller stop.",
         "p1Approved": false,
         "releaseReady": false,
         "draftCheck": {
@@ -560,6 +560,31 @@
                 "lastAt": "2026-12-15T08:22:14.032+08:00",
                 "guestMinusRecorderSeconds": [-0.0, 0.083],
                 "experimentCount": 3
+            }
+        },
+        "interruptedNavigation": {
+            "candidate": "8bc50d9c16abfa2cada2c0f57a9593d88b2a63c0",
+            "host": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0:6db74ca6502426d8286d1c9e649e61b1b0bb1d1889c14107c2880650d4be1e96",
+            "coldAt": "2026-12-15T08:26:04.421+08:00",
+            "originalSessionVerifiedAt": "2026-12-15T08:27:46.621+08:00",
+            "emptyNativeHomeAt": "2026-12-15T08:28:11.610+08:00",
+            "sidebarGoneAt": "2026-12-15T08:28:13.453+08:00",
+            "controllerStoppedObservedBeforeCleanupAt": "2026-12-15T08:28:13.454+08:00",
+            "cleanupStopAcknowledged": false,
+            "nativeStillAvailableAt": "2026-12-15T08:28:18.821+08:00",
+            "newConsentWithdrawnAt": "2026-12-15T08:28:19.462+08:00",
+            "portGoneAt": "2026-12-15T08:28:33.559+08:00",
+            "registeredStockRestoredAt": "2026-12-15T08:28:50.218+08:00",
+            "forcedLoss": false,
+            "reason": "Board stopped before the observer requested cleanup. Cause not captured. No return to the thread in this visit. No new request, edit or save.",
+            "evidence": {
+                "directory": "approved/windows-home-interruption",
+                "files": 4,
+                "indexSha256": "c2a7160cfdef0db59dc616a23a2bde5cb2c430068a709dc82d4230ed2defc33f",
+                "firstAt": "2026-12-15T08:25:43.592+08:00",
+                "lastAt": "2026-12-15T08:28:50.218+08:00",
+                "guestMinusRecorderSeconds": [0.002, 0.082],
+                "experimentCount": 1
             }
         }
     },
