@@ -261,3 +261,95 @@ for (const source of ["chat", "work"]) {
         }
     }
 }
+
+function flaggedReply(closed, scene) {
+    const flag = structuredClone(
+        closed ? frame([reply({ trigger_async_ux: true }, next, 26)]) : live(output(true)),
+    );
+    if (scene === "wrong attempt") flag.R1 = crypto.randomUUID();
+    if (scene === "wrong request") {
+        if (closed) flag.i4.requestId = crypto.randomUUID();
+        else flag.LT = crypto.randomUUID();
+    }
+    if (scene === "fork") flag.Jv[turn].children.push(crypto.randomUUID());
+    return flag;
+}
+
+for (const source of ["chat", "work"]) {
+    for (const closed of [false, true]) {
+        for (const fromInput of [false, true]) {
+            for (const scene of ["stronger", "overlap", "wrong attempt", "wrong request", "fork"]) {
+                test(`${source} handoff after busy status (${scene}, closed=${closed}, fromInput=${fromInput})`, async (t) => {
+                    const reads = [];
+                    const { window, calls } = installation(t, source, undefined, {
+                        reactive: !fromInput,
+                        read({ action }, row) {
+                            if (action === "observed-blocker")
+                                reads.push(row.activity.handoffMessage);
+                        },
+                    });
+                    const first = window();
+                    await first.read(live());
+                    const reader = fromInput ? first : first.peer();
+                    const partial = live(output());
+                    await reader.read(partial);
+                    const initial = closed
+                        ? await reader.read(done)
+                        : await first.peer().read(done, true);
+                    assert.deepEqual(facts(initial), complete);
+                    const base = closed ? done : partial;
+                    const publish = async (value, status = null) => {
+                        reader.present({ ...value, r4: status });
+                        await reader.committed();
+                    };
+                    await publish(base, 7);
+                    await publish(base, 5);
+                    assert.deepEqual(await reader.saved(), initial.record);
+                    const flag = flaggedReply(closed, scene);
+                    const status = scene === "stronger" ? null : 6;
+                    for (let i = 0; i < 2; i++) {
+                        await publish(flag, status);
+                        await publish(base, status);
+                    }
+                    await publish(base);
+                    const valid = scene === "stronger" || scene === "overlap";
+                    const saved = await reader.saved();
+                    assert.deepEqual(reads, valid ? [undefined, next] : [undefined]);
+                    if (!valid) assert.deepEqual(saved, initial.record);
+                    else assert.equal(saved.version, initial.record.version + 1);
+                    const reopened = await window().read(done, true);
+                    assert.deepEqual(facts(reopened), valid ? held : complete);
+                    assert.deepEqual(reopened.record, saved);
+                    assert.deepEqual(calls, []);
+                });
+            }
+        }
+    }
+
+    for (const [promptTime, replyTime] of [
+        [10, 15],
+        [11, 15],
+        [20, 15],
+        [10, 9],
+    ]) {
+        test(`${source} late handoff verifies stored input and reply times (${promptTime}, ${replyTime})`, async (t) => {
+            const { window, calls } = installation(t, source, undefined, { reactive: true });
+            const original = window();
+            await original.read(live());
+            await original.read(live(output()));
+            const success = await original.read(done, true);
+            assert.deepEqual(facts(success), complete);
+            const restored = window();
+            const changed = structuredClone(live(output(true)));
+            changed.Jv[turn].message.create_time = promptTime;
+            changed.Jv[next].message.create_time = replyTime;
+            await restored.read(changed);
+            await restored.committed();
+            const reopened = await window().read(done, true);
+            const valid = promptTime === 10 && replyTime >= promptTime;
+            assert.deepEqual(facts(reopened), valid ? held : complete);
+            if (!valid) assert.deepEqual(reopened.record, success.record);
+            assert.deepEqual(calls, []);
+        });
+    }
+}
