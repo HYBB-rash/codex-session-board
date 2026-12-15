@@ -139,14 +139,25 @@ function settled(read: Read, id: string, reply: string) {
     );
 }
 
-function requestClosed(read: Read) {
+function closedOutputStatus(read: Read) {
     const status = read("r4");
+    const idle = read("F1") === "idle" && read("H") === false;
+    const busy = read("xG");
+    if (busy === false) return idle && (status === null || isCloudHandoffStatus(status));
+    if (busy !== true) return false;
+    if (status === 7) return idle;
+    return (
+        (status === 5 || status === 6) &&
+        read("uh") === null &&
+        read("F1") === "active-async-turn" &&
+        read("H") === true
+    );
+}
+
+function requestClosed(read: Read) {
     return (
         read("LT") === null &&
-        read("F1") === "idle" &&
-        read("H") === false &&
-        read("xG") === false &&
-        (status === null || isCloudHandoffStatus(status)) &&
+        closedOutputStatus(read) &&
         read("HZ") === null &&
         read("Wb") === false &&
         read("gh") === null &&

@@ -356,3 +356,37 @@ for (const source of ["chat", "work"]) {
         });
     }
 }
+
+for (const source of ["chat", "work"]) {
+    for (const status of [5, 6, 7]) {
+        for (const conflict of ["none", "receipt", "activity"]) {
+            test(`${source} closed reply while native status ${status} is busy, conflict=${conflict}`, async (t) => {
+                const { window } = installation(t, source, undefined, { reactive: true });
+                const reader = window();
+                await reader.read(live(output()));
+                const initial = await reader.read(done);
+                assert.deepEqual(facts(initial), complete);
+                const asyncTurn = source === "chat" && status !== 7;
+                const busy = {
+                    r4: status,
+                    H: asyncTurn,
+                    xG: asyncTurn || status === 7,
+                    F1: asyncTurn ? "active-async-turn" : "idle",
+                };
+                reader.present({ ...done, ...busy });
+                await reader.committed();
+                assert.deepEqual(await reader.saved(), initial.record);
+                const signal = { ...flaggedReply(true, "overlap"), ...busy };
+                if (conflict === "receipt") signal.rG.streamRequestId = crypto.randomUUID();
+                if (conflict === "activity") signal.F1 = "streaming";
+                reader.present(signal);
+                reader.present({ ...done, ...busy });
+                reader.present({ ...done, r4: null });
+                await reader.committed();
+                const final = await window().read(done, true);
+                assert.deepEqual(facts(final), conflict === "none" ? held : complete);
+                if (conflict !== "none") assert.deepEqual(final.record, initial.record);
+            });
+        }
+    }
+}
