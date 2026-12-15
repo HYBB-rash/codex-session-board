@@ -6,22 +6,31 @@
     "previousCommit": "bd1c5ba015e081ddb69035acfdec664ff851e16f",
     "baseline": "05217f92689759d6e22144ba0a3559317945c919",
     "tracking": "origin/codex-enhance-demo",
-    "product": "51e9122733c9a7a19a41f948d3444d30d37ed457",
+    "product": "d662be53653c37bf49311a16f2052686b0f996a4",
     "signoff": {
         "windowsOriginalUnexpectedStops": "unattributed",
         "windowsTargetedReadOnly": "passed-after-second-normal-quit",
-        "macColdMount": "passed-1.1.74",
+        "macColdMount": "passed-1.1.78",
         "macSession": "blocked-same-scope-v1",
-        "macLatestGraphical": "not-run-locked-incomplete-accessibility-tree",
+        "macLatestGraphical": "mounted-signed-in-retired",
         "p1": false,
-        "releaseReady": false
+        "releaseReady": false,
+        "macOriginalAfter": "restored-no-debug-account-not-rechecked",
+        "macLedgerWriteAttempted": false,
+        "windowsTargetedVersion": "1.1.77"
     },
     "privateReceipts": {
         "directory": "state/acceptance/window-causes-20261215",
         "indexSha256": "6b72d564e5b8e125fc686e7a58325f8bb8afbcd3868538dad1643c89e7f19091",
         "count": 219,
         "replay": "python3 -B verify.py",
-        "scope": "Private, redacted projections. Timestamps in original clocks. No personal session bodies, credential material or raw kernel handles."
+        "scope": "Private, redacted projections. Timestamps in original clocks. No personal session bodies, credential material or raw kernel handles.",
+        "supplement": {
+            "directory": "mac-78",
+            "count": 46,
+            "indexSha256": "7b28ac353148b886cd734c30c203f18fd7e71fda03ac4b4655bee2169fb3c09c",
+            "replay": "python3 -B mac-78/verify.py"
+        }
     },
     "candidates": [
         {
@@ -289,6 +298,45 @@
                 "macos-arm64": "fa0ddac7a91f6368c8f5b305a0cc9c06b8946164047961bad6e1122ff9076f40",
                 "windows-x64": "16026d0949d70ae69d69148283b6ac3ca858701f8e122c94104583390eed75cc"
             }
+        },
+        {
+            "version": "1.1.78",
+            "commit": "d662be53653c37bf49311a16f2052686b0f996a4",
+            "builtAt": "2026-12-15T21:01:09.831+08:00",
+            "sourceSha256": "508ba939ec6f002c77a4ee22e54c59e02adc87f6a62d27c79c49f3ff83c430ff",
+            "testRuntimeSha256": "ec3f16c4d4c908dd172c0e6316820c66d847d3d61f10fdc95f5d88ca4550d524",
+            "manifest": {
+                "path": "mac-78/candidates/1.1.78/candidate.json",
+                "sha256": "13b30d2dc4fdedda8378a14ebfdb078c88e1bae0d13b98b641d55cc90fc0b55a"
+            },
+            "runtimeInventory": {
+                "path": "mac-78/candidates/1.1.78/dist.sha256",
+                "sha256": "9054d79ce1779d99c6716631f521c87b03d3d2fdfe6ddb00625357deff58209e"
+            },
+            "gate": {
+                "path": "mac-78/candidates/1.1.78/release-gate.json",
+                "sha256": "13911ab2130f99273e1cfd94527d8a37f867aefa6311a5cc5a2adff58f9a342e"
+            },
+            "full": {
+                "tests": 1558,
+                "pass": 1544,
+                "fail": 0,
+                "skip": 14
+            },
+            "public": {
+                "tests": 96,
+                "pass": 96,
+                "fail": 0,
+                "skip": 0
+            },
+            "files": 355,
+            "helper": "45995aa1d212f5ea413c4f7c4ece8a1ed59b1c5fc08144719df97006e918213f",
+            "automatedPass": 187,
+            "platformArchiveSha256": {
+                "macos-arm64": "6c7036f510bef8add68190f96e3c4dab12300800010e074e74807a84fe540a0b",
+                "windows-x64": "489a82af98784812a775a52a4f1a46ea5471d981a263afa33f18c09243a6f9a4"
+            },
+            "testedDesktop": ["macos-arm64"]
         }
     ],
     "windows": {
@@ -1283,6 +1331,366 @@
                 "controllerPid": 70281,
                 "legacyGuard": "legacy-guard",
                 "managementAllowed": false
+            },
+            {
+                "version": "1.1.78",
+                "run": "1f6ccb71-2810-4a4f-b195-926286706b03",
+                "host": "26.1212.21740:bd83fb2ac4c4869599b16fdc004c9aab1924c692d98df3129396d8749022e041",
+                "entry": "2026-12-15T21:06:25.228+08:00",
+                "preflightMs": 90,
+                "entryReturnedMs": 30483,
+                "samples": 78,
+                "rangeMs": [69, 333],
+                "mounted": true,
+                "attempts": 2,
+                "offsetFromEntryMs": [
+                    {
+                        "offset": 10222,
+                        "event": "page-attempt",
+                        "attempt": 1
+                    },
+                    {
+                        "offset": 10877,
+                        "event": "peer-verified",
+                        "attempt": 1,
+                        "durationMs": 288
+                    },
+                    {
+                        "offset": 10968,
+                        "event": "document-bound",
+                        "attempt": 1,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359"
+                    },
+                    {
+                        "offset": 11278,
+                        "event": "page-ended",
+                        "reason": "context-unavailable",
+                        "attempt": 1,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359",
+                        "workspace": false,
+                        "fiber": null,
+                        "appScope": null,
+                        "stage": "workspace",
+                        "phase": "before-inject",
+                        "durationMs": 22
+                    },
+                    {
+                        "offset": 13670,
+                        "event": "page-retired",
+                        "attempt": 1,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359"
+                    },
+                    {
+                        "offset": 15651,
+                        "event": "page-attempt",
+                        "attempt": 2
+                    },
+                    {
+                        "offset": 21112,
+                        "event": "peer-verified",
+                        "attempt": 2,
+                        "durationMs": 719
+                    },
+                    {
+                        "offset": 21686,
+                        "event": "document-bound",
+                        "attempt": 2,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359"
+                    },
+                    {
+                        "offset": 22372,
+                        "event": "context-ready",
+                        "attempt": 2,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359",
+                        "workspace": true,
+                        "fiber": true,
+                        "appScope": true,
+                        "stage": "ready",
+                        "phase": "before-inject",
+                        "durationMs": 103
+                    },
+                    {
+                        "offset": 24229,
+                        "event": "context-ready",
+                        "attempt": 2,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359",
+                        "workspace": true,
+                        "fiber": true,
+                        "appScope": true,
+                        "stage": "ready",
+                        "phase": "after-inject",
+                        "durationMs": 55
+                    },
+                    {
+                        "offset": 24486,
+                        "event": "board-injected",
+                        "attempt": 2,
+                        "generation": "4adb3137ab4c7b206d85173b01a1b178cc0ab0cb753b9c074e01a730e8b64359"
+                    },
+                    {
+                        "offset": 24739,
+                        "event": "handoff-accepted"
+                    },
+                    {
+                        "offset": 24742,
+                        "event": "parent-disconnect",
+                        "ready": true
+                    }
+                ],
+                "clear": "2026-12-15T21:08:52.617+08:00",
+                "stockAt": "2026-12-15T21:09:11.732+08:00",
+                "evidence": [
+                    {
+                        "path": "mac-78/pre.out",
+                        "sha256": "bb0179de2fb67c9a8e249686133a6aec640f8d4de28d9601143709b60ff272f6"
+                    },
+                    {
+                        "path": "mac-78/live.out",
+                        "sha256": "1f2f0144387e5f14dd812c2bf3a8c2755a5cf87c504fa8a3f624e13ca35df07e"
+                    },
+                    {
+                        "path": "mac-78/binding.out",
+                        "sha256": "94e4d210136b80ad5b8520ed5fb8576d6c8f7064ea6bf28715e5821aea1088bf"
+                    },
+                    {
+                        "path": "mac-78/safety.out",
+                        "sha256": "a76632ccbbd0210c5486b56645496a0d9b7ffd17774665968e192a5b2914d960"
+                    },
+                    {
+                        "path": "mac-78/idle-dom.out",
+                        "sha256": "28ce059c2d30802e902367c56fd35d08732bf7d7bbf8e546aeec6ff227029b25"
+                    },
+                    {
+                        "path": "mac-78/prestop.out",
+                        "sha256": "8811869f9c462c99c643c52cf46419a84b1795de91c69eebd160e8058a736b06"
+                    },
+                    {
+                        "path": "mac-78/restored.out",
+                        "sha256": "1a31158e1c1e97670b030822ac806e96efb7e8686dba63d001a01c84e02b07ec"
+                    },
+                    {
+                        "path": "mac-78/after.out",
+                        "sha256": "b063d71c9c9545031c75f16953a38341be890a3ee2674541b274bf4b4aa72ca2"
+                    },
+                    {
+                        "path": "mac-78/stage.out",
+                        "sha256": "0ec1f4fefb141af41e9ff5793e1f39c20a67572fe1f0ccc0339e40a85234bb85"
+                    },
+                    {
+                        "path": "mac-78/serial.out",
+                        "sha256": "be84bb0e3f2fe070a07e23909f30179a9549867ab345d30eb90c1aae385e3651"
+                    },
+                    {
+                        "path": "mac-78/nosends.out",
+                        "sha256": "4000efafdffa8bb36bcf968f0fe51a814100fc6ce039190423b01e286d7d3493"
+                    },
+                    {
+                        "path": "mac-78/ax.out",
+                        "sha256": "726d042fb5a84308cf8010e2d42bdf1ea800cb91c31e7fd8f17db2ceb6efaf80"
+                    },
+                    {
+                        "path": "mac-78/view.out",
+                        "sha256": "093d6e619b7176fc75e199663c447b7bc03099dad3a6ae09bf679a574c1f2e33"
+                    },
+                    {
+                        "path": "mac-78/checks/nettop-after.txt",
+                        "sha256": "f9fbfb1206bb20fb819f634181b4ea617376287ce22d05614a73b1a806a49b75"
+                    }
+                ],
+                "hostPid": 81761,
+                "hostBirth": "b17e78c9ee44636189d04dbc3b81f65d5bc6a4135960148f7fba2c9e2b6e0349",
+                "controllerBirth": "7bf69d80a0473af50f605940712c516bd99f5037040992c79d97ae60e59c4796",
+                "controllerPid": 81918,
+                "legacyGuard": "legacy-guard",
+                "managementAllowed": false,
+                "preparationMs": [118, 93, 90],
+                "preflightSample": [
+                    {
+                        "kind": "nettop",
+                        "header": true,
+                        "tail": true,
+                        "parsed": true,
+                        "ownV4": 1,
+                        "ownV6": 0,
+                        "lines": 133,
+                        "exact": 1,
+                        "ownRaw": 1,
+                        "invalid": []
+                    },
+                    {
+                        "kind": "netstat",
+                        "table": false
+                    },
+                    {
+                        "kind": "lsof",
+                        "listen": true
+                    },
+                    {
+                        "kind": "nettop",
+                        "header": true,
+                        "tail": true,
+                        "parsed": true,
+                        "ownV4": 1,
+                        "ownV6": 1,
+                        "lines": 134,
+                        "exact": 1,
+                        "ownRaw": 2,
+                        "invalid": []
+                    }
+                ],
+                "nativeTests": {
+                    "passed": 36,
+                    "failed": 0,
+                    "skipped": 1
+                },
+                "descriptorSamples": [
+                    {
+                        "sampledMs": 4105,
+                        "fdAtMs": 4173,
+                        "fdMs": 96,
+                        "count": 1,
+                        "loop": true,
+                        "owner": true,
+                        "total": 1
+                    },
+                    {
+                        "sampledMs": 15797,
+                        "fdAtMs": 15866,
+                        "fdMs": 191,
+                        "count": 2,
+                        "loop": true,
+                        "owner": true,
+                        "total": 1
+                    },
+                    {
+                        "sampledMs": 17666,
+                        "fdAtMs": 17779,
+                        "fdMs": 143,
+                        "count": 2,
+                        "loop": true,
+                        "owner": true,
+                        "total": 1
+                    }
+                ],
+                "sharedProof": {
+                    "costMs": 57,
+                    "inherited": true,
+                    "pinned": true,
+                    "actualRead": true,
+                    "withoutBuild": false,
+                    "fault": null
+                },
+                "macHolder": {
+                    "childPid": 82229,
+                    "childBirth": "54193b9ee64e52971708d431e3003f9a6040d14a8d82a86202646925924d106d",
+                    "mapped": true,
+                    "signed": true,
+                    "cdhash": "8f3fd59e0a4240579ef3b0a8d222d99ad55bfe1e",
+                    "imageSha256": "47d0768721f52efdd65ea0d701de5dbe38240cb55e18d7d254a65b42da57b229",
+                    "direct": true,
+                    "sameGroup": true,
+                    "outsideHost": true
+                },
+                "mountedMs": 24486,
+                "monitoredMs": 109398,
+                "readbacks": [
+                    {
+                        "at": "2026-12-15T21:06:55.704+08:00",
+                        "step": "legacy-guard",
+                        "accountStable": true,
+                        "paired": true,
+                        "sameLaunch": true,
+                        "singleSidebar": true,
+                        "sameController": true,
+                        "legacyScope": true,
+                        "mounted": true,
+                        "ok": false
+                    },
+                    {
+                        "at": "2026-12-15T21:07:11.712+08:00",
+                        "step": "legacy-guard",
+                        "accountStable": true,
+                        "paired": true,
+                        "sameLaunch": true,
+                        "singleSidebar": true,
+                        "sameController": true,
+                        "legacyScope": true,
+                        "mounted": true,
+                        "ok": false
+                    }
+                ],
+                "nativeBridge": {
+                    "signedIn": true,
+                    "mounted": true,
+                    "paired": true,
+                    "dom": {
+                        "native": true,
+                        "workspace": true,
+                        "bridge": true,
+                        "canSend": true,
+                        "host": true,
+                        "pulse": true
+                    },
+                    "ownerSyncMs": 431.7,
+                    "connectMs": 1736,
+                    "pairRecheckMs": 255.3
+                },
+                "scope": {
+                    "tasks-v1": {
+                        "present": true,
+                        "json": 168,
+                        "symlinks": false
+                    },
+                    "tasks-v2": {
+                        "present": false
+                    },
+                    "priorities-v1": {
+                        "present": true,
+                        "json": 7,
+                        "symlinks": false
+                    },
+                    "priorities-v2": {
+                        "present": false
+                    }
+                },
+                "controllerStop": {
+                    "at": "2026-12-15T21:08:39.111+08:00",
+                    "reason": "stop-request",
+                    "code": 0,
+                    "exitedAt": "2026-12-15T21:08:39.387+08:00"
+                },
+                "retired": {
+                    "dom": {
+                        "native": true,
+                        "workspace": true,
+                        "bridge": false,
+                        "canSend": false,
+                        "host": false,
+                        "pulse": false
+                    },
+                    "signedIn": true,
+                    "mounted": false,
+                    "paired": true,
+                    "ok": true
+                },
+                "revokedAt": "2026-12-15T21:08:44.197+08:00",
+                "officialEntryAt": "2026-12-15T21:08:52.747+08:00",
+                "officialVerification": {
+                    "at": "2026-12-15T13:09:15.928008+00:00",
+                    "strict": true,
+                    "profileMatches": true,
+                    "debug": false,
+                    "override": false,
+                    "sandboxOff": false,
+                    "active": 1,
+                    "cdhash": "78591d3955d9d131ca26909fa5d01d141abe3fc4"
+                },
+                "residualReceipt": {
+                    "receipt": true,
+                    "accepted": false,
+                    "trusted": false
+                },
+                "stockAccountRechecked": false
             }
         ],
         "scope": {
@@ -1353,7 +1761,7 @@
                 "sha256": "5c6a7e29ba6c1f6b0b976b5c7fc72decab7edd60b9c8e4ddbf107ad0126d5c8e"
             }
         ],
-        "entries": "mac/51e91227/",
+        "entries": "mac-78/observers/",
         "hostHashes": {
             "MacOS/ChatGPT": "e45b8f16cee95b844b841b895f08e4fef2b3ea6c2732378880209575f27a6bcd",
             "Info.plist": "8d45734a7f474d9f5b28e880c8b75fadb5c7e62794f4341e9bc8051133fbe798",
@@ -1362,10 +1770,13 @@
             "Resources/webview.asar": "1e1290b835735baed2759f63a8c9deaacf1d25755ce2c1a8babe89abecec3917"
         },
         "latestEligibility": {
-            "at": "2026-12-15T12:16:45.813693+00:00",
-            "locked": true,
+            "at": "2026-12-15T20:53:33.238+08:00",
+            "locked": false,
             "sameStockAfter74": true,
-            "consoleUser": true
+            "consoleUser": true,
+            "editorEmpty": true,
+            "stable": true,
+            "idle": true
         },
         "nativeRegression": {
             "parallel": {
@@ -1379,6 +1790,94 @@
                 "skipped": 1,
                 "failed": 0
             }
+        },
+        "previousEligibility": {
+            "at": "2026-12-15T12:16:45.813693+00:00",
+            "locked": true,
+            "sameStockAfter74": true,
+            "consoleUser": true
+        },
+        "previousEntries": "mac/51e91227/",
+        "networkPreflight77": {
+            "version": "1.1.77",
+            "enhancedLaunches": 0,
+            "consentAdded": false,
+            "preEntry": [
+                {
+                    "checkedAt": "2026-12-15T20:53:45.353+08:00",
+                    "observation": "a0e58f92-2d44-4a3e-b143-b9f7df1058fb",
+                    "cause": "unavailable",
+                    "failure": null,
+                    "evidence": {
+                        "path": "mac-78/old-live.out",
+                        "sha256": "9da99f17cfd60b566e2810ede855805db48673d8fd5f9d4fd897a448355ff85a"
+                    }
+                },
+                {
+                    "checkedAt": "2026-12-15T20:54:21.827+08:00",
+                    "observation": "3bcdaf01-9404-4372-a3f5-d7a6a2e0dfee",
+                    "cause": "network",
+                    "failure": true,
+                    "evidence": {
+                        "path": "mac-78/old-start.out",
+                        "sha256": "f1b9d233ba2f986445adb3fe87172f6cf0de16bcf0d86bdda3158ade14fecbf6"
+                    }
+                },
+                {
+                    "checkedAt": "2026-12-15T20:55:10.533+08:00",
+                    "observation": "481f2d18-a073-4afb-8959-e4916af81cae",
+                    "cause": "network",
+                    "failure": true,
+                    "evidence": {
+                        "path": "mac-78/old-cold.out",
+                        "sha256": "2a9f59e2e0cb7e28d6360af89f2cafe0e1abc4c1186d9cb995cef1f7c04939a7"
+                    }
+                }
+            ],
+            "isolatedSample": {
+                "checkedAt": "2026-12-15T20:56:09.167+08:00",
+                "exactRecord": "tcp4 *:*<->*:*,Closed,",
+                "refused": true,
+                "rawParsed": false,
+                "exact": 1,
+                "withoutClosedParsed": true,
+                "ownV4": 1
+            },
+            "stockAt": "2026-12-15T20:56:30.556+08:00",
+            "evidence": [
+                {
+                    "path": "mac-78/old-id.out",
+                    "sha256": "b10f027f13f909df1a7298f1ab05722d2cfca21b3d6dbbffc1f267cd8f008d50"
+                },
+                {
+                    "path": "mac-78/old-pre.out",
+                    "sha256": "2f50c9c552aaa2402c76988ad7b18ea00c744cfce536f6275f383a7cf4613abe"
+                },
+                {
+                    "path": "mac-78/old-finalprep.out",
+                    "sha256": "ae8e7dc9b29cbd42c837c7f8de0b96b7a272338b6dd06323773f148b8466b8e0"
+                },
+                {
+                    "path": "mac-78/old-before.out",
+                    "sha256": "af18a6b26f09029db8355381c3bf8276a7927fc85c99bab4456c4d0b01835428"
+                },
+                {
+                    "path": "mac-78/old-exact.out",
+                    "sha256": "36c43f0e2e5e5c740d5720edadfd793266d3ae46cc218ffcc394dc649b3922a3"
+                },
+                {
+                    "path": "mac-78/old-stock-return.out",
+                    "sha256": "76d9098b5eb0bf45a6f54cb83b0f540f5853da8195fff4de1036c0cd7495d4eb"
+                },
+                {
+                    "path": "mac-78/old-returned.out",
+                    "sha256": "2a4ebf9b9a3f6deb6a5865a6d33ac37d4142a853e5c8d4ee45f6c831e30a69d2"
+                },
+                {
+                    "path": "mac-78/checks/nettop-before.txt",
+                    "sha256": "619f38528a09e216bafaad9f220874d1cdf6fffd0628ba42fcf9b8ee20e6b65b"
+                }
+            ]
         }
     },
     "changes": [
@@ -1396,6 +1895,8 @@
         "c85972a983635c002f9b0ce912f428971d503692",
         "9764f38723ccf83f957a17b4e2ddfd7681878f63",
         "51e9122733c9a7a19a41f948d3444d30d37ed457",
-        "71a7cb22f50e5105ead92c8b5ae6cb3df88b292b"
+        "71a7cb22f50e5105ead92c8b5ae6cb3df88b292b",
+        "b89f1dc05c4b0ed545b3b83fa6b379e4c8cec413",
+        "d662be53653c37bf49311a16f2052686b0f996a4"
     ]
 }
