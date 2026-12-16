@@ -831,6 +831,7 @@ export function boundCloudTurns(
         get: Access,
     ) {
         const id = row.id;
+        if (visible !== null) rememberIdle(id, get);
         if (visible) capture(id, visible, get);
         else if (inherited.has(id) || row.activity?.handoff) watchInFlight(id, reader, get);
         const bound = turns.get(id);
@@ -907,18 +908,16 @@ export function boundCloudTurns(
         });
         idle.delete(id);
     }
+    function rememberIdle(id: ThreadId, get: Access) {
+        const last = idleReply(get);
+        if (!last || idle.get(id)?.reply === last.reply || get("jS") !== id) return;
+        if (object<"promptMessageId">(get("fY"))?.promptMessageId === last.reply) return;
+        const row = available(id);
+        if (row && !row.archived && !row.storedOnly && matchesRow(row, get)) idle.set(id, last);
+    }
     function runningRequest(id: ThreadId, reader: Reader, get: Access, ready: boolean) {
         const request = get("LT");
-        if (!isUuid(request)) {
-            const last = idleReply(get);
-            if (
-                last &&
-                idle.get(id)?.reply !== last.reply &&
-                object<"promptMessageId">(get("fY"))?.promptMessageId !== last.reply
-            )
-                idle.set(id, last);
-            return;
-        }
+        if (!isUuid(request)) return rememberIdle(id, get);
         if (!ready) inherited.set(id, request);
         else if (inherited.get(id) !== request && get("H") === true) {
             captureRetry(id, reader, request);

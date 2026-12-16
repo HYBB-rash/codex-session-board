@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudConversation } from "../cloud-directory.js";
 import { selectedPath } from "./cloud-bound-turns.js";
+import { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { idleReply, regeneration } from "./cloud-regeneration.js";
 import { activeRequest, observeStream } from "./cloud-stream.js";
 
@@ -183,4 +185,49 @@ test("an observed retry excludes old answers but cannot erase a competing new br
     children.pop();
     context.content.content_type = "text";
     assert.equal(current(), undefined);
+});
+
+function resumedCatalog(change: string) {
+    const { state, initial, attempt, previous } = fixture();
+    const id = crypto.randomUUID();
+    const active = { ...state };
+    const row = cloudConversation(
+        { conversation_id: id, conversation_origin: null, is_archived: false, update_time: 18 },
+        true,
+    );
+    Object.assign(state, initial, { jS: id, F1: "idle" });
+    const atoms = Object.fromEntries(
+        Object.keys(state).map((key) => [
+            key,
+            {
+                get value() {
+                    return state[key];
+                },
+            },
+        ]),
+    );
+    const scope = { get: <T>(atom: { value: T }) => atom.value, set: undefined };
+    const { bound } = loadedBranchSignals(scope, atoms);
+    bound.retain(() => undefined);
+    bound.signal(row.id, scope, false);
+    bound.retain(() => undefined);
+    bound.retain(() => row);
+    if (change !== "unseen") bound.check({ ...row });
+    if (change === "visit") {
+        bound.clear();
+        bound.retain(() => row);
+    }
+    Object.assign(state, { R1: attempt });
+    bound.signal(row.id, scope, true);
+    Object.assign(state, active, { F1: "streaming" });
+    if (change === "project") Object.assign(state, { zn: "other" });
+    if (change === "account") Object.assign(state, { jS: crypto.randomUUID() });
+    if (change === "source") Object.assign(state, { uh: "tpp" });
+    bound.signal(row.id, scope, true);
+    assert.equal(bound.retry(row.id)?.proof.previous, change ? undefined : previous.reply);
+}
+test("a returning catalog verifies the idle reply before the next attempt replaces the selected node", () => {
+    resumedCatalog("");
+    for (const change of ["unseen", "visit", "project", "account", "source"])
+        resumedCatalog(change);
 });
