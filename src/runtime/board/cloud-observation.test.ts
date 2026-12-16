@@ -336,3 +336,30 @@ test("concurrent completion hints share one pending read and publish one verifie
     await Promise.all([...pending, observer.runSubmissions()]);
     assert.deepEqual([reads, writes, publications], [1, 1, 1]);
 });
+
+test("native assignment rechecks a failed first hint once and leaves newer and settled turns alone", async () => {
+    const { id, observer, observed, set } = nativeFixture();
+    const hint = { turnId: "input", terminal: false };
+    assert(observer.followSubmission(id, hint));
+    await observer.runSubmissions();
+    assert(!observer.followNativeAssignment(id, "another"));
+    set(activity(hint.turnId, "in_progress", 1000));
+    assert(observer.followNativeAssignment(id, hint.turnId));
+    assert(!observer.followNativeAssignment(id, hint.turnId));
+    await observer.runSubmissions();
+    assert.equal(observed.length, 1);
+    assert(!observer.followNativeAssignment(id, hint.turnId));
+    observer.confirmed(id, hint.turnId);
+    assert(!observer.followNativeAssignment(id, hint.turnId));
+    assert(!observer.followSubmission(id, hint));
+});
+
+test("announcing a native assignment cannot replace a draft read or an incoming terminal", async () => {
+    for (const kind of ["submitted", "terminal"]) {
+        const { id, observer } = nativeFixture();
+        if (kind === "submitted") assert(observer.followSubmission(id, undefined, "draft"));
+        else assert(observer.followSubmission(id, { turnId: "input", terminal: true }));
+        assert(!observer.followNativeAssignment(id, "input"));
+        await observer.runSubmissions();
+    }
+});

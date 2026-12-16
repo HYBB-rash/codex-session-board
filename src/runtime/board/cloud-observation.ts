@@ -37,6 +37,7 @@ interface FollowedSubmission {
     expiresAt: number;
     hint: CloudTurnHint | undefined;
     draftId?: string;
+    nativeAssignment?: true;
     loaded?: true;
 }
 
@@ -225,7 +226,10 @@ export function createCloudObservation(
         reading: Promise<boolean>,
     ) {
         const applied = await reading.catch((failure: unknown) => {
-            if (!submission?.draftId || !errorText(failure).endsWith(expiredCloudEvidenceMessage))
+            if (
+                (!submission?.draftId && !submission?.nativeAssignment) ||
+                !errorText(failure).endsWith(expiredCloudEvidenceMessage)
+            )
                 throw failure;
             const retry = recheckDraft(id, submission);
             retryingDrafts.add(retry);
@@ -305,6 +309,15 @@ export function createCloudObservation(
         await Promise.all(pendingSubmissions);
     }
 
+    function follow(id: ThreadId, next: FollowedSubmission) {
+        submitted.set(id, next);
+        checked.delete(id);
+        if (next.hint?.terminal && detailSlotBusy(id))
+            void inspectLoadedCompletion(id, next.hint.turnId, true)?.catch(() => {});
+        void runSubmissions();
+        return true;
+    }
+
     return {
         error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
         inspectLoadedCompletion,
@@ -324,13 +337,23 @@ export function createCloudObservation(
         },
         followSubmission(id: ThreadId, hint?: CloudTurnHint, draftId?: string) {
             const next = nextSubmission(submitted.get(id), hint, draftId, clock());
-            if (!next) return false;
-            submitted.set(id, next);
-            checked.delete(id);
-            if (hint?.terminal && detailSlotBusy(id))
-                void inspectLoadedCompletion(id, hint.turnId, true)?.catch(() => {});
-            void runSubmissions();
-            return true;
+            return next ? follow(id, next) : false;
+        },
+        followNativeAssignment(id: ThreadId, turnId: string) {
+            const previous = submitted.get(id);
+            if (
+                previous?.loaded ||
+                previous?.draftId ||
+                previous?.nativeAssignment ||
+                previous?.hint?.terminal ||
+                (previous?.hint && previous.hint.turnId !== turnId)
+            )
+                return false;
+            return follow(id, {
+                expiresAt: clock() + submittedLifetime,
+                nativeAssignment: true,
+                hint: { turnId, terminal: false },
+            });
         },
         draftRecheck: () => (retryingDrafts.size ? Promise.allSettled(retryingDrafts) : undefined),
         runSubmissions,

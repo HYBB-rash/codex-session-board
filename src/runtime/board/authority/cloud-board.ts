@@ -1530,10 +1530,7 @@ export function createCloudBoard(
         )
             return;
         if (rememberSubmittedDraft(active, draft.id, draft))
-            active.observation.followSubmission(draft.id, {
-                turnId: draft.turnId,
-                terminal: false,
-            });
+            active.observation.followNativeAssignment(draft.id, draft.turnId);
     }
 
     function rememberSubmittedDraft(active: Visit, id: ThreadId, draft: CloudDraftTarget) {

@@ -1358,7 +1358,16 @@ for (const [name, origin] of views) {
     });
 }
 
-for (const race of ["reading", "saving", "consecutive", "retired", "replaced", "twice"] as const)
+for (const race of [
+    "reading",
+    "saving",
+    "consecutive",
+    "retired",
+    "replaced",
+    "twice",
+    "native",
+    "native-hint",
+] as const)
     test(`a first-turn observation races an empty client index while ${race}`, async (t) => {
         const root = installation(t);
         const { scope, owner, id } = current;
@@ -1368,6 +1377,8 @@ for (const race of ["reading", "saving", "consecutive", "retired", "replaced", "
         assert(records);
         const document = {};
         const access = (input: unknown) => records(async () => owner, input, undefined, document);
+        const native = race === "native" || race === "native-hint";
+        let announced = false;
         const draftId = `local-chatgpt:${crypto.randomUUID()}`;
         const running = {
             turnId: sibling,
@@ -1388,6 +1399,14 @@ for (const race of ["reading", "saving", "consecutive", "retired", "replaced", "
                 async () => ({
                     coverage: "local",
                     conversations: [],
+                    ...(announced && {
+                        nativeSubmission: {
+                            id: thread,
+                            mode: "work",
+                            projectId: null,
+                            turnId: sibling,
+                        },
+                    }),
                     projects: [],
                     conflicts: [],
                     issues: [],
@@ -1405,9 +1424,14 @@ for (const race of ["reading", "saving", "consecutive", "retired", "replaced", "
                 if (command.kind === "context") return owner;
                 assert.equal(command.kind, "cloud");
                 if (command.action === "client-directory") return refresh();
-                assert.equal(command.action, "submitted-activity");
+                if (native) {
+                    assert.equal(command.action, "loaded-activity");
+                    assert.deepEqual(command.hint, { turnId: sibling, terminal: false });
+                } else {
+                    assert.equal(command.action, "submitted-activity");
+                    assert.equal(command.draftId, draftId);
+                }
                 assert.equal(command.id, thread);
-                assert.equal(command.draftId, draftId);
                 return cloud.desktop(
                     command,
                     async () => {
@@ -1450,7 +1474,19 @@ for (const race of ["reading", "saving", "consecutive", "retired", "replaced", "
         const generation = board.generation();
         assert(generation);
         assert(isThreadId(thread));
-        board.followSubmission(generation, thread, { draftId, mode: "work", projectId: null });
+        if (native) {
+            if (race === "native-hint") {
+                board.followTurn(
+                    generation,
+                    { ...owner, threadId: thread },
+                    { turnId: sibling, terminal: false },
+                );
+                await board.observeInBackground();
+                assert.equal(reads, 0);
+            }
+            announced = true;
+        } else
+            board.followSubmission(generation, thread, { draftId, mode: "work", projectId: null });
         if (race === "consecutive") await snapshot();
         await board.observeInBackground().catch((error) => {
             if (race !== "retired") throw error;

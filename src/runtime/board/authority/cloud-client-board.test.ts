@@ -717,7 +717,13 @@ test("native Undo wakes only its original visit and requires a matching live act
     assert.deepEqual(calls, ["read", "read"]);
 });
 
-for (const order of ["draft", "hint-first", "hint-after", "native-branch"] as const)
+for (const order of [
+    "draft",
+    "hint-first",
+    "hint-after",
+    "native-branch",
+    "native-hint-first",
+] as const)
     test(`a confirmed first send is visible read-only before local indexing (${order})`, async () => {
         const turnId = complete.activity?.turnId;
         assert(turnId);
@@ -756,7 +762,13 @@ for (const order of ["draft", "hint-first", "hint-after", "native-branch"] as co
                 { ...owner, threadId: summary.id },
                 { turnId, terminal: false },
             );
-        if (order === "native-branch") {
+        const branch = order === "native-branch" || order === "native-hint-first";
+        if (branch) {
+            if (order === "native-hint-first") {
+                hint();
+                await board.observeInBackground();
+                assert.equal(calls.length, 0);
+            }
             announce({
                 nativeSubmission: { id: summary.id, mode: "work", projectId: null, turnId },
             });
@@ -768,9 +780,7 @@ for (const order of ["draft", "hint-first", "hint-after", "native-branch"] as co
         await board.observeInBackground();
         const live = await snapshot();
         const card = live.sessions[0];
-        assert(
-            calls.includes(order === "native-branch" ? "loaded-activity" : "submitted-activity"),
-        );
+        assert(calls.includes(branch ? "loaded-activity" : "submitted-activity"));
         assert(card);
         assert.equal(records[card.id]?.execution?.state, "in_progress");
         assert.equal(card.state, "in_progress");
