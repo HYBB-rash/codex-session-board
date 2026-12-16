@@ -918,10 +918,22 @@ async function visibleCloudActivity(
     }
 }
 
-function currentClientTurn(native: LoadedConversationAtoms, scope: DesktopScope) {
+function currentClientTurn(
+    native: LoadedConversationAtoms,
+    scope: DesktopScope,
+    stop?: HTMLButtonElement,
+) {
     const id = cloudThreadOnRoute(desktopRouter().state?.location?.pathname);
     if (!id) return;
     const visible = visibleCloudConversation(scope, native, id);
+    if (
+        stop &&
+        (!visible?.page.contains(stop) ||
+            stop
+                .closest("[data-app-shell-focus-area]")
+                ?.getAttribute("data-app-shell-focus-area") !== "main")
+    )
+        return;
     const activity = visible
         ? readCurrentCloudActivity(scope, native, id, visible.thread.draftId)
         : null;
@@ -1042,7 +1054,15 @@ async function desktopCloudCommand(
             nativeServices(modules).appServices?.localThreadCatalog,
             () => navigator.onLine,
             () => currentClientTurn(activityAtoms, scope),
-            loadedBranchSignals(scope, activityAtoms, nativeReplyCheck(modules, scope)),
+            loadedBranchSignals(
+                scope,
+                activityAtoms,
+                nativeReplyCheck(modules, scope),
+                (button) => {
+                    current();
+                    return currentClientTurn(activityAtoms, scope, button);
+                },
+            ),
         );
     } finally {
         lifetime.abort();

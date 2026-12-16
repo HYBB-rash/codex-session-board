@@ -333,3 +333,105 @@ test("a reply present before the acknowledged request cannot certify a new compl
         }
     }
 });
+
+function cancelledResponse(
+    { atoms, request, answer }: ReturnType<typeof scenario>,
+    change: string,
+) {
+    const turn = atoms.fY.value.promptMessageId;
+    const origin = atoms.uh.value;
+    atoms.H.value = atoms.xG.value = false;
+    atoms.F1.value = "idle";
+    atoms.LT.value = null;
+    atoms.rG.value = {
+        status: "interrupted",
+        streamRequestId: change === "end" ? crypto.randomUUID() : request,
+    };
+    const stoppedResponse = {
+        leafId: change === "leaf" ? turn : answer.id,
+        ...(origin === null && { promptMessageId: turn }),
+    };
+    atoms.i4.value = {
+        result: change === "success" ? "completed" : "cancelled",
+        requestId: change === "result" ? crypto.randomUUID() : request,
+        stoppedResponse,
+    };
+    Object.assign(answer.metadata, {
+        finish_details: {
+            type: "interrupted",
+            reason: change === "unknown" ? "network" : "client_stopped",
+        },
+    });
+    if (change === "undated") answer.update_time = null;
+    if (change === "input") atoms.fY.value.promptMessageId = crypto.randomUUID();
+    if (change === "branch") atoms.Jv.value[turn]?.children.push("another reply");
+}
+function stopped(origin: string | null, change = "", pressed = true) {
+    const session = scenario(origin, 14);
+    const { atoms, detail, bound, read, signal } = session;
+    const selected = detail();
+    bound.retain(() => selected);
+    if (change === "optimistic") atoms.fY.value.retryPending = true;
+    if (pressed) bound.requestStop(selected.id, read());
+    atoms.fY.value.retryPending = false;
+    if (change === "attempt") atoms.R1.value = crypto.randomUUID();
+    if (change === "withdrawn") bound.retain(() => undefined);
+    if (change === "handoff") atoms.r4.value = 5;
+    if (change === "hold") atoms.Wb.value = true;
+    cancelledResponse(session, change);
+    signal();
+    const row = detail();
+    if (change === "busy") row.running = true;
+    bound.check(row, read());
+    return row.activity;
+}
+for (const origin of [null, "tpp"])
+    test(`${origin ?? "chat"} stop needs the current trusted request, both receipts and a dated interruption on the selected path`, () => {
+        const verified = stopped(origin);
+        assert.equal(verified?.phase?.termination, "user-stop");
+        assert.equal(verified?.phase?.state, "review");
+        assert.equal(verified?.phase?.at, 14);
+        assert.equal(verified?.replyAt, null);
+        assert.notEqual(stopped(origin, "", false)?.phase?.termination, "user-stop");
+        for (const change of [
+            "attempt",
+            "withdrawn",
+            "optimistic",
+            "handoff",
+            "hold",
+            "busy",
+            "end",
+            "leaf",
+            "success",
+            "result",
+            "unknown",
+            "undated",
+            "input",
+            "branch",
+        ])
+            assert.notEqual(stopped(origin, change)?.phase?.termination, "user-stop", change);
+    });
+
+test("a synthetic stop click does not even resolve the current Chat target", () => {
+    const { atoms, scope } = scenario(null, 14);
+    let reads = 0;
+    const view = loadedBranchSignals(scope, atoms, undefined, () => {
+        reads++;
+        return undefined;
+    });
+    view.stopClicked(new Event("click"));
+    assert.equal(reads, 0);
+});
+
+test("expired click evidence cannot authorize a later cancellation", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 3000 });
+    const session = scenario("tpp", 14);
+    const before = session.detail();
+    session.bound.retain(() => before);
+    session.bound.requestStop(before.id, session.read());
+    t.mock.timers.tick(31000);
+    cancelledResponse(session, "");
+    const row = session.detail();
+    session.bound.check(row, null);
+    assert.notEqual(row.activity?.phase?.termination, "user-stop");
+});

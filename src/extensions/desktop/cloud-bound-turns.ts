@@ -7,6 +7,7 @@ import {
     isCloudWait,
     isLoadedCloudActivity,
     resolvedCloudWait,
+    stoppedCloudActivity,
 } from "../cloud-activity.js";
 import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
 import { additionalRequests, requestOnMessage } from "../cloud-requests.js";
@@ -15,6 +16,7 @@ import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
     activeRequest,
+    cancelledStream,
     confirmedStream,
     continuedRequest,
     contradictsSuccess,
@@ -52,6 +54,7 @@ interface Binding {
     wait?: { activity: CloudActivity; closed: boolean };
     terminal?: string;
     missingUntil?: number;
+    stop?: { request: StreamBinding; head: string; until: number; leaf?: string };
     stream?: StreamBinding | undefined;
     priorMessages?: ReadonlySet<string> | undefined;
 }
@@ -310,6 +313,40 @@ export function pendingOnSelectedMessage(
         : undefined;
 }
 
+function sameAttempt(bound: Binding, request: StreamBinding) {
+    const previous = bound.stream ?? bound.late;
+    return (
+        !!previous &&
+        !bound.stream?.lost &&
+        previous.id === request.id &&
+        previous.attempt === request.attempt
+    );
+}
+
+function checkStopped(row: CloudConversation, bound: Binding, get: Access) {
+    const stop = bound.stop;
+    if (!stop || bound.handoff || bound.wait || bound.terminal || row.running || get("H") !== false)
+        return false;
+    if (!stop.leaf && Date.now() > stop.until) return false;
+    const head = get("Od");
+    if (
+        !isUuid(head) ||
+        (stop.leaf && head !== stop.leaf) ||
+        !cancelledStream(get, stop.request, bound.turnId)
+    )
+        return false;
+    const mapping = get("Jv");
+    const input = selectedPath(mapping, head, bound.turnId);
+    if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return false;
+    if (stop.head !== bound.turnId && !input.path.includes(stop.head)) return false;
+    const stopped = stoppedCloudActivity({ mapping, current_node: head }, bound.turnId);
+    if (!stopped || !agreesWithDetail(row.activity, stopped)) return false;
+    stop.leaf = head;
+    row.activity = stopped;
+    row.running = false;
+    return true;
+}
+
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
     if (get("Wb") === true || get("HZ") != null || !agreesWithDetail(row.activity, current)) return;
     const input = selectedPath(get("Jv"), get("Od"), bound.turnId);
@@ -548,6 +585,40 @@ export function boundCloudTurns(
             stream.nativeSuccess = (reply) => nativeReply(id, turnId, reply, priorMessages);
         turns.set(id, binding);
     }
+    function requestStop(id: ThreadId, activity: CloudActivity | null) {
+        const row = available(id);
+        const turn = activity?.turnId;
+        if (
+            !row ||
+            !isUuid(turn) ||
+            !isLoadedCloudActivity(activity ?? null, { turnId: turn, terminal: false })
+        )
+            return;
+        const get = access(id);
+        capture(id, activity, get);
+        const binding = turns.get(id);
+        if (
+            !binding ||
+            !eligible(row, binding, get) ||
+            binding.turnId !== turn ||
+            binding.handoff ||
+            binding.wait ||
+            binding.terminal
+        )
+            return;
+        const request = activeRequest(get, turn);
+        if (!request || !isUuid(request.attempt) || !sameAttempt(binding, request)) return;
+        const head = get("Od");
+        const input = selectedPath(get("Jv"), head, turn);
+        if (
+            !isUuid(head) ||
+            !input ||
+            input.at !== binding.promptAt ||
+            input.parent !== binding.parent
+        )
+            return;
+        binding.stop = { request, head, until: Date.now() + 30000 };
+    }
     function currentBinding(
         row: CloudConversation,
         visible: CloudActivity | null | undefined,
@@ -665,14 +736,31 @@ export function boundCloudTurns(
             holdHandoff(row, bound)
         );
     }
+    function uncheckedRead(
+        row: CloudConversation,
+        bound: Binding,
+        get: Access,
+        activity: CloudActivity | null,
+    ) {
+        resetUnverifiedRead(bound);
+        return keepHandoff(row, bound) || rejectUnverifiedHandoff(row, activity, get);
+    }
     return {
+        requestStop,
         signal(id: ThreadId, reader: Reader, ready: boolean) {
             const get = access(id);
             const snapshot = branchSnapshot(reader, atoms.Jv);
             runningRequest(id, snapshot, get, ready);
             const binding = turns.get(id);
             if (!binding) return;
-            for (const atom of [atoms.rG, atoms.i4, atoms.MS, atoms.r4, atoms.R1])
+            for (const atom of [
+                atoms.rG,
+                atoms.i4,
+                atoms.MS,
+                atoms.r4,
+                atoms.R1,
+                binding.stop && atoms.Jv,
+            ])
                 if (atom) reader.get(atom, id);
             const observed = access(id, snapshot);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
@@ -738,10 +826,9 @@ export function boundCloudTurns(
             }
             const activity = visible === undefined ? read(row.id, reader) : visible;
             observeOutput(row.id, reader, bound, activity);
-            if (visible === null || bound.backgroundOnly) {
-                resetUnverifiedRead(bound);
-                return keepHandoff(row, bound) || rejectUnverifiedHandoff(row, activity, get);
-            }
+            if (checkStopped(row, bound, get)) return true;
+            if (visible === null || bound.backgroundOnly)
+                return uncheckedRead(row, bound, get, activity);
             inspect(row, bound, get, activity);
             resetUnverifiedRead(bound, row.activity);
             return true;

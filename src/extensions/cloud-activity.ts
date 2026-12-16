@@ -1,5 +1,5 @@
 import { object } from "../object.js";
-import { type Phase, runtimeState } from "./activity.js";
+import { type Phase, runtimePhase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
 import {
     answersRequests,
@@ -385,4 +385,37 @@ export function cloudActivity(
     }
     if (handoff && !running) return { ...current, phase: null, replyAt: null };
     return observedCloudPhase(current, terminal, running);
+}
+
+export function stoppedCloudActivity(value: unknown, turnId: string): CloudActivity | undefined {
+    const messages = selectedMessages(value);
+    if (!messages) return;
+    const index = promptOnBranch(messages);
+    const prompt = messages[index];
+    if (prompt?.id !== turnId) return;
+    const terminal = latestTerminal(messages, index);
+    if (
+        terminal?.status !== "interrupted" ||
+        interruption(terminal.entry)?.reason !== "client_stopped"
+    )
+        return;
+    const at = terminalTime(terminal);
+    const promptAt = cloudTime(prompt.create_time);
+    if (at === null || promptAt === null || at < promptAt) return;
+    const output = messages.slice(0, index);
+    if (output.some(hasCloudHandoff) || turnRequests(output, turnId).request) return;
+    const prior = messages.slice(index + 1);
+    const phase = runtimePhase(
+        { type: "idle" },
+        { id: turnId, status: "interrupted", items: [], completedAt: at },
+        "user-stop",
+    );
+    if (!phase) return;
+    return {
+        turnId,
+        promptAt,
+        phase,
+        ancestors: prior.flatMap(({ id }) => (typeof id === "string" ? [id] : [])),
+        replyAt: cloudTime(prior.find(finalReply)?.update_time),
+    };
 }

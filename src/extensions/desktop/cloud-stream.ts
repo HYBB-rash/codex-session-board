@@ -19,25 +19,31 @@ export interface StreamBinding {
     nativeSuccess?: (reply: string) => boolean;
 }
 
-function sameInput(read: Read, turn: string) {
+function sameRequest(read: Read, turn: string) {
     const request = object<"promptMessageId" | "requestId" | "isTemporaryChat" | "retryPending">(
         read("fY"),
     );
-    const ack = object<"isOptimistic" | "omittedErrorChildCount">(object(read("Dm"))?.[turn]);
     return (
         request?.promptMessageId === turn &&
         request.requestId === turn &&
         request.isTemporaryChat === false &&
-        request.retryPending === false &&
-        ack?.isOptimistic === false &&
-        ack.omittedErrorChildCount === 0
+        request.retryPending === false
+    );
+}
+
+function sameInput(read: Read, turn: string) {
+    const ack = object<"isOptimistic" | "omittedErrorChildCount">(object(read("Dm"))?.[turn]);
+    return (
+        sameRequest(read, turn) && ack?.isOptimistic === false && ack.omittedErrorChildCount === 0
     );
 }
 
 function receipts(read: Read) {
     return {
         end: object<"streamRequestId" | "status" | "terminalMessageId">(read("rG")),
-        result: object<"requestId" | "result" | "terminalMessageId">(read("i4")),
+        result: object<"requestId" | "result" | "terminalMessageId" | "stoppedResponse">(
+            read("i4"),
+        ),
         message: read("MS"),
     };
 }
@@ -255,4 +261,29 @@ export function resolveReply(
             reason: "本轮执行已结束，等待你审阅结果。",
         },
     };
+}
+
+export function cancelledStream(read: Read, stream: StreamBinding, turn: string) {
+    if (
+        stream.lost ||
+        !isUuid(stream.attempt) ||
+        stream.attempt !== read("R1") ||
+        !sameRequest(read, turn)
+    )
+        return false;
+    if (!requestClosed(read) || read("xG") !== false || read("r4") !== null) return false;
+    const { end, result, message } = receipts(read);
+    const stop = object<"leafId" | "promptMessageId">(result?.stoppedResponse);
+    return (
+        end?.streamRequestId === stream.id &&
+        end.status === "interrupted" &&
+        result?.requestId === stream.id &&
+        result.result === "cancelled" &&
+        message !== stream.id &&
+        end.terminalMessageId == null &&
+        result.terminalMessageId == null &&
+        isUuid(stop?.leafId) &&
+        stop.leafId === read("Od") &&
+        (stop.promptMessageId === undefined || stop.promptMessageId === turn)
+    );
 }

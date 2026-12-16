@@ -287,6 +287,9 @@ export function loadedBranchSignals(
     scope: DesktopScope,
     atoms: LoadedConversationAtoms,
     nativeReply?: NativeReplyCheck,
+    stopTarget?: (
+        button: HTMLButtonElement,
+    ) => { id: ThreadId; activity: CloudActivity | null } | undefined,
 ) {
     const { mD, jS, H, Od, iU, fl, xG } = atoms;
     const bound = boundCloudTurns(
@@ -308,6 +311,28 @@ export function loadedBranchSignals(
     }
     return {
         bound,
+        stopClicked(event: Event) {
+            if (!event.isTrusted || !stopTarget) return;
+            const button = event
+                .composedPath()
+                .find((node): node is HTMLButtonElement => node instanceof HTMLButtonElement);
+            if (
+                !button ||
+                button.disabled ||
+                !button.closest(
+                    "[data-app-action-timeline-scroll] [data-composer-trailing-controls]",
+                ) ||
+                !button.checkVisibility({ visibilityProperty: true }) ||
+                !/^(?:Stop|Stop response|Stop generating|停止|停止回复|停止生成|停止回答|停止响应)$/i.test(
+                    button.getAttribute("aria-label") ?? "",
+                )
+            )
+                return;
+            try {
+                const target = stopTarget(button);
+                if (target) bound.requestStop(target.id, target.activity);
+            } catch {}
+        },
         matches(row: CloudConversation) {
             if (!fl || !scope.get(fl, row.id)) return true;
             if (atoms.uh && scope.get(atoms.uh, row.id) !== row.origin) return false;

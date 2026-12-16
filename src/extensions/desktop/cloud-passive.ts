@@ -92,6 +92,11 @@ export function watchClientCache(
     branches?.bound.onBlocker((id) =>
         target.dispatchEvent(new CustomEvent(`${watch}:blocker`, { detail: id })),
     );
+    if (branches?.stopClicked)
+        target.addEventListener("click", branches.stopClicked, {
+            capture: true,
+            signal: events.signal,
+        });
     const stopBranches = branches?.watch(queue.notify);
     function owned(query: unknown) {
         if (!relevant(query)) return false;
