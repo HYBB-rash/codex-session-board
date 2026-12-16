@@ -8,7 +8,40 @@ import { promisify } from "node:util";
 
 const runtime = resolve(process.argv[2] ?? "dist/runtime");
 const browser = process.env.BOARD_TEST_BROWSER ?? "google-chrome";
-function verifyMenuIntegration({ createModeMenu }) {
+function verifyReselection(surface, button, toggles, permit) {
+    const reselect = () => button.dispatchEvent(new Event("codex-enhancer:reselect-native-mode"));
+    const mode = "data-codex-enhancer-product-mode";
+    permit(false);
+    reselect();
+    permit(true);
+    surface.setAttribute(mode, "codex");
+    reselect();
+    if (toggles.join() !== "true") throw Error("a locked or stale command changed the sidebar");
+    surface.setAttribute(mode, "work");
+    const schedule = window.requestAnimationFrame;
+    const frames = [];
+    try {
+        window.requestAnimationFrame = (callback) => frames.push(callback);
+        document.body.append(button);
+        const remount = (allowed) => {
+            surface.remove();
+            reselect();
+            document.body.append(surface);
+            permit(allowed);
+            frames.shift()();
+        };
+        remount(false);
+        if (toggles.join() !== "true") throw Error("a command outlived its permission");
+        permit(true);
+        remount(true);
+        if (toggles.join() !== "true,false") throw Error("the native selection was lost");
+        surface.prepend(button);
+    } finally {
+        window.requestAnimationFrame = schedule;
+    }
+}
+
+function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     const surface = document.createElement("div");
     surface.innerHTML = `<button aria-label="Switch mode Work" aria-expanded="true" aria-controls="test-choices"><span class="sr-only">Work</span></button>
         <div id="test-choices" role="menu">
@@ -47,11 +80,19 @@ function verifyMenuIntegration({ createModeMenu }) {
     observe("work");
     if (toggles.join() !== "true" || !button.ariaLabel.includes("Enhancer"))
         throw Error("a repeated, blocked or unconfirmed choice changed the sidebar");
+    reselectMode(surface, button, toggles, (value) => {
+        allowed = value;
+    });
+    choice().click();
     observe("codex");
     const retired = choice();
     mode.stop();
     retired.click();
-    if (toggles.join() !== "true,false" || choice() || button.ariaLabel !== "Switch mode Work")
+    if (
+        toggles.join() !== "true,false,true,false" ||
+        choice() ||
+        button.ariaLabel !== "Switch mode Work"
+    )
         throw Error("stopping the menu retained the choice, label or handler");
     surface.remove();
 }
@@ -150,7 +191,7 @@ const fixture = `<!doctype html>
       new Function("exports", "require", source)(exported, requireFrom(name));
       dependencies.set(modulePath(name), exported);
     }
-    (${verifyMenuIntegration})(requireFrom("./host.js")("./mode-menu.js"));
+    (${verifyMenuIntegration})(requireFrom("./host.js")("./mode-menu.js"), ${verifyReselection});
     const runtime = {};
     new Function("exports", "require", sources["./host.js"])(runtime, requireFrom("./host.js"));
     row.hidden = true;
@@ -1218,6 +1259,7 @@ const modules = [
     "../object.js",
     "./host.js",
     "../extensions/desktop/product-mode.js",
+    "../extensions/desktop/mode-commands.js",
     "./mode-menu.js",
     "./registry.js",
     "./requests.js",
@@ -1230,7 +1272,6 @@ const modules = [
     "../extensions/desktop/main-conversation.js",
     "./navigation-access.js",
     "../navigation/interaction.js",
-    "../extensions/desktop/mode-commands.js",
     "./interactions.js",
     "../sidebar/contract.js",
     "./sidebar-tasks.js",

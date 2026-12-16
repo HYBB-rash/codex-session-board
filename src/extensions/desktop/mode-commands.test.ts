@@ -21,7 +21,11 @@ test("only available native mode commands are intercepted while the owning overl
     const registry = {
         aP: (command: string, value: unknown) =>
             entries.get(command)?.some(({ isActive }) => isActive(value)) ?? false,
-        zf(command: string, run: () => true, { isActive }: { isActive(value: unknown): boolean }) {
+        zf(
+            command: string,
+            run: () => boolean,
+            { isActive }: { isActive(value: unknown): boolean },
+        ) {
             const handlers = entries.get(command) ?? [];
             const item = { isActive, run };
             handlers.push(item);
@@ -95,4 +99,55 @@ test("default commands use current permission and partial registration rolls bac
     assert.equal(entries.get("toggleSidebar")?.(), true);
     root.dispatchEvent(new Event(stopCommands));
     assert.equal(entries.size, 0);
+});
+
+interface RegisteredCommand {
+    isActive(context: unknown): boolean;
+    run(source: string, key: undefined, context: unknown): boolean;
+}
+
+test("only execution of an available command reselects the underlying native sidebar and lets the original handler run", () => {
+    const target = new EventTarget();
+    const context = { focus: "main" };
+    const root = Object.assign(commandAnchor(), {
+        querySelectorAll: (selector: string) =>
+            selector === 'button[data-codex-enhancer-mode="codex"]' ? [target] : [],
+    });
+    const commands = new Map<string, RegisteredCommand>();
+    let selected = 0;
+    let locked = false;
+    let enabled = true;
+    target.addEventListener("codex-enhancer:reselect-native-mode", () => selected++);
+    root.addEventListener(commandEvents["switch-mode"], (event) => {
+        if (locked) event.preventDefault();
+    });
+    const release = protectNativeModeCommands(root as unknown as Element, {
+        aP(id, value) {
+            return commands.get(id)?.isActive(value) || (enabled && context === value);
+        },
+        zf(id, run, { isActive }) {
+            commands.set(id, { run, isActive });
+            return () => commands.delete(id);
+        },
+    });
+    const codex = commands.get("switchToMode3");
+    assert(codex);
+    assert(!commands.get("switchToMode1")?.isActive(context));
+    assert(!commands.get("switchToMode2")?.isActive(context));
+    assert(!codex.isActive({}));
+    assert(codex.isActive(context));
+    assert.equal(selected, 0);
+    locked = true;
+    assert.equal(codex.run("keyboard_shortcut", undefined, context), true);
+    assert.equal(selected, 0);
+    locked = false;
+    enabled = false;
+    assert(!codex.isActive(context));
+    assert.equal(codex.run("keyboard_shortcut", undefined, context), false);
+    assert.equal(selected, 0);
+    enabled = true;
+    assert.equal(codex.run("keyboard_shortcut", undefined, context), false);
+    assert.equal(selected, 1);
+    release?.();
+    assert.equal(commands.size, 0);
 });

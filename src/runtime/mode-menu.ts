@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { reselectNativeMode } from "../extensions/desktop/mode-commands.js";
 import {
     observeProductMode,
     productModeAttribute,
@@ -8,16 +9,18 @@ import {
     type WindowMode,
 } from "../extensions/desktop/product-mode.js";
 
-function selectionLabel(button: HTMLButtonElement) {
+function selectionLabel(button: HTMLButtonElement, mode: WindowMode, reselect: () => void) {
     const label = button.ariaLabel;
     const name = button.querySelector(".sr-only")?.textContent;
     if (!label || !name || !label.includes(name)) return;
     const enhanced = label.replace(name, "Enhancer");
     button.ariaLabel = enhanced;
-    button.setAttribute("data-codex-enhancer-mode", "");
+    button.setAttribute("data-codex-enhancer-mode", mode.native);
+    button.addEventListener(reselectNativeMode, reselect);
     return () => {
         if (button.ariaLabel === enhanced) button.ariaLabel = label;
         button.removeAttribute("data-codex-enhancer-mode");
+        button.removeEventListener(reselectNativeMode, reselect);
     };
 }
 
@@ -95,6 +98,7 @@ function appendChoice(menu: HTMLElement, current: WindowMode, choose: (enhancer:
 
 export function createModeMenu(allowed: () => boolean, changed: (enhancer: boolean) => void) {
     let mode: WindowMode | undefined;
+    let surface: HTMLElement | undefined;
     let trigger: HTMLButtonElement | undefined;
     let menu: HTMLElement | null = null;
     let removeChoice: (() => void) | undefined;
@@ -111,6 +115,26 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
         update(next, trigger);
     }
 
+    function reselect() {
+        const active = mode,
+            button = trigger,
+            owner = surface;
+        if (!active?.enhancer || !button?.isConnected || !owner || !allowed()) return;
+        if (owner.getAttribute(productModeAttribute) !== active.native) return;
+        const apply = () => {
+            if (active !== mode || button !== trigger || owner !== surface) return;
+            if (
+                !owner.isConnected ||
+                !button.isConnected ||
+                owner.getAttribute(productModeAttribute) !== active.native
+            )
+                return;
+            update(selectMode(active, active.native, allowed()), button);
+        };
+        if (owner.isConnected) apply();
+        else requestAnimationFrame(apply);
+    }
+
     function label(next?: WindowMode, button?: HTMLButtonElement) {
         if (
             button !== trigger ||
@@ -118,7 +142,8 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
             (mode?.enhancer && !button?.ariaLabel?.includes("Enhancer"))
         ) {
             restoreLabel?.();
-            restoreLabel = button && next?.enhancer ? selectionLabel(button) : undefined;
+            restoreLabel =
+                button && next?.enhancer ? selectionLabel(button, next, reselect) : undefined;
         }
     }
 
@@ -141,6 +166,7 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
 
     return {
         reconcile(container: HTMLElement | undefined, button: HTMLButtonElement | undefined) {
+            surface = container;
             const native = readProductMode(container?.getAttribute(productModeAttribute));
             const canLeave = !mode?.enhancer || mode.native === native || allowed();
             update(native && observeProductMode(mode, native, canLeave), button);
