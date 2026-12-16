@@ -189,11 +189,22 @@ function watchConversation(read, publish) {
 
 export async function observe() {
     const { load, scope, atoms: branch, messages, attempt, trail } = window.lab;
-    const atoms = { ...branch, Dm: messages.Dm, MS: messages.MS, R1: attempt, trail };
+    const atoms = {
+        ...branch,
+        Dm: messages.Dm,
+        MS: messages.MS,
+        R1: attempt,
+        trail,
+        stopping: load("PFzG").P,
+    };
     const strict = load("CG6G").X;
     const active = new Map(),
         events = [];
-    const read = (reader, id) => (key) => (key === "strict" ? strict : reader.get(atoms[key], id));
+    const read = (reader, id) => (key) => {
+        if (key === "strict") return strict;
+        if (key === "stopping" && !atoms.stopping) return undefined;
+        return reader.get(atoms[key], id);
+    };
     const stop = scope.watch((reader) => {
         const ids = new Set(reader.get(branch.mD).map((key) => reader.get(branch.jS, key)));
         for (const [id, observer] of active)

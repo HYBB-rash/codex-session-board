@@ -177,7 +177,7 @@ export function grade({
     const prod = Boolean(current && after.execution === "review");
     const candidate = final?.execution === "review";
     const fork = round > 0 && ["retry", "regenerate"].includes(mode);
-    const productionHit = expected && !fork && !["switchMissed", "nomarker"].includes(mode);
+    const productionHit = expected && !fork;
     assert.equal(prod, productionHit, JSON.stringify({ mode, round, after }));
     if (prod) {
         assert.equal(after.at, null);

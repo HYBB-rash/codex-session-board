@@ -202,3 +202,90 @@ test("an unread marker neither certifies completion nor conflicts with verified 
     Object.assign(values, { H: false, MS: null });
     assert.equal(resolve().phase, null);
 });
+
+for (const gap of ["unobserved output", "absent marker"]) {
+    function incomplete() {
+        const trial = attempt();
+        const { bound, values, answer } = trial;
+        if (gap === "unobserved output") delete bound.selected;
+        else Object.assign(values, { MS: null });
+        bound.nativeSuccess = (id) => id === answer.id;
+        return trial;
+    }
+
+    test(`a closed request with ${gap} needs independent confirmation of its new reply`, (t) => {
+        t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+        const { resolve, answer, bound } = incomplete();
+        assert.equal(resolve().checkingReply, true);
+        t.mock.timers.tick(1200);
+        bound.nativeSuccess = () => false;
+        assert.equal(resolve().phase, null);
+        bound.nativeSuccess = (id) => id === answer.id;
+        assert.equal(resolve().checkingReply, true);
+        t.mock.timers.tick(1200);
+        assert.equal(resolve().verifiedReply, answer.id);
+    });
+
+    test(`a closed request with ${gap} rejects live, stale and contradictory evidence`, (t) => {
+        t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+        for (const patch of [
+            { LT: crypto.randomUUID() },
+            { H: true },
+            { xG: true },
+            { r4: 5 },
+            { iU: crypto.randomUUID() },
+            { stopping: true },
+            { F1: "error" },
+            { gh: {} },
+            { i4: null },
+            { rG: null },
+            { MS: undefined },
+            { MS: crypto.randomUUID() },
+            { R1: crypto.randomUUID() },
+            { Od: crypto.randomUUID() },
+            { Wb: true },
+            { HZ: {} },
+        ]) {
+            const { resolve, values } = incomplete();
+            Object.assign(values, patch);
+            assert.equal(resolve().checkingReply, undefined, Object.keys(patch).join());
+            t.mock.timers.tick(1200);
+            assert.equal(resolve().phase, null);
+        }
+    });
+
+    test(`a closed request with ${gap} needs consistent selection and receipts`, (t) => {
+        t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+        for (const change of ["both", "stale", "cancel", "stop", "native", "reply", "handoff"]) {
+            const { resolve, values, bound, answer } = incomplete();
+            if (change === "both") {
+                delete bound.selected;
+                Object.assign(values, { MS: null });
+            }
+            if (change === "stale") bound.selected = crypto.randomUUID();
+            if (change === "native") delete bound.nativeSuccess;
+            if (change === "cancel")
+                Object.assign(values, { i4: { requestId: bound.id, result: "cancelled" } });
+            if (change === "stop")
+                Object.assign(values, {
+                    i4: {
+                        requestId: bound.id,
+                        result: "completed",
+                        stoppedResponse: { leafId: answer.id },
+                    },
+                });
+            if (change === "reply")
+                Object.assign(values, {
+                    rG: {
+                        streamRequestId: bound.id,
+                        status: "completed",
+                        terminalMessageId: crypto.randomUUID(),
+                    },
+                });
+            if (change === "handoff") Object.assign(answer.metadata, { trigger_async_ux: true });
+            assert.equal(resolve().checkingReply, undefined, change);
+            t.mock.timers.tick(1200);
+            assert.equal(resolve().phase, null, change);
+        }
+    });
+}

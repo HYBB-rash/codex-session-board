@@ -375,7 +375,7 @@ function expectedState(mode, round, origin) {
     if (origin && mode === "subsequent") return "in_progress";
     if (round && mode !== "two") return undefined;
     if (["input", "approve", "failure"].includes(mode)) return "blocked";
-    if (["handoff", "cancel", "nomarker", "subsequent"].includes(mode)) return undefined;
+    if (["handoff", "cancel", "subsequent"].includes(mode)) return undefined;
     return "review";
 }
 

@@ -123,7 +123,9 @@ export function contradictsSuccess(
     if (stream.resumed) return !confirmedStream(read, stream, turn, reply);
     const { end, result, message } = receipts(read);
     return Boolean(
-        (end && (end.streamRequestId !== stream.id || end.status !== "completed")) ||
+        read("stopping") === true ||
+            result?.stoppedResponse != null ||
+            (end && (end.streamRequestId !== stream.id || end.status !== "completed")) ||
             (result && (result.requestId !== stream.id || result.result !== "completed")) ||
             (message != null && message !== stream.id) ||
             (result?.terminalMessageId != null && result.terminalMessageId !== reply) ||
@@ -153,13 +155,16 @@ export function matchesClosedOutput(
 }
 
 function settled(read: Read, id: string, reply: string) {
-    const { end, result, message } = receipts(read);
+    return read("MS") === id && completedReceipts(read, id, reply);
+}
+
+function completedReceipts(read: Read, id: string, reply: string) {
+    const { end, result } = receipts(read);
     return (
         end?.status === "completed" &&
         end.streamRequestId === id &&
         result?.result === "completed" &&
         result.requestId === id &&
-        message === id &&
         (end.terminalMessageId == null || end.terminalMessageId === reply) &&
         (result.terminalMessageId == null || result.terminalMessageId === reply)
     );
@@ -191,7 +196,23 @@ function requestClosed(read: Read) {
     );
 }
 
-function normalReply(read: Read, reply: string, stream: StreamBinding) {
+function confirmedReply(read: Read, stream: StreamBinding, turn: string, reply: string) {
+    if (cloudExecutionStatus(read) !== null || !sameInput(read, turn) || !requestClosed(read))
+        return false;
+    if (!completedReceipts(read, stream.id, reply)) return false;
+    const marker = read("MS");
+    const selected = stream.selected;
+    if (selected === reply && marker === stream.id) return normalReply(read, reply, stream);
+    const missedOutput = selected === undefined && marker === stream.id;
+    const missedMarker = selected === reply && marker === null;
+    return (
+        (missedOutput || missedMarker) &&
+        normalReply(read, reply, stream, true) &&
+        stream.nativeSuccess?.(reply) === true
+    );
+}
+
+function normalReply(read: Read, reply: string, stream: StreamBinding, requireExplicit = false) {
     const node = object<"message">(object(read("Jv"))?.[reply]);
     const message = object<"id" | "metadata" | "channel" | "recipient" | "update_time">(
         node?.message,
@@ -225,7 +246,7 @@ function normalReply(read: Read, reply: string, stream: StreamBinding) {
         return false;
     return (
         (hasTimeField && hasCompleteFlag && hasFinishDetails) ||
-        stream.nativeSuccess?.(reply) === true
+        (!requireExplicit && stream.nativeSuccess?.(reply) === true)
     );
 }
 
@@ -262,10 +283,9 @@ export function resolveReply(
         !stream ||
         !isUuid(stream.attempt) ||
         stream.resumed ||
-        !confirmedStream(read, stream, turnId, reply)
+        !confirmedReply(read, stream, turnId, reply)
     )
         return unconfirmed();
-    if (!normalReply(read, reply, stream)) return unconfirmed();
     stream.verifiedAt ??= Date.now();
     if (Date.now() - stream.verifiedAt < 1000) return { ...activity, checkingReply: true };
     const key = JSON.stringify([turnId, "review", ["message", reply]]);
