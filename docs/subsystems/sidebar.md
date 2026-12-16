@@ -12,7 +12,7 @@ The command palette temporarily detaches the sidebar. Reselecting the underlying
 
 ## Session details and archiving
 
-The native scroller can clip fixed descendants and can change during a mount. The [tooltip](../../src/ui/entry/desktop/task-info.tsx) uses the browser top layer and closes on scroll. Pointer movement or explicit focus triggers display so rows passing under a stationary pointer cannot open it. The handle follows the right edge of usable content, leaving the scrollbar and resize area clear.
+The native scroller can clip fixed descendants and can change during a mount. The [tooltip](../../src/ui/entry/desktop/task-info.tsx) uses the browser top layer and closes on scroll. Pointer movement or explicit focus triggers display so rows passing under a stationary pointer cannot open it. The native sidebar can reserve space for a scrollbar before the list overflows. The handle follows the right edge of the usable content so a pointer already on it stays there as cloud sessions arrive in batches.
 
 The [sidebar subscription](../../src/runtime/board/task-sidebar.ts) merges both directories for one visit. A local publication while cloud rows are loading cannot revoke pending cloud operations. Window [session changes](../../src/ui/session-changes.ts) own [archive attempts](../../src/ui/archive/attempts.ts). Both surfaces use the [same operations](../../src/ui/archive/controls.ts). The board page owns history pagination and focus restoration. [Display and confirmation](../product-principles.md#archive) · [Lost receipts](recovery.md)
 
