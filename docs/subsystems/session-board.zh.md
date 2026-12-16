@@ -38,7 +38,7 @@
 
 有些查询键不含工作区。活动身份来自经核实的当前工作区目录。使用缓存详情时，还需本机目录核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。新输入使原选择过期。离开页面后，已核实的在途输入仍可在[本次访问的绑定](../../src/extensions/desktop/cloud-bound-turns.ts)内定向核对。旧详情不能授权。缺少绑定时保留账本，等待有效读回。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
-同一输入的两个子节点可能是答复和隐藏的 `model_editable_context` 叶节点，也可能是一串上下文及其续接节点。后者的消息元数据须明确回指链尾，整串还须属于本轮同一请求和交换。仅凭隐藏标记不能排除其他分支。[原生上下文](../../src/extensions/desktop/cloud-context.ts)
+同一输入的两个子节点可能是答复和隐藏的 `model_editable_context` 叶节点，也可能是一串上下文及其续接节点。后者的消息元数据须明确回指链尾，整串还须属于本轮同一请求和交换。直接续接的可见答复可以有自己的输出轮次 ID，仍须匹配这个请求和交换。仅凭隐藏标记不能排除其他分支。[原生上下文](../../src/extensions/desktop/cloud-context.ts)
 
 官方消息的 `client_stopped` 不能单独证明停止者。只有当前窗口原生输入区的可信点击和当时受理的请求相符，且[取消与中断回执](../../src/extensions/desktop/cloud-stream.ts)共同指向同一尝试和选中输出，才确认用户停止。归列使用官方中断时间，不把它当作成功回复时间。
 
