@@ -9,6 +9,8 @@ build=$(rpm -q --qf '%{VERSION}' chatgpt)
 fixtures=$(mktemp -d "${TMPDIR:-/tmp}/enhancer-composer.XXXXXXXX")
 trap 'rm -rf -- "$fixtures"' EXIT
 cp -a --reflink=auto --no-preserve=ownership /usr/lib/chatgpt "$fixtures/chatgpt"
+printf 'root:x:0:0:root:/root:/bin/bash\ntester:x:1000:1000:Test:/home/tester:/bin/bash\n' > "$fixtures/passwd"
+chmod 644 "$fixtures/passwd"
 mounts=(--dir /usr --dir /usr/lib)
 for item in /usr/* /usr/lib/*; do
     case $item in /usr/lib|/usr/lib/chatgpt) continue ;; esac
@@ -19,7 +21,7 @@ for item in /usr/* /usr/lib/*; do
     fi
 done
 timeout 180s podman unshare bwrap --unshare-net --unshare-pid --unshare-uts --unshare-ipc \
-    --die-with-parent --new-session --clearenv "${mounts[@]}" --ro-bind /etc /etc \
+    --die-with-parent --new-session --clearenv "${mounts[@]}" --ro-bind /etc /etc --ro-bind "$fixtures/passwd" /etc/passwd \
     --ro-bind "$fixtures/chatgpt" /usr/lib/chatgpt --symlink usr/bin /bin \
     --symlink usr/lib64 /lib64 --symlink usr/lib /lib --proc /proc --dev /dev \
     --perms 1777 --tmpfs /tmp --tmpfs /run --tmpfs /home --dir /home/tester \

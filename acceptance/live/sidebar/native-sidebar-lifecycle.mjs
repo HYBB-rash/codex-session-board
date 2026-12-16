@@ -6,6 +6,7 @@ import {
     mark,
     scriptModelResponse,
     seedIdentity,
+    seedWindowPlatform,
     until,
 } from "./native-composer-cdp.mjs";
 
@@ -97,7 +98,7 @@ async function confirmManagementLoop(client, request, before, turnId) {
     const journal = async (card, decision) => {
         const { session, schemaVersion } = JSON.parse(
             await readFile(
-                `state/codex-home/enhancer-tasks-v1-${accountScope}/${id}.${card.version}.json`,
+                `state/codex-home/enhancer-tasks-v2-${accountScope}/${id}.${card.version}.json`,
                 "utf8",
             ),
         );
@@ -150,7 +151,7 @@ async function confirmManagementLoop(client, request, before, turnId) {
     assert.ok(resumed.canArchive && !resumed.manual);
     await journal(resumed);
     const archived = await archiveRequest(request, resumed);
-    assert.equal(archived.item.status, "archived");
+    assert.equal(archived.item.status, "archived", archived.item.message);
     assert.ok(await native(true));
     assert.equal(await native(false), undefined);
     const history = await request("/api/archive-read", { id });
@@ -275,7 +276,11 @@ export async function verifyNativeWaiting(client, mode, start) {
             resolve();
             const card = await read("blocked", mode === "approval" ? /批准/ : /输入|交互/);
             assert.equal(card.canDefer, false);
-            assert.equal(card.canArchive, false);
+            assert.equal(card.canArchive, true);
+            const attempt = await archiveRequest(request, card);
+            assert.equal(attempt.item.status, "rejected", attempt.item.message);
+            assert.match(attempt.item.message, /需要确认/);
+            assert.equal((await latestNativeTurn(client, id)).status, "inProgress");
             await respond(client, mode);
             await read("in_progress");
         }
@@ -287,6 +292,7 @@ export async function verifyNativeWaiting(client, mode, start) {
                 ),
             "native app shell reloaded without the previous account binding",
         );
+        if (process.env.APP_PID) await seedWindowPlatform(client);
         gates[2].resolve();
         const terminal = await until(async () => {
             const turn = await latestNativeTurn(client, id);
@@ -343,7 +349,7 @@ export async function verifyNativeFailure(client, start) {
     const current = (await request("/api/refresh", {})).sessions.find((row) => row.id === id);
     assert(current?.canArchive);
     const archived = await archiveRequest(request, current);
-    assert.equal(archived.item.status, "archived");
+    assert.equal(archived.item.status, "archived", archived.item.message);
     mark("native-lifecycle-failure", {
         id,
         state: failed.state,

@@ -12,7 +12,7 @@ import {
     until,
 } from "./native-composer-cdp.mjs";
 
-const root = "/home/tester/.local/share/codex-enhancer/official/state/official";
+const root = "/home/tester/.local/share/codex-enhancer/official/state/window-v2/official";
 const cli = process.argv[2];
 assert.equal(process.cwd(), "/home/tester/runtime");
 assert.equal(process.env.HOME, "/home/tester");
@@ -20,6 +20,7 @@ assert.equal(cli, "/tmp/candidate/dist/bin/codex-enhancer.js");
 const { linuxProcess, ownsLinuxLaunch } = createRequire(import.meta.url)(
     "./dist/installer/official/linux-process.js",
 );
+const { processStartIdentity } = createRequire(import.meta.url)("./dist/compat/service/process.js");
 const receipt = (name) => JSON.parse(readFileSync(`${root}/${name}.json`, "utf8"));
 const launch = receipt("launch");
 const old = receipt("board");
@@ -34,11 +35,20 @@ try {
         () => client.evaluate("Boolean(window.__officialRequire && window.__codexEnhancerHost)"),
         "original board",
     );
+    const field = `[...document.querySelectorAll('.ProseMirror[contenteditable=true]')].find(x=>x.checkVisibility())`;
+    const draft = "unsent during controller restart";
+    assert.equal(await client.evaluate(`${field}.textContent`), "");
     await client.evaluate(
-        `window.fixtureBefore={document,owner:window.__codexEnhancerHost,ipc:window.__officialRequire("electron").ipcRenderer};true`,
+        `window.fixtureBefore={document,owner:window.__codexEnhancerHost,ipc:window.__officialRequire("electron").ipcRenderer,editor:${field},route:location.href};window.fixtureBefore.editor.focus()`,
+    );
+    await client.send("Input.insertText", { text: draft });
+    await until(
+        () => client.evaluate(`window.fixtureBefore.editor.textContent===${JSON.stringify(draft)}`),
+        "unsent draft before reconnect",
     );
     const live = linuxProcess(old.pid);
-    assert.equal(live?.created, old.created);
+    assert.ok(live);
+    assert.equal(processStartIdentity(old.pid), old.created);
     assert(live.args.includes("official") && live.args.includes("serve"));
     process.kill(old.pid, "SIGKILL");
     await until(() => !linuxProcess(old.pid), "test service terminated");
@@ -50,11 +60,13 @@ try {
     const fresh = receipt("board");
     assert.equal(fresh.appPid, launch.pid);
     assert.notEqual(fresh.pid, old.pid);
-    assert.equal(linuxProcess(fresh.pid)?.created, fresh.created);
+    assert.ok(fresh.created);
+    assert.equal(processStartIdentity(fresh.pid), fresh.created);
     const state = await client.evaluate(`(async()=>{
         const before=window.fixtureBefore;
         const reply=await window.__officialRequire("electron").ipcRenderer.invoke("codex-enhancer:ui-items");
         return {sameDocument:before.document===document,newOwner:before.owner!==window.__codexEnhancerHost,
+            sameEditor:before.editor===${field},sameDraft:before.editor.textContent===${JSON.stringify(draft)},sameRoute:before.route===location.href,
             stale:await Promise.race([before.stale,new Promise(resolve=>setTimeout(()=>resolve("pending"),150))]),
             liveReply:reply.items.some(item=>item.id==="session-board")};
     })()`);
@@ -62,6 +74,9 @@ try {
     assert.deepEqual(state, {
         sameDocument: true,
         newOwner: true,
+        sameEditor: true,
+        sameDraft: true,
+        sameRoute: true,
         stale: "cancelled",
         liveReply: true,
     });

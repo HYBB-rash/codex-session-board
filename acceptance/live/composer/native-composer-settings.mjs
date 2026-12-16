@@ -8,11 +8,18 @@ const png =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 async function selectModelAndEffort() {
     const slider = `[...document.querySelectorAll('[role=slider]')].find(x=>x.checkVisibility())`;
-    await button(process.env.APP_BUILD === "26.1209.32027" ? "6.3 Astra" : "6.2 Sol");
+    const picker = await evaluate(
+        `[...document.querySelectorAll("button")].filter(x=>x.checkVisibility() && !x.disabled).map(x=>x.innerText.split("\\n")[0]).filter(label=>["6.3 Astra","6.2 Sol"].includes(label))`,
+    );
+    assert.equal(picker.length, 1);
+    await button(picker[0]);
     await until(() => evaluate(`Boolean(${slider})`), "native model menu");
     await button("6.1 Sol");
     await until(
-        () => evaluate("document.body.innerText.includes('6.1 Sol Light')"),
+        () =>
+            evaluate(
+                `[...document.querySelectorAll('[role="menuitemradio"][aria-checked="true"]')].some(x=>x.checkVisibility() && x.innerText.trim()==="6.1 Sol") && ${slider}?.getAttribute('aria-valuenow')==="0"`,
+            ),
         "alternate model selected",
     );
     await evaluate(`${slider}.focus()`);

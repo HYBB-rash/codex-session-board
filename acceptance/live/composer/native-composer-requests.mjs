@@ -15,8 +15,8 @@ async function nativeReader() {
     return (method, params) => call(windowRpc, { ...local, method, params, timeoutMs: 8000 });
 }
 
-async function verifiedDraft(read, project, threadId) {
-    if (!project) return;
+async function verifiedDraft(read, cwd, threadId) {
+    assert.ok(cwd);
     for (const archived of [true, false]) {
         const result = await read("thread/list", { limit: 20, archived });
         assert.equal(result.nextCursor, null);
@@ -33,7 +33,9 @@ async function verifiedDraft(read, project, threadId) {
         const { thread } = await read("thread/read", { threadId: id, includeTurns: false });
         if (thread.ephemeral) continue;
         assert.equal(draft, undefined);
-        assert.equal(thread.cwd, project);
+        assert.equal(thread.id, id);
+        assert.equal(thread.ephemeral, false);
+        assert.equal(thread.cwd, cwd);
         await assert.rejects(
             read("thread/turns/list", {
                 threadId: id,
@@ -80,7 +82,7 @@ export async function readFirstTurn(marker, project, attachments) {
         });
         return result.data[0]?.status === "completed" && result;
     }, "native completed turn");
-    const draft = await verifiedDraft(read, project, threadId);
+    const draft = await verifiedDraft(read, project ?? thread.cwd, threadId);
     return assertFirstTurn({
         marker,
         threadId,

@@ -525,7 +525,7 @@ async function verifyVisibleHostDecision(client, { id, state, title }) {
 async function verifyHostRecovery(client, request, card, unaffected) {
     const { accountScope, id, version, inputVersion, sectionVersion } = card;
     assert.match(accountScope, /^[a-f0-9]{64}$/);
-    const ledger = join("state", "codex-home", `enhancer-tasks-v1-${accountScope}`);
+    const ledger = join("state", "codex-home", `enhancer-tasks-v2-${accountScope}`);
     const prior = JSON.parse(await readFile(join(ledger, `${id}.${version}.json`), "utf8"));
     assert.equal(prior.schemaVersion, 2);
     assert.equal(prior.record, undefined);
@@ -641,7 +641,7 @@ async function verifyNativeStop(client, trusted) {
     const file = join(
         "state",
         "codex-home",
-        `enhancer-tasks-v1-${pending.accountScope}`,
+        `enhancer-tasks-v2-${pending.accountScope}`,
         `${id}.${pending.version}.json`,
     );
     const { schemaVersion, session } = JSON.parse(await readFile(file, "utf8"));
@@ -670,7 +670,7 @@ async function verifyNativeStop(client, trusted) {
         inputKey: current.archiveInputKey,
         attemptId: crypto.randomUUID(),
     });
-    assert.equal(archived.item.status, "archived");
+    assert.equal(archived.item.status, "archived", archived.item.message);
     mark(trusted ? "native-stop-with-owner-receipt" : "native-stop-without-attribution", {
         id,
         previousState: running.state,
