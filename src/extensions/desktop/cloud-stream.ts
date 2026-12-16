@@ -12,6 +12,7 @@ type Read = (key: keyof LoadedConversationAtoms) => unknown;
 export interface StreamBinding {
     id: string;
     attempt: unknown;
+    submission?: string;
     lost?: true;
     resumed?: true;
     selected?: string;
@@ -19,23 +20,34 @@ export interface StreamBinding {
     nativeSuccess?: (reply: string) => boolean;
 }
 
-function sameRequest(read: Read, turn: string) {
+function sameRequest(read: Read, turn: string, submission = turn) {
     const request = object<"promptMessageId" | "requestId" | "isTemporaryChat" | "retryPending">(
         read("fY"),
     );
     return (
         request?.promptMessageId === turn &&
-        request.requestId === turn &&
+        request.requestId === submission &&
         request.isTemporaryChat === false &&
         request.retryPending === false
     );
 }
 
-function sameInput(read: Read, turn: string) {
-    const ack = object<"isOptimistic" | "omittedErrorChildCount">(object(read("Dm"))?.[turn]);
-    return (
-        sameRequest(read, turn) && ack?.isOptimistic === false && ack.omittedErrorChildCount === 0
-    );
+function sameInput(read: Read, turn: string, submission = turn) {
+    if (!sameRequest(read, turn, submission)) return false;
+    const inputs = object(read("Dm"));
+    if (!inputs) return false;
+    if (submission !== turn && !Object.hasOwn(inputs, turn)) {
+        const node = object<"message">(object(read("Jv"))?.[turn]);
+        const prompt = object<"id" | "status" | "author">(node?.message);
+        return (
+            isUuid(submission) &&
+            prompt?.id === turn &&
+            prompt.status === "finished_successfully" &&
+            object<"role">(prompt.author)?.role === "user"
+        );
+    }
+    const ack = object<"isOptimistic" | "omittedErrorChildCount">(inputs[turn]);
+    return ack?.isOptimistic === false && ack.omittedErrorChildCount === 0;
 }
 
 function receipts(read: Read) {
@@ -56,8 +68,11 @@ function streamIdentity(read: Read, turn: string): StreamBinding | undefined {
     return { id, attempt: read("R1") };
 }
 
-export function activeRequest(read: Read, turn: string) {
-    return sameInput(read, turn) ? streamIdentity(read, turn) : undefined;
+export function activeRequest(read: Read, turn: string, submission?: string) {
+    if (!sameInput(read, turn, submission)) return;
+    const stream = streamIdentity(read, turn);
+    if (stream && submission) stream.submission = submission;
+    return stream;
 }
 
 export function provisionalRequest(read: Read, turn: string) {
@@ -103,7 +118,7 @@ export function observeStream(read: Read, stream: StreamBinding, turn: string) {
     if (status != null && !isCloudHandoffStatus(status)) return false;
     const id = read("LT");
     if (id === null) return read("Wb") !== true && read("HZ") == null;
-    if (id !== stream.id || !sameInput(read, turn)) return false;
+    if (id !== stream.id || !sameInput(read, turn, stream.submission)) return false;
     const node = read("Od");
     if (node !== stream.selected) delete stream.verifiedAt;
     if (isUuid(node) && node !== turn) stream.selected = node;
@@ -117,10 +132,18 @@ export function contradictsSuccess(
     stream?: StreamBinding,
 ) {
     const prompt = object<"promptMessageId" | "requestId">(read("fY"));
-    if (prompt && (prompt.promptMessageId !== turn || prompt.requestId !== turn)) return true;
+    if (
+        prompt &&
+        (prompt.promptMessageId !== turn || prompt.requestId !== (stream?.submission ?? turn))
+    )
+        return true;
     if (!stream) return false;
     if (stream.lost || stream.attempt !== read("R1")) return true;
     if (stream.resumed) return !confirmedStream(read, stream, turn, reply);
+    return conflictsWithReply(read, stream, reply);
+}
+
+function conflictsWithReply(read: Read, stream: StreamBinding, reply: string) {
     const { end, result, message } = receipts(read);
     return Boolean(
         read("stopping") === true ||
@@ -148,7 +171,7 @@ export function matchesClosedOutput(
         !stream.lost &&
         stream.attempt === read("R1") &&
         stream.selected === reply &&
-        sameInput(read, turn) &&
+        sameInput(read, turn, stream.submission) &&
         requestClosed(read) &&
         settled(read, stream.id, reply)
     );
@@ -197,7 +220,11 @@ function requestClosed(read: Read) {
 }
 
 function confirmedReply(read: Read, stream: StreamBinding, turn: string, reply: string) {
-    if (cloudExecutionStatus(read) !== null || !sameInput(read, turn) || !requestClosed(read))
+    if (
+        cloudExecutionStatus(read) !== null ||
+        !sameInput(read, turn, stream.submission) ||
+        !requestClosed(read)
+    )
         return false;
     if (!completedReceipts(read, stream.id, reply)) return false;
     const marker = read("MS");
@@ -308,7 +335,7 @@ export function cancelledStream(read: Read, stream: StreamBinding, turn: string)
         stream.lost ||
         !isUuid(stream.attempt) ||
         stream.attempt !== read("R1") ||
-        !sameRequest(read, turn)
+        !sameRequest(read, turn, stream.submission)
     )
         return false;
     if (!requestClosed(read) || read("xG") !== false || cloudExecutionStatus(read) !== null)
@@ -333,7 +360,12 @@ type ClosedStop = { state: "closed" | "cancelled"; leaf: string };
 export type StopProgress = "clicked" | "stopping" | ClosedStop;
 
 function liveStop(read: Read, stream: StreamBinding, turn: string, seen: StopProgress) {
-    if (typeof seen !== "string" || read("LT") !== stream.id || !sameInput(read, turn)) return;
+    if (
+        typeof seen !== "string" ||
+        read("LT") !== stream.id ||
+        !sameInput(read, turn, stream.submission)
+    )
+        return;
     if (read("stopping") !== true)
         return seen === "clicked" && read("stopping") === false ? seen : undefined;
     if (read("H") === true) return "stopping" as const;
@@ -377,7 +409,7 @@ export function observeNativeStop(
 ): StopProgress | undefined {
     if (
         read("R1") !== stream.attempt ||
-        !sameRequest(read, turn) ||
+        !sameRequest(read, turn, stream.submission) ||
         cloudExecutionStatus(read) !== null
     )
         return;
@@ -385,7 +417,12 @@ export function observeNativeStop(
     if (!requestClosed(read) || seen === "clicked") return;
     if (seen !== "stopping") return afterClose(read, stream.id, seen);
     const leaf = read("Od");
-    if (read("stopping") !== true || !isUuid(leaf) || leaf === turn || !sameInput(read, turn))
+    if (
+        read("stopping") !== true ||
+        !isUuid(leaf) ||
+        leaf === turn ||
+        !sameInput(read, turn, stream.submission)
+    )
         return;
     return settled(read, stream.id, leaf) ? { state: "closed", leaf } : undefined;
 }
