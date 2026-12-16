@@ -213,7 +213,7 @@ watch(
         setEnhancerVisible(visible);
         if (visible) {
             loading.value = "正在读取会话…";
-            void board.refresh().catch(() => {
+            void board.activate().catch(() => {
                 loading.value = "暂时无法读取会话，请在看板查看连接详情。";
             });
         }

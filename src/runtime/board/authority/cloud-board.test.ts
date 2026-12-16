@@ -632,6 +632,81 @@ async function blockedCloudRead() {
 
 const turn = () => new Promise<void>((done) => setImmediate(done));
 
+test("a native publication while hidden preserves only the same verified cloud visit", async (t) => {
+    const hold = await blockedCloudRead();
+    const reads = t.mock.method(hold.board, "snapshot");
+    const sidebar = createTaskSidebarBoard(hold.service, hold.board);
+    const renders: string[][] = [];
+    let visible = true;
+    const stop = sidebar.subscribe(
+        (data) => renders.push(data.sessions.map((row) => row.cloudSource ?? row.id)),
+        () => visible,
+    );
+    try {
+        await turn();
+        assert.deepEqual(renders.at(-1), ["native", "ssh", "chat", "work"]);
+        visible = false;
+        const count = reads.mock.callCount();
+        hold.show(hold.current);
+        assert.equal(reads.mock.callCount(), count);
+        hold.board.recordsChanged();
+        await turn();
+        assert.equal(reads.mock.callCount(), count + 1);
+        assert.deepEqual(renders.at(-1), ["native", "chat", "work"]);
+        const last = renders.length;
+        visible = true;
+        const blocked = hold.pause();
+        hold.show(hold.current);
+        await blocked;
+        assert.deepEqual(renders.slice(last), [["native", "chat", "work"]]);
+        visible = false;
+        hold.board.clientDisconnected();
+        assert.deepEqual(renders.at(-1), ["native"]);
+        hold.release();
+        await turn();
+        assert.deepEqual(renders.at(-1), ["native"]);
+        hold.show(hold.offline);
+        assert.deepEqual(renders.at(-1), []);
+    } finally {
+        stop();
+        hold.release();
+    }
+});
+
+test("entering Enhancer projects an unchanged directory without waiting for an unrelated event", async () => {
+    const hold = await blockedCloudRead();
+    const sidebar = createTaskSidebarBoard(hold.service, hold.board);
+    const renders: string[][] = [];
+    let visible = false;
+    const stop = sidebar.subscribe(
+        (data) => renders.push(data.sessions.map((row) => row.cloudSource ?? row.id)),
+        () => visible,
+    );
+    try {
+        await turn();
+        assert.deepEqual(renders, [["native", "ssh"]]);
+        visible = true;
+        await sidebar.activate();
+        await turn();
+        assert.deepEqual(renders.at(-1), ["native", "ssh", "chat", "work"]);
+        visible = false;
+        hold.show(hold.offline);
+        assert.deepEqual(renders.at(-1), []);
+        hold.show(hold.current);
+        assert.deepEqual(renders.at(-1), ["native"]);
+        visible = true;
+        await sidebar.activate();
+        await turn();
+        assert.deepEqual(renders.at(-1), ["native", "chat", "work"]);
+    } finally {
+        stop();
+    }
+    const before = renders.length;
+    await sidebar.activate();
+    await turn();
+    assert.equal(renders.length, before);
+});
+
 test("sidebar withdrawal is independent of a blocked cloud ledger and retains other visits", async () => {
     const hold = await blockedCloudRead();
     const sidebar = createTaskSidebarBoard(hold.service, hold.board);

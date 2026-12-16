@@ -31,9 +31,10 @@ export function createTaskSidebarBoard(
     desktopResults?: DesktopResults,
     container?: HTMLElement,
 ) {
+    const activations = new Set<() => void>();
     const cloudEnabled = (scope: string) => board.cloudAccount()?.accountScope === scope;
     function enabled(snapshot: BaseSnapshot) {
-        return cloudEnabled(snapshot.accountScope);
+        return !snapshot.offline && cloudEnabled(snapshot.accountScope);
     }
 
     async function read(snapshot: TaskSidebarSnapshot): Promise<TaskSidebarSnapshot> {
@@ -114,6 +115,10 @@ export function createTaskSidebarBoard(
         receipts: () => board.request("/api/archive-batches"),
         accountScope: board.accountScope,
         cloudEnabled,
+        async activate() {
+            for (const notify of activations) notify();
+            await board.refresh();
+        },
         snapshot: (): TaskSidebarSnapshot => board.snapshot(),
         subscribe(
             accept: (snapshot: TaskSidebarSnapshot, cloudPending?: boolean) => void,
@@ -122,7 +127,6 @@ export function createTaskSidebarBoard(
             let generation = 0;
             let displayed: TaskSidebarSnapshot | undefined;
             let displayedVisit: string | undefined;
-            let latest: BaseSnapshot | undefined;
             const publish = (
                 snapshot: TaskSidebarSnapshot,
                 visit?: string,
@@ -132,32 +136,35 @@ export function createTaskSidebarBoard(
                 displayedVisit = visit;
                 accept(snapshot, cloudPending);
             };
-            const update = (snapshot: BaseSnapshot) => {
-                latest = snapshot;
-                const request = ++generation;
-                const available = () => enabled(snapshot) && visible();
-                if (!available()) {
-                    publish(snapshot, undefined, enabled(snapshot));
+            const update = (snapshot: BaseSnapshot, cloudChanged = false) => {
+                const visit = enabled(snapshot) ? cloud.generation() : undefined;
+                if (!visit) {
+                    generation++;
+                    publish(snapshot);
                     return;
                 }
-                const visit = cloud.generation();
-                const retained = visit && visit === displayedVisit ? displayed : undefined;
-                publish(withCloudRows(snapshot, retained), visit, !!visit && !retained);
+                const retained = visit === displayedVisit ? displayed : undefined;
+                publish(withCloudRows(snapshot, retained), retained && visit, !retained);
+                if (!visible() && !(cloudChanged && retained)) return;
+                const request = ++generation;
                 void read(snapshot).then(
                     (merged) => {
-                        if (request === generation && available()) publish(merged, visit);
+                        if (request === generation) publish(merged, visit);
                     },
                     () => {
-                        if (request === generation && available()) publish(board.snapshot());
+                        if (request === generation) publish(board.snapshot());
                     },
                 );
             };
+            const activate = () => update(board.snapshot());
+            activations.add(activate);
             const stop = board.subscribe(update);
             const stopCloud = cloud.subscribe(() => {
-                if (latest && enabled(latest) && visible()) update(latest);
+                if (visible() || displayedVisit) update(board.snapshot(), true);
             });
             return () => {
                 generation++;
+                activations.delete(activate);
                 stopCloud();
                 stop();
             };
