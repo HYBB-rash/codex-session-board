@@ -1,5 +1,6 @@
 import { object } from "../../object.js";
 import { isCloudProjectId } from "../cloud-directory.js";
+import type { DraftModel } from "./cloud-draft-model.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import {
     boardNewConversation,
@@ -67,7 +68,7 @@ export const nativeNewConversationMarkers = [
 
 type NativeCloudComposer = (
     scope: DesktopScope,
-    options: {
+    options: DraftModel & {
         activeProject: null;
         codexAppMode: CloudDraftTarget["mode"];
         freshDraft: true;
@@ -178,13 +179,14 @@ function readCloudSubmission(publication: string): CloudDraftSubmission | undefi
     return undefined;
 }
 
-export function openCloudComposer(
+export async function openCloudComposer(
     draft: CloudDraftRequest,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
     current: () => void,
     navigate: (route: string | undefined, start: () => unknown) => Promise<unknown>,
     watch: WatchCloudDraft,
+    selectModel: () => Promise<DraftModel>,
 ) {
     const { startNewConversation: start } = resolve(nativeNewConversationMarkers);
     if (typeof start !== "function") throw new Error("此 App 构建未提供云端输入页入口");
@@ -192,9 +194,17 @@ export function openCloudComposer(
     const panel = requireCloudPage(draft.pageId, draft.generation);
     const popup = panel.querySelector(`[${boardNewConversation}]`);
     if (!popup) throw new Error("原看板的新建会话浮层已关闭");
+    const selection = await selectModel();
+    current();
+    if (
+        requireCloudPage(draft.pageId, draft.generation) !== panel ||
+        panel.querySelector(`[${boardNewConversation}]`) !== popup
+    )
+        throw new Error("原看板的新建会话浮层已关闭");
     panel.dispatchEvent(new Event(stopCloudDraftWatch));
     return navigate(draft.boardRoute, () =>
         (start as NativeCloudComposer)(scope, {
+            ...selection,
             activeProject: null,
             codexAppMode: draft.mode,
             freshDraft: true,

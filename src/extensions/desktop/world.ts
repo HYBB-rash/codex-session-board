@@ -14,6 +14,7 @@ import {
     nativeNewConversationMarkers,
     openCloudComposer,
 } from "./cloud-composer.js";
+import { cloudDraftModel } from "./cloud-draft-model.js";
 import { historyCommand } from "./cloud-history.js";
 import {
     type LoadedConversationAtoms,
@@ -76,7 +77,7 @@ export type SectionMove = Extract<DesktopCommand, { kind: "move" }>;
 
 export interface DesktopScope {
     queryClient?: QueryClient;
-    get<T>(atom: DesktopAtom<T>, key?: string): T;
+    get<T>(atom: DesktopAtom<T>, key?: string | { name: "chatgpt" }): T;
     watch?(observer: (reader: Pick<DesktopScope, "get">) => void): () => void;
     set: unknown;
     scope?: { __scopeBrand?: string };
@@ -1020,6 +1021,7 @@ async function desktopCloudCommand(
                         settled(result);
                     });
                 },
+                () => cloudDraftModel(modules, scope, command.mode, lifetime.signal),
             );
             current();
             return null;

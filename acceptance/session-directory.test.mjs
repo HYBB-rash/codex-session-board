@@ -112,13 +112,14 @@ function runningDetail(row) {
 }
 
 function openDraft(context, mode, generation) {
+    let popup = { setAttribute() {} };
     const publications = [];
     const draftId = `local-chatgpt:${third}`;
     const panel = Object.assign(new EventTarget(), {
         isConnected: true,
         getAttribute: () => generation,
         setAttribute: (_name, value) => publications.push(JSON.parse(value)),
-        querySelector: () => ({ setAttribute() {} }),
+        querySelector: () => popup,
     });
     assert.equal(globalThis.document, undefined);
     globalThis.document = { querySelector: () => panel };
@@ -139,9 +140,24 @@ function openDraft(context, mode, generation) {
                 settle = resolve;
                 return () => {};
             },
+            async () => ({}),
         );
-    return { open, publications, settle: (result) => settle(result) };
+    return {
+        open,
+        publications,
+        settle: (result) => settle(result),
+        close: () => {
+            popup = null;
+        },
+    };
 }
+
+test("a delayed model selection cannot open a draft after the popup has closed", async (context) => {
+    const { open, close } = openDraft(context, "chat", crypto.randomUUID());
+    const pending = open();
+    close();
+    await assert.rejects(pending, /浮层已关闭/);
+});
 
 for (const [mode, row] of [
     ["chat", chat],
