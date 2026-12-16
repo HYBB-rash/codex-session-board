@@ -28,6 +28,8 @@ The client host key includes the workspace and user. A conversation ID within th
 
 Chat or Work is a composer preference when starting a draft. A send may have a different origin. Confirm the origin, project and selected message across the draft and canonical conversation using the [native assignment](../../src/extensions/desktop/cloud-composer.ts). Recording a preference as identity would turn a later valid catalog read into an apparent conflict.
 
+The merged picker can carry a previous Work model into a Chat route. An explicit Chat launch may preselect the allowed native Chat default for [that draft](../../src/extensions/desktop/cloud-draft-model.ts) once the model directory is verified. Preserve global model preferences and reject a replacement popup while waiting for the directory.
+
 Native assignment, turn hints and indexing can arrive in any order. A confirmed first turn matching the ledger can show progress before a short task finishes. Operations still require catalog verification. [First-send ordering](../../src/runtime/board/authority/cloud-client-board.test.ts)
 
 A submitted conversation may be absent from a directory refresh just like a withdrawn one. Both lose their previous proof. A first turn still attached to the same window visit needs a [fresh draft and turn read](../../src/runtime/board/authority/cloud-ledger.test.ts) after that refresh. The next refresh in that window waits for this check so a short turn can acquire usable evidence.
