@@ -43,7 +43,7 @@ cat > clone.sh <<'CLONE'
 set -eu
 cd "$HOME/.codex"
 mount -t tmpfs -o mode=0700 tmpfs "$HOME/.codex"
-cp -a sessions enhancer-tasks-v1-* "$HOME/.codex/"
+cp -a sessions enhancer-tasks-v2-* "$HOME/.codex/"
 cd "$HOME"
 exec setpriv --inh-caps=-all --ambient-caps=-all /usr/lib/chatgpt/resources/codex app-server --listen stdio://
 CLONE

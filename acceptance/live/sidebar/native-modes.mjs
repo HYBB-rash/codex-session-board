@@ -40,7 +40,10 @@ async function readTurn(client, id) {
     return client.call(async (threadId) => {
         const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
         const modules = (await import(entry.src)).__webpack_require__;
-        const local = modules("Dgwo").V(modules("iDH4").lv().scope, "local");
+        const binding = modules("iDH4");
+        const current = new URL(entry.src).pathname === "/assets/348410.db75a7f5a0.js";
+        const { scope } = current ? binding.l() : binding.lv();
+        const local = modules("Dgwo").V(scope, "local");
         const { thread } = await local.sendRequest(
             "thread/read",
             { threadId, includeTurns: true },

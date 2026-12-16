@@ -24,7 +24,7 @@ assert.deepEqual(await readdir(home), []);
 globalThis.window = globalThis;
 const owner = { accountId: crypto.randomUUID(), userId: "fixture", sections: [] };
 const scope = await sha256Hex(accountKey(owner));
-const ledger = `${home}/enhancer-tasks-v1-${scope}`;
+const ledger = `${home}/enhancer-tasks-v2-${scope}`;
 const title = "[待审阅]【进行中】 User-owned title";
 const processes = new Set();
 

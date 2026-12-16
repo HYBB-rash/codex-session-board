@@ -15,7 +15,6 @@ import {
     until,
 } from "./native-composer-cdp.mjs";
 import { navigationLifecycle } from "./native-navigation.mjs";
-import { verifyNativeFailure, verifyNativeWaiting } from "./native-sidebar-lifecycle.mjs";
 import { windowLifecycle } from "./native-sidebar-windows.mjs";
 
 const tasks = "[data-codex-enhancer-tasks]";
@@ -749,6 +748,9 @@ async function run(client) {
 }
 
 async function lifecycleTest(client, lifecycle) {
+    const { verifyNativeFailure, verifyNativeWaiting } = await import(
+        "./native-sidebar-lifecycle.mjs"
+    );
     await shell(client);
     await seedIdentity(client);
     await enterEnhancer(client);

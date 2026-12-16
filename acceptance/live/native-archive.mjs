@@ -144,9 +144,14 @@ async function exercise(owner, host, { active, scheduled }) {
     await until(() => listed(true), "native archive directory");
     if (scheduled) await until(async () => !(await tasks()).length, "removed test heartbeat");
     await draft?.left();
-    if (direct) await undo();
-    else assert.equal((await action({ action: "restore" })).status, "done");
+    if (direct) {
+        assert.ok(result.undoToken);
+        await undo();
+        const receipt = await action({ action: "read-undo", undoToken: result.undoToken });
+        assert.equal(receipt.status, "undone");
+    } else assert.equal((await action({ action: "restore" })).status, "done");
     await until(() => listed(false), "native active directory");
+    assert.equal(await listed(true), false);
     await draft?.reopen();
     const end = await status();
     assert.equal(end, active ? "interrupted" : "completed");
