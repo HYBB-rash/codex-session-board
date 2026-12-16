@@ -434,3 +434,47 @@ export function stoppedCloudActivity(value: unknown, turnId: string): CloudActiv
         replyAt: cloudTime(prior.find(finalReply)?.update_time),
     };
 }
+
+export function receiptStoppedCloudActivity(
+    value: unknown,
+    turnId: string,
+    receipt: { end?: unknown; result?: unknown },
+): CloudActivity | undefined {
+    const messages = selectedMessages(value);
+    if (!messages) return;
+    const index = promptOnBranch(messages);
+    const prompt = messages[index];
+    if (prompt?.id !== turnId) return;
+    const promptAt = cloudTime(prompt.create_time);
+    const end = object<"streamRequestId" | "status">(receipt.end);
+    const result = object<"requestId" | "result" | "stoppedResponse">(receipt.result);
+    const stopped = object<"promptMessageId" | "leafId">(result?.stoppedResponse);
+    if (
+        promptAt === null ||
+        end?.status !== "interrupted" ||
+        result?.result !== "cancelled" ||
+        end.streamRequestId !== result.requestId ||
+        stopped?.leafId !== turnId ||
+        (stopped.promptMessageId !== undefined && stopped.promptMessageId !== turnId)
+    )
+        return;
+    const output = messages.slice(0, index);
+    if (output.some(hasCloudHandoff) || turnRequests(output, turnId).request) return;
+    const prior = messages.slice(index + 1);
+    const phase = {
+        turnId,
+        state: "review" as const,
+        terminal: true as const,
+        at: promptAt,
+        termination: "user-stop" as const,
+        reason: "已确认你停止了本轮执行。",
+        key: JSON.stringify([turnId, "review", ["terminal", "user-stop"]]),
+    };
+    return {
+        turnId,
+        promptAt,
+        phase,
+        ancestors: prior.flatMap(({ id }) => (typeof id === "string" ? [id] : [])),
+        replyAt: cloudTime(prior.find(finalReply)?.update_time),
+    };
+}

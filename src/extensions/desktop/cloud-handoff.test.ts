@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { receiptStoppedCloudActivity } from "../cloud-activity.js";
 import { cloudConversation } from "../cloud-directory.js";
 import { loadedBranchSignals, readCurrentCloudActivity } from "./cloud-loaded-activity.js";
 import { confirmedCloudArchiveTurn } from "./cloud-mutation.js";
@@ -572,6 +573,65 @@ test("the stopped reply must link back through the hidden context selected at cl
     assert.equal(stoppedOnContext(""), "user-stop");
     for (const change of ["detached", "replaced", "request", "leaf", "unlinked-model"])
         assert.notEqual(stoppedOnContext(change), "user-stop", change);
+});
+
+test("a stop receipt can settle a hidden-only branch before an assistant interruption is stored", () => {
+    for (const origin of [null, "tpp"]) {
+        const session = scenario(origin, 14);
+        const { atoms, detail, bound, read, signal } = session;
+        const turn = atoms.fY.value.promptMessageId;
+        const prompt = atoms.Jv.value[turn] as unknown as { children: string[] };
+        const hidden = crypto.randomUUID();
+        const request = atoms.LT.value;
+        prompt.children = [hidden];
+        (atoms.Jv.value as unknown as Record<string, unknown>)[hidden] = {
+            id: hidden,
+            parent: turn,
+            children: [],
+            message: {
+                id: hidden,
+                author: { role: "system" },
+                content: { content_type: "text" },
+                status: "finished_successfully",
+                end_turn: null,
+                channel: null,
+                recipient: "all",
+                create_time: 2,
+                metadata: { is_visually_hidden_from_conversation: true, parent_id: turn },
+            },
+        };
+        atoms.Od.value = turn;
+        bound.retain(() => detail());
+        const initial = detail();
+        bound.check(initial, read());
+        bound.requestStop(initial.id, initial.activity ?? null);
+        atoms.H.value = atoms.xG.value = false;
+        atoms.F1.value = "idle";
+        atoms.LT.value = null;
+        atoms.rG.value = { status: "interrupted", streamRequestId: request };
+        atoms.i4.value = {
+            result: "cancelled",
+            requestId: request,
+            stoppedResponse: { leafId: turn, promptMessageId: turn },
+        };
+        atoms.MS.value = null;
+        signal();
+        assert(
+            receiptStoppedCloudActivity(
+                { mapping: atoms.Jv.value, current_node: atoms.Od.value },
+                turn,
+                { end: atoms.rG.value, result: atoms.i4.value },
+            ),
+        );
+        assert.equal(
+            receiptStoppedCloudActivity(
+                { mapping: atoms.Jv.value, current_node: atoms.Od.value },
+                turn,
+                { end: atoms.rG.value, result: atoms.i4.value },
+            )?.phase?.termination,
+            "user-stop",
+        );
+    }
 });
 
 function closingNativeStop(change: string) {

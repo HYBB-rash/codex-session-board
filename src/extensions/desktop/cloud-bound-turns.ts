@@ -6,6 +6,7 @@ import {
     hasCloudHandoff,
     isCloudWait,
     isLoadedCloudActivity,
+    receiptStoppedCloudActivity,
     resolvedCloudWait,
     stoppedCloudActivity,
 } from "../cloud-activity.js";
@@ -473,23 +474,71 @@ function stopReceipt(
 
 function checkStopped(row: CloudConversation, bound: Binding, get: Access) {
     const stop = bound.stop;
-    if (!stop || bound.handoff || bound.wait || bound.terminal || row.running || get("H") !== false)
-        return false;
+    if (!stop || !stopEligible(row, bound, get)) return false;
     if (!stop.leaf && Date.now() > stop.until) return false;
     const head = get("Od");
     if (!isUuid(head) || (stop.leaf && head !== stop.leaf)) return false;
+    if (receiptStop(row, bound, get, stop, head)) return true;
     const status = stopReceipt(row, get, bound, stop);
     if (!status) return false;
-    if (status === "pending") {
-        row.checkingTurn = true;
-        row.activity = null;
-        return true;
-    }
+    if (status === "pending") return holdStopped(row);
+    return settleStopped(row, bound, get, stop, head);
+}
+
+function holdStopped(row: CloudConversation) {
+    row.checkingTurn = true;
+    row.activity = null;
+    return true;
+}
+
+function stopEligible(row: CloudConversation, bound: Binding, get: Access) {
+    return !bound.handoff && !bound.wait && !bound.terminal && !row.running && get("H") === false;
+}
+
+function settleStopped(
+    row: CloudConversation,
+    bound: Binding,
+    get: Access,
+    stop: NonNullable<Binding["stop"]>,
+    head: string,
+) {
     const mapping = get("Jv");
     const input = selectedPath(mapping, head, bound.turnId, stop.head, bound.retry);
     if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return false;
-    const stopped = stoppedCloudActivity({ mapping, current_node: head }, bound.turnId);
+    const stopped =
+        stoppedCloudActivity({ mapping, current_node: head }, bound.turnId) ??
+        receiptStoppedCloudActivity({ mapping, current_node: head }, bound.turnId, {
+            end: get("rG"),
+            result: get("i4"),
+        });
     if (!stopped || !agreesWithDetail(row.activity, stopped)) return false;
+    stop.leaf = head;
+    row.activity = bound.retry ? { ...stopped, retry: bound.retry.proof } : stopped;
+    row.running = false;
+    return true;
+}
+
+function receiptStop(
+    row: CloudConversation,
+    bound: Binding,
+    get: Access,
+    stop: NonNullable<Binding["stop"]>,
+    head: string,
+) {
+    if (head !== bound.turnId || get("R1") !== stop.request.attempt) return false;
+    if (get("r4") !== null && get("r4") !== 4) return false;
+    const end = object<"streamRequestId" | "status">(get("rG"));
+    const result = object<"requestId" | "result" | "stoppedResponse">(get("i4"));
+    if (end?.streamRequestId !== stop.request.id || result?.requestId !== stop.request.id)
+        return false;
+    const stopped = receiptStoppedCloudActivity(
+        { mapping: get("Jv"), current_node: head },
+        bound.turnId,
+        { end, result },
+    );
+    if (!stopped || !agreesWithDetail(row.activity, stopped)) return false;
+    const input = selectedPath(get("Jv"), head, bound.turnId, stop.head, bound.retry);
+    if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return false;
     stop.leaf = head;
     row.activity = bound.retry ? { ...stopped, retry: bound.retry.proof } : stopped;
     row.running = false;
