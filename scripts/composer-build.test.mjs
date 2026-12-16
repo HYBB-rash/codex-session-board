@@ -198,3 +198,33 @@ test("draft slot assignment and automatic submit can move independently of Compo
     }
     assert.equal(report.automaticallyEnablesBindings, false);
 });
+
+test("an entry can own factories next to its startup script without executing them", async () => {
+    const { parseResource } = await import("./composer-build-syntax.mjs");
+    const entry = `
+        const unused={trap(){throw Error("not a factory")}};
+        var table={37(m,e,r){ r.d(e, {}, {api:()=>r}); throw Error("dispatchHostMessage(e){ mcp-request-delivery") }};
+        function load(id){throw Error("never execute")}
+        load.m=table,load.c={};
+        const alias=load;
+        export {alias as __webpack_require__};
+        const marker="__rspack_esm_runtime";`;
+    const result = parseResource("entry.js", entry, new Set(["trap"]), false);
+    assert.equal(result.rendererEntry, true);
+    assert.deepEqual(
+        result.factories.map((f) => f.id),
+        ["37"],
+    );
+    const [factory] = result.factories;
+    assert.deepEqual(factory.roles, ["hostMessages"]);
+    assert.deepEqual(factory.exports, ["api"]);
+    assert.ok(entry.slice(factory.start, factory.end).startsWith("37("));
+    const ambiguous = parseResource(
+        "entry.js",
+        entry.replace("load.m=table", "load.m=unused,load.m=table"),
+        new Set(["trap"]),
+        false,
+    );
+    assert.deepEqual(ambiguous.factories, []);
+    assert.ok(ambiguous.unresolved.length);
+});

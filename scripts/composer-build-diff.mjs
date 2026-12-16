@@ -1,6 +1,29 @@
 import { basename } from "node:path";
 
 const capabilities = {
+    "native-modes": {
+        roles: ["modeSelection", "modePreference", "modeCommands"],
+        rerun: ["three choices", "native command", "shortcut", "reselect", "guard", "teardown"],
+    },
+    "native-workspace": {
+        roles: [
+            "desktopProjects",
+            "desktopDrafts",
+            "hostMessages",
+            "remoteConnections",
+            "sideChats",
+            "threadHost",
+        ],
+        rerun: ["project and draft ownership", "host access", "side chat routing"],
+    },
+    "cloud-execution": {
+        roles: ["cloudIdentity", "cloudBranch", "cloudMessages", "cloudAttempts", "cloudTrail"],
+        rerun: ["identity change", "branch replacement", "attempt and completion readback"],
+    },
+    "cloud-operations": {
+        roles: ["cloudRoute", "cloudActions"],
+        rerun: ["open", "rename", "native confirmation and cancellation", "archive and undo"],
+    },
     "sidebar-entry": {
         roles: ["rendererEntry", "navigationRail", "sidebarDestination"],
         rerun: ["first entry", "native destination", "collapsed and expanded sidebar"],

@@ -2,6 +2,44 @@ import { createHash } from "node:crypto";
 import { parseSync, Visitor, visitorKeys } from "oxc-parser";
 
 export const capabilityMarkers = {
+    modeSelection: ['?"work":"codex"', "{get:", "==="],
+    modePreference: [
+        "CodexSettingsWorkModeSelected",
+        "conversationDetailMode",
+        "previousWorkMode:",
+    ],
+    modeCommands: ["chat-search-command-menu", '"keyboard_shortcut"', "isActive:", "lastIndexOf("],
+    desktopProjects: ["THREAD_PROJECT_ASSIGNMENTS", "LOCAL_PROJECTS", "REMOTE_PROJECTS"],
+    desktopDrafts: ["draft-thread-identities-v1", "getThreadScopeRouteId:"],
+    hostMessages: ["dispatchHostMessage(", "mcp-request-delivery"],
+    remoteConnections: [
+        "remoteSshConnections:",
+        "remoteWslConnections:",
+        "oneToOnePairingInAppEnabled:",
+    ],
+    sideChats: ["retainOnWrite:", "new Set", ".resolve(", ".delete("],
+    threadHost: ["managerHostId??null", "conversationHostId", '??"local"'],
+    cloudIdentity: [
+        "chatGptAuthenticatedAccountId$",
+        "chatGptAuthenticatedUserId$",
+        "hasChatGptToken",
+    ],
+    cloudBranch: [
+        '"client_stopped"',
+        '"initial-history"',
+        '"model_editable_context"',
+        '"finished_successfully"',
+    ],
+    cloudMessages: ["generation:", "listed:", "latestMessageId:"],
+    cloudAttempts: ['"aFoA"', "??", ".set(", "=>!1", "=>null", "null!="],
+    cloudTrail: ["current_node:", "mapping:", "follow-up", "promptMessageId"],
+    cloudRoute: ["temporary-chat", "fromChatGptFirstSend", "workTurnVisit"],
+    cloudActions: [
+        "chatgpt-archived-conversations",
+        '"archived"',
+        '"undone"',
+        "/conversation/id/{conversation_id}/rename",
+    ],
     composer: ["composer.submitButtonTooltip.send", "submitTarget", "getPersistedText"],
     draftIdentity: ["sitePreviewDraft", ".homeDraftClientThreadId=", ".get("],
     automaticSubmission: ["ownMessageTiming", "registerSubmitHandler", "submitTarget"],
@@ -196,6 +234,32 @@ function moduleTables(program) {
         .filter(({ id }) => id.name === "__webpack_modules__");
 }
 
+function entryTables(program, exported, unresolved) {
+    const declarations = program.body.flatMap((node) => node.declarations ?? []);
+    const alias = declarations.find(({ id }) => id.name === exported)?.init;
+    const loader = alias?.type === "Identifier" ? alias.name : exported;
+    const assignments = program.body
+        .flatMap(({ expression }) =>
+            expression?.type === "SequenceExpression" ? expression.expressions : [expression],
+        )
+        .filter(
+            (node) =>
+                node?.type === "AssignmentExpression" &&
+                node.operator === "=" &&
+                node.left.type === "MemberExpression" &&
+                node.left.object.name === loader &&
+                name(node.left.property, node.left.computed) === "m",
+        );
+    if (!assignments.length) return [];
+    const target = assignments[0].right;
+    const tables = declarations.filter(
+        ({ id }) => target.type === "Identifier" && id.name === target.name,
+    );
+    if (assignments.length === 1 && tables.length === 1) return tables;
+    unresolved.push({ reason: "ambiguous or dynamic renderer module table" });
+    return [];
+}
+
 function factoryNode(property) {
     let value = property.value;
     while (value?.type === "ParenthesizedExpression") value = value.expression;
@@ -242,12 +306,14 @@ export function parseResource(entry, source, knownIds, standalone) {
         return reference === undefined ? [] : [reference];
     });
     if (unresolved.length) return { factories, unresolved, maps, rendererEntry: false };
-    const rendererEntry =
-        parsed.module.staticExports.some(({ entries }) =>
-            entries.some((entry) => entry.exportName.name === "__webpack_require__"),
-        ) && source.includes("__rspack_esm_runtime");
-    if (!standalone && !rendererEntry) {
-        const tables = moduleTables(parsed.program);
+    const loader = parsed.module.staticExports
+        .flatMap(({ entries }) => entries)
+        .find(({ exportName }) => exportName.name === "__webpack_require__");
+    const rendererEntry = Boolean(loader && source.includes("__rspack_esm_runtime"));
+    if (!standalone) {
+        const tables = rendererEntry
+            ? entryTables(parsed.program, loader.localName.name, unresolved)
+            : moduleTables(parsed.program);
         if (!tables.length && rolesFor(source).length)
             unresolved.push({ reason: "no recognized __webpack_modules__ table" });
         for (const table of tables) indexTable(table, source, { knownIds, factories, unresolved });

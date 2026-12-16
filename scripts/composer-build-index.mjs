@@ -75,6 +75,7 @@ function documentResource(archive, location, source, result, kind, records, out,
                   dependencies: imports,
                   unresolved,
               },
+              ...factories,
           ]
         : factories;
     for (const subject of subjects) {
