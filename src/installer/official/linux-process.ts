@@ -113,9 +113,12 @@ function kernelSockets(mode: "-Hnltpe" | "-Hntpe", filter: string) {
     }).trim();
 }
 
-function verifiedSocket(row: string, pid: number) {
-    const inode = /\bino:(\d+)\b/.exec(row)?.[1];
-    if (!inode) return false;
+function socketInode(row: string) {
+    return /\bino:(\d+)\b/.exec(row)?.[1];
+}
+
+function verifiedSocket(row: string, pid: number, inode = socketInode(row)) {
+    if (!inode || inode === "0") return false;
     let owned = false;
     for (const [, owner, fd] of row.matchAll(/\bpid=(\d+),fd=(\d+)\b/g)) {
         if (readlinkSync(`/proc/${owner}/fd/${fd}`) !== `socket:[${inode}]`) return false;
@@ -141,23 +144,73 @@ export function linuxOwnsPort(port: number, pid: number): boolean {
     }
 }
 
-export function linuxConnectionOwner(pid: number, port: number, clientPort?: number) {
-    try {
-        const rows = kernelSockets("-Hntpe", `( sport = :${port} or dport = :${port} )`);
-        const peers: LoopbackPeer[] = [];
-        for (const row of rows.split("\n")) {
-            const match = /^ESTAB\s+\d+\s+\d+\s+127\.0\.0\.1:(\d+)\s+127\.0\.0\.1:(\d+)\s/.exec(
-                row,
-            );
-            if (!match) continue;
-            const local = Number(match[1]);
-            const remote = Number(match[2]);
-            const owner = local === port ? pid : process.pid;
-            if (remote === port && !row.includes(`pid=${process.pid},`)) continue;
-            if (!verifiedSocket(row, owner)) return false;
-            peers.push({ local, remote, pid: owner });
+function socketFilter(port: number) {
+    return `( sport = :${port} or dport = :${port} )`;
+}
+
+function* establishedSockets(pid: number, port: number, recheck?: ReadonlySet<number>) {
+    const scope = recheck ? ` and ( ${Array.from(recheck, socketFilter).join(" or ")} )` : "";
+    const rows = kernelSockets("-Hntpe", socketFilter(port) + scope);
+    for (const row of rows.split("\n")) {
+        const match = /^ESTAB\s+\d+\s+\d+\s+127\.0\.0\.1:(\d+)\s+127\.0\.0\.1:(\d+)\s/.exec(row);
+        if (!match) continue;
+        const local = Number(match[1]);
+        const remote = Number(match[2]);
+        if (remote === port && !row.includes(`pid=${process.pid},`)) continue;
+        yield { row, local, remote, pid: local === port ? pid : process.pid };
+    }
+}
+
+function connectionSample(
+    pid: number,
+    port: number,
+    clientPort?: number,
+    recheck?: ReadonlySet<number>,
+) {
+    const peers: (LoopbackPeer & { inode: string })[] = [];
+    const uncertain = new Map<number, string | null>();
+    for (const { row, ...peer } of establishedSockets(pid, port, recheck)) {
+        const inode = socketInode(row);
+        if (!inode) return;
+        if (allowErrno(() => verifiedSocket(row, peer.pid, inode), "ENOENT")?.value) {
+            peers.push({ ...peer, inode });
+            continue;
         }
-        return ownsLoopbackConnection(peers, pid, port, clientPort);
+        if (
+            !clientPort ||
+            peer.local !== port ||
+            peer.remote === clientPort ||
+            [...row.matchAll(/\bpid=(\d+)/g)].some(([, holder]) => Number(holder) !== pid)
+        )
+            return;
+        uncertain.set(peer.remote, row.includes("pid=") ? null : inode);
+    }
+    if (!ownsLoopbackConnection(peers, pid, port, clientPort)) return;
+    const clients = peers.filter(({ local }) => local === clientPort);
+    if (clients.length > 1) return;
+    const server = peers.find(({ remote }) => remote === clientPort);
+    return { peers, uncertain, client: clients[0]?.inode, server: server?.inode };
+}
+
+export function linuxConnectionOwner(pid: number, port: number, clientPort?: number): boolean {
+    try {
+        const first = connectionSample(pid, port, clientPort);
+        if (!first) return false;
+        if (!first.uncertain.size) return true;
+        if (!first.client || !first.server) return false;
+        const observed = new Set(first.uncertain.keys());
+        for (const { local, remote } of first.peers) observed.add(local === port ? remote : local);
+        const current = connectionSample(pid, port, clientPort, observed);
+        return Boolean(
+            current &&
+                !current.uncertain.size &&
+                current.client === first.client &&
+                current.server === first.server &&
+                current.peers.every(({ local, remote, inode }) => {
+                    const expected = first.uncertain.get(remote);
+                    return local !== port || expected === undefined || expected === inode;
+                }),
+        );
     } catch {
         return false;
     }
