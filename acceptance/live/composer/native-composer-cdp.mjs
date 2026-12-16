@@ -334,11 +334,61 @@ export async function enterEnhancer(client) {
     );
 }
 
-export async function openDrawer(client) {
-    await enterEnhancer(client);
-    await client.evaluate(
-        `document.querySelector('[data-codex-enhancer-tasks]').shadowRoot.getElementById('board-expand').click()`,
+function drawerHandlePoint(client) {
+    return until(
+        () =>
+            client.call(() => {
+                const container = document.querySelector("[data-codex-enhancer-tasks]");
+                const root = container?.shadowRoot;
+                const handle = root?.getElementById("board-expand");
+                if (!handle?.checkVisibility({ visibilityProperty: true })) return;
+                const rect = handle.getBoundingClientRect();
+                const x = rect.x + rect.width / 2;
+                const y = rect.y + rect.height / 2;
+                if (
+                    document.elementFromPoint(x, y) === container &&
+                    root.elementFromPoint(x, y) === handle
+                )
+                    return { x, y };
+            }),
+        "pointer on drawer handle",
     );
+}
+
+export async function openDrawer(client, { growList = false } = {}) {
+    await enterEnhancer(client);
+    const point = await drawerHandlePoint(client);
+    const pointer = (type) =>
+        client.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    await pointer("mouseMoved");
+    try {
+        if (growList) {
+            const hit = await client.call(async ({ x, y }) => {
+                const container = document.querySelector("[data-codex-enhancer-tasks]");
+                const scroll = container.parentElement;
+                if (scroll.scrollHeight > scroll.clientHeight)
+                    throw Error("Expected a short session list");
+                container.style.minHeight = `${scroll.clientHeight + 100}px`;
+                await new Promise((done) =>
+                    requestAnimationFrame(() => requestAnimationFrame(done)),
+                );
+                const root = container.shadowRoot;
+                return (
+                    scroll.scrollHeight > scroll.clientHeight &&
+                    document.elementFromPoint(x, y) === container &&
+                    root.elementFromPoint(x, y) === root.getElementById("board-expand")
+                );
+            }, point);
+            assert.ok(hit, "the same pointer must still reach the drawer after the list grows");
+        }
+        await pointer("mousePressed");
+        await pointer("mouseReleased");
+    } finally {
+        if (growList)
+            await client.evaluate(
+                `document.querySelector('[data-codex-enhancer-tasks]').style.removeProperty('min-height')`,
+            );
+    }
     await until(
         () =>
             client.evaluate(

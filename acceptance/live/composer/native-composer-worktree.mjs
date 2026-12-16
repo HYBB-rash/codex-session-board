@@ -63,7 +63,7 @@ async function openProjectDraft() {
         () => evaluate(`Boolean(document.querySelector('[data-codex-enhancer-product-mode]'))`),
         "board remounted after project creation",
     );
-    await openDrawer(first);
+    await openDrawer(first, { growList: true });
     await until(() => evaluate(`${ui("#new-session")}?.disabled===false`), "enabled new Session");
     await evaluate(`${ui("#new-session")}.click()`);
     await until(

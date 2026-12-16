@@ -120,9 +120,8 @@ function pinHandle(container: HTMLElement) {
         const scroll = container.parentElement;
         if (!scroll) return;
         const viewport = scroll.getBoundingClientRect();
-        const rail =
-            scroll.scrollHeight > scroll.clientHeight ? viewport.width - scroll.clientWidth : 0;
-        const right = Math.min(bounds.right, viewport.right - rail) - 1;
+        const contentRight = viewport.left + scroll.clientLeft + scroll.clientWidth;
+        const right = Math.min(bounds.right, contentRight) - 1;
         const edge = button.offsetLeft + right - rect.right;
         const outset = right - container.getBoundingClientRect().right;
         const middle = button.offsetTop + bounds.top - rect.top + (bounds.height - rect.height) / 2;

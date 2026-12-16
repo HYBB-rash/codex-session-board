@@ -129,14 +129,14 @@ function handlePosition(client, trigger) {
         const bar = window.drawerProbe.sidebar.closest('aside').getBoundingClientRect();
         const rect = button.getBoundingClientRect();
         const scroll = window.drawerProbe.sidebar.parentElement;
-        const rail = scroll.scrollHeight > scroll.clientHeight ? scroll.offsetWidth - scroll.clientWidth : 0;
+        const edge = Math.min(bar.right, scroll.getBoundingClientRect().left + scroll.clientLeft + scroll.clientWidth);
         const root = button.getRootNode();
         const y = rect.top + rect.height / 2;
         const hits = Array.from({ length: Math.floor(rect.width) }, (_, x) =>
             root.elementFromPoint(rect.left + x + .5, y) === button);
         return {
             hit: rect.width >= 14 && hits.every(Boolean),
-            rightGap: bar.right - rail - rect.right,
+            rightGap: edge - rect.right,
             offset: rect.top + rect.height / 2 - bar.top - bar.height / 2,
         };
     })()`);
