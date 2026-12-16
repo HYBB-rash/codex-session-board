@@ -502,3 +502,73 @@ test("a stop on a provisional input waits for the actual dated input and output 
             assert.notEqual(provisionalCancellation(origin, change), "user-stop", change);
     }
 });
+
+function stoppedOnContext(change: string) {
+    const session = scenario(null, 14);
+    const { atoms, detail, bound, read, signal, answer } = session;
+    const turn = atoms.fY.value.promptMessageId;
+    const input = atoms.Jv.value[turn];
+    assert(input);
+    const exchange = {
+        turn_exchange_id: crypto.randomUUID(),
+        turn_id: crypto.randomUUID(),
+        request_id: crypto.randomUUID(),
+    };
+    Object.assign(input.message, { metadata: exchange });
+    const context = crypto.randomUUID();
+    const system = {
+        id: context,
+        parent: turn,
+        children: [] as string[],
+        message: {
+            id: context,
+            author: { role: "system" },
+            create_time: 2,
+            content: { content_type: "text" },
+            status: "finished_successfully",
+            end_turn: null,
+            channel: null,
+            recipient: "all",
+            metadata: { ...exchange, parent_id: turn, is_visually_hidden_from_conversation: true },
+        },
+    };
+    Object.assign(atoms.Jv.value, { [context]: system });
+    input.children = [context];
+    atoms.Od.value = context;
+    const row = detail();
+    bound.retain(() => row);
+    const atStop = read();
+    assert.equal(atStop?.phase?.state, "in_progress");
+    bound.requestStop(row.id, atStop);
+    const selected = change === "replaced" ? crypto.randomUUID() : context;
+    if (selected !== context) {
+        Object.assign(atoms.Jv.value, {
+            [selected]: { ...system, id: selected, message: { ...system.message, id: selected } },
+        });
+    }
+    input.children = [selected, answer.id];
+    atoms.Od.value = answer.id;
+    Object.assign(answer.content, { content_type: "text" });
+    Object.assign(answer.metadata, {
+        ...exchange,
+        turn_id: crypto.randomUUID(),
+        request_id: change === "request" ? crypto.randomUUID() : exchange.request_id,
+        parent_id: change === "detached" ? turn : selected,
+    });
+    if (change === "unlinked-model") {
+        system.message.author.role = "assistant";
+        system.message.content.content_type = "model_editable_context";
+        Object.assign(answer.metadata, { parent_id: turn });
+    }
+    cancelledResponse(session, change);
+    signal();
+    const result = detail();
+    bound.check(result, read());
+    return result.activity?.phase?.termination;
+}
+
+test("the stopped reply must link back through the hidden context selected at click time", () => {
+    assert.equal(stoppedOnContext(""), "user-stop");
+    for (const change of ["detached", "replaced", "request", "leaf", "unlinked-model"])
+        assert.notEqual(stoppedOnContext(change), "user-stop", change);
+});

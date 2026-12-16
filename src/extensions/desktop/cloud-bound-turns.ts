@@ -67,9 +67,10 @@ function singleChild(
     child: string | undefined,
     id: string,
     turn: string,
+    requiredContext: string | undefined,
 ) {
-    if (child === undefined) return children.length === 0;
-    if (children.length === 1) return children[0] === child;
+    if (child === undefined) return children.length === 0 && requiredContext === undefined;
+    if (children.length === 1) return children[0] === child && requiredContext === undefined;
     return (
         id === turn &&
         children.length === 2 &&
@@ -79,11 +80,12 @@ function singleChild(
             children.find((value) => value !== child),
             turn,
             child,
+            requiredContext,
         )
     );
 }
 
-export function selectedPath(mapping: unknown, node: unknown, turn: string) {
+export function selectedPath(mapping: unknown, node: unknown, turn: string, through = turn) {
     const tree = object(mapping);
     const path: string[] = [];
     let id = node;
@@ -92,7 +94,9 @@ export function selectedPath(mapping: unknown, node: unknown, turn: string) {
         const entry = object<"id" | "message" | "parent" | "children">(tree[id]);
         const message = object<"id" | "create_time">(entry?.message);
         if (entry?.id !== id || message?.id !== id || !Array.isArray(entry.children)) return;
-        if (!singleChild(tree, entry.children, child, id, turn)) return;
+        const requiredContext =
+            id === turn && through !== turn && !path.includes(through) ? through : undefined;
+        if (!singleChild(tree, entry.children, child, id, turn, requiredContext)) return;
         if (id === turn) return { parent: entry.parent, at: message.create_time, path };
         path.push(id);
         child = id;
@@ -404,9 +408,8 @@ function checkStopped(row: CloudConversation, bound: Binding, get: Access) {
     )
         return false;
     const mapping = get("Jv");
-    const input = selectedPath(mapping, head, bound.turnId);
+    const input = selectedPath(mapping, head, bound.turnId, stop.head);
     if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return false;
-    if (stop.head !== bound.turnId && !input.path.includes(stop.head)) return false;
     const stopped = stoppedCloudActivity({ mapping, current_node: head }, bound.turnId);
     if (!stopped || !agreesWithDetail(row.activity, stopped)) return false;
     stop.leaf = head;

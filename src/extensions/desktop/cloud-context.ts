@@ -62,13 +62,16 @@ function linkedContext(
     selected: string,
     tail: unknown,
     matches: (node: ContextNode) => boolean,
+    through: string | undefined,
 ) {
     if (!isUuid(tail)) return false;
     let node: ContextNode | undefined = first;
     let parent = turn;
+    let seen = through === undefined;
     for (let depth = 0; node && depth < 500; depth++) {
         if (node.id === selected || node.meta.parent_id !== parent || !matches(node)) return false;
-        if (!node.children.length) return tail === node.id;
+        if (node.id === through) seen = true;
+        if (!node.children.length) return seen && tail === node.id;
         if (node.children.length !== 1) return false;
         parent = node.id;
         node = hiddenNode(tree, node.children[0], parent);
@@ -114,6 +117,7 @@ export function nativeContextSibling(
     id: unknown,
     turn: string,
     selected: string,
+    through?: string,
 ) {
     const prompt = object<"metadata" | "author">(object<"message">(tree[turn])?.message);
     const meta = object<"turn_exchange_id" | "turn_id" | "request_id">(prompt?.metadata);
@@ -126,7 +130,7 @@ export function nativeContextSibling(
         first.meta.turn_exchange_id !== meta.turn_exchange_id
     )
         return false;
-    if (first.kind === "model" && !first.children.length) return true;
+    if (through === undefined && first.kind === "model" && !first.children.length) return true;
     if (!isUuid(meta.turn_id) || !isUuid(meta.request_id)) return false;
     const matches = (node: ContextNode) =>
         node.meta.turn_exchange_id === meta.turn_exchange_id &&
@@ -137,5 +141,5 @@ export function nativeContextSibling(
         continuation?.kind === "system" && matches(continuation)
             ? continuation.meta.parent_id
             : directContextParent(tree, selected, turn, first);
-    return linkedContext(tree, turn, first, selected, tail, matches);
+    return linkedContext(tree, turn, first, selected, tail, matches, through);
 }
