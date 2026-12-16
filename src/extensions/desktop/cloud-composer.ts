@@ -1,7 +1,9 @@
 import { object } from "../../object.js";
+import { type CloudActivity, isLoadedCloudActivity } from "../cloud-activity.js";
 import { isCloudProjectId } from "../cloud-directory.js";
 import type { DraftModel } from "./cloud-draft-model.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
+import { activeRequest } from "./cloud-stream.js";
 import {
     boardNewConversation,
     cloudDraftConversation,
@@ -9,7 +11,7 @@ import {
     isCloudDraftId,
     isLocalCloudDraftId,
 } from "./conversation-route.js";
-import { isThreadId, type ThreadId } from "./identity.js";
+import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 export const cloudGeneration = "data-codex-enhancer-cloud-generation";
@@ -107,6 +109,35 @@ export function assignedCloudDraft(
         if (!hasSelectedMessage(reader.get(Jv, key), node)) return;
     }
     return { id, mode: origin === "tpp" ? "work" : "chat" };
+}
+
+export type NativeSubmission = CloudDraftTarget & { id: ThreadId; turnId: string };
+
+export function activeCloudDraft(
+    reader: Pick<DesktopScope, "get">,
+    atoms: LoadedConversationAtoms,
+    id: ThreadId,
+    draftId: string,
+    activity: CloudActivity | null,
+): NativeSubmission | undefined {
+    const turnId = activity?.turnId;
+    if (
+        !isUuid(turnId) ||
+        !isLoadedCloudActivity(activity, { turnId, terminal: false }) ||
+        activity.handoff
+    )
+        return;
+    const get = (name: keyof LoadedConversationAtoms) => {
+        const atom = atoms[name];
+        return atom && reader.get(atom, id);
+    };
+    const projectId = get("zn");
+    if (projectId !== null && !isCloudProjectId(projectId)) return;
+    const request = activeRequest(get, turnId);
+    if (!request || !isUuid(request.attempt)) return;
+    const draft = assignedCloudDraft(reader, atoms, draftId, projectId);
+    if (draft?.id !== id) return;
+    return { ...draft, projectId, turnId };
 }
 
 type WatchCloudDraft = (

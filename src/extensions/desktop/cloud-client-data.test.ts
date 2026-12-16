@@ -612,3 +612,43 @@ test("checking an unrelated selection never reads an acknowledged background tre
     assert.equal(reads(), count + 1);
     assert.equal(after.read(id).activity?.phase?.state, "review");
 });
+
+test("only a matching visible live assignment can precede indexing and it never enters the native catalogue", async () => {
+    assert(isThreadId(id));
+    const turnId = crypto.randomUUID();
+    const active = { id, mode: "work" as const, projectId: null, turnId };
+    const activity = {
+        turnId,
+        promptAt: 10,
+        replyAt: null,
+        phase: {
+            turnId,
+            state: "in_progress" as const,
+            terminal: false,
+            at: 10,
+            key: "live",
+            reason: "running",
+        },
+    };
+    const data = await readClientData(
+        {
+            readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+            readPage: async () => ({ entries: [{ ...row, threadId: "broken" }], nextCursor: null }),
+        },
+        undefined,
+        account,
+        () => {},
+        () => true,
+    );
+    data.observeVisible({ id, activity, submission: { ...active, turnId: crypto.randomUUID() } });
+    assert(!data.directory.nativeSubmission);
+    data.observeVisible({ id, activity: null, submission: active });
+    assert(!data.directory.nativeSubmission);
+    data.observeVisible({ id, activity, submission: active });
+    assert.deepEqual(data.directory.nativeSubmission, active);
+    assert.equal(data.directory.conversations.length, 0);
+    assert.throws(() => data.read(id));
+    const indexed = await fixture([]);
+    indexed.observeVisible({ id, activity, submission: active });
+    assert(!indexed.directory.nativeSubmission);
+});

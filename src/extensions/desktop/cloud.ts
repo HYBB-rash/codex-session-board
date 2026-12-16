@@ -4,7 +4,12 @@ import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import { nativeUndo } from "./cloud-archive.js";
 import type { ClientCatalog } from "./cloud-client-catalog.js";
-import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-client-data.js";
+import {
+    type ClientDirectory,
+    readClientData,
+    type VisibleTurn,
+    waitingForClient,
+} from "./cloud-client-data.js";
 import type { CloudClientProbe } from "./cloud-client-probe.js";
 import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
 import type { HistoryCommand } from "./cloud-history.js";
@@ -219,7 +224,7 @@ export async function cloudWorld(
     navigate: (path: string, route?: string) => Promise<unknown>,
     catalog?: ClientCatalog,
     online = () => navigator.onLine,
-    visible?: () => { id: ThreadId; activity: CloudActivity | null } | undefined,
+    visible?: () => VisibleTurn | undefined,
     branches?: ReturnType<typeof loadedBranchSignals>,
     targetWindow: EventTarget | undefined = globalThis.window,
 ) {

@@ -889,6 +889,7 @@ export function createCloudBoard(
             ...directory,
             conversations: adoptClientRows(directory, active.catalog),
         };
+        followNativeSubmission(active, directory, saved);
         observeArchiveResults(active, directory, client.unavailable);
         delete active.error;
         if (client.offline) {
@@ -1512,6 +1513,27 @@ export function createCloudBoard(
         if (!active || active.owner.accountScope !== scope) return;
         if (force || needsReconciliation(active, clock())) return refreshClient(active);
         return active.catalogRead?.result;
+    }
+
+    function followNativeSubmission(
+        active: Visit,
+        directory: ClientDirectory,
+        saved: Record<string, CardRecord>,
+    ) {
+        const draft = directory.nativeSubmission;
+        if (
+            !draft ||
+            active.client.unavailable.has(draft.id) ||
+            active.unsettled.has(draft.id) ||
+            directory.withdrawn?.includes(draft.id) ||
+            saved[cardId(active.owner.accountScope, draft.id)]
+        )
+            return;
+        if (rememberSubmittedDraft(active, draft.id, draft))
+            active.observation.followSubmission(draft.id, {
+                turnId: draft.turnId,
+                terminal: false,
+            });
     }
 
     function rememberSubmittedDraft(active: Visit, id: ThreadId, draft: CloudDraftTarget) {

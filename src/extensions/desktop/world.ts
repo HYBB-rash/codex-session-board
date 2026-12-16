@@ -10,6 +10,7 @@ import { finishedArchives } from "./cloud-archive.js";
 import type { NativeReplyCheck } from "./cloud-bound-turns.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import {
+    activeCloudDraft,
     assignedCloudDraft,
     nativeNewConversationMarkers,
     openCloudComposer,
@@ -940,6 +941,10 @@ function currentClientTurn(
     return {
         id,
         activity,
+        submission:
+            !stop && visible?.thread.draftId
+                ? activeCloudDraft(scope, native, id, visible.thread.draftId, activity)
+                : undefined,
         conflict: visible && !activity ? loadedConflict(scope, native, id) : undefined,
     };
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    activeCloudDraft,
     assignedCloudDraft,
     openCloudComposer,
 } from "../dist/extensions/desktop/cloud-composer.js";
@@ -574,3 +575,72 @@ for (const mode of ["chat", "work"]) {
         assert.deepEqual(client.saves, [key(id), key(other)]);
     });
 }
+
+for (const origin of [null, "tpp"])
+    test(`${origin ?? "chat"} rechecks the exact active branch before announcing an unlisted native session`, () => {
+        const draft = `local-chatgpt:${crypto.randomUUID()}`,
+            id = crypto.randomUUID(),
+            turnId = crypto.randomUUID();
+        const metadata = { isOptimistic: false, omittedErrorChildCount: 0 };
+        const formal = {
+            jS: id,
+            fl: true,
+            uh: origin,
+            zn: "g-p-one",
+            Od: turnId,
+            Jv: { [turnId]: { id: turnId, message: { id: turnId } } },
+            H: true,
+            LT: crypto.randomUUID(),
+            R1: crypto.randomUUID(),
+            Dm: { [turnId]: metadata },
+            fY: {
+                promptMessageId: turnId,
+                requestId: turnId,
+                isTemporaryChat: false,
+                retryPending: false,
+            },
+        };
+        const atoms = Object.fromEntries(Object.keys(formal).map((k) => [k, k]));
+        const activity = {
+            turnId,
+            promptAt: 10,
+            phase: { turnId, state: "in_progress", terminal: false, at: 10 },
+        };
+        const testDraft = (patch = {}, alias = {}, change = {}) =>
+            activeCloudDraft(
+                {
+                    get: (atom, key) =>
+                        (key === id ? { ...formal, ...patch } : { ...formal, ...alias })[atom],
+                },
+                atoms,
+                id,
+                draft,
+                { ...activity, ...change },
+            );
+        assert.deepEqual(testDraft(), {
+            id,
+            mode: origin ? "work" : "chat",
+            projectId: "g-p-one",
+            turnId,
+        });
+        for (const patch of [
+            { H: false },
+            { R1: null },
+            { LT: null },
+            { Dm: {} },
+            { fY: { ...formal.fY, isTemporaryChat: true } },
+            { fY: { ...formal.fY, retryPending: true } },
+            { Dm: { [turnId]: { ...metadata, isOptimistic: true } } },
+        ])
+            assert.equal(testDraft(patch), undefined);
+        for (const alias of [
+            { uh: "other" },
+            { jS: crypto.randomUUID() },
+            { Od: crypto.randomUUID() },
+            { zn: null },
+            { Jv: {} },
+        ])
+            assert.equal(testDraft({}, alias), undefined);
+        for (const change of [{ phase: null }, { turnId: crypto.randomUUID() }, { handoff: true }])
+            assert.equal(testDraft({}, {}, change), undefined);
+    });

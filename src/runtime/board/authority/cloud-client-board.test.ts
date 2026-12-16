@@ -85,7 +85,11 @@ function fixture(
             if (command.kind === "context") return owner;
             assert.equal(command.kind, "cloud");
             calls.push(command.action);
-            if (submitted && command.action === "submitted-activity") return submitted;
+            if (
+                submitted &&
+                (command.action === "submitted-activity" || command.action === "loaded-activity")
+            )
+                return submitted;
             assert.equal(command.action, "read");
             return directory.conversations.find((row) => row.id === command.id);
         },
@@ -112,6 +116,9 @@ function fixture(
         disable() {
             enabled = false;
             board.sync();
+        },
+        announce(hint: Partial<ClientDirectory>) {
+            Object.assign(directory, hint);
         },
         rows(...conversations: CloudConversation[]) {
             directory = { ...directory, coverage: "local", conversations };
@@ -710,7 +717,7 @@ test("native Undo wakes only its original visit and requires a matching live act
     assert.deepEqual(calls, ["read", "read"]);
 });
 
-for (const order of ["draft", "hint-first", "hint-after"] as const)
+for (const order of ["draft", "hint-first", "hint-after", "native-branch"] as const)
     test(`a confirmed first send is visible read-only before local indexing (${order})`, async () => {
         const turnId = complete.activity?.turnId;
         assert(turnId);
@@ -728,7 +735,7 @@ for (const order of ["draft", "hint-first", "hint-after"] as const)
                 at: 10,
             },
         };
-        const { board, records, snapshot, rows, calls, offline } = fixture(
+        const { board, records, snapshot, rows, calls, offline, announce } = fixture(
             undefined,
             undefined,
             undefined,
@@ -749,13 +756,21 @@ for (const order of ["draft", "hint-first", "hint-after"] as const)
                 { ...owner, threadId: summary.id },
                 { turnId, terminal: false },
             );
-        if (order === "hint-first") hint();
-        board.followSubmission(generation, summary.id, draft);
-        if (order === "hint-after") hint();
+        if (order === "native-branch") {
+            announce({
+                nativeSubmission: { id: summary.id, mode: "work", projectId: null, turnId },
+            });
+        } else {
+            if (order === "hint-first") hint();
+            board.followSubmission(generation, summary.id, draft);
+            if (order === "hint-after") hint();
+        }
         await board.observeInBackground();
         const live = await snapshot();
         const card = live.sessions[0];
-        assert(calls.includes("submitted-activity"));
+        assert(
+            calls.includes(order === "native-branch" ? "loaded-activity" : "submitted-activity"),
+        );
         assert(card);
         assert.equal(records[card.id]?.execution?.state, "in_progress");
         assert.equal(card.state, "in_progress");

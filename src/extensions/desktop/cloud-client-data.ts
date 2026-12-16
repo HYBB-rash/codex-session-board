@@ -22,6 +22,7 @@ import {
     readClientCatalog,
     validCloudOrigin,
 } from "./cloud-client-catalog.js";
+import type { NativeSubmission } from "./cloud-composer.js";
 import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
@@ -29,6 +30,7 @@ export const waitingForClient = "等待客户端加载最新一轮，加载后�
 export type ClientDirectory = CloudDirectory & {
     coverage: "local" | "offline";
     unverified?: ThreadId[];
+    nativeSubmission?: NativeSubmission;
 };
 type LocalCatalog = Exclude<
     Awaited<ReturnType<typeof readClientCatalog>>,
@@ -223,10 +225,20 @@ function currentSummary(local?: CloudConversation, saved?: CloudConversation) {
 }
 
 type Branches = ReturnType<typeof loadedBranchSignals>;
-interface VisibleTurn {
+export interface VisibleTurn {
+    submission?: NativeSubmission | undefined;
     id: ThreadId;
     activity: CloudActivity | null;
     conflict?: CloudPhaseConflict | undefined;
+}
+function pendingAssignment(directory: ClientDirectory, { id, submission, activity }: VisibleTurn) {
+    if (
+        directory.coverage === "local" &&
+        submission?.id === id &&
+        activity?.turnId === submission.turnId &&
+        activity.phase?.state === "in_progress"
+    )
+        directory.nativeSubmission = submission;
 }
 function identityConflict(row: CloudConversation, branches: Branches) {
     if (branches.matches(row)) return false;
@@ -298,7 +310,8 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
         observeVisible(visible: VisibleTurn | undefined, branches?: Branches) {
             if (!visible) return;
             const row = rows.get(visible.id);
-            if (!row || row.archived || unavailable.has(visible.id)) return;
+            if (unavailable.has(visible.id) || row?.archived) return;
+            if (!row) return pendingAssignment(directory, visible);
             if (branches && identityConflict(row, branches)) return;
             if (branches?.bound.check(row, visible.activity)) return;
             applyVisible(row, visible);
