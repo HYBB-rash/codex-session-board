@@ -435,3 +435,68 @@ test("expired click evidence cannot authorize a later cancellation", (t) => {
     session.bound.check(row, null);
     assert.notEqual(row.activity?.phase?.termination, "user-stop");
 });
+
+function provisionalCancellation(origin: string | null, change: string) {
+    const trial = scenario(origin, 14);
+    const { bound, atoms, answer, detail, read } = trial;
+    const row = detail(),
+        turn = atoms.fY.value.promptMessageId;
+    const input = atoms.Jv.value[turn],
+        ack = atoms.Dm.value[turn];
+    assert(input && ack);
+    bound.clear();
+    bound.retain(() => row);
+    ack.isOptimistic = true;
+    if (change === "omitted") ack.omittedErrorChildCount = 1;
+    if (change === "retry") atoms.fY.value.retryPending = true;
+    atoms.Od.value = turn;
+    input.children = [];
+    assert.equal(read(), null);
+    bound.requestStop(row.id, read());
+    assert.equal(bound.has(row.id), false);
+    if (change === "withdrawn") bound.retain(() => undefined);
+    atoms.fY.value.retryPending = false;
+    atoms.Od.value = answer.id;
+    input.children = [answer.id];
+    if (change !== "optimistic") delete atoms.Dm.value[turn];
+    const exchange = crypto.randomUUID();
+    Object.assign(input.message, {
+        status: "finished_successfully",
+        update_time: change === "undated" ? null : 13,
+        metadata: { turn_exchange_id: exchange },
+    });
+    Object.assign(answer.metadata, {
+        turn_exchange_id: change === "other" ? crypto.randomUUID() : exchange,
+        clientOnlyMessage: change === "client-only",
+    });
+    cancelledResponse(trial, change === "undated" ? "" : change);
+    const next = detail();
+    if (change === "unlisted") next.storedOnly = true;
+    if (change === "older") next.updatedAt = 0.5;
+    bound.check(next, read());
+    return next.activity?.phase?.termination;
+}
+
+test("a stop on a provisional input waits for the actual dated input and output from that exchange", () => {
+    for (const origin of [null, "tpp"]) {
+        assert.equal(provisionalCancellation(origin, ""), "user-stop");
+        for (const change of [
+            "omitted",
+            "retry",
+            "withdrawn",
+            "optimistic",
+            "undated",
+            "other",
+            "client-only",
+            "unlisted",
+            "older",
+            "input",
+            "end",
+            "result",
+            "unknown",
+            "branch",
+            "leaf",
+        ])
+            assert.notEqual(provisionalCancellation(origin, change), "user-stop", change);
+    }
+});

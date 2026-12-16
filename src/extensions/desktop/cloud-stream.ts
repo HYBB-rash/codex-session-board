@@ -48,12 +48,27 @@ function receipts(read: Read) {
     };
 }
 
-export function activeRequest(read: Read, turn: string): StreamBinding | undefined {
+function streamIdentity(read: Read, turn: string): StreamBinding | undefined {
     const id = read("LT");
-    if (!isUuid(id) || id === turn || read("H") !== true || !sameInput(read, turn)) return;
+    if (!isUuid(id) || id === turn || read("H") !== true) return;
     const { end, result, message } = receipts(read);
     if (id === end?.streamRequestId || id === result?.requestId || id === message) return;
     return { id, attempt: read("R1") };
+}
+
+export function activeRequest(read: Read, turn: string) {
+    return sameInput(read, turn) ? streamIdentity(read, turn) : undefined;
+}
+
+export function provisionalRequest(read: Read, turn: string) {
+    const pending = object<"isOptimistic" | "omittedErrorChildCount">(object(read("Dm"))?.[turn]);
+    if (
+        pending?.isOptimistic !== true ||
+        pending.omittedErrorChildCount !== 0 ||
+        !sameRequest(read, turn)
+    )
+        return;
+    return streamIdentity(read, turn);
 }
 
 export function startStream(read: Read, turn: string) {

@@ -22,6 +22,7 @@ import {
     contradictsSuccess,
     matchesClosedOutput,
     observeStream,
+    provisionalRequest,
     resolveReply,
     type StreamBinding,
     startStream,
@@ -313,6 +314,72 @@ export function pendingOnSelectedMessage(
         : undefined;
 }
 
+function provisionalStop(row: CloudConversation, get: Access): Binding | undefined {
+    const turn = get("Od");
+    if (
+        !isUuid(turn) ||
+        get("xG") !== true ||
+        get("r4") !== null ||
+        get("Wb") !== false ||
+        get("HZ") !== null
+    )
+        return;
+    const request = provisionalRequest(get, turn);
+    if (!request || !isUuid(request.attempt)) return;
+    const input = selectedPath(get("Jv"), turn, turn);
+    const promptAt = cloudTime(input?.at);
+    if (!input || promptAt === null) return;
+    const expires = Date.now() + 30000;
+    const pending = {
+        turnId: turn,
+        promptAt,
+        parent: input.parent,
+        origin: row.origin,
+        projectId: row.projectId,
+        expires,
+        ancestors: [],
+        stop: { request, head: turn, until: expires },
+    };
+    return eligible(row, pending, get) ? pending : undefined;
+}
+
+function persistedMessage(tree: Record<string, unknown>, key: unknown, role: string) {
+    if (!isUuid(key)) return;
+    const node = object<"message">(tree[key]);
+    const message = object<"author" | "update_time" | "metadata" | "status">(node?.message);
+    if (
+        object<"role">(message?.author)?.role !== role ||
+        message?.status !== "finished_successfully"
+    )
+        return;
+    const metadata = object<"clientOnlyMessage" | "turn_exchange_id">(message.metadata);
+    const at = cloudTime(message.update_time);
+    if (!at || !isUuid(metadata?.turn_exchange_id) || metadata.clientOnlyMessage) return;
+    return { at, exchange: metadata.turn_exchange_id };
+}
+
+function replacedProvisionalInput(row: CloudConversation, get: Access, pending: Binding) {
+    const local = object(get("Dm")),
+        tree = object(get("Jv"));
+    if (
+        !tree ||
+        !local ||
+        Object.hasOwn(local, pending.turnId) ||
+        !row.updatedAt ||
+        row.updatedAt < pending.promptAt
+    )
+        return false;
+    const prompt = persistedMessage(tree, pending.turnId, "user");
+    const reply = persistedMessage(tree, get("Od"), "assistant");
+    return (
+        !!prompt &&
+        !!reply &&
+        prompt.exchange === reply.exchange &&
+        prompt.at >= pending.promptAt &&
+        reply.at >= prompt.at
+    );
+}
+
 function sameAttempt(bound: Binding, request: StreamBinding) {
     const previous = bound.stream ?? bound.late;
     return (
@@ -564,6 +631,7 @@ export function boundCloudTurns(
     nativeReply?: NativeReplyCheck,
 ) {
     const turns = new Map<ThreadId, Binding>();
+    const provisional = new Map<ThreadId, Binding>();
     let wake: ((id: ThreadId) => void) | undefined;
     let available: (id: ThreadId) => CloudConversation | undefined = () => undefined;
     const inherited = new Map<ThreadId, string>();
@@ -587,12 +655,17 @@ export function boundCloudTurns(
     }
     function requestStop(id: ThreadId, activity: CloudActivity | null) {
         const row = available(id);
-        const turn = activity?.turnId;
-        if (
-            !row ||
-            !isUuid(turn) ||
-            !isLoadedCloudActivity(activity ?? null, { turnId: turn, terminal: false })
-        )
+        provisional.delete(id);
+        if (!row) return;
+        if (activity) return trackActiveStop(row, activity);
+        if (provisional.size >= 16) return;
+        const stop = provisionalStop(row, access(id));
+        if (stop && turns.get(id)?.turnId !== stop.turnId) provisional.set(id, stop);
+    }
+    function trackActiveStop(row: CloudConversation, activity: CloudActivity) {
+        const { id } = row;
+        const turn = activity.turnId;
+        if (!isUuid(turn) || !isLoadedCloudActivity(activity, { turnId: turn, terminal: false }))
             return;
         const get = access(id);
         capture(id, activity, get);
@@ -618,6 +691,25 @@ export function boundCloudTurns(
         )
             return;
         binding.stop = { request, head, until: Date.now() + 30000 };
+    }
+    function confirmProvisional(row: CloudConversation, get: Access) {
+        const pending = provisional.get(row.id);
+        if (!pending || (!turns.has(row.id) && turns.size >= 16)) return false;
+        const stream = get("LT");
+        if (
+            !eligible(row, pending, get) ||
+            pending.stop?.request.attempt !== get("R1") ||
+            (stream != null && pending.stop?.request.id !== stream)
+        ) {
+            provisional.delete(row.id);
+            return false;
+        }
+        if (!replacedProvisionalInput(row, get, pending) || !checkStopped(row, pending, get))
+            return false;
+        provisional.delete(row.id);
+        pending.expires = Date.now() + 1800000;
+        turns.set(row.id, pending);
+        return true;
     }
     function currentBinding(
         row: CloudConversation,
@@ -664,6 +756,11 @@ export function boundCloudTurns(
         capture(id, read(id, reader), access(id, reader));
         const pending = turns.get(id);
         if (pending) pending.backgroundOnly = true;
+    }
+    function watchProvisional(id: ThreadId, reader: Reader) {
+        if (!provisional.has(id)) return;
+        for (const atom of [atoms.Jv, atoms.Dm, atoms.rG, atoms.i4, atoms.R1])
+            if (atom) reader.get(atom, id);
     }
     function runningRequest(id: ThreadId, reader: Reader, get: Access, ready: boolean) {
         const request = get("LT");
@@ -736,6 +833,12 @@ export function boundCloudTurns(
             holdHandoff(row, bound)
         );
     }
+    function expireBinding(row: CloudConversation, bound: Binding) {
+        if (keepHandoff(row, bound)) return true;
+        turns.delete(row.id);
+        return false;
+    }
+
     function uncheckedRead(
         row: CloudConversation,
         bound: Binding,
@@ -751,6 +854,7 @@ export function boundCloudTurns(
             const get = access(id);
             const snapshot = branchSnapshot(reader, atoms.Jv);
             runningRequest(id, snapshot, get, ready);
+            watchProvisional(id, reader);
             const binding = turns.get(id);
             if (!binding) return;
             for (const atom of [
@@ -808,8 +912,12 @@ export function boundCloudTurns(
             return bound?.turnId === turnId && bound.handoff;
         },
         has: (id: ThreadId) => turns.has(id),
-        forget: (id: ThreadId) => turns.delete(id),
+        forget(id: ThreadId) {
+            provisional.delete(id);
+            return turns.delete(id);
+        },
         clear() {
+            provisional.clear();
             turns.clear();
             inherited.clear();
             available = () => undefined;
@@ -817,13 +925,10 @@ export function boundCloudTurns(
         check(row: CloudConversation, visible?: CloudActivity | null) {
             const reader = branchSnapshot(scope, atoms.Jv);
             const get = access(row.id, reader);
+            if (confirmProvisional(row, get)) return true;
             const bound = currentBinding(row, visible, reader, get);
             if (!bound) return get("H") === true && rejectUnverifiedHandoff(row, visible, get);
-            if (!eligible(row, bound, get)) {
-                if (keepHandoff(row, bound)) return true;
-                turns.delete(row.id);
-                return false;
-            }
+            if (!eligible(row, bound, get)) return expireBinding(row, bound);
             const activity = visible === undefined ? read(row.id, reader) : visible;
             observeOutput(row.id, reader, bound, activity);
             if (checkStopped(row, bound, get)) return true;
@@ -835,6 +940,8 @@ export function boundCloudTurns(
         },
         retain(current: (id: ThreadId) => CloudConversation | undefined) {
             available = current;
+            for (const [id, stop] of provisional)
+                if (!available(id) || Date.now() >= stop.expires) provisional.delete(id);
             for (const id of turns.keys()) if (!available(id)) turns.delete(id);
         },
     };
