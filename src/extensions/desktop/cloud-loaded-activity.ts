@@ -21,6 +21,7 @@ import {
     pendingOnSelectedMessage,
     selectedPath,
 } from "./cloud-bound-turns.js";
+import type { RetryBranch } from "./cloud-regeneration.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -92,6 +93,7 @@ function terminalBranch(
     mapping: unknown,
     node: unknown,
     activity: CloudActivity,
+    retry?: RetryBranch,
 ) {
     const status = atoms.r4 && scope.get(atoms.r4, key);
     if (isCloudHandoffStatus(status) || status === 3) return false;
@@ -101,7 +103,7 @@ function terminalBranch(
     if (atoms.HZ && scope.get(atoms.HZ, key) != null) return false;
     const turn = activity.turnId;
     if (!turn || !Object.hasOwn(object(mapping) ?? {}, turn)) return true;
-    return Boolean(selectedPath(mapping, node, turn));
+    return Boolean(selectedPath(mapping, node, turn, undefined, retry));
 }
 
 function reconcileCandidate(current: CloudActivity, cached: CloudActivity) {
@@ -117,6 +119,7 @@ function readBranch(
     key: string,
     hint?: CloudTurnHint,
     firstTurnOnly?: true,
+    retry?: RetryBranch,
 ) {
     const { Jv, Od, H, iU } = atoms;
     if (!Jv || !Od || !H || !iU) return null;
@@ -131,7 +134,7 @@ function readBranch(
     if (!isUuid(turnId) || optimisticMessage(scope, atoms, key, turnId)) return null;
     if (!activity) return null;
     if (isCloudWait(activity) || activity.handoff) return activity;
-    if (!running && !terminalBranch(scope, atoms, key, mapping, current_node, activity))
+    if (!running && !terminalBranch(scope, atoms, key, mapping, current_node, activity, retry))
         return null;
     if (activity.pendingReply) return activity;
     const expected = hint ?? { turnId, terminal: !running };
@@ -241,9 +244,10 @@ export function readCurrentCloudActivity(
     id: ThreadId,
     draftId?: string,
     hint?: CloudTurnHint,
+    retry?: RetryBranch,
 ) {
     if (!atoms.jS || scope.get(atoms.jS, id) !== id) return null;
-    const activity = readBranch(scope, atoms, id, hint);
+    const activity = readBranch(scope, atoms, id, hint, undefined, retry);
     if (!activity || draftId === undefined) return activity;
     if (
         !isLocalCloudDraftId(draftId) ||
@@ -252,7 +256,9 @@ export function readCurrentCloudActivity(
         scope.get(atoms.Od, draftId) !== scope.get(atoms.Od, id)
     )
         return null;
-    return sameDisplayedTurn(activity, readBranch(scope, atoms, draftId, hint)) ? activity : null;
+    return sameDisplayedTurn(activity, readBranch(scope, atoms, draftId, hint, undefined, retry))
+        ? activity
+        : null;
 }
 
 export function loadedConflict(
@@ -296,7 +302,8 @@ export function loadedBranchSignals(
     const bound = boundCloudTurns(
         scope,
         atoms,
-        (id, reader) => readCurrentCloudActivity(reader, atoms, id),
+        (id, reader, retry) =>
+            readCurrentCloudActivity(reader, atoms, id, undefined, undefined, retry),
         nativeReply,
     );
     function ids(reader: Reader) {

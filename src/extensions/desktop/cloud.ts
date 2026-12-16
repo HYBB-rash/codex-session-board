@@ -224,7 +224,7 @@ export async function cloudWorld(
     navigate: (path: string, route?: string) => Promise<unknown>,
     catalog?: ClientCatalog,
     online = () => navigator.onLine,
-    visible?: () => VisibleTurn | undefined,
+    visible?: (signals?: ReturnType<typeof loadedBranchSignals>) => VisibleTurn | undefined,
     branches?: ReturnType<typeof loadedBranchSignals>,
     targetWindow: EventTarget | undefined = globalThis.window,
 ) {
@@ -247,8 +247,8 @@ export async function cloudWorld(
     ) => {
         if (data.directory.coverage !== "local") return observer?.branches?.bound.clear();
         if (observer && !observer.current()) throw new Error(waitingForClient);
-        const page = visible?.();
         const signals = observer?.branches ?? branches;
+        const page = visible?.(signals);
         const target = command.action === "client-directory" ? undefined : command.id;
         if (signals) data.observeBackground(signals, page?.id, target);
         data.observeVisible(page, signals);

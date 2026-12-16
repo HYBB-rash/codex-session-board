@@ -158,6 +158,7 @@ export function grade({
     attempt,
     answer,
     closed,
+    running,
     trace,
     before,
     early,
@@ -177,8 +178,15 @@ export function grade({
     const prod = Boolean(current && after.execution === "review");
     const candidate = final?.execution === "review";
     const fork = round > 0 && ["retry", "regenerate"].includes(mode);
-    const productionHit = expected && !fork;
-    assert.equal(prod, productionHit, JSON.stringify({ mode, round, after }));
+    assert.equal(prod, expected, JSON.stringify({ mode, round, after }));
+    if (fork) {
+        assert.equal(running.execution, "in_progress");
+        assert.equal(running.state, "in_progress");
+        assert.equal(before.state, "in_progress");
+        assert.equal(early.state, "in_progress");
+        assert.equal(after.inputVersion, 1);
+        assert.equal(after.version, running.version + 1);
+    }
     if (prod) {
         assert.equal(after.at, null);
         assert.equal(early.execution, undefined);

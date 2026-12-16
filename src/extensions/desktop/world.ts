@@ -923,6 +923,7 @@ function currentClientTurn(
     native: LoadedConversationAtoms,
     scope: DesktopScope,
     stop?: HTMLButtonElement,
+    signals?: ReturnType<typeof loadedBranchSignals>,
 ) {
     const id = cloudThreadOnRoute(desktopRouter().state?.location?.pathname);
     if (!id) return;
@@ -936,7 +937,14 @@ function currentClientTurn(
     )
         return;
     const activity = visible
-        ? readCurrentCloudActivity(scope, native, id, visible.thread.draftId)
+        ? readCurrentCloudActivity(
+              scope,
+              native,
+              id,
+              visible.thread.draftId,
+              undefined,
+              signals?.bound.retry(id),
+          )
         : null;
     return {
         id,
@@ -1058,7 +1066,7 @@ async function desktopCloudCommand(
                 ),
             nativeServices(modules).appServices?.localThreadCatalog,
             () => navigator.onLine,
-            () => currentClientTurn(activityAtoms, scope),
+            (signals) => currentClientTurn(activityAtoms, scope, undefined, signals),
             loadedBranchSignals(
                 scope,
                 activityAtoms,

@@ -15,6 +15,13 @@ import { nativeContextSibling } from "./cloud-context.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
+    type IdleReply,
+    idleReply,
+    type RetryBranch,
+    regeneratedContext,
+    regeneration,
+} from "./cloud-regeneration.js";
+import {
     activeRequest,
     cancelledStream,
     cloudExecutionStatus,
@@ -66,6 +73,7 @@ interface Binding {
         progress?: StopProgress | undefined;
     };
     stream?: StreamBinding | undefined;
+    retry?: RetryBranch;
     priorMessages?: ReadonlySet<string> | undefined;
 }
 
@@ -76,35 +84,58 @@ function singleChild(
     id: string,
     turn: string,
     requiredContext: string | undefined,
+    retry?: RetryBranch,
 ) {
+    if (retry && id === turn)
+        children = children.filter(
+            (item) => typeof item !== "string" || !retry.priorMessages.has(item),
+        );
     if (child === undefined) return children.length === 0 && requiredContext === undefined;
     if (children.length === 1) return children[0] === child && requiredContext === undefined;
     return (
         id === turn &&
         children.length === 2 &&
         children.includes(child) &&
-        nativeContextSibling(
-            tree,
-            children.find((value) => value !== child),
-            turn,
-            child,
-            requiredContext,
-        )
+        (retry
+            ? regeneratedContext(
+                  tree,
+                  children.find((v) => v !== child),
+                  child,
+                  turn,
+              ) && !requiredContext
+            : nativeContextSibling(
+                  tree,
+                  children.find((value) => value !== child),
+                  turn,
+                  child,
+                  requiredContext,
+              ))
     );
 }
 
-export function selectedPath(mapping: unknown, node: unknown, turn: string, through = turn) {
+function contextRequired(id: string, turn: string, through: string, path: string[]) {
+    return id === turn && through !== turn && !path.includes(through) ? through : undefined;
+}
+
+export function selectedPath(
+    mapping: unknown,
+    node: unknown,
+    turn: string,
+    through = turn,
+    retry?: RetryBranch,
+) {
+    if (retry && retry.turnId !== turn) return;
     const tree = object(mapping);
     const path: string[] = [];
     let id = node;
     let child: string | undefined;
     for (let depth = 0; tree && depth < 500 && typeof id === "string"; depth++) {
+        if (id !== turn && retry?.priorMessages.has(id)) return;
         const entry = object<"id" | "message" | "parent" | "children">(tree[id]);
         const message = object<"id" | "create_time">(entry?.message);
         if (entry?.id !== id || message?.id !== id || !Array.isArray(entry.children)) return;
-        const requiredContext =
-            id === turn && through !== turn && !path.includes(through) ? through : undefined;
-        if (!singleChild(tree, entry.children, child, id, turn, requiredContext)) return;
+        const requiredContext = contextRequired(id, turn, through, path);
+        if (!singleChild(tree, entry.children, child, id, turn, requiredContext, retry)) return;
         if (id === turn) return { parent: entry.parent, at: message.create_time, path };
         path.push(id);
         child = id;
@@ -211,7 +242,7 @@ function replacedOutput(get: Access, bound: Binding) {
     return (
         typeof node === "string" &&
         tree?.[node] != null &&
-        (node !== bound.terminal || !selectedPath(tree, node, bound.turnId))
+        (node !== bound.terminal || !selectedPath(tree, node, bound.turnId, undefined, bound.retry))
     );
 }
 
@@ -282,6 +313,28 @@ function followResponse(get: Access, bound: Binding, current: CloudActivity) {
     return;
 }
 
+function verifiedOutput(
+    get: Access,
+    bound: Binding,
+    row: CloudConversation,
+    message: string,
+    current: CloudActivity,
+) {
+    if (bound.priorMessages?.has(message) || !settledBranch(get, row, message, bound.stream))
+        return false;
+    if (
+        bound.retry &&
+        (!bound.stream || !confirmedStream(get, bound.stream, bound.turnId, message))
+    )
+        return false;
+    if (
+        current.phase?.state !== "blocked" &&
+        contradictsSuccess(get, bound.turnId, message, bound.stream)
+    )
+        return false;
+    return true;
+}
+
 function checkReply(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
     const message = cloudTerminalMessage(current.phase ?? undefined) ?? current.pendingReply;
     if (bound.terminal && bound.terminal !== message) {
@@ -297,13 +350,7 @@ function checkReply(get: Access, bound: Binding, current: CloudActivity, row: Cl
         return;
     }
     if (message) {
-        if (bound.priorMessages?.has(message) || !settledBranch(get, row, message, bound.stream))
-            return;
-        if (
-            current.phase?.state !== "blocked" &&
-            contradictsSuccess(get, bound.turnId, message, bound.stream)
-        )
-            return;
+        if (!verifiedOutput(get, bound, row, message, current)) return;
         bound.terminal = message;
     }
     return resolveReply(get, current, row.activity, bound.stream);
@@ -439,19 +486,19 @@ function checkStopped(row: CloudConversation, bound: Binding, get: Access) {
         return true;
     }
     const mapping = get("Jv");
-    const input = selectedPath(mapping, head, bound.turnId, stop.head);
+    const input = selectedPath(mapping, head, bound.turnId, stop.head, bound.retry);
     if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return false;
     const stopped = stoppedCloudActivity({ mapping, current_node: head }, bound.turnId);
     if (!stopped || !agreesWithDetail(row.activity, stopped)) return false;
     stop.leaf = head;
-    row.activity = stopped;
+    row.activity = bound.retry ? { ...stopped, retry: bound.retry.proof } : stopped;
     row.running = false;
     return true;
 }
 
 function checkTurn(get: Access, bound: Binding, current: CloudActivity, row: CloudConversation) {
     if (get("Wb") === true || get("HZ") != null || !agreesWithDetail(row.activity, current)) return;
-    const input = selectedPath(get("Jv"), get("Od"), bound.turnId);
+    const input = selectedPath(get("Jv"), get("Od"), bound.turnId, undefined, bound.retry);
     if (
         !input ||
         input.parent !== bound.parent ||
@@ -529,7 +576,7 @@ function currentOutput(get: Access, bound: Binding) {
     const message = object<OutputField>(object<"message">(tree?.[head])?.message);
     if (
         !message ||
-        !acceptedInput(get, bound.turnId) ||
+        (!bound.retry && !acceptedInput(get, bound.turnId)) ||
         object<"clientOnlyMessage">(message.metadata)?.clientOnlyMessage
     )
         return;
@@ -557,10 +604,10 @@ function selectedOutput(get: Access, bound: Binding) {
     const pending = !!stream && cloudExecutionStatus(get) == null && !!requestOnMessage(message);
     const handoff = hasCloudHandoff(message);
     if (!pending && !handoff && output?.path[0] === head) return;
-    const input = selectedPath(tree, head, turnId);
+    const input = selectedPath(tree, head, turnId, undefined, bound.retry);
     if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return;
     if (output && !extendsOutput(input.path, output, message.create_time)) return;
-    if (!closed && activeRequest(get, turnId)?.id !== request.id) return;
+    if (!closed && activeRequest(get, turnId, stream?.submission)?.id !== request.id) return;
     const createdAt = cloudTime(message.create_time);
     if (handoff && createdAt !== null && createdAt < bound.promptAt) return;
     bound.output = { path: input.path, at: message.create_time };
@@ -648,6 +695,7 @@ function holdHandoff(row: CloudConversation, bound: Binding, activity?: CloudAct
         phase: null,
         replyAt: null,
         ...transfer(bound),
+        ...(bound.retry && { retry: bound.retry.proof }),
     };
     return true;
 }
@@ -668,14 +716,31 @@ function branchSnapshot(scope: Reader, tree: LoadedConversationAtoms["Jv"]): Rea
     };
 }
 
+function retryActivity(row: CloudConversation, bound: Binding, activity: CloudActivity | null) {
+    if (!bound.retry) return activity;
+    if (bound.stream?.lost) return null;
+    const prior = row.activity;
+    if (
+        prior?.turnId === bound.turnId &&
+        prior.promptAt === bound.promptAt &&
+        !prior.handoff &&
+        !prior.waiting &&
+        (prior.pendingReply ?? cloudTerminalMessage(prior.phase ?? undefined)) ===
+            bound.retry.proof.previous
+    )
+        row.activity = null;
+    return activity && { ...activity, retry: bound.retry.proof };
+}
+
 export function boundCloudTurns(
     scope: Reader,
     atoms: LoadedConversationAtoms,
-    read: (id: ThreadId, reader: Reader) => CloudActivity | null,
+    read: (id: ThreadId, reader: Reader, retry?: RetryBranch) => CloudActivity | null,
     nativeReply?: NativeReplyCheck,
 ) {
     const turns = new Map<ThreadId, Binding>();
     const provisional = new Map<ThreadId, Binding>();
+    const idle = new Map<ThreadId, IdleReply>();
     let wake: ((id: ThreadId) => void) | undefined;
     let available: (id: ThreadId) => CloudConversation | undefined = () => undefined;
     const inherited = new Map<ThreadId, string>();
@@ -723,10 +788,10 @@ export function boundCloudTurns(
             binding.terminal
         )
             return;
-        const request = activeRequest(get, turn);
+        const request = activeRequest(get, turn, binding.stream?.submission);
         if (!request || !isUuid(request.attempt) || !sameAttempt(binding, request)) return;
         const head = get("Od");
-        const input = selectedPath(get("Jv"), head, turn);
+        const input = selectedPath(get("Jv"), head, turn, undefined, binding.retry);
         if (
             !isUuid(head) ||
             !input ||
@@ -810,11 +875,55 @@ export function boundCloudTurns(
         for (const atom of [atoms.Jv, atoms.Dm, atoms.rG, atoms.i4, atoms.R1])
             if (atom) reader.get(atom, id);
     }
+    function retainIdle(current: (id: ThreadId) => CloudConversation | undefined) {
+        for (const id of idle.keys()) if (!current(id)) idle.delete(id);
+    }
+    function captureRetry(id: ThreadId, reader: Reader, request: string) {
+        const previous = idle.get(id);
+        const prior = turns.get(id);
+        if (
+            !previous ||
+            prior?.stream?.id === request ||
+            prior?.handoff ||
+            prior?.wait ||
+            (!prior && turns.size >= 16)
+        )
+            return;
+        const row = available(id);
+        const get = access(id, reader);
+        if (!row || !matchesRow(row, get) || get("jS") !== id) return;
+        const next = regeneration(get, previous);
+        if (!next || next.stream.id !== request) return;
+        const { proof, ...binding } = next;
+        const { priorMessages, turnId, stream } = binding;
+        if (nativeReply)
+            stream.nativeSuccess = (reply) => nativeReply(id, turnId, reply, priorMessages);
+        turns.set(id, {
+            ...binding,
+            origin: row.origin,
+            projectId: row.projectId,
+            expires: Date.now() + 1800000,
+            retry: { proof, priorMessages, turnId },
+        });
+        idle.delete(id);
+    }
     function runningRequest(id: ThreadId, reader: Reader, get: Access, ready: boolean) {
         const request = get("LT");
-        if (!isUuid(request)) return;
+        if (!isUuid(request)) {
+            const last = idleReply(get);
+            if (
+                last &&
+                idle.get(id)?.reply !== last.reply &&
+                object<"promptMessageId">(get("fY"))?.promptMessageId !== last.reply
+            )
+                idle.set(id, last);
+            return;
+        }
         if (!ready) inherited.set(id, request);
-        else if (inherited.get(id) !== request && get("H") === true) acknowledge(id, reader, get);
+        else if (inherited.get(id) !== request && get("H") === true) {
+            captureRetry(id, reader, request);
+            acknowledge(id, reader, get);
+        }
         watchInFlight(id, reader, get);
     }
     function observeOutput(
@@ -828,7 +937,7 @@ export function boundCloudTurns(
         observeStatus(get, bound);
         const selected = selectedOutput(get, bound);
         if (!selected) return;
-        const activity = current ?? read(id, reader);
+        const activity = current ?? read(id, reader, bound.retry);
         if (activity?.turnId !== bound.turnId || activity.promptAt !== bound.promptAt) return;
         if (selected.handoff && activity.handoff) {
             bound.handoff = true;
@@ -898,6 +1007,7 @@ export function boundCloudTurns(
     }
     return {
         requestStop,
+        retry: (id: ThreadId) => turns.get(id)?.retry,
         signal(id: ThreadId, reader: Reader, ready: boolean) {
             const get = access(id);
             const snapshot = branchSnapshot(reader, atoms.Jv);
@@ -953,6 +1063,7 @@ export function boundCloudTurns(
                 phase: null,
                 replyAt: null,
                 ...waiting,
+                ...(bound.retry && { retry: bound.retry.proof }),
                 ...(bound.handoff && transfer(bound)),
             };
             return { id, origin, projectId, activity };
@@ -963,10 +1074,12 @@ export function boundCloudTurns(
         },
         has: (id: ThreadId) => turns.has(id),
         forget(id: ThreadId) {
+            idle.delete(id);
             provisional.delete(id);
             return turns.delete(id);
         },
         clear() {
+            idle.clear();
             provisional.clear();
             turns.clear();
             inherited.clear();
@@ -979,7 +1092,8 @@ export function boundCloudTurns(
             const bound = currentBinding(row, visible, reader, get);
             if (!bound) return get("H") === true && rejectUnverifiedHandoff(row, visible, get);
             if (!eligible(row, bound, get)) return expireBinding(row, bound);
-            const activity = visible === undefined ? read(row.id, reader) : visible;
+            const current = visible === undefined ? read(row.id, reader, bound.retry) : visible;
+            const activity = retryActivity(row, bound, current);
             observeOutput(row.id, reader, bound, activity);
             if (checkStopped(row, bound, get)) return true;
             if (visible === null || bound.backgroundOnly)
@@ -990,9 +1104,10 @@ export function boundCloudTurns(
         },
         retain(current: (id: ThreadId) => CloudConversation | undefined) {
             available = current;
+            retainIdle(current);
             for (const [id, stop] of provisional)
                 if (!available(id) || Date.now() >= stop.expires) provisional.delete(id);
-            for (const id of turns.keys()) if (!available(id)) turns.delete(id);
+            for (const id of turns.keys()) if (!current(id)) turns.delete(id);
         },
     };
 }

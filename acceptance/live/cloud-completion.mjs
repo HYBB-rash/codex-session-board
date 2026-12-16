@@ -371,9 +371,8 @@ function boardReader(app, owner, options = {}) {
     };
 }
 
-function expectedState(mode, round, origin) {
+function expectedState(mode, origin) {
     if (origin && mode === "subsequent") return "in_progress";
-    if (round && mode !== "two") return undefined;
     if (["input", "approve", "failure"].includes(mode)) return "blocked";
     if (["handoff", "cancel", "subsequent"].includes(mode)) return undefined;
     return "review";
@@ -417,7 +416,7 @@ async function backfill(app, read, sample) {
 }
 
 function verifySample(result, expected, repeat) {
-    const { running, after, id, mode, input, reply, active, selected, duplicate } = result;
+    const { running, after, id, input, reply, active, selected, duplicate } = result;
     assert.equal(after.execution, expected, JSON.stringify(result));
     assert.equal(after.archive, true, JSON.stringify(result));
     assert.equal(after.dispatch, true, JSON.stringify(result));
@@ -454,7 +453,7 @@ async function sample(app, read, origin, mode) {
         }
         const latency = Date.now() - began;
         const repeat = await read(id);
-        const expected = expectedState(mode, round, origin);
+        const expected = expectedState(mode, origin);
         const result = {
             origin,
             mode,

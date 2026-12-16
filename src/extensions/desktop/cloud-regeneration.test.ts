@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { selectedPath } from "./cloud-bound-turns.js";
 import { idleReply, regeneration } from "./cloud-regeneration.js";
 import { activeRequest, observeStream } from "./cloud-stream.js";
 
@@ -126,3 +127,60 @@ for (const resubmit of [false, true]) {
         assert.equal(run(), undefined);
     });
 }
+
+test("an observed retry excludes old answers but cannot erase a competing new branch", () => {
+    const { run, turn, previous, prior } = fixture();
+    const retry = run();
+    assert(retry);
+    const answer = crypto.randomUUID(),
+        sibling = crypto.randomUUID(),
+        old = previous.reply;
+    const exchange = crypto.randomUUID(),
+        outputTurn = crypto.randomUUID();
+    const meta = { turn_exchange_id: exchange, turn_id: outputTurn, parent_id: sibling };
+    const children = [old, answer];
+    const context = {
+        ...prior,
+        id: sibling,
+        author: { role: "assistant" },
+        channel: null,
+        recipient: "all",
+        end_turn: null,
+        content: { content_type: "model_editable_context" },
+        metadata: { ...meta, parent_id: String(turn), is_visually_hidden_from_conversation: true },
+    };
+    const tree = {
+        [turn]: { id: turn, children, message: { id: turn, create_time: 10 } },
+        [old]: { id: old, parent: turn, children: [], message: prior },
+        [answer]: {
+            id: answer,
+            parent: turn,
+            children: [],
+            message: { ...prior, id: answer, metadata: meta },
+        },
+        [sibling]: { id: sibling, parent: turn, children: [], message: context },
+    };
+    const current = () => selectedPath(tree, answer, turn, turn, retry);
+    assert.equal(selectedPath(tree, answer, turn), undefined);
+    assert.deepEqual(current()?.path, [answer]);
+    assert.equal(selectedPath(tree, old, turn, turn, retry), undefined);
+    children.push(sibling);
+    assert.deepEqual(current()?.path, [answer]);
+    for (const patch of [
+        { parent_id: old },
+        { turn_exchange_id: crypto.randomUUID() },
+        { turn_id: crypto.randomUUID() },
+        { trigger_async_ux: true },
+        { is_visually_hidden_from_conversation: false },
+    ]) {
+        const original = context.metadata;
+        context.metadata = { ...original, ...patch };
+        assert.equal(current(), undefined);
+        context.metadata = original;
+    }
+    children.push(crypto.randomUUID());
+    assert.equal(current(), undefined);
+    children.pop();
+    context.content.content_type = "text";
+    assert.equal(current(), undefined);
+});
