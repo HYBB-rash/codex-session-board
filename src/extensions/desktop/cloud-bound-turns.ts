@@ -17,6 +17,7 @@ import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
     activeRequest,
     cancelledStream,
+    cloudExecutionStatus,
     confirmedStream,
     continuedRequest,
     contradictsSuccess,
@@ -319,7 +320,7 @@ function provisionalStop(row: CloudConversation, get: Access): Binding | undefin
     if (
         !isUuid(turn) ||
         get("xG") !== true ||
-        get("r4") !== null ||
+        cloudExecutionStatus(get) !== null ||
         get("Wb") !== false ||
         get("HZ") !== null
     )
@@ -486,7 +487,7 @@ function outputRequest(get: Access, bound: Binding, head: string) {
 function currentOutput(get: Access, bound: Binding) {
     const head = get("Od");
     if (!isUuid(head)) return;
-    const status = get("r4");
+    const status = cloudExecutionStatus(get);
     if (get("gh") != null || (status != null && !isCloudHandoffStatus(status))) return;
     const request = outputRequest(get, bound, head);
     if (!request) return;
@@ -519,7 +520,7 @@ function selectedOutput(get: Access, bound: Binding) {
     const selected = currentOutput(get, bound);
     if (!selected) return;
     const { head, tree, message, request, closed } = selected;
-    const pending = !!stream && get("r4") == null && !!requestOnMessage(message);
+    const pending = !!stream && cloudExecutionStatus(get) == null && !!requestOnMessage(message);
     const handoff = hasCloudHandoff(message);
     if (!pending && !handoff && output?.path[0] === head) return;
     const input = selectedPath(tree, head, turnId);

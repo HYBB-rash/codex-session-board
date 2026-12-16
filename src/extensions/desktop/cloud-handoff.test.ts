@@ -470,6 +470,7 @@ function provisionalCancellation(origin: string | null, change: string) {
         clientOnlyMessage: change === "client-only",
     });
     cancelledResponse(trial, change === "undated" ? "" : change);
+    if (change === "unread") atoms.r4.value = 4;
     const next = detail();
     if (change === "unlisted") next.storedOnly = true;
     if (change === "older") next.updatedAt = 0.5;
@@ -480,6 +481,7 @@ function provisionalCancellation(origin: string | null, change: string) {
 test("a stop on a provisional input waits for the actual dated input and output from that exchange", () => {
     for (const origin of [null, "tpp"]) {
         assert.equal(provisionalCancellation(origin, ""), "user-stop");
+        assert.equal(provisionalCancellation(origin, "unread"), "user-stop");
         for (const change of [
             "omitted",
             "retry",

@@ -92,9 +92,14 @@ export function continuedRequest(
     return { ...active, resumed: true };
 }
 
+export function cloudExecutionStatus(read: Read) {
+    const status = read("r4");
+    return status === 4 ? null : status;
+}
+
 export function observeStream(read: Read, stream: StreamBinding, turn: string) {
     if (stream.lost || stream.attempt !== read("R1")) return false;
-    const status = read("r4");
+    const status = cloudExecutionStatus(read);
     if (status != null && !isCloudHandoffStatus(status)) return false;
     const id = read("LT");
     if (id === null) return read("Wb") !== true && read("HZ") == null;
@@ -127,7 +132,7 @@ export function contradictsSuccess(
 }
 
 export function confirmedStream(read: Read, stream: StreamBinding, turn: string, reply: unknown) {
-    return read("r4") === null && matchesClosedOutput(read, stream, turn, reply);
+    return cloudExecutionStatus(read) === null && matchesClosedOutput(read, stream, turn, reply);
 }
 
 export function matchesClosedOutput(
@@ -161,7 +166,7 @@ function settled(read: Read, id: string, reply: string) {
 }
 
 function closedOutputStatus(read: Read) {
-    const status = read("r4");
+    const status = cloudExecutionStatus(read);
     const idle = read("F1") === "idle" && read("H") === false;
     const busy = read("xG");
     if (busy === false) return idle && (status === null || isCloudHandoffStatus(status));
@@ -286,7 +291,8 @@ export function cancelledStream(read: Read, stream: StreamBinding, turn: string)
         !sameRequest(read, turn)
     )
         return false;
-    if (!requestClosed(read) || read("xG") !== false || read("r4") !== null) return false;
+    if (!requestClosed(read) || read("xG") !== false || cloudExecutionStatus(read) !== null)
+        return false;
     const { end, result, message } = receipts(read);
     const stop = object<"leafId" | "promptMessageId">(result?.stoppedResponse);
     return (

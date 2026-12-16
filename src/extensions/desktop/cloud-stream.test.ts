@@ -184,3 +184,21 @@ test("native message success cannot override contradictory fields or missing req
         assert.equal(resolve().phase, null, key);
     }
 });
+
+test("an unread marker neither certifies completion nor conflicts with verified output", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+    const { values, resolve } = attempt();
+    Object.assign(values, { r4: 4 });
+    assert.equal(resolve().checkingReply, true);
+    t.mock.timers.tick(1200);
+    assert(isUndatedCloudCompletion(resolve()));
+    for (const status of [0, 1, 2, 3, 5, 6, 7, 8, undefined]) {
+        Object.assign(values, { r4: status });
+        assert.equal(resolve().phase, null);
+    }
+    Object.assign(values, { r4: 4 });
+    Object.assign(values, { H: true });
+    assert.equal(resolve().phase, null);
+    Object.assign(values, { H: false, MS: null });
+    assert.equal(resolve().phase, null);
+});
