@@ -14,6 +14,8 @@ Codex 会话由[账号和用户](../../src/extensions/desktop/identity.ts)、宿
 
 原生回执丢失时，写入可能已生效。归档先保存意图，再调用原生宿主，重开后对未确认的操作只查目标目录。认领绑定的是一次归档尝试。会话恢复后同一输入仍可再次归档，旧操作 ID 只核对它原先的结果。结果由宿主读回。[归档回归](../../src/extensions/archive.test.ts) · [同输入重新归档](../../src/extensions/discovery.test.ts)
 
+原生归档提示早于目录读回，快速撤销可让两次目录查询都只看见活动会话。仅凭缺项无法区分撤销和延迟。须把[本次撤销回执](../../src/runtime/window-archive.ts)与同一访问下互不冲突的活动、归档目录配对。
+
 归档发出时沿用原连接和账号访问。普通账本访问须核对当前账号。明确失败由账本在锁内核对原登记后结清，结果不明时等待读回。回执保留位置和输入。[账号与登记回归](../../src/installer/official/cloud-board.test.ts)
 
 每条云端会话的未决写入只由一个写端持有。核实结果落盘后才能结清意图。[Chat 和 Work 核对](session-board.zh.md#cloud-archive-recovery) · [读回回归](../../src/installer/official/cloud-board.test.ts) · [跨进程写入](../../src/runtime/board/authority/cloud-write-journal.test.ts)

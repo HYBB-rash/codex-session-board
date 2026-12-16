@@ -12,11 +12,13 @@ Codex keys sessions by [account and user](../../src/extensions/desktop/identity.
 
 ## Archive and readback
 
-Record intent before native archive. Reopen checks lost receipts against the catalog. Each claim covers one attempt. Rearchiving restored input requires a fresh ID. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
+[Reserve](../../src/extensions/archive.test.ts) before dispatch. [Rearchiving](../../src/extensions/discovery.test.ts) requires a new claim and ID. Reopen checks missing receipts against catalogs.
 
-Archive uses the original visit and connection. Settle definite failures under lock against that reservation. Read back ambiguous results. Preserve placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
+A quick [native undo](../../src/runtime/window-archive.ts) can precede readback. Distinguish lag by matching that attempt’s undo receipt against both catalogs.
 
-Each pending cloud write has one owner per conversation. Persist verified results before clearing intent. [Chat and Work recovery](session-board.md#cloud-archive-recovery) · [Readback](../../src/installer/official/cloud-board.test.ts) · [Concurrent writes](../../src/runtime/board/authority/cloud-write-journal.test.ts)
+Preserve input, placement, visit and connection. [Settle](../../src/installer/official/cloud-board.test.ts) definite failures under lock. Recheck uncertain outcomes.
+
+[Cloud writes](session-board.md#cloud-archive-recovery) persist [verified results](../../src/installer/official/cloud-board.test.ts) before releasing [exclusive conversation ownership](../../src/runtime/board/authority/cloud-write-journal.test.ts).
 
 ## Restore and verification
 
