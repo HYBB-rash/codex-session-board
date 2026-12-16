@@ -12,6 +12,8 @@ The [CLI](../bin/codex-enhancer.ts) routes `install`, `start`, `status` and `sto
 
 A [launch receipt](official/launch.ts) requires a live process, listener checks and [connected endpoints](official/attach.ts). Loopback leaves debugging clients unauthenticated. The [main document](official/document.ts) scopes execution and messages. The [controller](official/board.ts) checks the account, actual mount and heartbeats. Switching windows grants no authority from a previous window. Unverifiable conditions leave the original application available.
 
+Fedora forks briefly share their parent’s image and arguments. [Startup](official/linux-launch.ts) waits for direct children to initialize, rejects unrelated instances and proceeds only with the original process alone.
+
 On Fedora, window discovery and page connections share a listener. A short connection can open or close between [socket sampling](official/linux-process.ts) and descriptor inspection. Rechecking only the original set keeps new discovery requests from continually changing the scope. Both ends of the page connection must have the same verified identities in both samples.
 
 [Mac checks](official/mac-network.ts) require one IPv4 loopback listener. Compare `nettop`, `lsof` and available `netstat` rows. For the pinned host and CUAService only, the [native check](official/mac-listener.c) verifies process births, images, live signatures and kernel object identity for the inherited listener. Missing evidence blocks attachment. Only the main process may own the server end of each established connection.
