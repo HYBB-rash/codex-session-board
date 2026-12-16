@@ -506,6 +506,11 @@ function startSessionServices(
         desktop,
         {
             target: board.nativeSendTarget,
+            accountScope: board.accountScope,
+            recheck(host, thread) {
+                board.notice(host, thread);
+                return board.reconcile();
+            },
             read: readWindow,
             receipt: board.stopReceipt,
             reconcile: board.reconcile,

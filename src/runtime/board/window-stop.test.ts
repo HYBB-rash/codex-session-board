@@ -22,6 +22,9 @@ async function fixture(context: TestContext) {
         owner,
         accountScope,
         liveTurn: turn,
+        interruptedTurn: "",
+        listed: true,
+        recheck: async () => {},
         marker: "running",
         receipts: [] as string[],
         reads: 0,
@@ -41,15 +44,21 @@ async function fixture(context: TestContext) {
     const observation = createWindowStops(
         desktop,
         {
-            target: () => ({
-                card: {
-                    id: threadId,
-                    threadId,
-                    hostId: localHostId,
-                    accountScope: state.accountScope,
-                },
-                liveTurn: state.liveTurn,
-            }),
+            accountScope: () => state.accountScope,
+            recheck: () => state.recheck(),
+            target: () =>
+                state.listed
+                    ? {
+                          card: {
+                              id: threadId,
+                              threadId,
+                              hostId: localHostId,
+                              accountScope: state.accountScope,
+                          },
+                          ...(state.liveTurn && { liveTurn: state.liveTurn }),
+                          ...(state.interruptedTurn && { interruptedTurn: state.interruptedTurn }),
+                      }
+                    : undefined,
             async read(probe) {
                 assert.deepEqual(probe, {
                     kind: "read-user-stop",
@@ -145,3 +154,40 @@ for (const change of [
         if (change === "clear" || change === "abort") assert.equal(state.reads, 0);
     });
 }
+
+for (const listed of [true, false])
+    test(`a stop before first active-turn refresh still requires the same trusted click (listed=${listed})`, async (context) => {
+        const { state, observation, tick } = await fixture(context);
+        state.liveTurn = "";
+        state.listed = listed;
+        state.marker = "user-stop";
+        state.recheck = async () => {
+            state.listed = true;
+            state.interruptedTurn = turn;
+        };
+        const result = observation.check(threadId, 42);
+        await next();
+        await tick();
+        await result;
+        assert.equal(state.reads, 2);
+        assert.deepEqual(state.receipts, [`local/${threadId}/${turn}`]);
+    });
+
+for (const cause of ["clear", "scope", "unlisted", "missing-click", "terminal-changed"])
+    test(`a delayed stop lookup rejects ${cause}`, async (context) => {
+        const { state, observation, tick } = await fixture(context);
+        state.liveTurn = "";
+        state.marker = cause === "missing-click" ? "interrupted" : "user-stop";
+        state.recheck = async () => {
+            state.interruptedTurn = turn;
+            if (cause === "scope") state.accountScope = "other";
+            if (cause === "clear") observation.clear();
+            if (cause === "unlisted") state.listed = false;
+        };
+        const result = observation.check(threadId, 42);
+        await next();
+        if (cause === "terminal-changed") state.interruptedTurn = crypto.randomUUID();
+        for (let i = 0; i < 8; i++) await tick();
+        await result;
+        assert.deepEqual(state.receipts, []);
+    });

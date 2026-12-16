@@ -24,21 +24,28 @@ export type WindowStopRead = {
 type Target = {
     card: { id: string; threadId: ThreadId; hostId: HostId; accountScope?: string };
     liveTurn?: string;
+    interruptedTurn?: string;
 };
 interface StopPorts {
     target(host: HostId, thread: ThreadId): Target | undefined;
+    accountScope(): string | undefined;
+    recheck(host: HostId, thread: ThreadId): Promise<unknown>;
     read(request: WindowStopRead): Promise<unknown>;
     receipt(connection: HostConnection, threadId: ThreadId, turn: string): void;
     reconcile(): Promise<unknown>;
 }
-type Pending = {
+type Click = {
     connection: HostConnection;
     scope: string;
     id: string;
-    probe: WindowStopRead;
+    clickedAt: number;
+    threadId: ThreadId;
+    client: string;
     controller: AbortController;
     expires: number;
 };
+
+type Pending = Click & { probe: WindowStopRead };
 
 const intervals = [40, 100, 250, 600, 1200, 2400];
 
@@ -78,27 +85,61 @@ function capture(
     ports: StopPorts,
     threadId: ThreadId,
     clickedAt: number,
-): Pending | undefined {
+): Click | undefined {
     const connection = desktop.capture(localHostId);
     const client = desktop.windowClient(connection);
-    const target = ports.target(localHostId, threadId);
-    const scope = target?.card.accountScope;
-    const turnId = target?.liveTurn;
-    if (!client || !scope || !isUuid(turnId) || !target) return;
-    if (
-        target.card.hostId !== localHostId ||
-        target.card.threadId !== threadId ||
-        target.card.id !== encodeCardId(localHostId, threadId)
-    )
-        return;
+    const scope = ports.accountScope();
+    if (!client || !scope) return;
     return {
         connection,
+        client,
         scope,
-        id: target.card.id,
-        probe: { kind: "read-user-stop", clickedAt, client, hostId: localHostId, threadId, turnId },
+        threadId,
+        clickedAt,
+        id: encodeCardId(localHostId, threadId),
         controller: new AbortController(),
         expires: performance.now() + 5000,
     };
+}
+
+function currentTarget(desktop: Desktop, ports: StopPorts, click: Click) {
+    if (
+        click.controller.signal.aborted ||
+        performance.now() > click.expires ||
+        desktop.windowClient(click.connection) !== click.client ||
+        ports.accountScope() !== click.scope
+    )
+        return;
+    const target = ports.target(localHostId, click.threadId);
+    const card = target?.card;
+    if (
+        card?.id === click.id &&
+        card.threadId === click.threadId &&
+        card.hostId === localHostId &&
+        card.accountScope === click.scope
+    )
+        return target;
+    return undefined;
+}
+
+async function identifyTurn(desktop: Desktop, ports: StopPorts, click: Click) {
+    const { threadId, clickedAt, client } = click;
+    let turnId = currentTarget(desktop, ports, click)?.liveTurn;
+    if (!turnId) {
+        await ports.recheck(localHostId, threadId);
+        const refreshed = currentTarget(desktop, ports, click);
+        turnId = refreshed?.liveTurn ?? refreshed?.interruptedTurn;
+    }
+    if (!isUuid(turnId)) return;
+    const probe: WindowStopRead = {
+        kind: "read-user-stop",
+        clickedAt,
+        client,
+        hostId: localHostId,
+        threadId,
+        turnId,
+    };
+    return observe(desktop, ports, { ...click, probe });
 }
 
 function pause(entry: Pending, delay: number) {
@@ -115,17 +156,9 @@ function pause(entry: Pending, delay: number) {
 }
 
 function current(desktop: Desktop, ports: StopPorts, entry: Pending) {
-    const { hostId, threadId, client, turnId } = entry.probe;
-    if (entry.controller.signal.aborted || performance.now() > entry.expires) return false;
-    if (desktop.windowClient(entry.connection) !== client) return false;
-    const target = ports.target(hostId, threadId);
-    return (
-        target?.card.id === entry.id &&
-        target.card.threadId === threadId &&
-        target.card.hostId === hostId &&
-        target.card.accountScope === entry.scope &&
-        (!target.liveTurn || target.liveTurn === turnId)
-    );
+    const target = currentTarget(desktop, ports, entry);
+    const turn = target?.liveTurn ?? target?.interruptedTurn;
+    return target !== undefined && (!turn || turn === entry.probe.turnId);
 }
 
 async function observe(desktop: Desktop, ports: StopPorts, entry: Pending) {
@@ -150,7 +183,7 @@ async function confirm(desktop: Desktop, ports: StopPorts, entry: Pending) {
 }
 
 export function createWindowStops(desktop: Desktop, ports: StopPorts, signal: AbortSignal) {
-    const pending = new Map<ThreadId, Pending>();
+    const pending = new Map<ThreadId, Click>();
     function clear() {
         for (const entry of pending.values()) entry.controller.abort();
         pending.clear();
@@ -158,14 +191,14 @@ export function createWindowStops(desktop: Desktop, ports: StopPorts, signal: Ab
     signal.addEventListener("abort", clear, { once: true });
     async function check(threadId: ThreadId, clickedAt: number) {
         if (signal.aborted) return;
-        let entry: Pending | undefined;
+        let entry: Click | undefined;
         try {
             const previous = pending.get(threadId);
             const next = capture(desktop, ports, threadId, clickedAt);
             if (!next) return;
             if (
-                previous?.probe.clickedAt === clickedAt &&
-                previous.probe.turnId === next.probe.turnId &&
+                previous?.clickedAt === clickedAt &&
+                previous.client === next.client &&
                 previous.connection.epoch === next.connection.epoch &&
                 previous.scope === next.scope
             )
@@ -173,7 +206,7 @@ export function createWindowStops(desktop: Desktop, ports: StopPorts, signal: Ab
             previous?.controller.abort();
             entry = next;
             pending.set(threadId, next);
-            await observe(desktop, ports, next);
+            await identifyTurn(desktop, ports, next);
         } catch {
             return;
         } finally {

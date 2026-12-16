@@ -5393,6 +5393,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 card,
                 ...(phaseKey && { phaseKey }),
                 ...(phase && !phase.terminal && { liveTurn: phase.turnId }),
+                ...(phase?.termination === "interrupted" && { interruptedTurn: phase.turnId }),
             };
         },
         accountScope: () => (runtime.context ? (runtime.accountScope ?? undefined) : undefined),
