@@ -121,6 +121,7 @@ async function fixtureArchive(
             impact: { running: request.active, turn: null, task: null },
         };
     }
+    if (request.action === "read-undo") return { status: "pending" };
     if (request.action === "archive" && request.approved.running !== request.active)
         return { status: "rejected", message: "执行状态已变更" };
     const write = request.action === "archive" ? native.archive : native.unarchive;
@@ -3965,6 +3966,55 @@ test("noninteractive archive blocks waiting and stale turns and allows an explic
         [first, second],
     );
 });
+
+for (const outcome of ["restored", "no-receipt", "missing", "re-archived"] as const)
+    test(`fast native archive undo must pair the original receipt and current directory: ${outcome}`, async (context) => {
+        const { service, desktop, native } = fixture(context);
+        const { archivedThreads, writes } = archiveFixture(native);
+        const invoke = desktop.nativeArchive;
+        const token = crypto.randomUUID();
+        let missing = false;
+        const list = native.list;
+        native.list = (host, args) => (missing ? { data: [], nextCursor: null } : list(host, args));
+        desktop.nativeArchive = async (connection, operation) => {
+            if (operation.action === "archive") {
+                await invoke(connection, operation);
+                archivedThreads.delete(second);
+                return { status: "done", undoToken: token };
+            }
+            if (operation.action === "read-undo") {
+                assert.equal(operation.undoToken, token);
+                assert.equal(operation.threadId, second);
+                if (outcome === "missing") missing = true;
+                if (outcome === "re-archived") archivedThreads.add(second);
+                return outcome === "no-receipt" ? { status: "pending" } : { status: "undone" };
+            }
+            return invoke(connection, operation);
+        };
+        await service.refresh();
+        const card = () => service.snapshot().sessions.find(({ id }) => id === second);
+        const active = card();
+        assert.ok(active);
+        const click = archiveClick(active);
+        const request = () => service.request("/api/archive", click);
+        const result = await request();
+        assert.partialDeepStrictEqual(result, {
+            item: { status: outcome === "restored" ? "undone" : "pending" },
+        });
+        assert.deepEqual(await request(), result);
+        assert.deepEqual(writes, [second]);
+        if (outcome !== "restored") return;
+        await service.refresh();
+        const restored = card();
+        assert.ok(restored);
+        assert.equal(restored.archivePending, false);
+        assert.equal(restored.archived, false);
+        assert.equal(restored.inputVersion, active.inputVersion);
+        desktop.nativeArchive = invoke;
+        await service.request("/api/archive", archiveClick(restored));
+        assert.deepEqual(writes, [second, second]);
+        assert.equal(card()?.archived, true);
+    });
 
 test("an unconfirmed archive stays in the board until late native readback and never sends again", async (testContext) => {
     const { native, service } = fixture(testContext);

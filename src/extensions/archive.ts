@@ -20,6 +20,7 @@ export const archiveStates = [
     "pending",
     "archived",
     "verified",
+    "undone",
     "newInput",
     "rejected",
 ] as const;
@@ -58,9 +59,11 @@ interface ArchivePorts {
     isArchived(id: string): Promise<boolean>;
 }
 
+type VerifyUndo = () => Promise<boolean>;
+
 interface ArchiveSubmission {
     verify(item: ArchiveItem): Promise<void>;
-    write(item: ArchiveItem): Promise<void>;
+    write(item: ArchiveItem): Promise<void | VerifyUndo>;
     rejectExpired(rejection: ArchiveRejection): Promise<void>;
 }
 
@@ -318,8 +321,9 @@ export function createArchive(ports: ArchivePorts) {
         const claimed = await reserveArchive(batch, item, requireScope, rejectReservation);
         if (!claimed.changed) return claimed.item;
         let message: string | undefined;
+        let verifyUndo: VerifyUndo | void;
         try {
-            await write(item);
+            verifyUndo = await write(item);
         } catch (error) {
             if (error instanceof ArchivePreconditionError) {
                 try {
@@ -332,11 +336,18 @@ export function createArchive(ports: ArchivePorts) {
             }
             requireScope();
             message = String(error);
+            verifyUndo = undefined;
         }
         requireScope();
         const archivedAt = message === undefined ? Date.now() / 1000 : undefined;
         const pending = await set(batch, item, "pending", "pending", message, archivedAt);
-        return confirmSubmission(batch, pending.item, requireScope, archivedAt !== undefined);
+        return confirmSubmission(
+            batch,
+            pending.item,
+            requireScope,
+            archivedAt !== undefined,
+            verifyUndo,
+        );
     }
 
     async function reserveArchive(
@@ -374,6 +385,7 @@ export function createArchive(ports: ArchivePorts) {
         item: ArchiveItem,
         requireScope: () => void,
         acknowledged: boolean,
+        verifyUndo: VerifyUndo | void,
     ) {
         try {
             requireScope();
@@ -382,6 +394,10 @@ export function createArchive(ports: ArchivePorts) {
             if (archived)
                 return (await set(batch, item, "pending", acknowledged ? "archived" : "verified"))
                     .item;
+            if (verifyUndo && (await verifyUndo())) {
+                requireScope();
+                return (await set(batch, item, "pending", "undone")).item;
+            }
         } catch (error) {
             requireScope();
             return (await set(batch, item, "pending", "pending", String(error))).item;

@@ -206,6 +206,7 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
 export type DesktopResults = ReturnType<typeof bindDesktopResults>;
 
 function archiveOutcome(item: Pick<ArchiveItem, "status" | "message">): ResultOutcome | undefined {
+    if (item.status === "undone") return { kind: "restored" };
     if (item.status === "archived" || item.status === "verified") return { kind: "archived" };
     if (item.status === "newInput" || item.status === "rejected")
         return { kind: "archive-rejected", message: item.message ?? "宿主拒绝归档" };

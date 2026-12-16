@@ -48,6 +48,8 @@ interface ArchiveModules {
                 conversationId: string;
                 hostId: string;
                 onFeedback?: (history: unknown) => void;
+                onUndoSuccess(): void;
+                onRedoStart(): void;
             },
         ): Promise<void>;
     };
@@ -82,6 +84,11 @@ type Schedules = {
     refetch(options: { throwOnError: true }): Promise<Schedules>;
 };
 
+export type UndoReceipts = Map<
+    string,
+    (request: ArchiveOperation, source: AbortSignal) => Promise<boolean>
+>;
+
 export async function windowArchive(
     load: ArchiveModules,
     scope: Scope,
@@ -89,6 +96,7 @@ export async function windowArchive(
     current: () => boolean,
     signal: AbortSignal,
     currentRenderer = false,
+    receipts?: UndoReceipts,
 ): Promise<ArchiveReply> {
     const { hostId, threadId, accountId, userId } = request;
     const target = { hostId, threadId };
@@ -213,13 +221,20 @@ export async function windowArchive(
             : unavailable;
     }
     let sent = false;
+    let undoToken: string | undefined;
     try {
         check();
+        if (request.action === "read-undo") {
+            const read = receipts?.get(request.undoToken);
+            const undone = await read?.(request, signal);
+            check();
+            return undone ? { status: "undone" } : { status: "pending" };
+        }
         if (request.action === "prepare") return await prepare(request.active, request.interactive);
         const denied = await write();
         if (denied) return denied;
         check();
-        return { status: "done" };
+        return { status: "done", ...(undoToken && { undoToken }) };
     } catch (error) {
         if (!sent) return rejected(message(error));
         if (rejectedWrite(error)) return rejected("客户端拒绝了操作，请在官方会话中核对权限和状态");
@@ -246,17 +261,56 @@ export async function windowArchive(
         if (typeof archive !== "function" || typeof feedback !== "function")
             return rejected(unavailable);
         check();
+        let settle!: (confirmed: boolean) => void;
+        const restored = new Promise<boolean>((resolve) => {
+            settle = resolve;
+        });
+        let retried = false;
         sent = true;
         await archive(scope, {
             hostId,
             conversationId: threadId,
             archiveSource: "sidebar_context_menu",
+            onUndoSuccess() {
+                try {
+                    check();
+                    settle(true);
+                } catch {
+                    settle(false);
+                }
+            },
+            onRedoStart() {
+                retried = true;
+                settle(false);
+            },
             onFeedback: (history) =>
                 feedback(scope, history, {
                     conversationId: threadId,
                     isSideChat: request.sideChat,
                 }),
         });
+        if (receipts) {
+            check();
+            const token = crypto.randomUUID();
+            undoToken = token;
+            receipts.set(token, async (candidate, source) => {
+                if (
+                    source !== signal ||
+                    candidate.accountId !== accountId ||
+                    candidate.userId !== userId ||
+                    candidate.hostId !== hostId ||
+                    candidate.threadId !== threadId
+                )
+                    return false;
+                const confirmed = await restored;
+                check();
+                return confirmed && !retried;
+            });
+            setTimeout(() => {
+                receipts.delete(token);
+                settle(false);
+            }, 15_000);
+        }
         return;
     }
 }

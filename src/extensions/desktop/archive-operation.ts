@@ -12,11 +12,13 @@ export type ArchiveOperation = DesktopAccount &
     (
         | { action: "prepare"; interactive: boolean; active: boolean }
         | { action: "archive"; approved: ArchiveImpact; active: boolean; sideChat: boolean }
+        | { action: "read-undo"; undoToken: string }
         | { action: "restore" }
     );
 
 export type ArchiveReply =
     | { status: "approved"; impact: ArchiveImpact }
-    | { status: "done" }
+    | { status: "done"; undoToken?: string }
+    | { status: "undone" }
     | { status: "rejected"; message: string }
     | { status: "pending" };

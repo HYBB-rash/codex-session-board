@@ -3,13 +3,14 @@
 import type { ArchiveOperation } from "../extensions/desktop/archive-operation.js";
 import type { WindowRequest } from "../extensions/desktop/connection.js";
 import type { WindowStopRead } from "./board/window-stop.js";
-import type { windowArchive } from "./window-archive.js";
+import type { UndoReceipts, windowArchive } from "./window-archive.js";
 import type { bindWindowStop } from "./window-stop-marker.js";
 
 declare global {
     interface Window {
         __codexEnhancerClients?: WeakMap<object, string>;
         __codexEnhancerStopOwner?: string;
+        __codexEnhancerArchiveUndos?: UndoReceipts;
         __codexEnhancerLocalStop?: {
             owner: string;
             source: AbortSignal;
@@ -153,6 +154,7 @@ export async function windowRpc(
         if (platform === "win32" || !archive || /^remote-control[-:]/.test(hostId))
             return { status: "rejected", message: "请在官方会话菜单中归档" };
         if (!request.client || !binding) throw new Error("客户端未提供原生归档能力");
+        window.__codexEnhancerArchiveUndos ??= new Map();
         return archive(
             modules as NativeModules & Parameters<typeof archive>[0],
             scope,
@@ -160,6 +162,7 @@ export async function windowRpc(
             stillBound,
             binding.abortController.signal,
             platform === "linux",
+            window.__codexEnhancerArchiveUndos,
         );
     }
     function observeStop(probe: WindowStopRead) {

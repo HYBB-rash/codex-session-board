@@ -231,6 +231,10 @@ export function createArchiveActions(ports: ActionPorts) {
     function confirmedReceipt(session: BoardSession, item?: ArchiveOutcome) {
         if (item?.id !== undefined && item.id !== session.id)
             throw new Error("归档回执与目标会话不符");
+        if (item?.status === "undone") {
+            ports.announce("会话已恢复");
+            return true;
+        }
         if (item?.status === "archived" || item?.status === "verified") {
             ports.announce("已归档会话");
             return true;
@@ -356,7 +360,7 @@ export function createArchiveActions(ports: ActionPorts) {
             return;
         announceRejection(item, entry.session);
         uncertain.delete(id);
-        if (!entry.submitting && rejected(item)) settle(id);
+        if (!entry.submitting && (rejected(item) || item.status === "undone")) settle(id);
     }
 
     function restorePlacement(id: string): Promise<string | undefined> | undefined {

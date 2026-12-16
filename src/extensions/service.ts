@@ -4202,6 +4202,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function written(result: ArchiveReply) {
         if (result.status === "rejected") throw new ArchivePreconditionError(result.message);
         if (result.status !== "done") throw new Error("原生操作结果待核对");
+        return result;
     }
 
     async function verifyHostRevision(
@@ -4218,7 +4219,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         owner: BoardAccountContext,
         approved: ArchiveImpact | undefined,
         beforeWrite?: (target: { hostId: HostId; threadId: ThreadId }) => void,
-    ): Promise<void> {
+    ) {
         let releaseClaim: (() => Promise<void>) | undefined;
         let submitStarted = false;
         try {
@@ -4231,22 +4232,50 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             checkRouteBeforeWrite(connection, card.threadId);
             beforeWrite?.({ hostId: connection.hostId, threadId: card.threadId });
             submitStarted = true;
-            written(
-                await desktop.nativeArchive(connection, {
-                    ...archiveOwner(owner, connection, card.threadId),
-                    action: "archive",
-                    approved,
-                    active,
-                    sideChat,
-                }),
-            );
+            const target = archiveOwner(owner, connection, card.threadId);
+            const result = await desktop.nativeArchive(connection, {
+                ...target,
+                action: "archive",
+                approved,
+                active,
+                sideChat,
+            });
+            const { undoToken } = written(result);
             await freshContext(context);
+            return verifyArchiveUndo(connection, owner, card.threadId, undoToken, releaseClaim);
         } catch (error) {
             if (submitStarted && !definiteArchiveFailure(error)) throw error;
             if (releaseClaim) await releaseClaim();
             if (error instanceof ArchivePreconditionError) throw error;
             throw new ArchivePreconditionError(errorText(error));
         }
+    }
+
+    function verifyArchiveUndo(
+        connection: HostConnection,
+        owner: BoardAccountContext,
+        threadId: ThreadId,
+        undoToken: string | undefined,
+        settle: () => Promise<void>,
+    ) {
+        if (!undoToken) return;
+        return async () => {
+            requireAccountVisit(owner);
+            const receipt = await desktop.nativeArchive(connection, {
+                ...archiveOwner(owner, connection, threadId),
+                action: "read-undo",
+                undoToken,
+            });
+            requireAccountVisit(owner);
+            if (receipt.status !== "undone" || !(await listedThread(connection, false, threadId)))
+                return false;
+            requireAccountVisit(owner);
+            if (await listedThread(connection, true, threadId)) return false;
+            await verifyConnection(connection, owner);
+            await settle();
+            await verifyConnection(connection, owner);
+            return true;
+        };
     }
 
     async function claimThreadArchive(
