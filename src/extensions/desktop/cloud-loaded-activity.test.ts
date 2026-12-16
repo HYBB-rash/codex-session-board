@@ -510,3 +510,91 @@ test("a Chat reply points back to the end of its separate native context chain",
     assert.equal(read(10, {}, {}, { children: [context[0]] }), null);
     assert.equal(read(-1, {}, { parent_id: prompt }), null);
 });
+
+test("a direct selected Chat output may continue a hidden context chain with its own output turn", () => {
+    const { id, prompt, scope, atoms } = loadedTurn();
+    const exchange = {
+        turn_id: crypto.randomUUID(),
+        request_id: crypto.randomUUID(),
+        turn_exchange_id: crypto.randomUUID(),
+    };
+    const context = crypto.randomUUID(),
+        last = crypto.randomUUID(),
+        reply = crypto.randomUUID();
+    function hidden(
+        key: string,
+        parent: string,
+        children: string[],
+        role: string,
+        content_type: string,
+    ) {
+        return {
+            id: key,
+            parent,
+            children,
+            message: {
+                id: key,
+                author: { role },
+                recipient: "all",
+                channel: null,
+                status: "finished_successfully",
+                end_turn: null,
+                content: { content_type },
+                metadata: {
+                    ...exchange,
+                    is_visually_hidden_from_conversation: true,
+                    parent_id: parent,
+                },
+            },
+        };
+    }
+    const head = {
+        id: prompt,
+        parent: null,
+        children: [context, reply],
+        message: { ...atoms.Jv.value.prompt.message, metadata: exchange },
+    };
+    const first = hidden(context, prompt, [last], "assistant", "model_editable_context");
+    const tail = hidden(last, context, [], "system", "text");
+    const selected = {
+        id: reply,
+        parent: prompt,
+        children: [],
+        message: {
+            ...atoms.Jv.value.reply.message,
+            id: reply,
+            recipient: "all",
+            channel: "final",
+            content: { content_type: "text", parts: ["answer"] },
+            metadata: { ...exchange, turn_id: crypto.randomUUID(), parent_id: last },
+        },
+    };
+    const read = (meta: object = {}, fields: object = {}) => {
+        const output = {
+            ...selected,
+            message: {
+                ...selected.message,
+                ...fields,
+                metadata: { ...selected.message.metadata, ...meta },
+            },
+        };
+        const value = { [prompt]: head, [context]: first, [last]: tail, [reply]: output };
+        return readLoadedCloudActivity(
+            scope,
+            { ...atoms, Jv: { value }, Od: { value: reply } },
+            id,
+        );
+    };
+    assert.equal(read()?.phase?.state, "review");
+    for (const metadata of [
+        { request_id: crypto.randomUUID() },
+        { turn_exchange_id: crypto.randomUUID() },
+        { turn_id: null },
+        { parent_id: context },
+        { parent_id: prompt },
+    ])
+        assert.equal(read(metadata), null);
+    assert.equal(read({}, { author: { role: "tool" } }), null);
+    tail.message.metadata.turn_id = crypto.randomUUID();
+    assert.equal(read(), null);
+});

@@ -60,20 +60,53 @@ function linkedContext(
     turn: string,
     first: ContextNode,
     selected: string,
+    tail: unknown,
     matches: (node: ContextNode) => boolean,
 ) {
-    const continuation = hiddenNode(tree, selected, turn);
-    if (continuation?.kind !== "system" || !matches(continuation)) return false;
+    if (!isUuid(tail)) return false;
     let node: ContextNode | undefined = first;
     let parent = turn;
     for (let depth = 0; node && depth < 500; depth++) {
         if (node.id === selected || node.meta.parent_id !== parent || !matches(node)) return false;
-        if (!node.children.length) return continuation.meta.parent_id === node.id;
+        if (!node.children.length) return tail === node.id;
         if (node.children.length !== 1) return false;
         parent = node.id;
         node = hiddenNode(tree, node.children[0], parent);
     }
     return false;
+}
+
+function directContextParent(
+    tree: Record<string, unknown>,
+    selected: string,
+    turn: string,
+    first: ContextNode,
+) {
+    if (!isUuid(selected)) return;
+    const node = object<"parent" | "id" | "message">(tree[selected]);
+    const answer = object<"id" | "metadata" | "content" | "author" | "recipient" | "channel">(
+        node?.message,
+    );
+    if (node?.parent !== turn || node.id !== selected || answer?.id !== selected) return;
+    const meta = object<
+        | "is_visually_hidden_from_conversation"
+        | "turn_id"
+        | "request_id"
+        | "turn_exchange_id"
+        | "parent_id"
+    >(answer.metadata);
+    if (
+        !isUuid(meta?.turn_id) ||
+        meta.request_id !== first.meta.request_id ||
+        meta.turn_exchange_id !== first.meta.turn_exchange_id ||
+        meta.is_visually_hidden_from_conversation === true ||
+        object<"role">(answer.author)?.role !== "assistant" ||
+        object<"content_type">(answer.content)?.content_type !== "text" ||
+        answer.channel !== "final" ||
+        answer.recipient !== "all"
+    )
+        return;
+    return meta.parent_id;
 }
 
 export function nativeContextSibling(
@@ -94,15 +127,15 @@ export function nativeContextSibling(
     )
         return false;
     if (first.kind === "model" && !first.children.length) return true;
-    if (first.kind !== "system" || !isUuid(meta.turn_id) || !isUuid(meta.request_id)) return false;
-    return linkedContext(
-        tree,
-        turn,
-        first,
-        selected,
-        (node) =>
-            node.meta.turn_exchange_id === meta.turn_exchange_id &&
-            node.meta.turn_id === meta.turn_id &&
-            node.meta.request_id === meta.request_id,
-    );
+    if (!isUuid(meta.turn_id) || !isUuid(meta.request_id)) return false;
+    const matches = (node: ContextNode) =>
+        node.meta.turn_exchange_id === meta.turn_exchange_id &&
+        node.meta.turn_id === meta.turn_id &&
+        node.meta.request_id === meta.request_id;
+    const continuation = hiddenNode(tree, selected, turn);
+    const tail =
+        continuation?.kind === "system" && matches(continuation)
+            ? continuation.meta.parent_id
+            : directContextParent(tree, selected, turn, first);
+    return linkedContext(tree, turn, first, selected, tail, matches);
 }
