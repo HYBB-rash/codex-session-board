@@ -133,8 +133,11 @@ function repair(args) {
               .split("\n")
               .map((line) => line.slice(3))
         : [];
+    const control = [".codex-maintenance-", "task.json"];
     const outside = changedFiles.filter(
-        (file) => !allowed.some((prefix) => file.startsWith(prefix)),
+        (file) =>
+            !allowed.some((prefix) => file.startsWith(prefix)) &&
+            !control.some((prefix) => file.startsWith(prefix)),
     );
     const report = {
         schemaVersion: 1,
