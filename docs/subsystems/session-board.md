@@ -32,6 +32,8 @@ The merged picker can carry a previous Work model into a Chat route. An explicit
 
 Native assignment, turn hints and indexing can arrive in any order. A confirmed first turn matching the ledger can show progress before a short task finishes. Operations still require catalog verification. [First-send ordering](../../src/runtime/board/authority/cloud-client-board.test.ts)
 
+A native fork inherits messages. Counting prompts cannot identify its first send, and native notifications can precede indexing. Recheck the new execution on the current page once the visible draft and formal identity agree on the live input. Keep the pre-index card read-only and separate from the native catalogue.
+
 A submitted conversation may be absent from a directory refresh just like a withdrawn one. Both lose their previous proof. A first turn still attached to the same window visit needs a [fresh draft and turn read](../../src/runtime/board/authority/cloud-ledger.test.ts) after that refresh. The next refresh in that window waits for this check so a short turn can acquire usable evidence.
 
 The same key can return conflicting origins across refreshes. The window checks the preceding directory and acknowledged submissions. New management writes bind the origin in the [ledger](../../src/extensions/records.ts) within the same version update so it can be checked after restart. Discovery updates only summaries. Quarantine unbound legacy records in place. An ID, title or current origin cannot prove an earlier origin.
