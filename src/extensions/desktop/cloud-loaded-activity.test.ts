@@ -417,3 +417,96 @@ test("a hidden model context leaf beside the selected reply is not a second answ
     children.push("other");
     assert.equal(read(), null);
 });
+
+function contextRole(index: number) {
+    if (index === 6) return { role: "user", content_type: "user_editable_context" };
+    if (index === 7) return { role: "assistant", content_type: "model_editable_context" };
+    return { role: "system", content_type: "text" };
+}
+
+function linkedContextReader() {
+    const { id, prompt, scope, atoms } = loadedTurn();
+    const exchange = {
+        turn_exchange_id: crypto.randomUUID(),
+        turn_id: crypto.randomUUID(),
+        request_id: crypto.randomUUID(),
+    };
+    const context = Array.from({ length: 11 }, () => crypto.randomUUID());
+    const bridge = crypto.randomUUID();
+    const branch = [...context, bridge];
+    const hidden = branch.map((key, i) => {
+        const { role, content_type } = contextRole(i);
+        const parent_id = branch[i - 1] ?? prompt;
+        return {
+            id: key,
+            parent: key === bridge ? prompt : parent_id,
+            children: key === bridge ? ["reply"] : context.slice(i + 1, i + 2),
+            message: {
+                id: key,
+                author: { role },
+                content: { content_type },
+                status: "finished_successfully",
+                recipient: "all",
+                channel: null,
+                end_turn: role === "system" && i < 5 ? i < 4 : null,
+                metadata: { ...exchange, parent_id, is_visually_hidden_from_conversation: true },
+            },
+        };
+    });
+    const entries = Object.fromEntries(hidden.map((row) => [row.id, row]));
+    const branchRoot = {
+        ...atoms.Jv.value.prompt,
+        id: prompt,
+        children: [context[0], bridge],
+        message: { ...atoms.Jv.value.prompt.message, metadata: exchange },
+    };
+    const reply = { ...atoms.Jv.value.reply, id: "reply", children: [], parent: bridge };
+    function read(index?: number, fields: object = {}, metadata: object = {}, node: object = {}) {
+        const changed = index === undefined ? undefined : hidden.at(index);
+        const update = changed
+            ? {
+                  [changed.id]: {
+                      ...changed,
+                      ...node,
+                      message: {
+                          ...changed.message,
+                          ...fields,
+                          metadata: { ...changed.message.metadata, ...metadata },
+                      },
+                  },
+              }
+            : {};
+        return readLoadedCloudActivity(
+            scope,
+            { ...atoms, Jv: { value: { [prompt]: branchRoot, ...entries, ...update, reply } } },
+            id,
+        );
+    }
+    return { read, context, prompt };
+}
+
+test("a Chat reply points back to the end of its separate native context chain", () => {
+    const { read, context, prompt } = linkedContextReader();
+    assert.equal(read()?.phase?.state, "review");
+    for (const i of [0, 6, 7, 10, -1]) {
+        for (const metadata of [
+            { turn_id: crypto.randomUUID() },
+            { request_id: crypto.randomUUID() },
+            { turn_exchange_id: crypto.randomUUID() },
+            { parent_id: crypto.randomUUID() },
+            { is_visually_hidden_from_conversation: false },
+            { trigger_async_ux: true },
+        ])
+            assert.equal(read(i, {}, metadata), null);
+        assert.equal(read(i, { author: { role: "tool" } }), null);
+        assert.equal(read(i, { status: "in_progress" }), null);
+        assert.equal(read(i, { recipient: "tool" }), null);
+        assert.equal(read(i, { channel: "final" }), null);
+        assert.equal(read(i, {}, {}, { parent: "unrelated" }), null);
+        assert.equal(read(i, {}, {}, { children: ["other", "reply"] }), null);
+    }
+    assert.equal(read(7, { content: { content_type: "text" } }), null);
+    assert.equal(read(7, { end_turn: true }), null);
+    assert.equal(read(10, {}, {}, { children: [context[0]] }), null);
+    assert.equal(read(-1, {}, { parent_id: prompt }), null);
+});

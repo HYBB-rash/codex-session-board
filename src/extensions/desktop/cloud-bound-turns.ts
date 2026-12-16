@@ -10,6 +10,7 @@ import {
 } from "../cloud-activity.js";
 import { type CloudConversation, isCloudHandoffStatus } from "../cloud-directory.js";
 import { additionalRequests, requestOnMessage } from "../cloud-requests.js";
+import { nativeContextSibling } from "./cloud-context.js";
 import type { LoadedConversationAtoms } from "./cloud-loaded-activity.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import {
@@ -55,45 +56,6 @@ interface Binding {
     priorMessages?: ReadonlySet<string> | undefined;
 }
 
-function hiddenContextLeaf(tree: Record<string, unknown>, id: unknown, turn: string) {
-    if (!isUuid(id) || !Object.hasOwn(tree, id)) return false;
-    const leaf = object<"id" | "message" | "parent" | "children">(tree[id]);
-    if (
-        leaf?.id !== id ||
-        leaf.parent !== turn ||
-        !Array.isArray(leaf.children) ||
-        leaf.children.length
-    )
-        return false;
-    const message = object<
-        "id" | "author" | "metadata" | "content" | "status" | "end_turn" | "recipient" | "channel"
-    >(leaf.message);
-    if (
-        message?.id !== id ||
-        message.status !== "finished_successfully" ||
-        message.end_turn !== null ||
-        message.channel !== null ||
-        message.recipient !== "all"
-    )
-        return false;
-    const prompt = object<"metadata" | "author">(object<"message">(tree[turn])?.message);
-    const exchange = object<"turn_exchange_id">(prompt?.metadata)?.turn_exchange_id;
-    const metadata = object<
-        "parent_id" | "is_visually_hidden_from_conversation" | "turn_exchange_id"
-    >(message.metadata);
-    return (
-        isUuid(exchange) &&
-        metadata?.turn_exchange_id === exchange &&
-        metadata.parent_id === turn &&
-        object<"role">(prompt?.author)?.role === "user" &&
-        object<"role">(message.author)?.role === "assistant" &&
-        object<"content_type">(message.content)?.content_type === "model_editable_context" &&
-        metadata.is_visually_hidden_from_conversation === true &&
-        !hasCloudHandoff(message) &&
-        !requestOnMessage(message)
-    );
-}
-
 function singleChild(
     tree: Record<string, unknown>,
     children: unknown[],
@@ -107,10 +69,11 @@ function singleChild(
         id === turn &&
         children.length === 2 &&
         children.includes(child) &&
-        hiddenContextLeaf(
+        nativeContextSibling(
             tree,
             children.find((value) => value !== child),
             turn,
+            child,
         )
     );
 }
