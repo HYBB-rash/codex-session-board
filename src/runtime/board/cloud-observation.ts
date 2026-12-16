@@ -2,6 +2,7 @@ import { errorText } from "../../error-text.js";
 import {
     type CloudActivity,
     type CloudTurnHint,
+    expiredCloudEvidenceMessage,
     isLoadedCloudActivity,
     type LoadedCloudActivity,
 } from "../../extensions/cloud-activity.js";
@@ -25,6 +26,7 @@ interface ActivityPorts {
         ): Promise<boolean>;
     };
     recheck?(id: ThreadId, turnId: string): Promise<void> | undefined;
+    directoryRead?(): Promise<void> | undefined;
     published?(): void;
 }
 
@@ -86,6 +88,7 @@ export function createCloudObservation(
     const activeInspections = new Map<ThreadId, Promise<void>>();
     const applying = new Map<ThreadId, Promise<unknown>>();
     const pendingSubmissions = new Set<Promise<void>>();
+    const retryingDrafts = new Set<Promise<boolean>>();
     let error: string | undefined;
 
     function detailSlotBusy(id: ThreadId) {
@@ -209,12 +212,26 @@ export function createCloudObservation(
         else void runSubmissions();
     }
 
+    async function recheckDraft(id: ThreadId, submission: FollowedSubmission) {
+        await ports.directoryRead?.();
+        ports.current();
+        if (submitted.get(id) !== submission) return false;
+        return (await acceptLoadedActivity(id, submission)) ?? false;
+    }
+
     async function checkLoadedActivity(
         id: ThreadId,
         submission: FollowedSubmission | undefined,
         reading: Promise<boolean>,
     ) {
-        if (await reading) return true;
+        const applied = await reading.catch((failure: unknown) => {
+            if (!submission?.draftId || !errorText(failure).endsWith(expiredCloudEvidenceMessage))
+                throw failure;
+            const retry = recheckDraft(id, submission);
+            retryingDrafts.add(retry);
+            return retry.finally(() => retryingDrafts.delete(retry));
+        });
+        if (applied) return true;
         await activeInspections.get(id)?.catch(() => {});
         const latest = submitted.get(id);
         if (latest === submission) return false;
@@ -315,6 +332,7 @@ export function createCloudObservation(
             void runSubmissions();
             return true;
         },
+        draftRecheck: () => (retryingDrafts.size ? Promise.allSettled(retryingDrafts) : undefined),
         runSubmissions,
     };
 }

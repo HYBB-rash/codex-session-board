@@ -1357,3 +1357,116 @@ for (const [name, origin] of views) {
         await left.verify(["review", "review", 5, false, true, 1, 5]);
     });
 }
+
+for (const race of ["reading", "saving", "consecutive", "retired", "replaced", "twice"] as const)
+    test(`a first-turn observation races an empty client index while ${race}`, async (t) => {
+        const root = installation(t);
+        const { scope, owner, id } = current;
+        const { cloud, storage } = createBoardAuthority(root, "official");
+        saveCloudWorkspace(root, scope, true);
+        const records = storage.get(channel);
+        assert(records);
+        const document = {};
+        const access = (input: unknown) => records(async () => owner, input, undefined, document);
+        const draftId = `local-chatgpt:${crypto.randomUUID()}`;
+        const running = {
+            turnId: sibling,
+            promptAt: 10,
+            replyAt: null,
+            phase: {
+                key: JSON.stringify([sibling, "in_progress"]),
+                state: "in_progress",
+                turnId: sibling,
+                at: 10,
+                terminal: false,
+                reason: "running",
+            },
+        };
+        const refresh = () =>
+            cloud.desktop(
+                { kind: "cloud", action: "client-directory", ...owner },
+                async () => ({
+                    coverage: "local",
+                    conversations: [],
+                    projects: [],
+                    conflicts: [],
+                    issues: [],
+                }),
+                document,
+            );
+        let enabled = true;
+        let reads = 0;
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {
+                assert.fail();
+            },
+            async sidebar(command) {
+                if (command.kind === "context") return owner;
+                assert.equal(command.kind, "cloud");
+                if (command.action === "client-directory") return refresh();
+                assert.equal(command.action, "submitted-activity");
+                assert.equal(command.id, thread);
+                assert.equal(command.draftId, draftId);
+                return cloud.desktop(
+                    command,
+                    async () => {
+                        reads++;
+                        if (reads === 1 && race === "reading") await refresh();
+                        if (reads > 1 && race === "replaced") return null;
+                        return running;
+                    },
+                    document,
+                );
+            },
+        });
+        const proofs = new Set<string>();
+        const board = createCloudBoard(desktop, {
+            owner: () => (enabled ? { ...owner, accountScope: scope } : undefined),
+            load: (key) => access(key) as Promise<Record<string, CardRecord>>,
+            async save(update) {
+                if (update.evidence) proofs.add(update.evidence);
+                if (
+                    (reads === 1 && race !== "reading" && race !== "consecutive") ||
+                    race === "twice"
+                )
+                    await refresh();
+                if (race === "retired") enabled = false;
+                await access(update);
+            },
+        });
+        const snapshot = () =>
+            board.snapshot(
+                {
+                    accountScope: scope,
+                    states: { in_progress: "Running" },
+                    sessions: [],
+                    archivedSessions: [],
+                },
+                true,
+                true,
+            );
+        await snapshot();
+        const generation = board.generation();
+        assert(generation);
+        assert(isThreadId(thread));
+        board.followSubmission(generation, thread, { draftId, mode: "work", projectId: null });
+        if (race === "consecutive") await snapshot();
+        await board.observeInBackground().catch((error) => {
+            if (race !== "retired") throw error;
+        });
+        const saved = (await access(scope)) as Record<string, CardRecord>;
+        assert.equal(reads, race === "retired" ? 1 : 2);
+        if (race === "retired" || race === "replaced" || race === "twice") {
+            assert.equal(saved[id], undefined);
+            return;
+        }
+        assert.equal(proofs.size, race === "reading" ? 1 : 2);
+        assert.equal(saved[id]?.version, 1);
+        assert.equal(saved[id]?.execution?.state, "in_progress");
+        const view = await snapshot();
+        assert.deepEqual(
+            view.sessions.map(({ state, readOnly }) => [state, readOnly]),
+            [["in_progress", true]],
+        );
+    });

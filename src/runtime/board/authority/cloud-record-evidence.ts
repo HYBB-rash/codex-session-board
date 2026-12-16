@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { CloudActivity, CloudRecordEvidence } from "../../../extensions/cloud-activity.js";
+import {
+    type CloudActivity,
+    type CloudRecordEvidence,
+    expiredCloudEvidenceMessage,
+} from "../../../extensions/cloud-activity.js";
 import type { CloudConversation } from "../../../extensions/cloud-directory.js";
 import {
     cloudConversationRunning,
@@ -199,7 +203,7 @@ export function createCloudRecordEvidence() {
             evidence.token.id !== token ||
             Date.now() - evidence.token.at * 1000 > nativeRequestTimeoutMs
         )
-            throw new Error("云端会话缺少当前原生轮次证据，请重新核对");
+            throw new Error(expiredCloudEvidenceMessage);
         const { record } = update;
         const origin = object<"cloudOrigin">(record)?.cloudOrigin;
         if (origin !== undefined && evidence.origin !== undefined && origin !== evidence.origin)

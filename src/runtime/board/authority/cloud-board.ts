@@ -596,6 +596,7 @@ export function createCloudBoard(
                             return refreshClient(active);
                         return undefined;
                     },
+                    directoryRead: () => active.catalogRead?.result,
                     published: publish,
                 },
                 clock,
@@ -910,7 +911,14 @@ export function createCloudBoard(
         const pending = [...active.unsettled.keys()];
         const before = active.error;
         const available = () => current() === active;
-        const result = read(active.owner)
+        const recheck = active.observation.draftRecheck();
+        const directoryRead = recheck
+            ? recheck.then(() => {
+                  assertVisit(active);
+                  return read(active.owner);
+              })
+            : read(active.owner);
+        const result = directoryRead
             .then((directory) => acceptClientDirectory(active, directory, newerRows, manual))
             .catch((error: unknown) => {
                 if (!available()) return;

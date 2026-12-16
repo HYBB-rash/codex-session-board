@@ -9,6 +9,7 @@ import {
     turnRequests,
 } from "./cloud-requests.js";
 
+export const expiredCloudEvidenceMessage = "云端会话缺少当前原生轮次证据，请重新核对";
 export type CloudRecordEvidence = { id: string; since: number; at: number };
 
 export type CloudActivity = {
