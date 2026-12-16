@@ -286,6 +286,19 @@ export function createCloudHost(
         return joinDirectory(directory, stored);
     }
 
+    function sameSummaryTime(current: CloudConversation, stored: CloudConversation) {
+        if (current.updatedAt === stored.updatedAt) return true;
+        return (
+            !stored.archived &&
+            stored.updatedAt !== null &&
+            current.updatedAt !== null &&
+            Math.trunc(stored.updatedAt * 1000) / 1000 === current.updatedAt &&
+            stored.title === current.title &&
+            stored.projectId === current.projectId &&
+            stored.nativeReadOnly === current.nativeReadOnly
+        );
+    }
+
     function joinDirectory(
         directory: CloudReplies["client-directory"],
         stored: NonNullable<ReturnType<typeof catalogue.snapshot>>,
@@ -299,7 +312,7 @@ export function createCloudHost(
                 current &&
                 item.origin === current.origin &&
                 current.archived === item.archived &&
-                current.updatedAt === item.updatedAt;
+                sameSummaryTime(current, item);
             rows.set(item.id, matches ? { ...item, ...current } : { ...item, storedOnly: true });
         }
         const conflicts = [...new Set([...directory.conflicts, ...(stored.conflicts ?? [])])];

@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { CloudConversation, CloudDirectory } from "../../../extensions/cloud-directory.js";
-import { validateCloudChange } from "../../../extensions/desktop/cloud-mutation.js";
+import {
+    cloudArchiveSelection,
+    validateCloudChange,
+} from "../../../extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId, isThreadId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
@@ -1505,4 +1508,59 @@ for (const race of [
             view.sessions.map(({ state, readOnly }) => [state, readOnly]),
             [["in_progress", true]],
         );
+    });
+
+for (const [label, origin] of views)
+    test(`${label} restored summaries use the current millisecond catalogue selection without rewriting the receipt`, async (t) => {
+        const { read, catalogue } = accessFixture(t, origin);
+        const { activity: _activity, ...base } = detailRow(origin);
+        const updatedAt = 1797389679.087337;
+        const precise = { ...base, id: thread, updatedAt } as CloudConversation;
+        const active = { ...precise, updatedAt: 1797389679.087 };
+        const call = async (row: CloudConversation) => {
+            const dir = (await read("client-directory", {
+                coverage: "local",
+                conversations: [row],
+                projects: [],
+                conflicts: [],
+                issues: [],
+            })) as CloudDirectory;
+            const selected = dir.conversations[0];
+            assert(selected);
+            return selected;
+        };
+        const archive = {
+            kind: "archive",
+            archived: true,
+            updatedAt: precise.updatedAt ?? 0,
+        } as const;
+        assert(
+            catalogue.confirm(current.scope, precise.id, { ...precise, archived: true }, archive),
+        );
+        assert(
+            catalogue.confirm(current.scope, precise.id, precise, { ...archive, archived: false }),
+        );
+        const selected = await call(active);
+        const selection = { ...archive, turn: cloudArchiveSelection(selected, 2) };
+        assert.equal(validateCloudChange(selection, active), undefined);
+        assert.equal(selected.storedOnly, undefined);
+        assert.equal(selected.updatedAt, active.updatedAt);
+        assert.equal(catalogue.snapshot(current.scope)?.conversations[0]?.updatedAt, updatedAt);
+        for (const patch of [
+            { updatedAt: 1797389679.086 },
+            { updatedAt: 1797389679.0872 },
+            { updatedAt: null },
+            { title: "another name" },
+            { projectId: "g-p-other" },
+            { archived: true },
+            { nativeReadOnly: true as const },
+        ]) {
+            assert.equal((await call({ ...active, ...patch })).storedOnly, true);
+        }
+        const changed = {
+            ...active,
+            activity: { ...detailRow(origin).activity, turnId: sibling, phase: null },
+        };
+        assert.match(validateCloudChange(selection, changed) ?? "", /新一轮/);
+        assert.match(validateCloudChange(selection, { ...active, running: true }) ?? "", /新一轮/);
     });
