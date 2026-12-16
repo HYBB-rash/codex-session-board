@@ -1,4 +1,5 @@
 import type { Phase } from "./activity.js";
+import type { CloudRetry } from "./cloud-activity.js";
 import type { CloudPhaseConflict } from "./cloud-directory.js";
 import type { RequestIdentity } from "./cloud-requests.js";
 import type { WritableCloudOrigin } from "./desktop/cloud-mutation.js";
@@ -26,6 +27,7 @@ export interface CardRecord {
     cloudPhaseAt?: number;
     cloudObservedAt?: number;
     cloudHandoffTurn?: string;
+    cloudRetry?: CloudRetry;
     cloudRequests?: readonly RequestIdentity[];
     cloudPhaseInvalidated?: true;
     cloudPhaseConflict?: CloudPhaseConflict;

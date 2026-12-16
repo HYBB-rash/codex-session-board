@@ -8,11 +8,26 @@ import {
     requestOnMessage,
     turnRequests,
 } from "./cloud-requests.js";
+import { isUuid } from "./desktop/identity.js";
 
 export const expiredCloudEvidenceMessage = "云端会话缺少当前原生轮次证据，请重新核对";
 export type CloudRecordEvidence = { id: string; since: number; at: number };
 
+export interface CloudRetry {
+    previous: string;
+    attempt: string;
+    request: string;
+}
+
+export function validCloudRetry(value: unknown, turn: unknown): value is CloudRetry {
+    const retry = object<keyof CloudRetry>(value);
+    if (!retry || Object.keys(retry).length !== 3) return false;
+    const keys = [retry.previous, retry.attempt, retry.request, turn];
+    return keys.every(isUuid) && new Set(keys).size === keys.length;
+}
+
 export type CloudActivity = {
+    retry?: CloudRetry;
     turnId: string | null;
     promptAt?: number;
     ancestors?: readonly string[];

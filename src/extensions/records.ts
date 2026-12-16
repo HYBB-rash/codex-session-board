@@ -4,7 +4,7 @@ import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-fil
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
-import { cloudTime } from "./cloud-activity.js";
+import { cloudTime, validCloudRetry } from "./cloud-activity.js";
 import {
     type CloudConversation,
     cloudPhaseConflict,
@@ -112,6 +112,7 @@ function validLifecycle({
     inputKey,
     cloudInputAt,
     cloudHandoffTurn,
+    cloudRetry,
     cloudRequests,
     cloudPhaseInvalidated,
     cloudPhaseConflict,
@@ -124,6 +125,8 @@ function validLifecycle({
             (typeof inputKey === "string" &&
                 typeof cloudInputAt === "number" &&
                 cloudTime(cloudInputAt) !== null)) &&
+        (cloudRetry === undefined ||
+            (execution?.turnId === inputKey && validCloudRetry(cloudRetry, inputKey))) &&
         (cloudHandoffTurn === undefined || isUuid(cloudHandoffTurn)) &&
         (cloudRequests === undefined ||
             (execution?.terminal === false && validRequests(cloudRequests))) &&
