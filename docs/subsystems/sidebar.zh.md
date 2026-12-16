@@ -8,6 +8,8 @@
 
 [官方模式](../../src/extensions/desktop/world.ts)与主会话共用当前窗口的作用域观察。[窗口选择](../../src/extensions/desktop/product-mode.ts)只在该官方模式上叠加本次选择的 Enhancer。选择另一官方项由原菜单执行，读回变化才离开 Enhancer，失败时保留当前界面。选择底下已生效的官方项可以直接撤销增强侧栏。重复选择、菜单取消和重挂都不重新进入。命令编号不表示增强模式，`switchToMode3` 属于 Codex。[菜单接入](../../src/runtime/mode-menu.ts) · [隔离实测](../../acceptance/native-modes.zh.md)
 
+命令面板会短暂移走侧栏。重新选择底下已生效的模式不会改变原生模式值，须以获准执行的[原生命令](../../src/extensions/desktop/mode-commands.ts)为依据，在同一按钮和侧栏恢复时复验资格。搜索时的可用性查询不代表执行，退出增强侧栏后仍由客户端处理原命令。
+
 ## 会话详情与归档
 
 原生滚动区会裁剪固定定位的后代，也可能在同一挂载期间被替换。[信息气泡](../../src/ui/entry/desktop/task-info.tsx)在浏览器顶层显示，滚动时撤下。只有指针移动或用户主动聚焦才触发显示，避免静止指针命中新行。拉手贴着可用内容的右缘，给滚动条和调宽区域留位。

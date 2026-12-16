@@ -8,6 +8,8 @@ The native sidebar can disappear temporarily during a route or layout change. Th
 
 The [official mode](../../src/extensions/desktop/world.ts) shares the window scope observer with the main conversation. The [window selection](../../src/extensions/desktop/product-mode.ts) adds an optional Enhancer sidebar to that mode. The native menu handles changes to the other official mode. Only a confirmed change leaves Enhancer, so a failed switch keeps the current UI. Selecting the underlying mode dismisses the sidebar directly. Repeated selections, cancellation and remounts do not start a new visit. Command numbers carry no Enhancer semantics. `switchToMode3` belongs to Codex. [Menu integration](../../src/runtime/mode-menu.ts) · [Isolated checks](../../acceptance/native-modes.zh.md)
 
+The command palette temporarily detaches the sidebar. Reselecting the underlying mode leaves the native value unchanged. Use execution of an eligible [native command](../../src/extensions/desktop/mode-commands.ts) as evidence, checking permission again when the same button and sidebar return. Availability queries during search do not count as execution. The client still handles the command when the Enhancer sidebar closes.
+
 ## Session details and archiving
 
 The native scroller can clip fixed descendants and can change during a mount. The [tooltip](../../src/ui/entry/desktop/task-info.tsx) uses the browser top layer and closes on scroll. Pointer movement or explicit focus triggers display so rows passing under a stationary pointer cannot open it. The handle follows the right edge of usable content, leaving the scrollbar and resize area clear.
