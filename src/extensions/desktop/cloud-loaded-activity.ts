@@ -46,6 +46,7 @@ export interface LoadedConversationAtoms {
     i4?: Atom;
     rG?: Atom;
     R1?: Atom;
+    stopping?: Atom;
     F1?: Atom;
     r4?: Atom;
     Wb?: Atom;

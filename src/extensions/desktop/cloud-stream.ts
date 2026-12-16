@@ -308,3 +308,64 @@ export function cancelledStream(read: Read, stream: StreamBinding, turn: string)
         (stop.promptMessageId === undefined || stop.promptMessageId === turn)
     );
 }
+
+type ClosedStop = { state: "closed" | "cancelled"; leaf: string };
+export type StopProgress = "clicked" | "stopping" | ClosedStop;
+
+function liveStop(read: Read, stream: StreamBinding, turn: string, seen: StopProgress) {
+    if (typeof seen !== "string" || read("LT") !== stream.id || !sameInput(read, turn)) return;
+    if (read("stopping") !== true)
+        return seen === "clicked" && read("stopping") === false ? seen : undefined;
+    if (read("H") === true) return "stopping" as const;
+    const { result, message } = receipts(read);
+    return seen === "stopping" &&
+        result?.requestId === stream.id &&
+        result.result === "completed" &&
+        message === stream.id
+        ? seen
+        : undefined;
+}
+
+function afterClose(read: Read, id: string, seen: ClosedStop): ClosedStop | undefined {
+    const { leaf } = seen;
+    const pending = read("stopping") === true;
+    if (leaf !== read("Od")) return;
+    if (seen.state === "closed" && pending && settled(read, id, leaf)) return seen;
+    const { end, result, message } = receipts(read);
+    if (
+        end?.status !== "completed" ||
+        end.streamRequestId !== id ||
+        message !== id ||
+        end.terminalMessageId != null ||
+        result?.requestId !== null ||
+        result.result !== "cancelled" ||
+        result.terminalMessageId != null
+    )
+        return;
+    if (seen.state === "closed" && pending && result.stoppedResponse == null) return seen;
+    const response = object<"leafId">(result.stoppedResponse);
+    if (response?.leafId !== leaf || Object.keys(response).length !== 1) return;
+    if (seen.state === "cancelled") return seen;
+    return pending ? { state: "cancelled", leaf } : undefined;
+}
+
+export function observeNativeStop(
+    read: Read,
+    stream: StreamBinding,
+    turn: string,
+    seen: StopProgress,
+): StopProgress | undefined {
+    if (
+        read("R1") !== stream.attempt ||
+        !sameRequest(read, turn) ||
+        cloudExecutionStatus(read) !== null
+    )
+        return;
+    if (read("LT") !== null) return liveStop(read, stream, turn, seen);
+    if (!requestClosed(read) || seen === "clicked") return;
+    if (seen !== "stopping") return afterClose(read, stream.id, seen);
+    const leaf = read("Od");
+    if (read("stopping") !== true || !isUuid(leaf) || leaf === turn || !sameInput(read, turn))
+        return;
+    return settled(read, stream.id, leaf) ? { state: "closed", leaf } : undefined;
+}

@@ -29,7 +29,7 @@ const branchNames = {
     Wb: "W",
     HZ: "H",
     gh: "d",
-} satisfies Record<Exclude<keyof LoadedConversationAtoms, "Dm" | "MS" | "R1">, string>;
+} satisfies Record<Exclude<keyof LoadedConversationAtoms, "Dm" | "MS" | "R1" | "stopping">, string>;
 
 function cloudBranch(modules: DesktopModules): LoadedConversationAtoms {
     return (
@@ -62,7 +62,13 @@ export function cloudActivityAtoms(modules: DesktopModules): LoadedConversationA
     const attempts: LoadedConversationAtoms =
         mappedExports(modules, "PFzG", ['"aFoA"', "R:", "Z:", "i:", "_:function("], { R1: "R" }) ??
         exported(modules, ["Mb:", "PH:", "R1:", "Z6:", "i4:", "yI:"], false);
-    return Object.assign({}, branch, { Dm: messages.Dm, MS: messages.MS, R1: attempts.R1 });
+    const stop = mappedExports(
+        modules,
+        "PFzG",
+        ['"aFoA"', "M:", "P:", "R:", "Z:", "i:", "_:function("],
+        { stopping: "P" },
+    );
+    return Object.assign({}, branch, { Dm: messages.Dm, MS: messages.MS, R1: attempts.R1 }, stop);
 }
 
 export function loadedTrail(modules: DesktopModules) {

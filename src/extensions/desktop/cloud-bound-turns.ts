@@ -22,9 +22,11 @@ import {
     continuedRequest,
     contradictsSuccess,
     matchesClosedOutput,
+    observeNativeStop,
     observeStream,
     provisionalRequest,
     resolveReply,
+    type StopProgress,
     type StreamBinding,
     startStream,
 } from "./cloud-stream.js";
@@ -56,7 +58,13 @@ interface Binding {
     wait?: { activity: CloudActivity; closed: boolean };
     terminal?: string;
     missingUntil?: number;
-    stop?: { request: StreamBinding; head: string; until: number; leaf?: string };
+    stop?: {
+        request: StreamBinding;
+        head: string;
+        until: number;
+        leaf?: string;
+        progress?: StopProgress | undefined;
+    };
     stream?: StreamBinding | undefined;
     priorMessages?: ReadonlySet<string> | undefined;
 }
@@ -363,7 +371,7 @@ function persistedMessage(tree: Record<string, unknown>, key: unknown, role: str
     return { at, exchange: metadata.turn_exchange_id };
 }
 
-function replacedProvisionalInput(row: CloudConversation, get: Access, pending: Binding) {
+function persistedExchange(row: CloudConversation, get: Access, pending: Binding) {
     const local = object(get("Dm")),
         tree = object(get("Jv"));
     if (
@@ -395,18 +403,41 @@ function sameAttempt(bound: Binding, request: StreamBinding) {
     );
 }
 
+function stopReceipt(
+    row: CloudConversation,
+    get: Access,
+    bound: Binding,
+    stop: NonNullable<Binding["stop"]>,
+) {
+    if (cancelledStream(get, stop.request, bound.turnId)) return "confirmed";
+    if (typeof stop.progress !== "object") return;
+    const current = observeNativeStop(get, stop.request, bound.turnId, stop.progress);
+    if (typeof current !== "object") return;
+    if (get("stopping") === true) return "pending";
+    if (
+        get("stopping") === false &&
+        stop.progress.state === "cancelled" &&
+        current.state === "cancelled" &&
+        persistedExchange(row, get, bound)
+    )
+        return "confirmed";
+    return;
+}
+
 function checkStopped(row: CloudConversation, bound: Binding, get: Access) {
     const stop = bound.stop;
     if (!stop || bound.handoff || bound.wait || bound.terminal || row.running || get("H") !== false)
         return false;
     if (!stop.leaf && Date.now() > stop.until) return false;
     const head = get("Od");
-    if (
-        !isUuid(head) ||
-        (stop.leaf && head !== stop.leaf) ||
-        !cancelledStream(get, stop.request, bound.turnId)
-    )
-        return false;
+    if (!isUuid(head) || (stop.leaf && head !== stop.leaf)) return false;
+    const status = stopReceipt(row, get, bound, stop);
+    if (!status) return false;
+    if (status === "pending") {
+        row.checkingTurn = true;
+        row.activity = null;
+        return true;
+    }
     const mapping = get("Jv");
     const input = selectedPath(mapping, head, bound.turnId, stop.head);
     if (!input || input.parent !== bound.parent || input.at !== bound.promptAt) return false;
@@ -574,6 +605,15 @@ function sameBinding(get: Access, id: ThreadId, bound: Binding) {
     );
 }
 
+function trackNativeStop(get: Access, id: ThreadId, binding: Binding) {
+    const { stop } = binding;
+    if (!stop?.progress) return;
+    stop.progress =
+        sameBinding(get, id, binding) && !binding.stream?.lost
+            ? observeNativeStop(get, stop.request, binding.turnId, stop.progress)
+            : undefined;
+}
+
 function withoutHandoff(activity: CloudActivity) {
     if (!activity.handoff) return activity;
     const {
@@ -694,7 +734,12 @@ export function boundCloudTurns(
             input.parent !== binding.parent
         )
             return;
-        binding.stop = { request, head, until: Date.now() + 30000 };
+        binding.stop = {
+            request,
+            head,
+            until: Date.now() + 30000,
+            progress: binding.origin === null && get("stopping") === false ? "clicked" : undefined,
+        };
     }
     function confirmProvisional(row: CloudConversation, get: Access) {
         const pending = provisional.get(row.id);
@@ -708,8 +753,7 @@ export function boundCloudTurns(
             provisional.delete(row.id);
             return false;
         }
-        if (!replacedProvisionalInput(row, get, pending) || !checkStopped(row, pending, get))
-            return false;
+        if (!persistedExchange(row, get, pending) || !checkStopped(row, pending, get)) return false;
         provisional.delete(row.id);
         pending.expires = Date.now() + 1800000;
         turns.set(row.id, pending);
@@ -867,10 +911,12 @@ export function boundCloudTurns(
                 atoms.MS,
                 atoms.r4,
                 atoms.R1,
+                atoms.stopping,
                 binding.stop && atoms.Jv,
             ])
                 if (atom) reader.get(atom, id);
             const observed = access(id, snapshot);
+            trackNativeStop(get, id, binding);
             if (binding.stream && !observeStream(get, binding.stream, binding.turnId))
                 binding.stream.lost = true;
             const { handoff, handoffMessage, wait } = binding;

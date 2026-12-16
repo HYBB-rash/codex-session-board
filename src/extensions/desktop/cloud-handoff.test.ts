@@ -49,6 +49,7 @@ function scenario(origin: string | null, update_time: number | null, previouslyL
         jS: { value: id },
         R1: { value: String(crypto.randomUUID()) },
         fl: { value: true },
+        stopping: { value: false },
         uh: { value: origin },
         zn: { value: null },
         Jv: { value: mapping },
@@ -571,4 +572,112 @@ test("the stopped reply must link back through the hidden context selected at cl
     assert.equal(stoppedOnContext(""), "user-stop");
     for (const change of ["detached", "replaced", "request", "leaf", "unlinked-model"])
         assert.notEqual(stoppedOnContext(change), "user-stop", change);
+});
+
+function closingNativeStop(change: string) {
+    const trial = scenario(change === "work" ? "tpp" : null, 14);
+    const { atoms, answer, bound, read, detail, signal } = trial;
+    const row = detail();
+    bound.retain(() => row);
+    if (change === "already-stopping") atoms.stopping.value = true;
+    if (change !== "no-click") bound.requestStop(row.id, read());
+    atoms.stopping.value = true;
+    if (change !== "no-live-stop") signal();
+    if (change === "ended-early") {
+        atoms.stopping.value = false;
+        signal();
+        atoms.stopping.value = true;
+    }
+    if (change === "other-attempt") atoms.R1.value = crypto.randomUUID();
+    if (change === "handoff") {
+        atoms.r4.value = 5;
+        signal();
+        atoms.r4.value = null;
+    }
+    if (change !== "missed-close") {
+        atoms.H.value = atoms.xG.value = false;
+        atoms.F1.value = "idle";
+        atoms.i4.value = { result: "completed", requestId: trial.request };
+        atoms.MS.value = trial.request;
+        signal();
+        close(trial);
+        if (!change) {
+            const pending = detail();
+            bound.check(pending, read());
+            assert(!pending.activity?.phase?.terminal);
+        }
+    }
+    if (change === "other-output") {
+        atoms.Od.value = crypto.randomUUID();
+        signal();
+        atoms.Od.value = answer.id;
+    }
+    return trial;
+}
+
+function cancellationAfterClose(change = "") {
+    const trial = closingNativeStop(change);
+    const { atoms, answer, bound, read, detail, signal, request } = trial;
+    const turn = atoms.fY.value.promptMessageId;
+    const input = atoms.Jv.value[turn];
+    assert(input);
+    cancelledResponse(trial, change);
+    atoms.rG.value = { status: "completed", streamRequestId: request };
+    atoms.MS.value = change === "no-message" ? null : request;
+    const result = {
+        requestId: change === "wrong" ? crypto.randomUUID() : null,
+        result: "cancelled",
+    };
+    atoms.i4.value = result;
+    signal();
+    atoms.i4.value = {
+        ...result,
+        stoppedResponse: {
+            leafId: change === "leaf" ? turn : answer.id,
+            ...(change === "foreign-prompt" && { promptMessageId: crypto.randomUUID() }),
+        },
+    };
+
+    if (change !== "missed-cancel") signal();
+    atoms.stopping.value = false;
+    signal();
+    const exchange = crypto.randomUUID();
+    Object.assign(input.message, {
+        update_time: 12,
+        status: "finished_successfully",
+        metadata: { turn_exchange_id: exchange },
+    });
+    Object.assign(answer.metadata, {
+        turn_exchange_id: change === "exchange" ? crypto.randomUUID() : exchange,
+    });
+    if (change !== "still-local") Reflect.deleteProperty(atoms.Dm.value, turn);
+    signal();
+    const resultRow = detail();
+    bound.check(resultRow, read());
+    return resultRow.activity?.phase?.termination;
+}
+
+test("a Chat stop may finish after the stream closes only during the witnessed native cancellation", () => {
+    assert.equal(cancellationAfterClose(), "user-stop");
+    for (const change of [
+        "no-click",
+        "work",
+        "already-stopping",
+        "no-live-stop",
+        "ended-early",
+        "other-attempt",
+        "handoff",
+        "other-output",
+        "missed-close",
+        "no-message",
+        "wrong",
+        "leaf",
+        "missed-cancel",
+        "foreign-prompt",
+        "exchange",
+        "still-local",
+        "unknown",
+        "undated",
+    ])
+        assert.notEqual(cancellationAfterClose(change), "user-stop", change);
 });

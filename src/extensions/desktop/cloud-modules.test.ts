@@ -16,13 +16,13 @@ function renderer() {
     const exports: Record<string, Record<string, unknown>> = {
         Kktf,
         p0Ph: { D: { value: "ack" }, M: { value: "message" } },
-        PFzG: { R: { value: "attempt" } },
+        PFzG: { R: { value: "attempt" }, P: { value: "stopping" } },
     };
     const modules = Object.assign((key: string) => exports[key] ?? assert.fail(key), {
         m: {
             Kktf: '"fwnP" "p0Ph" "PFzG" cK:()=> q4:()=> Wf:()=>',
             p0Ph: "generation: listed: latestMessageId: D: M:",
-            PFzG: '"aFoA" R: Z: i: _:function(',
+            PFzG: '"aFoA" M: P: R: Z: i: _:function(',
             CTBG: '"Kktf" current_node: mapping: follow-up P:()=>',
         },
         c: {} as Record<string, { exports: Record<string, unknown> }>,
@@ -42,6 +42,10 @@ test("current cloud selectors separate the live stream, error, busy state, reque
     assert.equal(atoms.MS?.value, "message");
     assert.equal(atoms.Dm?.value, "ack");
     assert.equal(atoms.R1?.value, "attempt");
+    assert.equal(atoms.stopping?.value, "stopping");
+    Reflect.deleteProperty(modules("PFzG"), "P");
+    assert.equal(cloudActivityAtoms(modules).stopping, undefined);
+    assert.equal(cloudActivityAtoms(modules).R1?.value, "attempt");
     Reflect.deleteProperty(Kktf, "Wf");
     assert.equal(cloudActivityAtoms(modules).H, undefined);
     assert.equal(draftServerAtom(modules)?.value, "C");
