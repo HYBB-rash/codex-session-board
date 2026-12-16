@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ChildProcess } from "node:child_process";
 import {
     cpSync,
     existsSync,
@@ -103,10 +104,58 @@ function linuxRpmFixture(context: TestContext) {
         uninstall: installer.uninstallLinuxLauncher,
         root,
         running,
+        load,
         launcher: load("./launch.js") as typeof import("./launch.js"),
         commands: load("node:child_process") as typeof import("node:child_process"),
     };
 }
+
+function startingDesktop(t: TestContext) {
+    const { load, running, commands } = linuxRpmFixture(t);
+    const { launchLinux } = load("./linux-launch.js") as typeof import("./linux-launch.js");
+    const host = load("./linux-host.js") as typeof import("./linux-host.js");
+    const lock = t.mock.method(host, "instanceLock", () => true);
+    const main = {
+        pid: 22,
+        parent: 1,
+        group: 22,
+        created: "100",
+        args: ["--class=codex-enhancer"],
+        binary: "/usr/lib/chatgpt/ChatGPT",
+    };
+    const fork = { ...main, pid: 23, parent: 22, group: 23 };
+    const child = Object.assign(new ChildProcess(), { pid: main.pid });
+    t.mock.method(commands, "spawn", () => child);
+    const samples: (typeof main)[][] = [[]];
+    running.mock.mockImplementation(
+        () => samples.shift() ?? assert.fail("unexpected additional scan"),
+    );
+    return { launch: () => launchLinux(false, null), samples, main, fork, lock };
+}
+
+test("a fresh Fedora launch waits for a fork to exec and checks the profile only for a unique main process", {
+    skip: process.platform !== "linux",
+}, async (t) => {
+    const { launch, samples, main, fork, lock } = startingDesktop(t);
+    samples.push([fork, main], [main, { ...fork, group: 22, args: [] }], [main]);
+    const result = await launch();
+    assert.equal(result?.pid, main.pid);
+    assert.equal(samples.length, 0);
+    assert.equal(lock.mock.callCount(), 1);
+    assert.equal(lock.mock.calls[0]?.arguments[1], main.pid);
+});
+
+test("a second desktop, changed process group or missing original process cannot become the launch", {
+    skip: process.platform !== "linux",
+}, async (t) => {
+    const { launch, samples, main, fork, lock } = startingDesktop(t);
+    for (const conflict of [[main, { ...fork, parent: 1 }], [{ ...main, group: 19 }], [fork]]) {
+        samples.push(conflict);
+        await assert.rejects(launch(), /完全退出/);
+        samples.push([]);
+    }
+    assert.equal(lock.mock.callCount(), 0);
+});
 
 test("the installed Linux Enhancer leaves display and input method selection to the RPM", {
     skip: process.platform !== "linux" || process.arch !== "x64",

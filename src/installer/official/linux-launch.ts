@@ -131,11 +131,13 @@ function forwardToInstance(child: ReturnType<typeof startLinux>): Promise<void> 
 
 function launchedDesktop(child: ReturnType<typeof startLinux>) {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(requiresExit);
-    const [running, ...others] = linuxDesktopProcesses(binary);
-    if (!running) return;
-    if (others.length || running.pid !== child.pid || running.group !== child.pid)
+    const candidates = linuxDesktopProcesses(binary);
+    if (!candidates.length) return;
+    const running = candidates.find(({ pid }) => pid === child.pid);
+    if (!running || running.group !== child.pid) throw new Error(requiresExit);
+    if (candidates.some((other) => other !== running && other.parent !== running.pid))
         throw new Error(requiresExit);
-    return running;
+    return candidates.length === 1 ? running : undefined;
 }
 
 async function waitForInstance(
