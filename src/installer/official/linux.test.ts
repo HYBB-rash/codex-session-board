@@ -157,7 +157,7 @@ test("a second desktop, changed process group or missing original process cannot
     assert.equal(lock.mock.callCount(), 0);
 });
 
-test("the installed Linux Enhancer leaves display and input method selection to the RPM", {
+test("the installed Linux Enhancer enables Wayland input for its window in a Wayland session", {
     skip: process.platform !== "linux" || process.arch !== "x64",
 }, async (context) => {
     const { install, launcher, commands } = linuxRpmFixture(context);
@@ -169,6 +169,29 @@ test("the installed Linux Enhancer leaves display and input method selection to 
     install();
     assert.equal(readFileSync(path, "utf8"), entry);
 
+    const intercepted = new Error("captured RPM launch");
+    const spawn = context.mock.method(commands, "spawn", () => {
+        throw intercepted;
+    });
+    await assert.rejects(launcher.launchOfficial({}), intercepted);
+    assert.deepEqual(spawn.mock.calls[0]?.arguments.slice(0, 2), [
+        "/usr/lib/chatgpt/codex-launcher",
+        [
+            "--class=codex-enhancer",
+            "--ozone-platform=wayland",
+            "--enable-wayland-ime",
+            "--wayland-text-input-version=3",
+            "--remote-debugging-port=0",
+            "--remote-debugging-address=127.0.0.1",
+        ],
+    ]);
+});
+
+test("the Linux Enhancer does not force the Wayland backend outside a Wayland session", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, async (context) => {
+    const { launcher, commands } = linuxRpmFixture(context);
+    Object.assign(process.env, { XDG_SESSION_TYPE: "x11", WAYLAND_DISPLAY: "" });
     const intercepted = new Error("captured RPM launch");
     const spawn = context.mock.method(commands, "spawn", () => {
         throw intercepted;

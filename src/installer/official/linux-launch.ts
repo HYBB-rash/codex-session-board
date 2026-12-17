@@ -28,6 +28,17 @@ export { linuxDataDir, linuxEnhancedId };
 export const linuxStockId = "chatgpt";
 const requiresExit = "请先完全退出当前 Codex，再从所需的入口打开。";
 
+const waylandImeArguments = [
+    "--ozone-platform=wayland",
+    "--enable-wayland-ime",
+    "--wayland-text-input-version=3",
+] as const;
+
+function waylandSession() {
+    const { XDG_SESSION_TYPE: sessionType, WAYLAND_DISPLAY: display } = process.env;
+    return sessionType === "wayland" || Boolean(display);
+}
+
 function startLinux(args: readonly string[], enhanced: boolean) {
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const log = openSync(join(logs, "official.log"), "a", 0o600);
@@ -105,7 +116,12 @@ export async function focusLinux(pid: number) {
 }
 
 function launchArgs(enhanced: boolean, urls: readonly string[]): readonly string[] {
-    if (enhanced) return [`--class=${linuxEnhancedId}`, ...debugArguments];
+    if (enhanced)
+        return [
+            `--class=${linuxEnhancedId}`,
+            ...(waylandSession() ? waylandImeArguments : []),
+            ...debugArguments,
+        ];
     return urls;
 }
 
