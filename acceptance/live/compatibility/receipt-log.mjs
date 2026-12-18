@@ -21,8 +21,41 @@ function remount(mark) {
     });
 }
 
+const choices = ["ChatGPT Work", "Codex", "Enhancer"];
+const pointer = ["pointerdown", "trigger"];
+
+function input(mark, phase, native, labels, choice, keys) {
+    mark(phase, {
+        native,
+        labels,
+        focused: true,
+        label: `Switch mode, current mode: ${choice}`,
+        actions: keys.map(([action, target]) => ({ action, target, owned: true, trusted: true })),
+    });
+}
+
+function selection(mark, native, phase, choice, keyboard) {
+    const keys = [
+        ["Enter", "trigger"],
+        ["Home", choices[0]],
+        ["ArrowDown", choices[0]],
+        ["ArrowUp", "Codex"],
+    ];
+    if (choice === "Enhancer") keys.push(["End", choices[0]]);
+    if (choice === "Codex") keys.push(["ArrowDown", choices[0]]);
+    keys.push(["Enter", choice]);
+    input(mark, phase, native, choices, choice, keyboard ? keys : [pointer, ["click", choice]]);
+}
+
 function cycles(visits, lines, mark, observed) {
+    let mode = "work";
+    const selected = new Set();
     for (const visit of visits) {
+        const { choice, keyboard } = visit;
+        if (choice !== "Enhancer") mode = choice === "Codex" ? "codex" : "work";
+        selection(mark, mode, "mode-selection", choice, keyboard);
+        if (!selected.has(choice)) selection(mark, mode, "mode-reselect", choice, !keyboard);
+        selected.add(choice);
         if (visit.remounted) remount(mark);
         if (visit.drawer) {
             const surface = {
@@ -95,6 +128,10 @@ export function receiptLog(result, rpm, rpc) {
     });
     mark("rpc-cache", rpc);
     clean("releaseObject");
+    for (let i = 0; i < (result.continuity ? 1 : 2); i++) {
+        const { mode, rows } = result.state;
+        input(mark, "mode-dismiss", mode, rows, choices[0], [pointer, ["Escape", "menu"]]);
+    }
     if (result.continuity) turnEvents(result.continuity, lines, mark, clean);
     clean("releaseObject", "abort", "drained", "remove", "stop", "releaseObject");
     mark("lifecycle", result.lifecycle);

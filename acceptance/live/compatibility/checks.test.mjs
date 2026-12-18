@@ -16,7 +16,7 @@ function successfulTurn() {
     const before = { threadId: "thread", turnId: "turn", status: "inProgress" };
     const visits = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].map((index, i) => ({
         choice: choices[index],
-        keyboard: !!(i % 2),
+        keyboard: [1, 2, 5, 6, 8, 9].includes(i),
         drawer: index === 2,
         refocused: index === 2,
         remounted: i === 1 || i === 4,
@@ -412,4 +412,49 @@ test("a retained scroll must leave the old native host, lose the view while iner
             return events;
         }),
     );
+});
+
+test("total visits cannot hide an untested keyboard route into Codex", () => {
+    const { result, check } = fixture();
+    for (const visit of result.continuity.visits)
+        if (visit.choice === "Codex") visit.keyboard = false;
+    assert.throws(() => check());
+});
+
+test("a mode visit requires trusted menu input, dismissal and verified selection receipts", () => {
+    const { check } = fixture();
+    for (const phase of ["mode-dismiss", "mode-selection", "mode-reselect"])
+        assert.throws(() => check(0, false, "", (lines) => lines.filter((x) => x.phase !== phase)));
+    for (const change of [
+        (proof) => {
+            proof.focused = false;
+        },
+        (proof) => {
+            proof.label = "Codex";
+        },
+        (proof) => {
+            proof.native = "work";
+        },
+        (proof) => {
+            proof.actions.at(-1).trusted = false;
+        },
+        (proof) => {
+            proof.actions.at(-1).owned = false;
+        },
+        (proof) => {
+            proof.actions.at(-1).target = "Enhancer";
+        },
+        (proof) => {
+            proof.actions.splice(2, 1);
+        },
+        (proof) => {
+            proof.actions[0].action = "pointerdown";
+        },
+    ])
+        assert.throws(() =>
+            check(0, false, "", (lines) => {
+                change(lines.find((x) => x.phase === "mode-reselect").value);
+                return lines;
+            }),
+        );
 });

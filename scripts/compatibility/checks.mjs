@@ -128,11 +128,19 @@ function continuity(proof) {
     );
     verifyOwnership(proof.shortcutOwnership);
     const order = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0];
+    for (const choice of choices) {
+        for (const keyboard of [true, false])
+            assert.equal(
+                visits.filter((v) => v.choice === choice && v.keyboard === keyboard).length,
+                2,
+                `incomplete ${choice} ${keyboard ? "keyboard" : "mouse"} coverage`,
+            );
+    }
     assert.deepEqual(
         visits,
         order.map((index, i) => ({
             choice: choices[index],
-            keyboard: !!(i % 2),
+            keyboard: visits[i].keyboard,
             remounted: i === 1 || i === 4,
             drawer: index === 2,
             refocused: index === 2,

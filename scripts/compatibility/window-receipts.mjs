@@ -110,6 +110,71 @@ function rendererTurns(events, values, { before, after, visits }) {
     ]);
 }
 
+function route({ actions, labels, focused }, choice, keyboard) {
+    const index = labels.indexOf(choice);
+    assert(index !== -1);
+    for (const event of actions) assert(event.owned === true && event.trusted === true);
+    const actual = actions.map(({ action, target }) => [action, target]);
+    if (!keyboard) {
+        assert.deepEqual(actual, [
+            ["pointerdown", "trigger"],
+            ["click", choice],
+        ]);
+        return;
+    }
+    assert.equal(focused, true);
+    const home = actual[1][1];
+    assert(labels.includes(home) || home === "menu");
+    const expected = [
+        ["Enter", "trigger"],
+        ["Home", home],
+        ["ArrowDown", labels[0]],
+        ["ArrowUp", labels[1]],
+    ];
+    if (index === labels.length - 1) expected.push(["End", labels[0]]);
+    else for (const label of labels.slice(0, index)) expected.push(["ArrowDown", label]);
+    assert.deepEqual(actual, [...expected, ["Enter", choice]]);
+}
+
+function menuEvents(events, { state, continuity }) {
+    const sequence = events.filter(
+        (e) => e.phase.startsWith("mode-") || ["turn", "intact", "native-turn"].includes(e.phase),
+    );
+    function take(phase, choice, mode) {
+        const event = sequence.shift();
+        assert.equal(event?.phase, phase, "missing or misplaced menu input");
+        const proof = event.value;
+        assert.deepEqual(proof.labels.toSorted(), state.rows.toSorted());
+        assert.equal(proof.native, mode);
+        assert.equal(proof.label, `Switch mode, current mode: ${choice}`);
+        return proof;
+    }
+    for (let i = 0; i < (continuity ? 1 : 2); i++) {
+        const { focused, actions } = take("mode-dismiss", "ChatGPT Work", state.mode);
+        assert.equal(focused, true);
+        assert.deepEqual(actions, [
+            { action: "pointerdown", target: "trigger", trusted: true, owned: true },
+            { action: "Escape", target: "menu", trusted: true, owned: true },
+        ]);
+    }
+    let mode = state.mode;
+    const selected = new Set();
+    if (continuity) {
+        assert.equal(sequence.shift()?.phase, "turn");
+        assert.equal(sequence.shift()?.phase, "native-turn");
+    }
+    for (const { choice, keyboard } of continuity?.visits ?? []) {
+        if (choice !== "Enhancer") mode = choice === "Codex" ? "codex" : "work";
+        route(take("mode-selection", choice, mode), choice, keyboard);
+        if (!selected.has(choice)) route(take("mode-reselect", choice, mode), choice, !keyboard);
+        selected.add(choice);
+        assert.equal(sequence.shift()?.phase, "native-turn");
+        assert.equal(sequence.shift()?.phase, "intact");
+    }
+    if (continuity) assert.equal(sequence.shift()?.phase, "native-turn");
+    assert.equal(sequence.length, 0);
+}
+
 function nativeReceipts(values, { before, visits, searchShortcut, shortcutOwnership }) {
     assert.deepEqual(values("turn", 1), [before]);
     assert.deepEqual(values("intact", 12), visits);
@@ -166,6 +231,7 @@ export function verifyWindowReceipts(stdout, result, rpm, rpc) {
     assert.deepEqual(values("runtime-rpm", 1), [rpm]);
     verifyRpcCache(rpc, values("rpc-cache", 1)[0]);
     processIdentity(values);
+    menuEvents(events, result);
     if (result.continuity) {
         rendererTurns(events, values, result.continuity);
         nativeReceipts(values, result.continuity);

@@ -12,6 +12,7 @@ import {
 import { open } from "./connection.mjs";
 import { inspect, surface, watchInput } from "./field.mjs";
 import { bindTurn, requestIdentity, verifyCompletion } from "./held-turn.mjs";
+import { finishInput, openMenu, selectRow } from "./menu-input.mjs";
 import { verifyNativeTurn } from "./native-turn.mjs";
 import { hiddenSidebar, restoredSidebar, trackSidebar } from "./sidebar-lifetime.mjs";
 import { record, trial } from "./trial.mjs";
@@ -52,9 +53,14 @@ function driver(client, next) {
             await send("Input.dispatchKeyEvent", {
                 type,
                 key,
-                windowsVirtualKeyCode: { Enter: 13, Escape: 27, End: 35, Home: 36, ArrowDown: 40 }[
-                    key
-                ],
+                windowsVirtualKeyCode: {
+                    Enter: 13,
+                    Escape: 27,
+                    End: 35,
+                    Home: 36,
+                    ArrowUp: 38,
+                    ArrowDown: 40,
+                }[key],
             });
     }
     async function screenshot(name) {
@@ -76,32 +82,49 @@ function driver(client, next) {
     };
 }
 
-async function menuState({ ev, click, wait }) {
-    await click(button);
-    await wait(`${menu}?.role==="menu"`, "native menu");
+async function menuState(ui, keyboard = false) {
+    const { ev, wait } = ui;
+    await openMenu(ui, button, keyboard);
+    await wait(
+        `${menu}?.role==="menu"&&${menu}.getAttribute("aria-labelledby")===${button}.id`,
+        "native menu",
+    );
     await delay(250);
-    const rows = await ev(`${items}.map(el=>el.innerText.split("\\n")[0])`);
+    const labels = await ev(`${items}.map(el=>el.innerText.split("\\n")[0])`);
+    const rows = choices.filter((label) => labels.includes(label));
+    assert.equal(labels.length, rows.length, "unrecognized or repeated native mode");
     assert.deepEqual(rows.slice(0, 2), choices.slice(0, 2));
     return {
+        labels,
         rows,
         mode: (await ev(native)) ?? null,
         commands: await ev('document.documentElement.hasAttribute("data-codex-enhancer-commands")'),
     };
 }
 
+async function dismiss(ui, screenshot) {
+    const { labels, ...state } = await menuState(ui);
+    if (screenshot) await ui.screenshot("menu");
+    await ui.key("Escape");
+    await ui.wait(
+        `${button}.ariaExpanded==="false" && document.activeElement===${button}`,
+        "dismissed and refocused",
+    );
+    const proof = await finishInput(ui, "mode-dismiss", button, native, labels);
+    assert.equal(proof.native, state.mode);
+    return state;
+}
+
 async function preflight(ui) {
     await ui.wait(`!!${editor} && !!${button} && !!${tasks}`, "native surfaces");
     await delay(850);
-    const state = await menuState(ui);
-    await ui.screenshot("menu");
-    await ui.key("Escape");
-    await ui.wait(`${button}.ariaExpanded==="false"`);
+    const state = await dismiss(ui, true);
     if (state.mode === "work" && state.commands && state.rows.length === 3) {
         assert.deepEqual(state.rows, choices);
         return { status: "pass", state };
     }
     await delay(1200);
-    assert.deepEqual(await menuState(ui), state, "inconsistent mode failure");
+    assert.deepEqual(await dismiss(ui, false), state, "inconsistent mode failure");
     if (state.mode === "work" && state.rows.length === 2) {
         assert.deepEqual(state.rows, choices.slice(0, 2));
         return { status: state.commands ? "menu-regression" : "menu-commands-regression", state };
@@ -192,27 +215,21 @@ async function remount({ ev, wait, click, client }) {
     assert(await ev(`${tasks}===fixture.tasks && ${binding} && !fixture.sidebar.host.isConnected`));
 }
 
-async function cycle(ui, i, index) {
-    const { ev, key, click, wait } = ui;
-    const { rows, commands, mode } = await menuState(ui);
+async function select(ui, index, keyboard, phase) {
+    const { ev, wait } = ui;
+    const { labels, rows, commands, mode } = await menuState(ui, keyboard);
     assert.deepEqual(rows, choices);
     assert(commands);
-    const target = `${items}[${index}]`;
-    if (i % 2) {
-        await key(index === 2 ? "End" : "Home");
-        if (index === 1) await key("ArrowDown");
-        await wait(`document.activeElement===${target}`, "keyboard focus");
-        await key("Enter");
-    } else await click(target);
+    await selectRow(ui, items, labels, choices[index], keyboard);
     await wait(
         `${button}.ariaExpanded==="false"&&${button}.ariaLabel.endsWith(${JSON.stringify(choices[index])})`,
         "selected mode",
     );
     await delay(280);
-    assert.equal(await ev(native), ["work", "codex", mode][index]);
+    const proof = await finishInput(ui, phase, button, native, labels);
+    assert.equal(proof.native, ["work", "codex", mode][index]);
     assert.equal(Boolean(await ev(enabled)), index === 2);
     assert(!(await ev(drawer)));
-    if (index === 2) await exerciseDrawer(ui, i);
 }
 
 async function searchShortcut(ui, expected) {
@@ -325,11 +342,14 @@ async function scenario(ui, current) {
             turn = await start(ui, held);
             await intact(ui, turn);
             for (const [i, index] of [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].entries()) {
-                await cycle(ui, i, index);
+                const keyboard = [1, 2, 5, 6, 8, 9].includes(i);
+                await select(ui, index, keyboard, "mode-selection");
+                if ([0, 1, 3].includes(i)) await select(ui, index, !keyboard, "mode-reselect");
+                if (index === 2) await exerciseDrawer(ui, i);
                 await intact(ui, turn);
                 visits.push({
                     choice: choices[index],
-                    keyboard: !!(i % 2),
+                    keyboard,
                     remounted: i === 1 || i === 4,
                     drawer: index === 2,
                     refocused: index === 2,
