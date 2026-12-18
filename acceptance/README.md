@@ -116,13 +116,25 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 核对官方仓库签名、发行身份、文件指纹和升级前后差异。[Fedora 现场记录](official-window-fedora-20261214.zh.md)包含只读命令、受控机器前提和待验项。
 
-### P1.0 原生模式与抽屉 · 2026-12-18
+### P1.1–P1.4 原生模式与抽屉 · 2026-12-18
 
 从干净的产品提交运行[维护入口](../scripts/compatibility-maintenance.mjs)，目标是本机已安装的官方 Fedora x86_64 RPM。保留升级前的签名 RPM；`--baseline a455f0cb` 仅用于重演下述历史故障。
 
 ```sh
 node scripts/compatibility-maintenance.mjs run --reference-rpm state/event-20261215/chatgpt-26.1209.21633-1.x86_64.rpm
 ```
+
+维护由普通用户按需触发，不监听后台更新。需 Node 24、可用的包缓存或网络、Fedora RPM 工具、Bubblewrap、Xvfb、Openbox；维修另需已登录的 Codex CLI。默认核对本机官方安装。可加 `--discover` 复验签名仓库并下载包，或用 `--target-rpm` 指定包；两者都不安装。签名确认包来源，不承诺仓库新鲜度。未知构建最多读静态资源及在模拟页面验证已有入口判断，不能启动。与安装同版须复核签名、包身份、双索引和窗口；同版差异不触发维修。
+
+保留终端输出的目录和报告 SHA-256，独立于待验目录保存。先读 `summary.md`，再用原提交和原输入复核。只有 `engineeringReview=current` 可审查现行补丁；`historical-only` 只看回放，`not-required` 无需更新，`unavailable` 重新核对。退出码 2、缺少终态或校验失败均不能采用。排除原因后原命令加 `--retry-blocked`，不要清理任务归属或挪用旧输出。拒绝只影响同一私有状态内该任务的同一补丁；回退演练仅使用历史候选和临时安装，不能替代原机恢复。
+
+```sh
+node scripts/compatibility-maintenance.mjs audit --run-dir "$R" --report-sha256 "$H"
+# 仅在拒绝候选时
+node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha256 "$H"
+```
+
+[隔离回退演练](live/compatibility/recovery.mjs)须在拒绝之前用 `node acceptance/live/compatibility/recovery.mjs "$R" "$H" "$NEW_PRIVATE_DIR"` 运行。切回后须复验当前官方构建；无适用版本时停用增强，验证官方原版入口。
 
 [首轮](p1-compatibility-20261216.zh.md)的静态歧义不等于运行故障。第二轮在 `1fc9704f` 固定控制器、桌面入口和选中安装，使用 21633 → 21740 的真实隔离窗口、临时身份与回环模型。原始回执在本机 `~/.local/state/codex-enhancer/compatibility/runs/`：
 
@@ -132,7 +144,9 @@ node scripts/compatibility-maintenance.mjs run --reference-rpm state/event-20261
 
 本机 `~/.local/state/codex-enhancer-p1-20261218/` 下，`selected-at-risk/` 保留漏报旧安装的反例，`negative-matrix/` 保存越界与故障模拟，`recovery-1fc9704f/` 记录隔离安装损坏后恢复原版本、撤下失效入口并打开官方原版。早期回执索引见 `e79e49fe`。
 
-**待解决**：P1 未准入构建仍须独立审核精确身份与摘要并更新启动器；未识别的能力或适配位置交人工，不能把观察值变成准入规则。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
+**准入反例**：12 月 18 日按需验得 `26.1215.22330`。仓库主索引由 gzip 变为 zstd，RPM 6 的 `OPENPGP` 有签名但 `RSAHEADER` 为空，直接解包也不再可靠。维护端可独立验签并静态读取；模式与命令工厂未变，入口换名，受测源码在夹具中未查询菜单。未启动该构建。不能据此直接登记摘要或沿用窗口权限。
+
+**待解决**：P1 先在隔离 Fedora 主机复核 RPM 6 安装归属读取、精确构建摘要、渲染入口、RPC 及已选启动器，再按受信流程更新；未识别的能力或适配位置交人工。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
 
 ## Fedora 双入口
 
