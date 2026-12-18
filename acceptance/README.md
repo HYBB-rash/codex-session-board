@@ -146,7 +146,7 @@ node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha25
 
 本机 `~/.local/state/codex-enhancer-p1-20261218/` 下，`selected-at-risk/` 保留漏报旧安装的反例，`negative-matrix/` 保存越界与故障模拟，`recovery-1fc9704f/` 记录隔离安装损坏后恢复原版本、撤下失效入口并打开官方原版。早期回执索引见 `e79e49fe`。
 
-**准入反例**：12 月 18 日按需验得 `26.1215.22330`。仓库主索引由 gzip 变为 zstd，RPM 6 的 `OPENPGP` 有签名但 `RSAHEADER` 为空，直接解包也不再可靠。维护端可独立验签并静态读取；模式与命令工厂未变，入口换名，受测源码在夹具中未查询菜单。未启动该构建。不能据此直接登记摘要或沿用窗口权限。
+**早期静态反例**：12 月 18 日按需验得 `26.1215.22330`。仓库主索引由 gzip 变为 zstd，RPM 6 的 `OPENPGP` 有签名但 `RSAHEADER` 为空，直接解包也不再可靠。维护端可独立验签并静态读取；模式与命令工厂未变，入口换名，受测源码在夹具中未查询菜单。当时未启动该构建。不能据此直接登记摘要或沿用窗口权限。
 
 **连接反例**：旧回放 28 次中 3 次失去归属证据，抽屉超时可被收尾异常覆盖。短命的 `rg` 可能在采样后关闭继承的描述符，不是重新解包有效的证据。三次 Ctrl+K 前后均须取得新心跳。首次错误、后续异常和清理分开记录；[同一套接字复核](../src/installer/README.zh.md)不按进程名豁免。未取样的旧故障无法逐例归因。
 
@@ -156,7 +156,11 @@ node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha25
 
 **适配边界**：控制器从签名清单与唯一入口生成候选[构建登记](../scripts/compatibility/enrollment.mjs)，不能由 Agent 编辑。只在观测到模式或命令缺失且证据足够时授予对应的[映射表达式](../scripts/compatibility/adapter.mjs)。上述目录中 `phase3/upgrade-third.log` 为 42035 确定性适配，`phase3/agent-modern.log` 为同一官方包与人为损坏的生产映射。两者均复验安装包；前两次确定性试验被独立门禁拦下，见 `phase3/upgrade-{first,second}.log`。
 
-**待解决**：P1 先在隔离 Fedora 主机复核 RPM 6 安装归属读取、精确构建摘要、渲染入口、RPC 及已选启动器，再按受信流程更新；未识别的能力或适配位置交人工。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
+**首次盲测未通过**：`blind/freeze.json` 固定 `2c46ef24`。21740 → 22330 的 RPM 6 验签及私有安装通过，真实菜单缺项。自动登记使菜单恢复，但 `blind/state/runs/1797595152815-wUK5LP` 在重挂复验阻塞，无候选。原断言把滚动节点更换当作宿主更换。配对取样见 `debug/lifecycle.json`：旧版销毁滚动节点，新版将其停放在不可交互的隐藏区；延长隐藏时间不改变该事实。
+
+**已知构建复验**：`7412d34c` 要求旧宿主消失、增强节点实际脱离、唯一新宿主接管同一节点，并分别核对滚动节点销毁或移交。两次产品补丁相同，无 Agent 编辑。`postblind/state/runs/1797595951621-dVX0KX` 通过双版源码与归档回归，仅待审。两处 RPC 工厂变化另以[原生轮次读回](live/compatibility/native-turn.mjs)核对，不实际停止任务。拒绝、旧版退化及安装损坏见 `phase3/faults/all.json`；临时安装恢复与官方原版启动见 `phase3/recovery-after/`。
+
+**待解决**：P1 已签名但未登记的版本仍须人工审核并交付产品，独立更新准入数据需要签名、反回退及撤销机制。未识别的行为、模块或适配位置仍阻塞。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
 
 ## Fedora 双入口
 
