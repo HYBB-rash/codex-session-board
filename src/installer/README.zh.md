@@ -14,7 +14,7 @@
 
 Fedora 子进程可能短暂沿用父进程的映像和参数。[首次启动](official/linux-launch.ts)可等待直接子进程完成初始化，拒绝其他实例，仅在原主进程单独可辨时继续。Wayland 会话下，[增强启动](official/linux-launch.ts)会加上三个 Wayland IME 参数；X11 会话不变。
 
-Fedora 上，窗口发现和页面连接共用监听端口。[套接字采样](official/linux-process.ts)与读取进程描述符之间，短连接可能刚被接受或已经关闭。复查只追踪首次看到的连接，避免下一次窗口发现反复改变核验范围。页面连接两端在两次采样中都必须可核实且身份相同。
+Fedora 的窗口发现短连接和子进程继承的描述符可能在[采样](official/linux-process.ts)期间消失。只复查原有连接，须完整核实同一监听或同一页面连接的两端。新发现请求不扩大范围。主归属丢失、存活的外来持有者或权限错误均拒接。
 
 [Mac 采样](official/mac-network.ts)要求单一 IPv4 回环监听。交叉核对 `nettop`、`lsof` 和可用的 `netstat`。仅对已固定的宿主和 CUAService，[原生核验](official/mac-listener.c)按进程出生、映像、运行签名和内核对象确认继承的同一监听。缺证即拒接。已建立连接的服务端仍须唯一归属主进程。
 

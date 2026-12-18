@@ -14,7 +14,7 @@ A [launch receipt](official/launch.ts) requires a live process, listener checks 
 
 Fedora forks briefly share their parent’s image and arguments. [Startup](official/linux-launch.ts) waits for direct children to initialize, rejects unrelated instances and proceeds only with the original process alone. On Wayland the [enhanced launch](official/linux-launch.ts) adds three Wayland IME flags; X11 unchanged.
 
-On Fedora, window discovery and page connections share a listener. A short connection can open or close between [socket sampling](official/linux-process.ts) and descriptor inspection. Rechecking only the original set keeps new discovery requests from continually changing the scope. Both ends of the page connection must have the same verified identities in both samples.
+On Fedora, discovery sockets and inherited descriptors may disappear [mid-sample](official/linux-process.ts). Recheck only original connections, requiring identical listener or paired page identities. New discovery cannot extend the check. Missing primary ownership, live foreign holders or access denial block attachment.
 
 [Mac checks](official/mac-network.ts) require one IPv4 loopback listener. Compare `nettop`, `lsof` and available `netstat` rows. For the pinned host and CUAService only, the [native check](official/mac-listener.c) verifies process births, images, live signatures and kernel object identity for the inherited listener. Missing evidence blocks attachment. Only the main process may own the server end of each established connection.
 
