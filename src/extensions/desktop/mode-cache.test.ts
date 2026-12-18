@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mappedExports, modeCommands, sidebarMode } from "./native-modules.js";
+import { modeCommands, modeExports, sidebarMode } from "./native-modules.js";
 
 function modules(id: string, source: string, exports: Record<string, unknown>) {
     return Object.assign(() => assert.fail("must not execute a factory"), {
@@ -44,5 +44,5 @@ test("a complete command shape is required even for a uniquely matched cache ent
         {},
     );
     const candidate = modules(id, source, { z: null });
-    assert.equal(mappedExports(candidate, id, ["isActive:"], { zf: "z" }, true), undefined);
+    assert.equal(modeExports(candidate, id, ["isActive:"], { zf: "z" }, true), undefined);
 });

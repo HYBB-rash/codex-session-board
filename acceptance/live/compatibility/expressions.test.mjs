@@ -9,7 +9,7 @@ const sample = {
 };
 const previous = { id: "atom", source: "old getRole isSelected" };
 const input =
-    'mappedExports(modules,"atom",["selectPreference","getRole","isSelected"],{lP:"X"},true)';
+    'modeExports(modules,"atom",["selectPreference","getRole","isSelected"],{lP:"X"},true)';
 
 test("canonical projections contain only validated loaded factory data", () => {
     const result = projection(input, "mode", sample, previous);

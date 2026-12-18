@@ -78,7 +78,7 @@ function allowedSites(root, { mode, commands }, target) {
 
 function helper() {
     const sdk = read(tools, desktop);
-    return sdk.source(sdk.named("mappedExports"));
+    return sdk.source(sdk.named("modeExports"));
 }
 
 export function prepareTask(root, inputs, windows) {

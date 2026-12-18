@@ -42,7 +42,7 @@ export function projection(code, site, sample, previous) {
     const call = expression(code);
     assert.equal(call.type, "CallExpression");
     assert.equal(call.callee.type, "Identifier");
-    assert.equal(call.callee.name, "mappedExports");
+    assert.equal(call.callee.name, "modeExports");
     assert.equal(call.arguments.length, 5);
     const [modules, id, list, properties, cached] = call.arguments;
     assert(modules.type === "Identifier" && modules.name === "modules");
@@ -69,7 +69,7 @@ export function projection(code, site, sample, previous) {
             "ambiguous selection atom",
         );
     const json = JSON.stringify;
-    return `mappedExports(modules, ${json(sample.id)}, ${json(markers)}, ${json(names)}, true)`;
+    return `modeExports(modules, ${json(sample.id)}, ${json(markers)}, ${json(names)}, true)`;
 }
 
 function operand(node) {

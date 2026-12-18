@@ -17,7 +17,7 @@ const task = prepareTask(process.cwd(), inputs, clients);
 const edit = {
     site: "mode",
     path,
-    code: 'mappedExports(modules,"test",["one","two","three"],{lP:"native"},true)',
+    code: 'modeExports(modules,"test",["one","two","three"],{lP:"native"},true)',
 };
 
 test("scope comes only from failed bindings and preserves unrelated functions and the prior lookup", () => {
@@ -25,7 +25,7 @@ test("scope comes only from failed bindings and preserves unrelated functions an
     assert.deepEqual(Object.keys(task.sites), ["mode"]);
     const before = readFileSync(path, "utf8");
     const source = materialize(process.cwd(), task, [edit])[path];
-    const position = source.indexOf('mappedExports(modules, "test"');
+    const position = source.indexOf('modeExports(modules, "test"');
     assert(position > 0);
     assert.equal(
         source.split("export function sidebarMode")[0],

@@ -31,7 +31,7 @@ function sample(previous, overrides = {}) {
 }
 
 const code =
-    'mappedExports(modules,"registry",["register:function","lastIndexOf","priority:"],{aP:"active",Zu:"backup",zf:"register"},true)';
+    'modeExports(modules,"registry",["register:function","lastIndexOf","priority:"],{aP:"active",Zu:"backup",zf:"register"},true)';
 const project = (edits = {}, text = code) =>
     projection(text, "commands", sample(false, edits), sample(true));
 
@@ -57,7 +57,6 @@ test("a second object export is not evidence of a unique selection atom", () => 
         shape: { atom: "object", decoy: "object" },
         source: "productMode getRole codex",
     };
-    const input =
-        'mappedExports(modules,"mode",["productMode","getRole","codex"],{lP:"atom"},true)';
+    const input = 'modeExports(modules,"mode",["productMode","getRole","codex"],{lP:"atom"},true)';
     assert.throws(() => projection(input, "mode", sample, { id: "prior" }));
 });

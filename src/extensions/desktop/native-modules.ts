@@ -11,6 +11,25 @@ export function mappedExports(
     names: Record<string, string>,
     loadedOnly = false,
 ): Record<string, unknown> | undefined {
+    const source = modules.m[id]?.toString();
+    if (!source || !markers.every((marker) => source.includes(marker))) return;
+    const native = loadedOnly ? modules.c?.[id]?.exports : modules(id);
+    if (!native) return;
+    const result: Record<string, unknown> = {};
+    for (const [key, name] of Object.entries(names)) {
+        if (!Object.hasOwn(native, name) || native[name] == null) return;
+        result[key] = native[name];
+    }
+    return result;
+}
+
+export function modeExports(
+    modules: DesktopModules,
+    id: string,
+    markers: readonly string[],
+    names: Record<string, string>,
+    loadedOnly: true,
+): Record<string, unknown> | undefined {
     function cache() {
         const loaded = modules.c;
         if (!loaded || !Object.hasOwn(loaded, id)) return;
@@ -24,15 +43,15 @@ export function mappedExports(
         const arities: Record<string, number> = { aP: 2, Zu: 1, zf: 3 };
         return typeof value === "function" && value.length === arities[key] ? value : undefined;
     }
-    if (!Object.hasOwn(modules.m, id)) return;
+    if (!loadedOnly || !Object.hasOwn(modules.m, id)) return;
     const source = modules.m[id]?.toString();
     if (!source || !markers.every((marker) => source.includes(marker))) return;
-    const native = loadedOnly ? cache() : modules(id);
+    const native = cache();
     if (!native) return;
     const result: Record<string, unknown> = {};
     for (const [key, name] of Object.entries(names)) {
         if (!Object.hasOwn(native, name)) return;
-        const value = loadedOnly ? cachedValue(native, key, name) : native[name];
+        const value = cachedValue(native, key, name);
         if (value == null) return;
         result[key] = value;
     }
@@ -61,12 +80,12 @@ function legacyBinding(modules: DesktopModules, markers: string[], names: Record
         return markers.every((marker) => source.includes(marker));
     });
     if (ids.length !== 1 || !ids[0]) return {};
-    return mappedExports(modules, ids[0], markers, names, true) ?? {};
+    return modeExports(modules, ids[0], markers, names, true) ?? {};
 }
 
 export function sidebarMode(modules: DesktopModules) {
     return (
-        mappedExports(
+        modeExports(
             modules,
             "pasN",
             ['"qixt"', "derived$(", '?"work":"codex"', "{l:"],
@@ -85,7 +104,7 @@ export function sidebarMode(modules: DesktopModules) {
 
 export function modeCommands(modules: DesktopModules) {
     return (
-        mappedExports(
+        modeExports(
             modules,
             "q3HK",
             [
