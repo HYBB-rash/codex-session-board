@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
+import { expectedBuild } from "./qualification.mjs";
+import { trialBeforeWindow } from "./trial.mjs";
 import { verifyWindowReceipts } from "./window-receipts.mjs";
 import { sha256 } from "./workspace.mjs";
 
@@ -17,7 +19,7 @@ export function build(run, folder, phase) {
     run.command(`${phase}-build`, folder, "npm", ["run", "build"]);
 }
 
-function scan(run, context, side, expected = run.record.access[side].expected) {
+function scan(run, context, side, expected = expectedBuild(run.record, side)) {
     const { tools, apps } = context;
     const out = join(run.dir, "indexes", side);
     run.command(`index-${side}`, tools, process.execPath, [
@@ -157,10 +159,11 @@ export function exercise(run, context, product, phase, side) {
     const { apps, tools, roles } = context;
     const name = `${phase}-${side}`;
     const allowFailure = (phase === "before" || phase === "selected") && side === "candidate";
-    const expected = run.record.access[side].expected;
+    const expected = expectedBuild(run.record, side);
     const spec = { nonce: randomUUID(), version: expected.version, roles: roles[side] };
     const file = join(run.dir, `${name}.case.json`);
     save(file, spec);
+    trialBeforeWindow(run, context, product, phase, side);
     verifyAssets(apps[side], expected);
     const result = run.command(
         name,

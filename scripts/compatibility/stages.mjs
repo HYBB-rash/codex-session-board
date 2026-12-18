@@ -52,8 +52,10 @@ export function verifyStages(dir, record, final) {
     const feed = record.feed ? ["signed-feed", "fetch-package"] : [];
     for (const name of ["pin", ...feed, "rpm-verification", "snapshot"]) requireStep(name);
     build("baseline");
-    for (const stage of ["launcher-admission", "extract-reference", "build-digests"])
-        requireStep(stage);
+    requireStep("launcher-admission");
+    requireStep("extract-reference");
+    if (record.lab) requireStep("private-rpm");
+    requireStep("build-digests");
     if (record.historical) build("controller");
     for (const side of ["reference", "candidate"])
         requireStep(`index-${side}`, ["node", "composer-build.mjs", "index"]);
@@ -159,7 +161,10 @@ export function verifyPackageCommands(record) {
 }
 
 function indexedHosts(dir, record, work, command) {
-    const hosts = { reference: join(work, "rpm/usr/lib/chatgpt"), candidate: "/usr/lib/chatgpt" };
+    const hosts = {
+        reference: join(work, "rpm/usr/lib/chatgpt"),
+        candidate: record.lab ? join(work, "trial/usr/lib/chatgpt") : "/usr/lib/chatgpt",
+    };
     for (const [side, app] of Object.entries(hosts)) {
         const out = join(dir, "indexes", side);
         const { build } = json(join(out, "index.json"));

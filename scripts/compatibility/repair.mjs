@@ -4,6 +4,7 @@ import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:
 import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
+import { expectedBuild } from "./qualification.mjs";
 import { isDeclined, requireNotDeclined } from "./refusal.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
 
@@ -173,7 +174,7 @@ export function taskInputs(record, roles) {
     const side = (key) => {
         const { renderer, ...bindings } = roles[key];
         return {
-            ...record.access[key].expected,
+            ...expectedBuild(record, key),
             renderer,
             rpm: record.official[key].headerSha256,
             payload: record.official[key].payloadSha256,

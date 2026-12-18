@@ -57,7 +57,7 @@ export function selectedFiles(installed, base) {
         assert(!existsSync(pointer) && !existsSync(desktop), "installation state changed");
         return { status: "not-installed" };
     }
-    assert.equal(installed.status, "admitted");
+    assert(["admitted", "launcher-blocked"].includes(installed.status));
     const pointerSha256 = hash(pointer);
     const desktopSha256 = hash(desktop);
     const { current } = json(pointer);

@@ -9,11 +9,14 @@ import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
-import { fileHash, requireAdmission, sameBuild, vendor } from "./official.mjs";
+import { fileHash, sameBuild, vendor } from "./official.mjs";
+import { bindInputs, expectedBuild } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
+import { verifyTrial } from "./rpm-lab.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { verifyPackageCommands, verifyStages, verifyWindowInputs } from "./stages.mjs";
+import { reviewData, verifyTrialWindow } from "./trial.mjs";
 import { checkout, cleanController, git, head, status } from "./workspace.mjs";
 
 export function verifyTaskEvidence(task, record, roles, before, edits) {
@@ -103,6 +106,7 @@ function stage(record, name) {
 function verifyWindows(dir, record, roles, phase, sides = ["reference", "candidate"]) {
     const results = {};
     for (const side of sides) {
+        if (side === "candidate") verifyTrialWindow(dir, record, phase);
         const key = `${phase}-${side}`;
         const spec = json(join(dir, `${key}.case.json`));
         assert.equal(spec.version, record.official[side].version);
@@ -182,7 +186,7 @@ function verifyAnalysis(dir, record) {
     assert.deepEqual(analysis, json(join(dir, "analysis.json")));
     assert.deepEqual(analysis.counts, record.scan.counts);
     for (const side of ["reference", "candidate"]) {
-        const { archiveSha256, rendererSha256, version } = record.access[side].expected;
+        const { archiveSha256, rendererSha256, version } = expectedBuild(record, side);
         assert.equal(analysis.report[side].version, version);
         assert.deepEqual(analysis.report[side].archives, {
             "app.asar": archiveSha256,
@@ -206,11 +210,16 @@ export function crossCheck(root, dir, record, final = false) {
         "official input changed",
     );
     verifyFeed(dir, record);
-    requireAdmission(record.official, record.access);
+    if (record.targetSha256 !== undefined)
+        assert.equal(record.targetSha256, record.official.candidate.rpmSha256);
+    bindInputs(dirname(dirname(dir)), record.official, true);
+    verifyTrial(dir, record);
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
     const analysis = verifyAnalysis(dir, record);
+    if (record.lab)
+        assert.deepEqual(json(join(dir, "admission.json")), reviewData(record, analysis.roles));
     const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
         assert(!sameBuild(record.official), "same build is health-only");

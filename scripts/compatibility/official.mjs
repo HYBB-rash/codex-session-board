@@ -258,7 +258,11 @@ export function extract(referenceFile, scratch, reference) {
 
 export function verifyBuilds(runtime, apps, access) {
     for (const side of ["reference", "candidate"]) verifyAssets(apps[side], access[side].expected);
+    return hostBuild(runtime, access.candidate.expected.version);
+}
+
+export function hostBuild(runtime, version) {
     const identity = launcher(runtime)("./official/linux-host.js").linuxBuild();
-    assert.equal(identity.split(":")[0], `chatgpt-${access.candidate.expected.version}-1.x86_64`);
+    assert.equal(identity.split(":")[0], `chatgpt-${version}-1.x86_64`);
     return identity;
 }

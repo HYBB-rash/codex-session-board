@@ -8,17 +8,11 @@ import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
 import { discover, verifyFeed } from "./feed.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
-import {
-    extract,
-    launchers,
-    requireAdmission,
-    sameBuild,
-    selectedRuntime,
-    vendor,
-    verifyBuilds,
-} from "./official.mjs";
+import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
+import { bindInputs, experiment } from "./qualification.mjs";
 import { repair } from "./repair.mjs";
 import { selectedFiles } from "./selection.mjs";
+import { prepareApps, reviewData, verifyHosts } from "./trial.mjs";
 import { checkout, cleanController, git, head } from "./workspace.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -44,6 +38,11 @@ function pin(record, options) {
         "choose either --discover or --target-rpm",
     );
     if (options["target-rpm"]) record.targetFile = resolve(options["target-rpm"]);
+    if (options["target-sha256"] !== undefined) {
+        assert(record.targetFile || options.discover, "a pinned digest requires a package");
+        assert.match(options["target-sha256"], /^[a-f0-9]{64}$/);
+        record.targetSha256 = options["target-sha256"];
+    }
 }
 
 function prepare(run, temp, options) {
@@ -52,6 +51,12 @@ function prepare(run, temp, options) {
     if (options.discover) discover(run, temp);
     const official = run.step("rpm-verification", () => {
         record.official = vendor(record.referenceFile, record.targetFile);
+        if (record.targetSha256)
+            assert.equal(
+                record.official.candidate.rpmSha256,
+                record.targetSha256,
+                "unexpected target RPM digest",
+            );
         verifyFeed(run.dir, record);
         return record.official;
     });
@@ -67,11 +72,12 @@ function prepare(run, temp, options) {
     try {
         run.step("launcher-admission", () => {
             record.access = launchers(product, official);
-            requireAdmission(official, record.access);
+            experiment(official, record.access);
+            bindInputs(run.root, official);
             record.selection = selectedFiles(record.access.installed);
         });
     } catch (error) {
-        if (canInspect(official, record.access)) {
+        if (!record.targetFile && canInspect(official, record.access)) {
             try {
                 inspectBlockedUpdate(run, temp, tools, product);
             } catch (diagnostic) {
@@ -82,17 +88,16 @@ function prepare(run, temp, options) {
         }
         throw error;
     }
-    const { access } = record;
-    const apps = run.step("extract-reference", () =>
-        extract(record.referenceFile, temp, official.reference),
-    );
-    record.host = run.step("build-digests", () => verifyBuilds(product, apps, access));
+    const context = { root, temp, product, tools, ...prepareApps(run, temp) };
+    record.host = run.step("build-digests", () => verifyHosts(context, record));
     if (record.historical) build(run, tools, "controller");
-    const context = { root, temp, apps, product, tools };
-    return { ...context, roles: indexBoth(run, context) };
+    const roles = indexBoth(run, context);
+    if (record.lab) save(join(run.dir, "admission.json"), reviewData(record, roles));
+    return { ...context, roles };
 }
 
-function unchanged(run, { product, tools, apps }) {
+function unchanged(run, context) {
+    const { product, tools } = context;
     const { record } = run;
     assert.equal(head(root), record.controller, "controller revision changed");
     for (const dir of new Set([root, product, tools])) git(dir, "diff", "--quiet", "HEAD", "--");
@@ -101,7 +106,7 @@ function unchanged(run, { product, tools, apps }) {
         record.access,
         "launcher or installation changed",
     );
-    assert.equal(verifyBuilds(product, apps, record.access), record.host);
+    assert.equal(verifyHosts(context, record), record.host);
 }
 
 async function evaluate(run, context, options) {
@@ -119,6 +124,10 @@ async function evaluate(run, context, options) {
         return "compatible";
     }
     assert(!sameBuild(run.record.official), "inconsistent same-build windows; repair refused");
+    assert(
+        !run.record.lab || run.record.access.candidate.status === "admitted",
+        "实验已检测回归；未登记的构建需要独立的准入提案。",
+    );
     const compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
     const fixed = repair(
         run,
@@ -130,6 +139,10 @@ async function evaluate(run, context, options) {
     exercise(run, context, fixed, "after", "candidate");
     exercise(run, context, fixed, "after", "reference");
     run.command("typecheck", fixed, "npm", ["run", "typecheck"]);
+    context.verifiedProduct = fixed;
+    const current = verifyHosts(context, run.record);
+    if (run.record.host === null) run.record.host = current;
+    else assert.equal(current, run.record.host);
     const publish = packageCandidate(run, context, fixed);
     run.step("confirm-inputs", () => unchanged(run, context));
     run.record.candidate = run.step("hold-for-review", publish);

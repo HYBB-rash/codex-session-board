@@ -174,3 +174,21 @@ test("index content and installation receipts must name the exercised resources"
     });
     assert.throws(installation.check);
 });
+
+test("a private target must be the same private installation for indexing, regression and installed archive", (t) => {
+    const { record, step, save, check } = fixture(t);
+    record.lab = { mode: "private-rpm-root" };
+    assert.throws(check);
+    const trial = join(step("before-reference").args[2], "../trial/usr/lib/chatgpt");
+    const resources = join(trial, "resources");
+    const version = record.official.candidate.version;
+    step("index-candidate").args[7] = resources;
+    save("indexes/candidate/index.json", { build: { resources, version } });
+    for (const phase of ["before", "after", "installed"]) {
+        assert.throws(check);
+        step(`${phase}-candidate`).args[1] = trial;
+    }
+    check();
+    step("installed-candidate").args[1] = "/usr/lib/chatgpt";
+    assert.throws(check);
+});

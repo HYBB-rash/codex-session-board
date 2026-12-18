@@ -171,6 +171,17 @@ function inspectionSummary(record, rows) {
         );
     if (record.status === "compatible" && record.access?.installed.status === "not-installed")
         rows.push("未发现已选中的安装版本。本结论仅适用于受测源码。");
+    if (record.lab) {
+        rows.push(
+            `已验签的临时 RPM：${record.lab.owner}，私有安装归属与 ${record.lab.entries} 个应用条目已核实，未替换本机安装。`,
+            `目标正式准入（维修前）：受测启动器 ${record.access.candidate.status}，本机选中版本 ${record.access.installed.status}。隔离验证不授权正式启动。`,
+        );
+        if (record.scan) rows.push("admission.json 为审核数据，不能直接用于日常安装。");
+        if (record.status === "compatible" && record.access.installed.status === "launcher-blocked")
+            rows.push(
+                "无需更新仅指受测增强行为。本机仍不能通过增强入口启动该版本，须另行审批并部署准入数据。",
+            );
+    }
     if (record.inspection) {
         const { drift, guardFixture } = record.inspection;
         rows.push("未准入构建仅作静态检查，没有启动、绑定或维修。观察到的摘要不构成信任凭据。");
