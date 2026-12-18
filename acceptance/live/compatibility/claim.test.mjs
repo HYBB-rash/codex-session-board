@@ -7,7 +7,8 @@ import { begin, privateDirectory, save } from "../../../scripts/compatibility/ev
 import { claim } from "../../../scripts/compatibility/repair.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
-const task = { taskId: sha256("repair"), sites: {} };
+import { fakeInvocation, task } from "./invocation-fixture.mjs";
+
 function state(t) {
     const root = mkdtempSync(join(tmpdir(), "task-cache-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -28,38 +29,16 @@ test("same inputs do not start a second task, even after failure, without an exp
 });
 function finishRepair(first) {
     const folder = privateDirectory(join(first.dir, "agent-1"));
-    const answer = {
-        taskId: task.taskId,
-        nonce: "fresh",
-        reason: "fixture",
-        outcome: "edited",
-        edits: [{ site: "mode", path: "file", code: "expr" }],
-    };
-    const events = [
-        { type: "thread.started", thread_id: "fixture" },
-        { type: "turn.started" },
-        {
-            type: "item.completed",
-            item: { type: "agent_message", phase: "final_answer", text: JSON.stringify(answer) },
-        },
-        { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } },
-    ]
-        .map((x) => JSON.stringify(x))
-        .join("\n");
-    save(join(folder, "events.jsonl"), events);
-    save(join(folder, "receipt.json"), {
-        nonce: answer.nonce,
-        taskId: task.taskId,
-        durationMs: 10,
-        exitCode: 0,
-        eventsSha256: sha256(events),
-    });
+    const { answer, receipt, files } = fakeInvocation(folder);
+    for (const [name, data] of Object.entries(files)) save(join(folder, name), data);
+    save(join(folder, "receipt.json"), receipt);
     const repair = {
         taskId: task.taskId,
         nonce: answer.nonce,
         agent: "agent-1",
         patchSha256: sha256("patch"),
         reason: "fixture",
+        eventsSha256: receipt.eventsSha256,
     };
     first.record.repair = repair;
     first.record.candidate = { path: "fixture", sha256: sha256("fixture") };

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { attempt, budget, inspectAgent } from "./agent.mjs";
+import { attempt, budget, verifyInvocation } from "./agent.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
 
@@ -92,12 +92,10 @@ function reuse(prior, report, task, id) {
     assert.deepEqual(json(join(prior, "task.json")), task);
     assert.match(repair.agent, /^agent-[12]$/);
     const folder = join(prior, repair.agent);
-    const receipt = json(join(folder, "receipt.json"));
-    const events = readFileSync(join(folder, "events.jsonl"), "utf8");
-    const inspected = inspectAgent(receipt, events, task.taskId, repair.nonce);
+    const inspected = verifyInvocation(folder, task, repair.nonce);
+    assert.equal(inspected.receipt.eventsSha256, repair.eventsSha256);
     return {
         ...inspected,
-        receipt,
         agent: repair.agent,
         reused: id,
         expectedPatch: repair.patchSha256,

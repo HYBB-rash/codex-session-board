@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, normalize } from "node:path";
 import { fileHash } from "./official.mjs";
 import { regular, review, sha256 } from "./workspace.mjs";
 
@@ -69,7 +69,9 @@ export function inspectAgent(receipt, eventsText, taskId, nonce) {
         exitCode === 0 && !signal && !timedOut && !error && !overloaded,
         "unsuccessful Agent process",
     );
-    assert(durationMs >= 0 && durationMs <= budget.seconds * 1000);
+    assert(
+        Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= budget.seconds * 1000,
+    );
     assert(Buffer.byteLength(eventsText) <= budget.bytes);
     assert.equal(receipt.eventsSha256, sha256(eventsText));
     assert.equal(receipt.nonce, nonce);
@@ -86,6 +88,10 @@ export function inspectAgent(receipt, eventsText, taskId, nonce) {
         assert(["agent_message", "reasoning"].includes(event.item.type), "Agent attempted a tool");
     }
     const usage = usageOf(events);
+    return { thread: thread.thread_id, usage, answer: readAnswer(events, nonce, taskId) };
+}
+
+function readAnswer(events, nonce, taskId) {
     const final = events.filter(
         (x) =>
             x.type === "item.completed" &&
@@ -105,7 +111,7 @@ export function inspectAgent(receipt, eventsText, taskId, nonce) {
         "no adapter repair",
     );
     for (const edit of answer.edits) exact(edit, schema.properties.edits.items);
-    return { thread: thread.thread_id, usage, answer };
+    return answer;
 }
 
 function cli(schemaPath, synthetic) {
@@ -142,6 +148,8 @@ function cli(schemaPath, synthetic) {
     ];
 }
 
+const versionPattern = /^codex-cli [0-9]+\.[0-9]+\.[0-9]+[\w.-]*$/;
+
 export function cliIdentity() {
     const options = { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "pipe"] };
     const command = execFileSync("/usr/bin/which", ["codex"], options).trim();
@@ -150,7 +158,7 @@ export function cliIdentity() {
     assert([0, process.getuid()].includes(uid) && !(mode & 0o022), "untrusted CLI permissions");
     const sha256 = fileHash(file);
     const version = execFileSync(file, ["--version"], options).trim();
-    assert.match(version, /^codex-cli [0-9]+\.[0-9]+\.[0-9]+[\w.-]*$/);
+    assert.match(version, versionPattern);
     return { file, version, sha256 };
 }
 
@@ -167,6 +175,14 @@ function runCodex(cwd, input, args, binary) {
     });
 }
 
+function overloaded(stderr, stdout) {
+    return /(?:server|service)[ _](?:is )?overloaded|service unavailable|too many requests|reconnecting\.\.\./i.test(
+        [stderr, ...stdout.split("\n").filter((line) => line.includes('"type":"error"'))].join(
+            "\n",
+        ),
+    );
+}
+
 function record(save, result, start, { args, task, nonce, input, executable }) {
     const stdout = result.stdout ?? "",
         stderr = result.stderr ?? "";
@@ -181,13 +197,7 @@ function record(save, result, start, { args, task, nonce, input, executable }) {
         signal: result.signal,
         error: result.error?.code ?? null,
         timedOut: [124, 137].includes(result.status) || result.error?.code === "ETIMEDOUT",
-        overloaded:
-            /(?:server|service)[ _](?:is )?overloaded|service unavailable|too many requests|reconnecting\.\.\./i.test(
-                [
-                    stderr,
-                    ...stdout.split("\n").filter((line) => line.includes('"type":"error"')),
-                ].join("\n"),
-            ),
+        overloaded: overloaded(stderr, stdout),
         requestSha256: sha256(input),
         eventsSha256: sha256(stdout),
         stderrSha256: sha256(stderr),
@@ -198,27 +208,75 @@ function record(save, result, start, { args, task, nonce, input, executable }) {
     return { receipt, stdout };
 }
 
+export function invocation(folder, task, nonce) {
+    const input = `${instructions}\n${JSON.stringify({ nonce, task })}\n`;
+    assert(Buffer.byteLength(input) < 96 * 1024);
+    const schemaText = JSON.stringify(
+        object({
+            ...schema.properties,
+            nonce: { type: "string", enum: [nonce] },
+            taskId: { type: "string", enum: [task.taskId] },
+        }),
+    );
+    return {
+        input,
+        schemaText,
+        args: cli(join(folder, "schema.json"), task.inputs.kind === "synthetic"),
+    };
+}
+
+function invocationFile(folder, name) {
+    const file = join(folder, name);
+    assert(regular(file).size <= budget.bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(file));
+}
+
+export function verifyInvocation(folder, task, nonce) {
+    const { taskId, ...body } = task;
+    assert.equal(taskId, sha256(JSON.stringify(body)));
+    assert.equal(task.schemaVersion, 2);
+    assert.equal(task.capability, "native-modes");
+    assert.equal(task.inputs.kind, undefined);
+    assert.deepEqual(task.inputs.budget, budget);
+    assert.match(nonce, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const read = (name) => invocationFile(folder, name);
+    const receipt = JSON.parse(read("receipt.json"));
+    const { file, version, sha256: digest } = receipt.executable;
+    assert(
+        isAbsolute(file) && !file.endsWith("/") && normalize(file) === file && !file.includes("\0"),
+    );
+    assert.deepEqual(receipt.executable, { file, version, sha256: digest });
+    assert.match(version, versionPattern);
+    assert.match(digest, /^[0-9a-f]{64}$/);
+    assert.deepEqual(
+        [receipt.error, receipt.signal, receipt.timedOut, receipt.overloaded],
+        [null, null, false, false],
+    );
+    assert.deepEqual(receipt.budget, budget);
+    const { input, schemaText, args } = invocation(folder, task, nonce);
+    assert.deepEqual(receipt.args, args);
+    assert.equal(sha256(read("schema.json")), sha256(schemaText));
+    assert.equal(sha256(read("request.txt")), sha256(input));
+    assert.equal(receipt.requestSha256, sha256(input));
+    const stderr = read("stderr.log");
+    const events = read("events.jsonl");
+    assert.equal(receipt.stderrSha256, sha256(stderr));
+    assert(!overloaded(stderr, events), "unexpected overload in successful receipt");
+    const inspected = inspectAgent(receipt, events, taskId, nonce);
+    assert.match(inspected.thread, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    return { receipt, ...inspected };
+}
+
 export function attempt(work, task, output) {
     review(work, {});
     mkdirSync(output, { mode: 0o700 });
     const save = (name, data) =>
         writeFileSync(join(output, name), data, { flag: "wx", mode: 0o600 });
     const nonce = randomUUID();
-    const input = `${instructions}\n${JSON.stringify({ nonce, task })}\n`;
-    assert(Buffer.byteLength(input) < 96 * 1024);
-    save("request.txt", input);
-    save(
-        "schema.json",
-        JSON.stringify(
-            object({
-                ...schema.properties,
-                nonce: { type: "string", enum: [nonce] },
-                taskId: { type: "string", enum: [task.taskId] },
-            }),
-        ),
-    );
     const synthetic = task.inputs.kind === "synthetic";
-    const args = cli(join(output, "schema.json"), synthetic);
+    const { input, schemaText, args } = invocation(output, task, nonce);
+    save("request.txt", input);
+    save("schema.json", schemaText);
     const start = performance.now();
     const cwd = synthetic ? join(output, "empty") : work.dir;
     if (synthetic) mkdirSync(cwd, { mode: 0o700 });

@@ -3,20 +3,19 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { inspectAgent } from "./agent.mjs";
+import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
 import { verifyStages, verifyWindowInputs } from "./stages.mjs";
-import { checkout, git, head, sha256, status } from "./workspace.mjs";
+import { checkout, git, head, status } from "./workspace.mjs";
 
 function originalAgent(dir, record) {
     const { repair } = record;
     const task = json(join(dir, "task.json"));
-    const { taskId, ...body } = task;
-    assert.equal(taskId, sha256(JSON.stringify(body)));
+    const { taskId } = task;
     assert.equal(taskId, record.taskId);
     assert.equal(taskId, repair.taskId);
     assert.equal(task.inputs.baseline, record.baseline);
@@ -34,12 +33,7 @@ function originalAgent(dir, record) {
         assert.equal(prior.taskId, taskId);
     }
     const agent = join(origin, repair.agent);
-    const receipt = json(join(agent, "receipt.json"));
-    const request = join(agent, "request.txt");
-    assert.equal(receipt.requestSha256, fileHash(request));
-    const sent = JSON.parse(readFileSync(request, "utf8").trimEnd().split("\n").at(-1));
-    assert.deepEqual(sent, { nonce: repair.nonce, task });
-    assert.equal(receipt.stderrSha256, fileHash(join(agent, "stderr.log")));
+    const { receipt, thread, answer, usage } = verifyInvocation(agent, task, repair.nonce);
     assert.equal(receipt.eventsSha256, repair.eventsSha256);
     assert.equal(receipt.exitCode, 0);
     if (repair.reused) assert.equal(record.agentCalls, 0);
@@ -47,8 +41,6 @@ function originalAgent(dir, record) {
         assert.equal(repair.agent, `agent-${record.agentCalls}`);
         assert.equal(stage(record, repair.agent).exitCode, 0);
     }
-    const events = readFileSync(join(agent, "events.jsonl"), "utf8");
-    const { thread, answer, usage } = inspectAgent(receipt, events, taskId, repair.nonce);
     assert.equal(thread, repair.thread);
     assert.deepEqual(usage, repair.usage);
     assert.equal(answer.reason, repair.reason);
