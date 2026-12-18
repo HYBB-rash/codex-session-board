@@ -190,6 +190,18 @@ function verifyLocale(values, result, spec) {
     return (name) => (name === "ChatGPT Work" ? work : name);
 }
 
+function modeCaption(label, choice, requirePurpose) {
+    const pattern = label.split(choice);
+    const description = pattern.join("").trim();
+    assert(pattern.length === 2 && description);
+    if (requirePurpose)
+        assert(
+            /\bmode\b|模式|^(?:current|当前)[:：]$/iu.test(description),
+            "inconclusive native mode trigger; no automatic repair",
+        );
+    return pattern;
+}
+
 function menuEvents(events, { state, continuity }, translate) {
     const sequence = events.filter(
         (e) => e.phase.startsWith("mode-") || ["turn", "intact", "native-turn"].includes(e.phase),
@@ -205,8 +217,7 @@ function menuEvents(events, { state, continuity }, translate) {
             proof.labels.filter((name) => proof.label.includes(name)),
             [translate(choice)],
         );
-        pattern ??= proof.label.split(translate(choice));
-        assert(pattern.length === 2 && pattern.join("").trim());
+        pattern ??= modeCaption(proof.label, translate(choice), !continuity);
         assert.equal(proof.label, pattern.join(translate(choice)));
         return proof;
     }

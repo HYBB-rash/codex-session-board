@@ -589,3 +589,56 @@ test("a mutated menu receipt must not mutate the summary or following cases", ()
     assert.deepEqual(result, expected);
     assert.deepEqual(check(), expected);
 });
+
+test("unrecognized menus cannot produce an automatic referral", () => {
+    const { result, check } = fixture();
+    delete result.continuity;
+    result.status = "menu-regression";
+    result.state.rows = choices.slice(0, 2);
+    for (const change of [
+        (proof) => {
+            proof.labels.push("Settings");
+        },
+        (proof) => {
+            proof.labels[1] = "Archive";
+        },
+        (proof) => {
+            proof.label = "Settings: ChatGPT Work";
+        },
+    ])
+        assert.throws(() =>
+            check(3, true, "", (lines) => {
+                for (const row of lines.filter((x) => x.phase === "mode-dismiss"))
+                    change(row.value);
+                return lines;
+            }),
+        );
+});
+
+test("reordered native items bind the chosen row, not its former position", () => {
+    const { check } = fixture();
+    function reorder(row) {
+        const [work, codex, enhancer] = row.labels;
+        row.labels = [codex, work, enhancer];
+        if (row.actions[0].action !== "Enter") return;
+        const enter = row.actions.pop();
+        const keys = [
+            ["Home", codex],
+            ["ArrowDown", codex],
+            ["ArrowUp", work],
+        ];
+        if (enter.target === work) keys.push(["ArrowDown", codex]);
+        if (enter.target === enhancer)
+            keys.push(["End", codex], ["ArrowDown", enhancer], ["ArrowUp", codex]);
+        row.actions = [
+            row.actions[0],
+            ...keys.map(([action, target]) => ({ action, target, trusted: true, owned: true })),
+            enter,
+        ];
+    }
+    const result = check(0, false, "", (lines) => {
+        for (const { phase, value } of lines) if (phase.startsWith("mode-")) reorder(value);
+        return lines;
+    });
+    assert.equal(result.status, "pass");
+});
