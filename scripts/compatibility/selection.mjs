@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { json } from "./evidence.mjs";
 import { regular, sha256 } from "./workspace.mjs";
+
+const { linuxDesktopEntry } = createRequire(import.meta.url)(
+    "../../src/installer/official/linux-entry.ts",
+);
 
 function hash(file) {
     const { uid, mode } = regular(file);
@@ -58,30 +63,6 @@ export function installationStore(base) {
     return join(data, "codex-enhancer/official/state/releases");
 }
 
-function desktopEntry(lines) {
-    assert.equal(lines[0], "[Desktop Entry]");
-    const seen = new Set();
-    const allowed = [
-        "X-CodexEnhancer-Managed",
-        "Type",
-        "Name",
-        "Exec",
-        "Icon",
-        "Terminal",
-        "StartupNotify",
-        "StartupWMClass",
-        "Categories",
-    ];
-    for (const line of lines.slice(1)) {
-        if (!line) continue;
-        const key = line.split("=")[0];
-        assert(allowed.includes(key) && !seen.has(key), "unexpected desktop directive");
-        seen.add(key);
-    }
-    assert(lines.includes("Type=Application") && lines.includes("X-CodexEnhancer-Managed=true"));
-    assert(lines.some((line) => line.startsWith("Name=") && line.length > 5));
-}
-
 export function selectedFiles(installed, base) {
     const store = installationStore(base);
     const pointer = join(store, "active.json");
@@ -97,7 +78,6 @@ export function selectedFiles(installed, base) {
     assert.equal(current, installed.release, "selected release changed");
     assert.equal(verify(store, current), installed.version);
     const lines = readFileSync(desktop, "utf8").split("\n");
-    desktopEntry(lines);
     const entries = lines.filter((line) => line.startsWith("Exec="));
     assert.equal(entries.length, 1);
     const entry =
@@ -107,11 +87,7 @@ export function selectedFiles(installed, base) {
     const entryVersion = entry === current ? installed.version : verify(store, entry);
     assert.match(entryVersion, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
     const path = join(store, entry, "dist/bin/codex-enhancer.js");
-    assert.equal(
-        entries[0],
-        `Exec="${process.execPath}" "${path}" official desktop start`,
-        "desktop launcher changed",
-    );
+    assert.equal(lines.join("\n"), linuxDesktopEntry(path), "desktop launcher changed");
     assert.equal(hash(pointer), pointerSha256);
     assert.equal(hash(desktop), desktopSha256);
     return { pointerSha256, desktopSha256, entry, entryVersion };

@@ -56,6 +56,8 @@ test("a compatible record cannot be declined as a proposal", (t) => {
         state: { rows: ["ChatGPT Work", "Codex", "Enhancer"], mode: "work", commands: true },
     };
     Object.assign(run.record, {
+        controller: "a".repeat(40),
+        mainAtStart: "a".repeat(40),
         access: { candidate: admitted, installed: admitted },
         selection: { entry: "test" },
         published: admitted,

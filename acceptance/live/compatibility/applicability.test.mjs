@@ -7,6 +7,7 @@ import { applicability } from "../../../scripts/compatibility/audit.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
 import { selectedFiles } from "../../../scripts/compatibility/selection.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
+import { linuxDesktopEntry } from "../../../src/installer/official/linux-entry.ts";
 
 test("neither changing the schema nor deleting it can detach a summary from a review", (t) => {
     const state = mkdtempSync(join(tmpdir(), "applicability-"));
@@ -24,7 +25,12 @@ test("neither changing the schema nor deleting it can detach a summary from a re
 
 test("audit distinguishes recorded evidence, the actual current installation, and human review", () => {
     const match = { pinned: true, sourceMatches: true, installationMatches: true };
-    const pending = { status: "pending", historical: false };
+    const pending = {
+        status: "pending",
+        historical: false,
+        controller: "a".repeat(40),
+        mainAtStart: "a".repeat(40),
+    };
     assert.equal(applicability(pending, match).engineeringReview, "current");
     for (const key of Object.keys(match)) {
         const stale = applicability(pending, { ...match, [key]: false });
@@ -57,7 +63,7 @@ function deploy(store, version) {
 }
 
 test("pin the launcher separately from the selected runtime, including after pointer rollback", (t) => {
-    const data = mkdtempSync(join(tmpdir(), "launcher-"));
+    const data = mkdtempSync(join(tmpdir(), "launcher-%20 $-"));
     t.after(() => rmSync(data, { recursive: true, force: true }));
     const store = join(data, "codex-enhancer/official/state/releases");
     const active = deploy(store, "1.2.0"),
@@ -66,7 +72,7 @@ test("pin the launcher separately from the selected runtime, including after poi
     const pointer = join(store, "active.json");
     mkdirSync(join(data, "applications"));
     const entry = join(data, "applications/codex-enhancer.desktop");
-    const desktop = `[Desktop Entry]\nName=test\nType=Application\nX-CodexEnhancer-Managed=true\nExec="${process.execPath}" "${bootstrap.dir}/dist/bin/codex-enhancer.js" official desktop start\n`;
+    const desktop = linuxDesktopEntry(bootstrap.runtime);
     writeFileSync(entry, desktop, { mode: 0o600 });
     writeFileSync(pointer, JSON.stringify({ current: active.id }), { mode: 0o600 });
     const check = () => selectedFiles(installed, data);
@@ -88,6 +94,11 @@ test("pin the launcher separately from the selected runtime, including after poi
     ]) {
         writeFileSync(entry, desktop + extra + "\n");
         assert.throws(check);
+    }
+    for (const change of ["Name=Other", "Terminal=true", "Terminal"]) {
+        const key = change.split("=")[0];
+        writeFileSync(entry, desktop.replace(new RegExp("^" + key + "=.*", "m"), change));
+        assert.throws(check, /desktop launcher changed/);
     }
     writeFileSync(entry, desktop);
     writeFileSync(pointer, JSON.stringify({ current: bootstrap.id }));

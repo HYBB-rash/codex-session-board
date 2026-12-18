@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
-import { conclusion, decision, outcomes, plan } from "./decision.mts";
+import { conclusion, decision, developmentOnly, outcomes, plan } from "./decision.mts";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
@@ -298,10 +298,7 @@ export function crossCheck(root, dir, record, final = false) {
 
 export function applicability(record, { pinned, sourceMatches, installationMatches }) {
     const proven = pinned && sourceMatches && installationMatches;
-    const appliesToCurrentSource =
-        proven &&
-        !record.historical &&
-        (!record.mainAtStart || record.mainAtStart === record.controller);
+    const appliesToCurrentSource = proven && !record.historical && !developmentOnly(record);
     const appliesToCurrentProduct =
         appliesToCurrentSource &&
         record.status === "compatible" &&

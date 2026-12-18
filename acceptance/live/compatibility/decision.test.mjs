@@ -41,6 +41,8 @@ function observation(source, published, selected) {
     });
     return {
         historical: false,
+        controller: "a".repeat(40),
+        mainAtStart: "a".repeat(40),
         access: { candidate: admission(source), installed: admission(selected) },
         published: published ? admission(published) : undefined,
         selection: selected === "not-installed" ? {} : { entry: "a" },
@@ -98,4 +100,27 @@ test("development-only work never grants a current approval or release verdict",
     const pending = { ...record, status: "pending" };
     assert.equal(applicability(pending, current).engineeringReview, "development-only");
     assert.equal(decision(record, "pending").reviewEligible, false);
+});
+
+test("missing main never implies current and contradictory results cannot recommend the same bits", () => {
+    const record = observation("pass", "pass", "pass");
+    record.mainAtStart = null;
+    assert.equal(plan(record), "limited");
+    assert.equal(decision(record, "pending").reviewEligible, false);
+    assert.equal(
+        applicability({ ...record, status: "pending" }, current).engineeringReview,
+        "development-only",
+    );
+    record.access.installed.release = record.published.release = "f".repeat(64);
+    for (const side of ["selected-candidate", "published-candidate"]) {
+        const broken = structuredClone(record);
+        broken.windows[side].status = "menu-regression";
+        assert.throws(() => plan(broken), /contradictory windows/);
+    }
+    record.published.status = "launcher-blocked";
+    assert.throws(() => plan(record), /contradictory launcher/);
+    const same = observation("menu-regression", "pass", "pass");
+    same.official = { reference: { version: "1.2.3" }, candidate: { version: "1.2.3" } };
+    same.windows["before-reference"] = { status: "pass" };
+    assert.throws(() => plan(same), /inconsistent same-build/);
 });

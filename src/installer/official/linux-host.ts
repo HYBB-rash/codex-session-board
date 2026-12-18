@@ -6,7 +6,8 @@ import { officialApp, officialBinary, officialLauncher } from "../official-rpm.j
 import { allowErrno } from "../system-files.js";
 import { buildVerifier } from "./host-integrity.js";
 
-export const linuxEnhancedId = "codex-enhancer";
+export { linuxEnhancedId } from "./linux-entry.js";
+
 const verify = buildVerifier();
 const files = [
     officialBinary,

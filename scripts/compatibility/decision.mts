@@ -9,10 +9,11 @@ export const outcomes = {
 } as const;
 
 export type Outcome = keyof typeof outcomes;
-type Admission = { status: "admitted" | "launcher-blocked" | "not-installed" };
+type Admission = { release?: string; status: "admitted" | "launcher-blocked" | "not-installed" };
 type Support = "supported" | "launcher-blocked" | "regression" | "not-installed" | "unknown";
 interface Evidence {
     historical?: boolean;
+    official?: { reference: { version: string }; candidate: { version: string } };
     controller?: string;
     preparation?: { tree: string };
     mainAtStart?: string | null;
@@ -56,8 +57,8 @@ function failure(value: Support) {
     return value === "launcher-blocked" || value === "regression";
 }
 
-function developmentOnly(record: Evidence) {
-    return Boolean(record.mainAtStart && record.mainAtStart !== record.controller);
+export function developmentOnly(record: Evidence) {
+    return !record.mainAtStart || record.mainAtStart !== record.controller;
 }
 
 function action(facts: ReturnType<typeof evidence>, historical?: boolean) {
@@ -74,7 +75,31 @@ function action(facts: ReturnType<typeof evidence>, historical?: boolean) {
     return "verify-publication";
 }
 
+function verifyConsistentWindows({ official, published, access, windows }: Evidence) {
+    if (official && official.reference.version === official.candidate.version) {
+        assert.equal(windows?.["before-reference"]?.status, "pass");
+        assert.equal(
+            windows?.["before-candidate"]?.status,
+            "pass",
+            "inconsistent same-build windows",
+        );
+    }
+    if (published?.release && published.release === access?.installed.release) {
+        assert.equal(
+            published.status,
+            access.installed.status,
+            "contradictory launcher evidence for the same runtime",
+        );
+        assert.equal(
+            windows?.["published-candidate"]?.status,
+            windows?.["selected-candidate"]?.status,
+            "contradictory windows for the same runtime",
+        );
+    }
+}
+
 export function plan(record: Evidence) {
+    verifyConsistentWindows(record);
     const facts = evidence(record);
     assert.equal(facts.official, "verified");
     assert.equal(facts.isolation, "verified");
