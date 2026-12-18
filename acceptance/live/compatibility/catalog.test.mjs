@@ -12,7 +12,7 @@ import {
 } from "../../../scripts/compatibility/catalog.mjs";
 import { begin } from "../../../scripts/compatibility/evidence.mjs";
 import { fileHash } from "../../../scripts/compatibility/official.mjs";
-import { decline } from "../../../scripts/compatibility/refusal.mjs";
+import { adapterEdits, decline } from "../../../scripts/compatibility/refusal.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
 const rpm = (version) => ({ version, rpmSha256: sha256(version) });
@@ -25,7 +25,7 @@ function setup(t) {
     });
     return caller;
 }
-function previous(root, version, main = true, patch = {}) {
+function previous(root, version, main = true, patch = {}, delta) {
     const run = begin(root);
     const controller = "d".repeat(40),
         taskId = sha256(version);
@@ -49,6 +49,7 @@ function previous(root, version, main = true, patch = {}) {
         candidate: { path: "fixture", sha256: sha256("archive") },
         ...patch,
     });
+    if (delta) writeFileSync(join(run.dir, "repair.patch"), delta);
     run.step("fixture", () => {});
     run.finish("pending");
     return { dir: run.dir, sha256: fileHash(join(run.dir, "report.json")) };
@@ -223,3 +224,66 @@ for (const place of ["anchor", "admitted-variant"])
         assert.deepEqual(decline(b.dir, b.sha256).versions, []);
         assert.deepEqual(collect(root, record, {}).proposals[0].versions, [bVersion, cVersion]);
     });
+
+const moduleFile = "src/extensions/desktop/native-modules.ts";
+function proposal(version, delta) {
+    const taskId = sha256(version);
+    return {
+        taskId,
+        repair: {
+            taskId,
+            method: "codex",
+            files: [moduleFile],
+            patchSha256: sha256(delta),
+            adapterEdits: adapterEdits(delta),
+        },
+    };
+}
+
+test("an imported mapping veto survives retention, regrouping, and becoming the target again", (t) => {
+    const original = setup(t),
+        { root, record } = setup(t);
+    const change = (start, next) => `diff --git a/${moduleFile} b/${moduleFile}
+--- a/${moduleFile}
++++ b/${moduleFile}
+@@ -${start} +${start} @@
+-old
++${next}
+`;
+    const delta = change(1, "binding");
+    const b = previous(
+        original.root,
+        bVersion,
+        true,
+        {
+            access: { candidate: { status: "admitted" }, installed: { status: "not-installed" } },
+            ...proposal(bVersion, delta),
+        },
+        delta,
+    );
+    const c = mixed(root, b);
+    record.collection = collect(root, record, {});
+    assert.equal(record.collection.proposals[0].dir, c.dir);
+    Object.assign(record, proposal("later", delta));
+    assert.throws(() => catalog(root, record), /missing.rpm/);
+    assert.deepEqual(decline(b.dir, b.sha256).versions, []);
+    for (const bytes of [delta, change(7, "binding")]) {
+        Object.assign(record, proposal("later", bytes));
+        assert.throws(() => catalog(root, record), /declined/);
+    }
+    Object.assign(record, proposal("later", change(7, "different")));
+    assert.throws(() => catalog(root, record), /missing.rpm/);
+    assert.deepEqual(collect(root, record, {}).proposals[0].versions, [bVersion, cVersion]);
+    record.official.candidate = rpm(bVersion);
+    Object.assign(record, proposal("later", delta));
+    assert.throws(
+        () =>
+            verifyCatalog(root, {
+                ...record,
+                collection: requested({}),
+                anchors: {},
+                variants: {},
+            }),
+        /declined/,
+    );
+});

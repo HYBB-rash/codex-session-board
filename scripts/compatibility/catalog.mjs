@@ -4,7 +4,12 @@ import { basename, dirname, join, resolve } from "node:path";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, packageProof } from "./official.mjs";
 import { bindInputs } from "./qualification.mjs";
-import { proposedPackages, refusals, requireNotDeclined } from "./refusal.mjs";
+import {
+    proposedPackages,
+    refusals,
+    requireDistinctChange,
+    requireNotDeclined,
+} from "./refusal.mjs";
 
 const byVersion = (a, b) => a.localeCompare(b, "en", { numeric: true });
 const runId = /^\d+-[a-zA-Z0-9]+$/;
@@ -71,7 +76,7 @@ function linkedReports() {
         return report;
     };
 }
-function lineage() {
+function lineage(record) {
     const load = linkedReports();
     const decisions = new Map(),
         confirmed = new Map();
@@ -91,7 +96,11 @@ function lineage() {
         if (confirmed.has(key)) return confirmed.get(key);
         assert(!seen.has(key) && seen.size < 64, "cyclic or excessive proposal chain");
         const state = dirname(dirname(dir));
-        if (!decisions.has(state)) decisions.set(state, refusals(state).versions);
+        if (!decisions.has(state)) {
+            const ledger = refusals(state);
+            requireDistinctChange(state, record, ledger);
+            decisions.set(state, ledger.versions);
+        }
         const next = new Set(seen).add(key);
         const valid =
             !decisions.get(state).has(version) &&
@@ -140,11 +149,12 @@ function sameIdentity(prior, rpm) {
         assert.equal(prior.rpmSha256, rpm.rpmSha256, "conflicting RPM intentions");
 }
 
-function retained(root, target) {
+function retained(root, record) {
+    const target = record.official.candidate.version;
     const known = new Map(),
         links = new Map(),
         excluded = new Set();
-    const graph = lineage();
+    const graph = lineage(record);
     for (const { rpm, imported, dir, file } of priorObligations(root, target)) {
         const { version } = rpm;
         if (excluded.has(version)) continue;
@@ -177,7 +187,7 @@ function included(links, excluded) {
 export function collect(root, record, options) {
     const selected = requested(options);
     if (record.historical) return selected;
-    const { proposals, excluded } = retained(root, record.official.candidate.version);
+    const { proposals, excluded } = retained(root, record);
     selected.proposals.push(...proposals);
     if (excluded.length) selected.excluded = excluded;
     return selected;
@@ -186,7 +196,7 @@ export function collect(root, record, options) {
 function inputs(root, record) {
     const { files, proposals } = record.collection;
     const list = files.map((file) => ({ file, origin: { kind: "signed-input" } }));
-    const graph = lineage();
+    const graph = lineage(record);
     for (const link of proposals) {
         const previous = graph.load(link, root);
         if (link.kind === "explicit") requireNotDeclined(dirname(dirname(link.dir)), previous);

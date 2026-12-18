@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
+import { verifyCatalog } from "./catalog.mjs";
 import { reproduce } from "./corroboration.mjs";
 import { automatic, reviewedFiles } from "./enrollment.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
@@ -177,6 +178,7 @@ function independentlyApply(run, context, proposal, task, file, patch) {
         method: automatic(task) ? "verified-profile" : "codex",
     };
     requireNotDeclined(run.root, run.record);
+    if (run.record.collection) verifyCatalog(run.root, run.record);
     return work.dir;
 }
 

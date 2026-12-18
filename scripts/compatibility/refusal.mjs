@@ -109,14 +109,23 @@ export function refusals(root) {
     return { artifacts, versions, edits };
 }
 
-function refusal(root, report) {
-    const { artifacts, versions, edits } = refusals(root);
+function declinedChange(root, report, { artifacts, edits }) {
     const patch = artifacts.get(basename(key(root, report).path));
+    return patch ?? report.repair?.adapterEdits?.map((id) => edits.get(id)).find(Boolean);
+}
+
+export function requireDistinctChange(root, report, ledger) {
+    if (!report.repair && !report.preparation) return;
+    const path = declinedChange(root, report, ledger);
+    assert(!path, `proposal declined in linked state: ${path}; review a different repair`);
+}
+
+function refusal(root, report) {
+    const ledger = refusals(root);
     return (
-        patch ??
-        report.repair?.adapterEdits?.map((id) => edits.get(id)).find(Boolean) ??
+        declinedChange(root, report, ledger) ??
         components(report)
-            .map((version) => versions.get(version))
+            .map((version) => ledger.versions.get(version))
             .find(Boolean)
     );
 }
