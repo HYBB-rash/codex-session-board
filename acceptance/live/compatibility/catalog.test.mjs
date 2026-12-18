@@ -25,7 +25,7 @@ function setup(t) {
     });
     return caller;
 }
-function previous(root, version, main = true) {
+function previous(root, version, main = true, patch = {}) {
     const run = begin(root);
     const controller = "d".repeat(40),
         taskId = sha256(version);
@@ -47,6 +47,7 @@ function previous(root, version, main = true) {
             patchSha256: taskId,
         },
         candidate: { path: "fixture", sha256: sha256("archive") },
+        ...patch,
     });
     run.step("fixture", () => {});
     run.finish("pending");
@@ -60,10 +61,12 @@ test("fresh collection keeps only older pending intentions and rechecks their or
     previous(root, "26.1.10");
     const b = previous(root, "26.1.9");
     record.collection = collect(root, record, {});
-    assert.deepEqual(record.collection.proposals, [{ ...b, kind: "retained" }]);
+    assert.deepEqual(record.collection.proposals, [
+        { ...b, kind: "retained", versions: ["26.1.9"] },
+    ]);
     assert.throws(() => catalog(root, record), /missing.rpm/);
     decline(b.dir, b.sha256);
-    assert.deepEqual(collect(root, record, {}), { files: [], proposals: [] });
+    assert.deepEqual(collect(root, record, {}), { files: [], proposals: [], excluded: ["26.1.9"] });
     assert.throws(() => catalog(root, record), /declined/);
 });
 
@@ -105,4 +108,70 @@ test("deduplicate identical bytes, never replace a target or downgrade a physica
             ]),
         /different RPM/,
     );
+});
+
+const bVersion = "26.1.3",
+    cVersion = "26.1.6";
+function mixed(root, b, next = cVersion, parent = bVersion) {
+    return previous(root, next, true, {
+        variants: {
+            third: {
+                file: join(root, "missing-b.rpm"),
+                rpm: rpm(bVersion),
+                origins: [
+                    { ...b, kind: "explicit", taskId: sha256(parent), baseline: "d".repeat(40) },
+                ],
+                access: { status: "launcher-blocked" },
+            },
+        },
+    });
+}
+
+test("retain only non-vetoed registrations from a mixed proposal; never transfer qualification", (t) => {
+    const { root, record } = setup(t);
+    const b = previous(root, bVersion);
+    const c = mixed(root, b);
+    decline(b.dir, b.sha256);
+    record.collection = collect(root, record, {});
+    assert.deepEqual(record.collection.proposals, [
+        { ...c, kind: "retained", versions: [cVersion] },
+    ]);
+    assert.throws(() => catalog(root, record), /missing.rpm/);
+    record.collection = collect(root, record, { "from-proposal": [`${c.sha256}:${c.dir}`] });
+    assert.throws(() => catalog(root, record), /declined/);
+});
+test("transitive source veto revokes old combinations and cannot return through auto-retention", (t) => {
+    const x = setup(t),
+        y = setup(t);
+    const b = previous(x.root, bVersion);
+    const c = mixed(y.root, b);
+    const { root, record } = setup(t);
+    const e = mixed(root, c, "26.1.7", cVersion);
+    record.collection = collect(root, record, {});
+    assert.equal(record.collection.proposals[0].dir, e.dir);
+    assert.throws(() => catalog(root, record), /missing.rpm/);
+    decline(b.dir, b.sha256);
+    assert.throws(() => catalog(root, record), /declined/);
+    const next = collect(root, record, {});
+    assert.deepEqual(next.proposals[0].versions, ["26.1.7"]);
+    assert.deepEqual(next.excluded, [bVersion]);
+});
+
+test("a pending mapping-only change creates a regression obligation, not a profile veto", (t) => {
+    const { root, record } = setup(t);
+    const taskId = sha256(bVersion);
+    const b = previous(root, bVersion, true, {
+        access: { candidate: { status: "admitted" }, installed: { status: "not-installed" } },
+        repair: {
+            taskId,
+            patchSha256: taskId,
+            files: ["src/extensions/desktop/native-modules.ts"],
+            method: "codex",
+        },
+    });
+    assert.deepEqual(collect(root, record, {}).proposals, [
+        { ...b, kind: "retained", versions: [bVersion] },
+    ]);
+    assert.deepEqual(decline(b.dir, b.sha256).versions, []);
+    assert.equal(collect(root, record, {}).proposals.length, 1);
 });
