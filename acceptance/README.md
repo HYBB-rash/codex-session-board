@@ -118,13 +118,15 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ### P1.1–P1.4 原生模式与抽屉 · 2026-12-18
 
-从干净的产品提交运行[维护入口](../scripts/compatibility-maintenance.mjs)，目标是本机已安装的官方 Fedora x86_64 RPM。保留升级前的签名 RPM；`--baseline a455f0cb` 仅用于重演下述历史故障。
+从干净的产品提交运行[维护入口](../scripts/compatibility-maintenance.mjs)。保留已准入的升级前签名 RPM；`--baseline a455f0cb` 仅用于重演下述历史故障。
 
 ```sh
 node scripts/compatibility-maintenance.mjs run --reference-rpm state/event-20261215/chatgpt-26.1209.21633-1.x86_64.rpm
 ```
 
-维护由普通用户按需触发，不监听后台更新。需 Node 24、可用的包缓存或网络、Fedora RPM 工具、Bubblewrap、Xvfb、Openbox；维修另需已登录的 Codex CLI。默认核对本机官方安装。可加 `--discover` 复验签名仓库并下载包，或用 `--target-rpm` 指定包；两者都不安装。签名确认包来源，不承诺仓库新鲜度。未知构建最多读静态资源及在模拟页面验证已有入口判断，不能启动。与安装同版须复核签名、包身份、双索引和窗口；同版差异不触发维修。
+由普通用户按需触发。需 Fedora x86_64、Node 24、可用的包缓存或网络、RPM、Python SQLite、Bubblewrap、Xvfb、Openbox；维修另需已登录的 Codex CLI。默认检查本机官方安装。升级前可加 `--discover` 验签仓库并下载，或用 `--target-rpm FILE` 指定新包，均可用 `--target-sha256 HEX` 固定预期值。已安装未知版本时也须提供签名包。同版本须同包，拒绝回退；签名不承诺仓库新鲜度。
+
+[实验准入](../scripts/compatibility/rpm-lab.mjs)不同于正式启动。只在私有命名空间的 RPM 数据库副本安装、核验，不运行包脚本。历史参考与目标各用自己的安装归属。窗口按普通用户运行，资源和对应数据库只读，使用空白资料、模拟身份和回环模型。隔离通过或生成 `admission.json` 不授权访问正式资料。原安装未准入时继续从官方图标打开。
 
 保留终端输出的目录和报告 SHA-256，独立于待验目录保存。先读 `summary.md`，再用原提交和原输入复核。只有 `engineeringReview=current` 可审查现行补丁；`historical-only` 只看回放，`not-required` 无需更新，`unavailable` 重新核对。退出码 2、缺少终态或校验失败均不能采用。排除原因后原命令加 `--retry-blocked`，不要清理任务归属或挪用旧输出。拒绝只影响同一私有状态内该任务的同一补丁；回退演练仅使用历史候选和临时安装，不能替代原机恢复。
 
@@ -149,6 +151,8 @@ node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha25
 **连接反例**：旧回放 28 次中 3 次失去归属证据，抽屉超时可被收尾异常覆盖。短命的 `rg` 可能在采样后关闭继承的描述符，不是重新解包有效的证据。三次 Ctrl+K 前后均须取得新心跳。首次错误、后续异常和清理分开记录；[同一套接字复核](../src/installer/README.zh.md)不按进程名豁免。未取样的旧故障无法逐例归因。
 
 本机 `~/.local/state/codex-enhancer-p1-field-20261218/` 下，`observations/duplicate-compare.log` 用真实套接字延迟返回同一采样，修复前误拒，修复后重证两端。`phase1/stats.json` 记录 `7455193d` 的 21633、21740 源码与隔离安装归档，2 组串行、8 组双并发，40 个窗口首次通过，未重试。`phase1/history-compare.json` 记录历史维修两轮调用 1、0 次，复用提案而非验证，12 个窗口均为新实例。
+
+**私有安装反例**：只挂载应用目录时，窗口内 RPM 查询仍会报告日常安装。自 `664177e7` 同时核实对应数据库。上述 `codex-enhancer-p1-field-20261218/phase2/` 的 `runtime-rpm.log` 留存反例，`owned-candidate/` 是 42035 真实窗口：归属正确、命令已注册，但菜单缺少 Enhancer；日常入口仍不准入。`negative/` 区分损坏签名、旧摘要冲突和缺失非入口资源。
 
 **待解决**：P1 先在隔离 Fedora 主机复核 RPM 6 安装归属读取、精确构建摘要、渲染入口、RPC 及已选启动器，再按受信流程更新；未识别的能力或适配位置交人工。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
 
