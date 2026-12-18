@@ -71,3 +71,49 @@ test("a compatible record cannot be declined as a proposal", (t) => {
     const hash = sha256(readFileSync(join(run.dir, "report.json")));
     assert.throws(() => decline(run.dir, hash), /pending/);
 });
+
+test("a rejected RPM cannot silently return via a regenerated or composite patch", (t) => {
+    const state = mkdtempSync(join(tmpdir(), "veto-"));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const b = "26.1.10",
+        c = "26.1.11";
+    function bundle(rows, seed) {
+        const run = begin(state);
+        const taskId = sha256(seed);
+        const access = { status: "launcher-blocked" };
+        const [version, ...older] = rows;
+        Object.assign(run.record, {
+            taskId,
+            official: { reference: { version: "26.1.1" }, candidate: { version } },
+            access: { candidate: access, installed: { status: "not-installed" } },
+            variants: Object.fromEntries(
+                older.map((version) => [version, { rpm: { version }, access }]),
+            ),
+            repair: {
+                files: ["src/extensions/desktop/fedora-profiles.ts"],
+                taskId,
+                patchSha256: sha256(`patch${seed}`),
+            },
+            candidate: { path: "fixture", sha256: sha256(seed) },
+        });
+        run.step("mock", () => {});
+        run.finish("pending");
+        return {
+            dir: run.dir,
+            record: run.record,
+            hash: sha256(readFileSync(join(run.dir, "report.json"))),
+        };
+    }
+    const single = bundle([b], "single");
+    const mixed = bundle([c, b], "together");
+    requireNotDeclined(state, mixed.record);
+    assert.deepEqual(decline(single.dir, single.hash).versions, [b]);
+    for (const record of [mixed.record, bundle([b], "replayed").record])
+        assert.throws(() => requireNotDeclined(state, record), /declined/);
+    requireNotDeclined(state, bundle([c], "unrelated").record);
+    const other = mkdtempSync(join(tmpdir(), "other-state-"));
+    t.after(() => rmSync(other, { recursive: true, force: true }));
+    requireNotDeclined(other, mixed.record);
+    assert.deepEqual(decline(mixed.dir, mixed.hash).versions, [b, c]);
+    assert.throws(() => requireNotDeclined(state, bundle([c], "next").record), /declined/);
+});

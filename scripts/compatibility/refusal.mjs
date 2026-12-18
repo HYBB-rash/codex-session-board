@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { lstatSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { profilesFile } from "./enrollment.mjs";
 import { json, privateDirectory, publish, verifyEvidence } from "./evidence.mjs";
 import { fileHash } from "./official.mjs";
 
@@ -15,18 +16,71 @@ function key(root, { taskId, repair, preparation }) {
     return { path, taskId, patchSha256, sourceSha256 };
 }
 
-function refusal(root, report) {
+export function proposedPackages({ repair, official, targetFile, access, variants }) {
+    if (!repair?.files?.includes(profilesFile)) return [];
+    return [
+        { file: targetFile, rpm: official.candidate, access: access.candidate },
+        ...Object.values(variants ?? {}),
+    ].filter((row) => row.access.status === "launcher-blocked");
+}
+
+function components(record) {
+    return proposedPackages(record)
+        .map(({ rpm }) => {
+            assert.match(rpm.version, /^\d+\.\d+\.\d+$/);
+            return rpm.version;
+        })
+        .sort();
+}
+
+function readRefusal(root, path) {
+    const row = json(path);
+    assert.equal(row.status, "declined");
+    assert.equal(row.releaseReady, false);
+    assert.match(row.run, /^\d+-[a-zA-Z0-9]+$/);
+    const report = join(root, "runs", row.run, "report.json");
+    assert.equal(fileHash(report), row.reportSha256, "missing original refusal identity");
+    const original = json(report);
+    assert.equal(original.status, "pending");
+    const identity = key(root, original);
+    assert.equal(identity.path, path);
+    for (const name of ["patchSha256", "sourceSha256", "taskId"])
+        assert.equal(identity[name], row[name]);
+    const versions = components(original);
+    if (row.versions) assert.deepEqual(row.versions, versions);
+    return versions;
+}
+
+export function refusals(root) {
     const tasks = join(root, "tasks");
-    const name = basename(key(root, report).path);
+    const artifacts = new Map();
+    const versions = new Map();
     const parent = lstatSync(tasks, { throwIfNoEntry: false });
-    if (!parent) return;
+    if (!parent) return { artifacts, versions };
     assert(parent.isDirectory(), "invalid tasks directory");
-    for (const entry of readdirSync(tasks, { withFileTypes: true })) {
-        if (!/^[a-f0-9]{64}$/.test(entry.name)) continue;
-        assert(entry.isDirectory(), "invalid task directory");
-        const path = join(tasks, entry.name, name);
-        if (lstatSync(path, { throwIfNoEntry: false })) return path;
+    for (const task of readdirSync(tasks, { withFileTypes: true })) {
+        if (!/^[a-f0-9]{64}$/.test(task.name)) continue;
+        assert(task.isDirectory(), "invalid task directory");
+        const dir = join(tasks, task.name);
+        for (const name of readdirSync(dir)) {
+            if (!name.startsWith("declined-")) continue;
+            const path = join(dir, name);
+            artifacts.set(name, path);
+            for (const version of readRefusal(root, path)) versions.set(version, path);
+        }
     }
+    return { artifacts, versions };
+}
+
+function refusal(root, report) {
+    const { artifacts, versions } = refusals(root);
+    const patch = artifacts.get(basename(key(root, report).path));
+    return (
+        patch ??
+        components(report)
+            .map((version) => versions.get(version))
+            .find(Boolean)
+    );
 }
 
 export function isDeclined(root, report) {
@@ -57,11 +111,13 @@ export function decline(dir, expected) {
             taskId,
             patchSha256,
             sourceSha256,
+            versions: components(report),
             releaseReady: false,
             run: basename(dir),
             reportSha256: expected,
             at: new Date().toISOString(),
         });
+    readRefusal(root, path);
     const decision = json(path);
     assert.equal(decision.status, "declined");
     assert.equal(decision.releaseReady, false);
