@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fingerprints } from "./adapter-fingerprint.mjs";
 import { profilesFile } from "./enrollment.mjs";
 import { json, privateDirectory, publish, verifyEvidence } from "./evidence.mjs";
 import { inLedger } from "./lock.mjs";
@@ -14,9 +15,7 @@ export function adapterEdits(patch) {
         const path = /^diff --git a\/(\S+) b\/\1$/m.exec(section)?.[1];
         assert(path, "unknown patch section");
         if (path === profilesFile) continue;
-        const lines = section.split("\n").filter((line) => /^[+-]/.test(line));
-        assert(lines.length > 2, "missing source edits");
-        edits.push(sha256(JSON.stringify([path, lines])));
+        edits.push(...fingerprints(path, section));
     }
     return edits;
 }
