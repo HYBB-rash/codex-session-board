@@ -83,6 +83,12 @@ function helper() {
     return sdk.source(sdk.named("modeExports"));
 }
 
+function verifySemantics(inputs, sites, { candidate, reference }) {
+    const enrolling = inputs.trial?.needsProfile;
+    if (enrolling || (inputs.rpc && sites.mode)) checkSelection(candidate);
+    if (enrolling || (inputs.rpc && sites.commands)) registryBindings(candidate[1], reference[1]);
+}
+
 export function prepareTask(root, inputs, windows) {
     const { reference, candidate } = windows;
     assert.equal(reference.status, "pass");
@@ -101,9 +107,8 @@ export function prepareTask(root, inputs, windows) {
         });
     } else assert.equal(candidate.status, "mode-regression");
     const sites = menu ? {} : allowedSites(root, candidate.state, inputs.candidate);
-    if (inputs.rpc && sites.mode) checkSelection(candidate.factories);
-    if (inputs.rpc && sites.commands)
-        registryBindings(candidate.factories[1], reference.factories[1]);
+    const loaded = { reference: reference.factories, candidate: candidate.factories };
+    verifySemantics(inputs, sites, loaded);
     const task = {
         schemaVersion: 2,
         capability: "native-modes",
@@ -116,7 +121,7 @@ export function prepareTask(root, inputs, windows) {
         controllerOnly: profile
             ? "Derive one profile from the signed RPM and verified renderer; the Agent has no access to this file."
             : null,
-        loaded: { reference: reference.factories, candidate: candidate.factories },
+        loaded,
         validation: [
             "guarded mode menu and command registration",
             "both original RPMs: switching, remount, drawer, draft, focus and turn readback",
@@ -179,7 +184,7 @@ export function materialize(root, task, edits) {
     assert.deepEqual(edits.map((x) => x.site).sort(), Object.keys(task.sites).sort());
     assert.deepEqual([...new Set(edits.map((x) => x.path))].sort(), task.allowedFiles.toSorted());
     assert(task.allowedFiles.every((p) => [desktop, legacy, sidebar].includes(p)));
-    if (task.inputs.rpc && task.sites.mode) checkSelection(task.loaded.candidate);
+    verifySemantics(task.inputs, task.sites, task.loaded);
     const projection = profileChange(root, task.inputs);
     const files = Object.fromEntries(
         task.allowedFiles.map((path) => [path, edited(root, path, edits, task)]),

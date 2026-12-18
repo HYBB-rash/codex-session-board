@@ -7,6 +7,7 @@ import {
     profilesFile,
     reviewedFiles,
 } from "../../../scripts/compatibility/enrollment.mjs";
+import { sample } from "./registry-fixture.mjs";
 
 const hash = "f".repeat(64);
 const inputs = {
@@ -33,10 +34,16 @@ const inputs = {
     },
     rpc: { candidate: { kind: "scoped-client" } },
 };
+const selection = {
+    source: 'function(e,t,n){var p=n("ref");let m=register(a,(s,{get:g})=>s.derived$(null,()=>g(p.a)===p.b?"work":"codex"));n.d(t,{},{l:m})}',
+    shape: { l: "object" },
+};
+const preference = { id: "ref", shape: { a: "getter", b: "getter" } };
 const windows = {
-    reference: { status: "pass" },
+    reference: { status: "pass", factories: [selection, sample(true), preference] },
     candidate: {
         status: "menu-regression",
+        factories: [selection, sample(false), preference],
         state: { mode: "work", commands: true, rows: ["ChatGPT Work", "Codex"] },
     },
 };
@@ -102,4 +109,18 @@ test("a missing registry cannot claim a data-only repair or menu edits on a know
     );
     both.candidate.status = "menu-regression";
     assert.throws(() => prepareTask(process.cwd(), inputs, both));
+});
+
+test("observed menu loss cannot authorize a changed mode predicate or a conflicting command effect", () => {
+    const changed = structuredClone(windows);
+    const mode = changed.candidate.factories[0];
+    mode.source = mode.source.replace("===p.b", "!==p.b");
+    assert.throws(() => prepareTask(process.cwd(), inputs, changed), /predicate/);
+    const conflict = structuredClone(windows);
+    const registry = conflict.candidate.factories[1];
+    registry.source = registry.source.replace("===!0", "===!1");
+    assert.throws(() => prepareTask(process.cwd(), inputs, conflict), /changed registry/);
+    const task = prepare(inputs);
+    task.loaded.candidate = conflict.candidate.factories;
+    assert.throws(() => materialize(process.cwd(), task, []), /changed registry/);
 });
