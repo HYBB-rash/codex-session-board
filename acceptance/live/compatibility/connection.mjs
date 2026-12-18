@@ -5,6 +5,7 @@ import { readFileSync, readlinkSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
 import { monitorOwnership, waitForListener } from "./listener.mjs";
+import { record, trial } from "./trial.mjs";
 
 const runtime = createRequire(import.meta.url);
 const {
@@ -95,10 +96,11 @@ async function inject(connection, current, identity) {
     assert(current());
     channels.pages.add(page);
     return async () => {
-        lease.ended.throwIfAborted();
-        controller.abort();
-        await lease.done;
-        channels.pages.delete(page);
+        await trial("lease", () => lease.ended.throwIfAborted(), {
+            abort: () => controller.abort(),
+            drained: () => lease.done,
+            remove: () => channels.pages.delete(page),
+        });
         assert(current());
         await evaluate(connection, "window.__officialBridgeStop()");
         assert(
@@ -182,7 +184,7 @@ export async function open(roles) {
     const { check: current, next } = monitorOwnership(
         () => linuxOwnsPort(port, pid),
         () => linuxConnectionOwner(pid, port, peer),
-        mark,
+        (event, info) => record(event, { ...info, pid, port, peer }),
     );
     const socket = await attach(target.webSocketDebuggerUrl, 4000, (local) => {
         peer = local;
@@ -195,22 +197,20 @@ export async function open(roles) {
         client,
         factories,
         next,
-        async close() {
-            try {
-                let active;
-                try {
-                    active = await commandOwners(client);
-                } finally {
-                    await stop();
-                }
-                const final = await ownership(client);
-                const lifecycle = { initial, active, final };
-                mark("lifecycle", lifecycle);
-                return lifecycle;
-            } finally {
-                connection.close();
-                client.close();
-            }
-        },
+        current,
+        close: () =>
+            trial(
+                "teardown",
+                async () => {
+                    const active = await trial("command-owners", () => commandOwners(client), {
+                        stop,
+                    });
+                    const final = await ownership(client);
+                    const lifecycle = { initial, active, final };
+                    record("lifecycle", lifecycle);
+                    return lifecycle;
+                },
+                { document: () => connection.close(), client: () => client.close() },
+            ),
     };
 }

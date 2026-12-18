@@ -11,6 +11,8 @@ import {
     until,
 } from "../composer/native-composer-cdp.mjs";
 import { open } from "./connection.mjs";
+import { inspect, surface, watchInput } from "./field.mjs";
+import { record, trial } from "./trial.mjs";
 
 const button = `document.querySelector('[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]')`;
 const menu = `document.getElementById(${button}.getAttribute("aria-controls"))`;
@@ -129,8 +131,8 @@ async function start({ client, ev, send, wait, click }) {
         return { threadId, turnId, status };
     }
     const before = await read();
+    record("turn", before);
     assert.equal(before.status, "inProgress");
-    mark("turn", before);
     await delay(1000);
     await ev(
         `void(window.fixture={editor:${editor},main:${active},tasks:${tasks},host:window.__officialBridgeHost,route:location.href});fixture.editor.focus()`,
@@ -227,7 +229,9 @@ async function exerciseDrawer(ui, i) {
     const { client, ev, key, click, wait } = ui;
     if (i === 1 || i === 4) await remount(ui);
     if (i === 1) await searchShortcut(ui, true);
+    record("before-drawer", await client.call(surface));
     await openDrawer(client);
+    record("after-drawer", await client.call(surface));
     await wait(drawer);
     if (i === 1) await ui.screenshot("drawer");
     if (i === 4 || i === 9)
@@ -285,30 +289,40 @@ function holdTurn() {
     return resolve;
 }
 
-async function scenario(ui) {
+async function scenario(ui, current) {
     const resolve = holdTurn();
     let turn;
     const visits = [];
-    try {
-        turn = await start(ui);
-        await intact(ui, turn);
-        for (const [i, index] of [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].entries()) {
-            await cycle(ui, i, index);
+    await trial(
+        "interaction",
+        async () => {
+            turn = await start(ui);
             await intact(ui, turn);
-            visits.push({
-                choice: choices[index],
-                keyboard: !!(i % 2),
-                remounted: i === 1 || i === 4,
-                drawer: index === 2,
-                refocused: index === 2,
-            });
-            mark("intact", visits.at(-1));
-        }
-    } finally {
-        resolve();
-        if (turn)
-            await until(async () => (await turn.read()).status === "completed", "completed turn");
-    }
+            for (const [i, index] of [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].entries()) {
+                await cycle(ui, i, index);
+                await intact(ui, turn);
+                visits.push({
+                    choice: choices[index],
+                    keyboard: !!(i % 2),
+                    remounted: i === 1 || i === 4,
+                    drawer: index === 2,
+                    refocused: index === 2,
+                });
+                mark("intact", visits.at(-1));
+            }
+        },
+        {
+            release: resolve,
+            complete: async () => {
+                if (turn)
+                    await until(
+                        async () => (await turn.read()).status === "completed",
+                        "completed turn",
+                    );
+            },
+        },
+        () => inspect(ui, current),
+    );
     await ui.wait(
         `${active}.innerText.includes("verified completion after switching")`,
         "visible reply",
@@ -325,27 +339,42 @@ async function scenario(ui) {
     };
 }
 
-const { roles, nonce, version } = JSON.parse(readFileSync("/case.json", "utf8"));
+async function qualify() {
+    const { roles, nonce, version } = JSON.parse(readFileSync("/case.json", "utf8"));
+    const { client, factories, close, current, next } = await open(roles);
+    let lifecycle;
+    const ui = driver(client, next);
+    const result = await trial(
+        "window",
+        async () => {
+            await client.call(watchInput);
+            const result = await trial(
+                "preflight",
+                () => preflight(ui),
+                {},
+                () => inspect(ui, current),
+            );
+            if (result.status === "pass") result.continuity = await scenario(ui, current);
+            return result;
+        },
+        {
+            close: async () => {
+                lifecycle = await close();
+            },
+        },
+    );
+    return { nonce, version, factories, lifecycle, ...result };
+}
+
 try {
-    const { client, factories, close, next } = await open(roles);
-    let result, lifecycle;
-    try {
-        const ui = driver(client, next);
-        result = await preflight(ui);
-        if (result.status === "pass") result.continuity = await scenario(ui);
-    } catch (error) {
-        console.error(error);
-        throw error;
-    } finally {
-        lifecycle = await close();
-    }
-    mark("result", { nonce, version, factories, lifecycle, ...result });
+    const result = await trial("qualification", qualify, {
+        disconnect: () => model.closeAllConnections(),
+        stopModel: () => model.close(),
+    });
+    record("result", result);
     process.exitCode = result.status === "pass" ? 0 : 3;
 } catch (error) {
     console.error(error);
     process.exitCode = 1;
-} finally {
-    model.closeAllConnections();
-    model.close();
 }
 process.exit(process.exitCode);
