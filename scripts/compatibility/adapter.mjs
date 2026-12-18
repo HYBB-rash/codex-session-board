@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { parseSync } from "oxc-parser";
 import { automatic, profileChange, profileFor, reviewedFiles } from "./enrollment.mjs";
 import { projection, rendererExpression } from "./expressions.mjs";
+import { checkSelection } from "./mode-exports.mjs";
 import { regular, sha256 } from "./workspace.mjs";
 
 const desktop = "src/extensions/desktop/native-modules.ts";
@@ -99,6 +100,7 @@ export function prepareTask(root, inputs, windows) {
         });
     } else assert.equal(candidate.status, "mode-regression");
     const sites = menu ? {} : allowedSites(root, candidate.state, inputs.candidate);
+    if (inputs.rpc && sites.mode) checkSelection(candidate.factories);
     const task = {
         schemaVersion: 2,
         capability: "native-modes",
@@ -174,6 +176,7 @@ export function materialize(root, task, edits) {
     assert.deepEqual(edits.map((x) => x.site).sort(), Object.keys(task.sites).sort());
     assert.deepEqual([...new Set(edits.map((x) => x.path))].sort(), task.allowedFiles.toSorted());
     assert(task.allowedFiles.every((p) => [desktop, legacy, sidebar].includes(p)));
+    if (task.inputs.rpc && task.sites.mode) checkSelection(task.loaded.candidate);
     const projection = profileChange(root, task.inputs);
     const files = Object.fromEntries(
         task.allowedFiles.map((path) => [path, edited(root, path, edits, task)]),
