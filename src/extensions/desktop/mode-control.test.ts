@@ -9,6 +9,7 @@ test("presentation changes cannot reassign the native trigger to a different men
         ariaExpanded: "false",
         id: "trigger",
         isConnected: true,
+        closest: () => null,
         disabled: false,
         ariaDisabled: "false",
         textContent: "ChatGPT Work",

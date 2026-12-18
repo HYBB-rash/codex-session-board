@@ -70,6 +70,11 @@ function verifyModeDecoy({ nativeModeControl }, { createModeMenu }) {
         surface.querySelector("[data-codex-enhancer-choice]")
     )
         throw Error("mode-shaped button owns a non-mode menu");
+    button.ariaExpanded = "false";
+    button.ariaLabel = "ChatGPT Work settings";
+    if (nativeModeControl()) throw Error("closed preferences captured native mode commands");
+    button.ariaLabel = "Current mode: ChatGPT Work / Codex";
+    if (nativeModeControl()) throw Error("a conflicting choice reported a native identity");
     menu.stop();
     surface.remove();
 }
@@ -230,6 +235,15 @@ function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }, lifetim
     extra.append(document.createElement("svg"));
     verify(false);
     extra.lastElementChild.remove();
+    const nested = document.createElement("div");
+    nested.setAttribute("role", "menu");
+    menu.append(nested);
+    nested.append(codex, work, extra);
+    verify(false);
+    nested.replaceWith(codex, work, extra);
+    codex.hidden = true;
+    verify(false);
+    codex.hidden = false;
     verify(true);
     lifetime({ button, menu, root, work, choice, toggles, verify });
     mode.stop();
@@ -263,6 +277,14 @@ async function verifyModeObserver(receiver, tasks) {
     await verify(0, "hidden");
     button.hidden = false;
     await verify(1, "shown");
+    button.parentElement.inert = true;
+    await verify(0, "inactive navigation");
+    button.parentElement.inert = false;
+    await verify(1, "active navigation");
+    button.parentElement.ariaHidden = "true";
+    await verify(0, "ARIA-hidden navigation");
+    button.parentElement.removeAttribute("aria-hidden");
+    await verify(1, "ARIA-visible navigation");
     popup.removeAttribute("aria-labelledby");
     await verify(0, "ownership lost");
     popup.setAttribute("aria-labelledby", button.id);

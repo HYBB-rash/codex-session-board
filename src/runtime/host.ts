@@ -1377,7 +1377,9 @@ function shellChanged(mutation: MutationRecord): boolean {
     return (
         element.matches(`${NAVIGATION}, ${SUMMARY_TOGGLE}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
         element.matches(sidebarScroll) ||
-        element.querySelector(`${NAVIGATION}, ${sidebarScroll}`) != null
+        element.querySelector(
+            `${NAVIGATION}, ${sidebarScroll}, [data-sidebar-navigation-root] button[aria-haspopup="menu"]`,
+        ) != null
     );
 }
 

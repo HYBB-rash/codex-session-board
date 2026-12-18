@@ -1,20 +1,30 @@
 import type { ProductMode } from "./product-mode.js";
 import { sidebarBuild } from "./renderer.js";
 
-function modeTitle(title: string): ProductMode | undefined {
-    if (title === "ChatGPT Work" || title === "ChatGPT 工作") return "work";
-    if (title === "Codex") return "codex";
-    return undefined;
-}
+const titles = new Map<string, ProductMode>([
+    ["ChatGPT Work", "work"],
+    ["ChatGPT 工作", "work"],
+    ["Codex", "codex"],
+]);
+const labels = [...titles.keys(), "Enhancer"];
+const inactive = '[hidden], [aria-hidden="true"], [data-app-shell-active-page="false"]';
 
 function triggerMode(button: HTMLButtonElement) {
     const title = button.textContent?.trim();
-    if (!title) return;
-    const mode = modeTitle(title);
+    const mode = title && titles.get(title);
     if (!mode || !button.id || !["true", "false"].includes(button.ariaExpanded ?? "")) return;
     const label = button.ariaLabel;
-    if (label?.includes(title)) return mode;
-    if (button.getAttribute("data-codex-enhancer-mode") === mode && label?.includes("Enhancer"))
+    if (!label) return;
+    const [value, other] = labels.filter((name) => label.includes(name));
+    if (!value || other) return;
+    const description = label.replace(value, "").trim();
+    if (
+        button.ariaExpanded === "false" &&
+        !/(?:\bmode\b|模式|^current[:：]$|^当前[:：]$)/iu.test(description)
+    )
+        return;
+    if (value === title) return mode;
+    if (value === "Enhancer" && button.getAttribute("data-codex-enhancer-mode") === mode)
         return mode;
     return undefined;
 }
@@ -40,7 +50,12 @@ export interface ModePopup {
 }
 
 function selectable(row: HTMLElement) {
-    return row.ariaDisabled !== "true" && !row.hasAttribute("disabled") && row.checkVisibility();
+    return (
+        row.ariaDisabled !== "true" &&
+        !row.hasAttribute("disabled") &&
+        !row.closest(`${inactive}, [inert]`) &&
+        row.checkVisibility({ visibilityProperty: true })
+    );
 }
 
 function modePopup(button: HTMLButtonElement, native: ProductMode): ModePopup | undefined {
@@ -66,17 +81,19 @@ function modePopup(button: HTMLButtonElement, native: ProductMode): ModePopup | 
     if (
         !selected ||
         marked.length !== 1 ||
+        selected.closest('[role="menu"]') !== menu ||
         rows.some((row) => row.parentElement !== selected.parentElement)
     )
         return;
-    const labels = rows.map((row) => rowLabels(row)[0]?.textContent?.trim() ?? "");
-    if (labels.includes("Enhancer") || !selectable(selected)) return;
-    const titles = labels.map(modeTitle);
+    const names = rows.map((row) => rowLabels(row)[0]?.textContent?.trim() ?? "");
+    if (names.includes("Enhancer")) return;
+    const modes = names.map((name) => titles.get(name));
     if (
-        titles[rows.indexOf(selected)] !== native ||
-        !titles.includes("work") ||
-        !titles.includes("codex") ||
-        titles.filter(Boolean).length !== 2
+        modes[rows.indexOf(selected)] !== native ||
+        !modes.includes("work") ||
+        !modes.includes("codex") ||
+        modes.filter(Boolean).length !== 2 ||
+        rows.some((row, i) => modes[i] && !selectable(row))
     )
         return;
     return { menu, rows: rows.filter(selectable), selected };
@@ -100,10 +117,10 @@ export function currentModeBinding(covered = false) {
         (button) =>
             button.isConnected &&
             !button.disabled &&
-            !button.hidden &&
-            button.ariaHidden !== "true" &&
             button.ariaDisabled !== "true" &&
-            triggerMode(button),
+            triggerMode(button) &&
+            !button.closest(inactive) &&
+            (covered || !button.closest("[inert]")),
     );
     const controls = candidates.filter((button) =>
         button.checkVisibility({ visibilityProperty: true, opacityProperty: true }),

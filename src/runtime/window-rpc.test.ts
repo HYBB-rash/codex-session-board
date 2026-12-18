@@ -16,6 +16,7 @@ test("Fedora enables the native menu only for one matching renderer and platform
     const control = {
         id: "mode",
         isConnected: true,
+        closest: () => null,
         ariaExpanded: "false",
         textContent: "Codex",
         ariaLabel: "Current: Codex",
