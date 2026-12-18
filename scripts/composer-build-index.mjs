@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { lookup, readEntry, sha256File, withArchive } from "../dist/installer/asar.js";
 import { sha256 } from "../dist/installer/file-hash.js";
+import { rpcModules } from "./compatibility/rpc-contract.mjs";
 import {
     capabilityMarkers,
     markerLocations,
@@ -143,6 +144,7 @@ function inspectRenderer(archive, name, records, out, build, reference) {
     const assets = allAssets.filter(({ entry }) => /\.(?:m?js|cjs)$/.test(entry));
     const discovery = assetCandidates(archive, assets, undefined, new Set());
     const ids = new Set([
+        ...rpcModules,
         ...[...discovery.values()].flatMap(({ factories }) => factories.map(({ id }) => id)),
         ...(reference?.records.flatMap(({ id }) => (id === null ? [] : [id])) ?? []),
     ]);

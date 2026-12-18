@@ -5,6 +5,7 @@ import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
 import { expectedBuild, runtimeRpm } from "./qualification.mjs";
+import { rpcContract } from "./rpc-contract.mjs";
 import { trialBeforeWindow } from "./trial.mjs";
 import { verifyWindowReceipts } from "./window-receipts.mjs";
 import { sha256 } from "./workspace.mjs";
@@ -56,6 +57,7 @@ export function indexBoth(run, context, inspection) {
             resources: index.resources.length,
             scanned: index.assetCoverage.scannedPackedJavaScript,
         });
+        run.record.rpc = { reference: rpcContract(reference), candidate: rpcContract(candidate) };
         run.record.scan = {
             reference: summary(reference),
             candidate: summary(candidate),
@@ -154,7 +156,7 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
         assert.deepEqual(value.state, { rows: choices, mode: "work", commands: true });
         continuity(value.continuity);
     }
-    verifyWindowReceipts(stdout, value, spec.rpm);
+    verifyWindowReceipts(stdout, value, spec.rpm, spec.rpc);
     return value;
 }
 
@@ -167,6 +169,7 @@ export function exercise(run, context, product, phase, side) {
         nonce: randomUUID(),
         version: expected.version,
         rpm: runtimeRpm(run.record.official[side]),
+        rpc: run.record.rpc[side],
         roles: roles[side],
     };
     const file = join(run.dir, `${name}.case.json`);

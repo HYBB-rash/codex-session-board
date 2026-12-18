@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyRpcCache } from "./rpc-contract.mjs";
 
 function processIdentity(values) {
     const [listener] = values("verified-listener", 1);
@@ -57,7 +58,7 @@ function nativeReceipts(values, { before, visits, searchShortcut, shortcutOwners
     assert(line.includes("method=turn/start ") && !line.includes("method=turn/interrupt"));
 }
 
-export function verifyWindowReceipts(stdout, result, rpm) {
+export function verifyWindowReceipts(stdout, result, rpm, rpc) {
     const events = stdout
         .split("\n")
         .filter((x) => x.startsWith('{"phase":"'))
@@ -71,6 +72,7 @@ export function verifyWindowReceipts(stdout, result, rpm) {
     assert.match(rpm.headerSha256, /^[0-9a-f]{64}$/);
     assert.match(rpm.payloadSha256, /^[0-9a-f]{64}$/);
     assert.deepEqual(values("runtime-rpm", 1), [rpm]);
+    verifyRpcCache(rpc, values("rpc-cache", 1)[0]);
     processIdentity(values);
     const cleanup = ["releaseObject"];
     if (result.continuity) {

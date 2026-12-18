@@ -21,7 +21,7 @@ function cycles(visits, lines, mark) {
     }
 }
 
-export function receiptLog(result, rpm) {
+export function receiptLog(result, rpm, rpc) {
     const lines = [];
     function mark(phase, value) {
         lines.push({ phase, value, time: lines.length });
@@ -40,6 +40,7 @@ export function receiptLog(result, rpm) {
         device: "9",
         portFile: "a".repeat(64),
     });
+    mark("rpc-cache", rpc);
     clean("releaseObject");
     if (result.continuity) {
         const { before, visits } = result.continuity;

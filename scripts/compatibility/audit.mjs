@@ -13,6 +13,7 @@ import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { bindInputs, expectedBuild, runtimeRpm } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
+import { rpcContract } from "./rpc-contract.mjs";
 import { verifyTrial } from "./rpm-lab.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { verifyPackageCommands, verifyStages, verifyWindowInputs } from "./stages.mjs";
@@ -111,6 +112,7 @@ function verifyWindows(dir, record, roles, phase, sides = ["reference", "candida
         const spec = json(join(dir, `${key}.case.json`));
         assert.equal(spec.version, record.official[side].version);
         assert.deepEqual(spec.rpm, runtimeRpm(record.official[side]));
+        assert.deepEqual(spec.rpc, record.rpc[side]);
         assert.deepEqual(spec.roles, roles[side]);
         const exit = stage(record, key);
         const regression = key === "before-candidate" && record.status === "pending";
@@ -182,6 +184,10 @@ function verifyAnalysis(dir, record) {
     const indexes = ["reference", "candidate"].map((side) =>
         json(join(dir, "indexes", side, "index.json")),
     );
+    assert.deepEqual(record.rpc, {
+        reference: rpcContract(indexes[0]),
+        candidate: rpcContract(indexes[1]),
+    });
     const analysis = diagnose(...indexes, { health: sameBuild(record.official) });
     assert.equal(analysis.decision, "runtime-verification-required");
     assert.deepEqual(analysis, json(join(dir, "analysis.json")));

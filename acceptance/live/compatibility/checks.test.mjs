@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { validateWindow } from "../../../scripts/compatibility/checks.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
-
 import { receiptLog } from "./receipt-log.mjs";
+import { cached } from "./rpc-fixture.mjs";
 
 const choices = ["ChatGPT Work", "Codex", "Enhancer"];
 function successfulTurn() {
@@ -44,6 +44,7 @@ function fixture() {
         headerSha256: "a".repeat(64),
         payloadSha256: "b".repeat(64),
     };
+    const { contract: rpc, samples } = cached();
     const factories = [
         { id: "atom", source: "selection", shape: { active: "object" } },
         { id: "command", source: "registry", shape: { available: 2, defaults: 1, register: 3 } },
@@ -69,10 +70,10 @@ function fixture() {
     function check(status = 0, allow = false, prefix = "", filter = (x) => x) {
         const stdout =
             prefix +
-            filter(receiptLog(result, structuredClone(rpm)))
+            filter(receiptLog(result, structuredClone(rpm), structuredClone(samples)))
                 .map((x) => JSON.stringify(x))
                 .join("\n");
-        return validateWindow({ status, stdout }, { nonce, version, rpm, roles }, allow);
+        return validateWindow({ status, stdout }, { nonce, version, rpm, roles, rpc }, allow);
     }
     return { result, check };
 }
@@ -252,6 +253,7 @@ test("a passing summary cannot replace the process, bridge, trusted click and na
     const { check } = fixture();
     for (const phase of [
         "runtime-rpm",
+        "rpc-cache",
         "official-host",
         "cleanup",
         "intact",

@@ -42,9 +42,12 @@ async function inspectCache({ renderer, ids }) {
     if (matches.length !== 1) throw Error("unexpected renderer");
     const loader = (await import(matches[0].src)).__webpack_require__;
     return ids.map((id) => {
+        if (!Object.hasOwn(loader.m, id) || typeof loader.m[id] !== "function")
+            throw Error(`missing native factory: ${id}`);
         const source = Function.prototype.toString.call(loader.m[id]);
         const native = loader.c[id];
-        if (!native || native.id !== id) throw Error(`unloaded or mismatched cache: ${id}`);
+        if (!Object.hasOwn(loader.c, id) || !native || native.id !== id || !native.exports)
+            throw Error(`unloaded or mismatched cache: ${id}`);
         const shape = Object.fromEntries(
             Object.entries(Object.getOwnPropertyDescriptors(native.exports))
                 .filter(([key]) => key !== "__esModule")
@@ -59,7 +62,12 @@ async function inspectCache({ renderer, ids }) {
 
 async function cache(client, { renderer, mode, commands, preference }) {
     const roles = [mode, commands, preference];
-    const samples = await client.call(inspectCache, { renderer, ids: roles.map((r) => r.id) });
+    const { rpc } = JSON.parse(readFileSync("/case.json", "utf8"));
+    const ids = [...roles, ...rpc.modules].map((r) => r.id);
+    assert.equal(new Set(ids).size, ids.length);
+    const loaded = await client.call(inspectCache, { renderer, ids });
+    record("rpc-cache", loaded.slice(roles.length));
+    const samples = loaded.slice(0, roles.length);
     for (const [i, { id, source, shape }] of samples.entries()) {
         const expected = roles[i];
         assert.equal(id, expected.id);
