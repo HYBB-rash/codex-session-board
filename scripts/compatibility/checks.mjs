@@ -18,7 +18,7 @@ export function build(run, folder, phase) {
 
 function scan(run, context, side) {
     const { tools, apps } = context;
-    const out = join(run.dir, side);
+    const out = join(run.dir, "indexes", side);
     run.command(`index-${side}`, tools, process.execPath, [
         "scripts/composer-build.mjs",
         "index",

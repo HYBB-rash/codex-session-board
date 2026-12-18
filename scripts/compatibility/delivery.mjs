@@ -179,8 +179,8 @@ export function packageCandidate(run, context, source) {
     return () => {
         validatePackage(directory, run.record);
         assert.equal(fileHash(archive), linux.archiveSha256);
-        mkdirSync(join(run.dir, "candidate"), { mode: 0o700 });
-        const target = join(run.dir, "candidate", version);
+        mkdirSync(join(run.dir, "delivery"), { mode: 0o700 });
+        const target = join(run.dir, "delivery", version);
         renameSync(directory, target);
         return {
             path: join(target, linux.file),

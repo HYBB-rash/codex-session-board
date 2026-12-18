@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { validateWindow } from "../../../scripts/compatibility/checks.mjs";
+import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
+import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
+
+const choices = ["ChatGPT Work", "Codex", "Enhancer"];
+function fixture() {
+    const nonce = randomUUID(),
+        version = "26.1.2";
+    const factories = [
+        { id: "atom", source: "selection", shape: { active: "object" } },
+        { id: "command", source: "registry", shape: { available: 2, defaults: 1, register: 3 } },
+        { id: "preference", source: "setting", shape: { option: "getter" } },
+    ];
+    const roles = Object.fromEntries(
+        ["mode", "commands", "preference"].map((key, i) => {
+            const { id, source, shape } = factories[i];
+            return [key, { id, exports: Object.keys(shape).sort(), sha256: sha256(source) }];
+        }),
+    );
+    const before = { threadId: "thread", turnId: "turn", status: "inProgress" };
+    const visits = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].map((index, i) => ({
+        choice: choices[index],
+        keyboard: !!(i % 2),
+        drawer: index === 2,
+        refocused: index === 2,
+        remounted: i === 1 || i === 4,
+    }));
+    const continuity = {
+        visits,
+        before,
+        after: { ...before, status: "completed" },
+        draft: true,
+        starts: 1,
+        interrupts: 0,
+    };
+    const result = {
+        nonce,
+        version,
+        factories,
+        status: "pass",
+        state: { rows: choices, mode: "work", commands: true },
+        continuity,
+    };
+    function check(status = 0, allow = false) {
+        const stdout = JSON.stringify({ phase: "result", value: result });
+        return validateWindow({ status, stdout }, { nonce, version, roles }, allow);
+    }
+    return { result, check };
+}
+
+test("a failed original case or old-version regression after repair never qualifies", () => {
+    const { check, result } = fixture();
+    assert.equal(check().status, "pass");
+    delete result.continuity;
+    result.status = "mode-regression";
+    result.state = { rows: choices.slice(0, 2), mode: null, commands: false };
+    assert.equal(check(3, true).status, "mode-regression");
+    assert.throws(() => check(3, false));
+    assert.throws(() => check(0, true));
+    assert.throws(() => check(1, true));
+});
+
+for (const [name, mutate] of Object.entries({
+    stale: (r) => {
+        r.nonce = randomUUID();
+    },
+    swapped: (r) => {
+        r.version = "26.0.5";
+    },
+    fake: (r) => {
+        r.factories[0].source = "unrelated";
+    },
+    exports: (r) => {
+        r.factories[1].shape.register = 2;
+    },
+    draft: (r) => {
+        r.continuity.draft = false;
+    },
+    focus: (r) => {
+        r.continuity.visits[1].refocused = false;
+    },
+    drawer: (r) => {
+        r.continuity.visits.pop();
+    },
+    remount: (r) => {
+        r.continuity.visits[4].remounted = false;
+    },
+    turn: (r) => {
+        r.continuity.after.turnId = "another";
+    },
+    interrupted: (r) => {
+        r.continuity.interrupts = 1;
+    },
+    duplicate: (r) => {
+        r.continuity.starts = 2;
+    },
+    registry: (r) => {
+        r.state.commands = false;
+    },
+}))
+    test(`exit 0 cannot hide an invalid window observation: ${name}`, () => {
+        const { result, check } = fixture();
+        mutate(result);
+        assert.throws(() => check());
+    });
+
+for (const phase of [
+    "verification-build",
+    "candidate-gates",
+    "isolated-install",
+    "installed-reference",
+]) {
+    test(`failed subprocess leaves no candidate: ${phase}`, (t) => {
+        const root = mkdtempSync(join(tmpdir(), "negative-stage-"));
+        t.after(() => rmSync(root, { recursive: true, force: true }));
+        const run = begin(root);
+        assert.throws(() => run.command(phase, root, process.execPath, ["-e", "process.exit(1)"]));
+        assert.throws(() => run.finish("pending"));
+        assert.equal(run.finish("blocked", phase), 2);
+        const record = verifyEvidence(run.dir);
+        assert.equal(record.status, "blocked");
+        assert.equal(record.steps[0].exitCode, 1);
+        assert(!record.candidate && !record.releaseReady);
+    });
+}
