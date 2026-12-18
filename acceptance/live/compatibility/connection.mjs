@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readlinkSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
+import { waitForListener } from "./listener.mjs";
 
 const runtime = createRequire(import.meta.url);
 const {
@@ -11,7 +13,7 @@ const {
     sidebarContext,
 } = runtime("../../../dist/installer/official/attach.js");
 const { bindDocument } = runtime("../../../dist/installer/official/document.js");
-const { linuxConnectionOwner, linuxOwnsPort } = runtime(
+const { linuxConnectionOwner, linuxLoopbackOwner, linuxOwnsPort, linuxProcess } = runtime(
     "../../../dist/installer/official/linux-process.js",
 );
 const { createWindowWatches } = runtime("../../../dist/runtime/board/file-watches.js");
@@ -137,13 +139,41 @@ async function ownership(client) {
     return { ...result, owners: await commandOwners(client) };
 }
 
-export async function open(roles) {
+function listenerIdentity() {
     assert.equal(readlinkSync(`/proc/${pid}/exe`), "/usr/lib/chatgpt/ChatGPT");
-    assert(linuxOwnsPort(port, pid));
+    const owner = linuxProcess(pid);
+    assert.equal(owner?.group, pid);
+    const file = readFileSync("/home/tester/profile/DevToolsActivePort", "utf8");
+    assert.equal(file.split("\n")[0], String(port));
+    return { created: owner.created, file };
+}
+
+function uncontested() {
+    const rows = execFileSync("/usr/bin/ss", ["-Hnltpe", `sport = :${port}`], {
+        encoding: "utf8",
+        timeout: 2000,
+    }).trim();
+    return !rows || linuxLoopbackOwner(rows, port, pid, (id) => linuxProcess(id)?.parent === pid);
+}
+
+async function officialPage() {
+    const { initial, attempts } = await waitForListener({
+        identity: listenerIdentity,
+        owns: () => linuxOwnsPort(port, pid),
+        uncontested,
+    });
+    mark("verified-listener", { attempts });
     const target = await until(async () => {
         const pages = await targets();
         return pages.length === 1 && pages[0];
     }, "one official window");
+    assert.deepEqual(listenerIdentity(), initial);
+    assert(linuxOwnsPort(port, pid));
+    return target;
+}
+
+export async function open(roles) {
+    const target = await officialPage();
     const client = connect(target);
     const identity = await seedIdentity(client);
     assert(identity.userId && identity.accountId);
