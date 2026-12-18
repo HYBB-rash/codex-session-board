@@ -65,7 +65,7 @@ export function packageIdentity(line, proof) {
     return parseIdentity([name, version, signature, ...digests].join("\t"), proof);
 }
 
-function packageProof(path) {
+export function packageProof(path) {
     const rpmSha256 = fileHash(path);
     const checks = run("rpmkeys", "--checksig", "-v", path);
     const identity = packageIdentity(run("rpm", "-qp", "--qf", rpmQuery, path), checks);
