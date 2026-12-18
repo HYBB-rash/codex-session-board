@@ -36,7 +36,7 @@ async function binding(dir, { sample, key }) {
     const atom = { value: "work" };
     const modules = Object.assign(() => assert.fail("unexpected factory execution"), {
         m: { [sample.id]: { toString: () => sample.source } },
-        c: { [sample.id]: { exports: { [key]: atom } } },
+        c: { [sample.id]: { id: sample.id, exports: { [key]: atom } } },
     });
     return sidebarMode(modules).lP === atom;
 }

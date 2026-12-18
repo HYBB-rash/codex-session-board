@@ -16,7 +16,7 @@ function modules(id: string, source: string, values: Record<string, unknown>) {
             assert.equal(key, id);
             return values;
         },
-        { m: { [id]: { toString: () => source } } },
+        { m: { [id]: { toString: () => source } }, c: { [id]: { id, exports: values } } },
     );
 }
 
@@ -34,9 +34,9 @@ test("current and earlier modes use the native selection atom, never the menu la
 test("a partial command registry cannot mix generations", () => {
     const signature =
         'chat-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
-    const a = () => true;
-    const Z = () => false;
-    const z = () => () => {};
+    const a = (_command: string, _context: object) => true;
+    const Z = (_command: string) => false;
+    const z = (_command: string, _handler: unknown, _options: object) => () => {};
     assert.deepEqual(modeCommands(modules("q3HK", signature, { a, Z, z })), {
         aP: a,
         Zu: Z,

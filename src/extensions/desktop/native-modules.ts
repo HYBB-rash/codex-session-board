@@ -11,14 +11,30 @@ export function mappedExports(
     names: Record<string, string>,
     loadedOnly = false,
 ): Record<string, unknown> | undefined {
+    function cache() {
+        const loaded = modules.c;
+        if (!loaded || !Object.hasOwn(loaded, id)) return;
+        const entry = loaded[id];
+        if (!entry || !("id" in entry) || entry.id !== id) return;
+        return entry.exports;
+    }
+    function cachedValue(native: Record<string, unknown>, key: string, name: string) {
+        const value = Object.getOwnPropertyDescriptor(native, name)?.value;
+        if (key === "lP") return value && typeof value === "object" ? value : undefined;
+        const arities: Record<string, number> = { aP: 2, Zu: 1, zf: 3 };
+        return typeof value === "function" && value.length === arities[key] ? value : undefined;
+    }
+    if (!Object.hasOwn(modules.m, id)) return;
     const source = modules.m[id]?.toString();
     if (!source || !markers.every((marker) => source.includes(marker))) return;
-    const native = loadedOnly ? modules.c?.[id]?.exports : modules(id);
+    const native = loadedOnly ? cache() : modules(id);
     if (!native) return;
     const result: Record<string, unknown> = {};
     for (const [key, name] of Object.entries(names)) {
-        if (!Object.hasOwn(native, name) || native[name] == null) return;
-        result[key] = native[name];
+        if (!Object.hasOwn(native, name)) return;
+        const value = loadedOnly ? cachedValue(native, key, name) : native[name];
+        if (value == null) return;
+        result[key] = value;
     }
     return result;
 }
@@ -39,15 +55,30 @@ export function exported(
     return modules(keys[0]);
 }
 
+function legacyBinding(modules: DesktopModules, markers: string[], names: Record<string, string>) {
+    const ids = Object.keys(modules.m).filter((id) => {
+        const source = modules.m[id]?.toString() ?? "";
+        return markers.every((marker) => source.includes(marker));
+    });
+    if (ids.length !== 1 || !ids[0]) return {};
+    return mappedExports(modules, ids[0], markers, names, true) ?? {};
+}
+
 export function sidebarMode(modules: DesktopModules) {
     return (
-        mappedExports(modules, "pasN", ['"qixt"', "derived$(", '?"work":"codex"', "{l:"], {
-            lP: "l",
-        }) ??
-        exported(
+        mappedExports(
+            modules,
+            "pasN",
+            ['"qixt"', "derived$(", '?"work":"codex"', "{l:"],
+            {
+                lP: "l",
+            },
+            true,
+        ) ??
+        legacyBinding(
             modules,
             ["sidebarProductModeAccountKey:", "sidebarProductMode:", "lP:", '?"work":"codex"'],
-            false,
+            { lP: "lP" },
         )
     );
 }
@@ -67,11 +98,12 @@ export function modeCommands(modules: DesktopModules) {
                 "a:function",
             ],
             { aP: "a", Zu: "Z", zf: "z" },
+            true,
         ) ??
-        exported(
+        legacyBinding(
             modules,
             ["chat-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
-            false,
+            { aP: "aP", Zu: "Zu", zf: "zf" },
         )
     );
 }
