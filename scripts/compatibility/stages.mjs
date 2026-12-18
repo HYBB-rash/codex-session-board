@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { json } from "./evidence.mjs";
+import { requiredCases, requireLanguage } from "./languages.mjs";
 import { snapshotArgument } from "./origin.mjs";
 import { rpmFor } from "./qualification.mjs";
 import { regular } from "./workspace.mjs";
@@ -56,9 +57,11 @@ export function verifyStages(dir, record, final) {
         requireStep(`${phase}-dependencies`, dependencies);
         requireStep(`${phase}-build`, ["npm", "run", "build"]);
     }
-    function window(name, exitCode) {
-        requireStep(name, ["bash", "window.sh"], exitCode);
-        requireStep(`${name}-proof`);
+    function window(name, exitCode, command = ["bash", "window.sh"]) {
+        for (const key of requiredCases(record, name)) {
+            requireStep(key, command, exitCode);
+            requireStep(`${key}-proof`);
+        }
     }
 
     const repair = record.status === "pending";
@@ -87,12 +90,12 @@ export function verifyStages(dir, record, final) {
         const { release } = record.access.installed;
         assert.match(release, /^[a-f0-9]{64}$/);
         requireStep("selected-runtime");
-        requireStep(
-            "selected-candidate",
-            ["bash", "window.sh", "chatgpt", release],
-            observationExit(record, "selected-candidate"),
-        );
-        requireStep("selected-candidate-proof");
+        window("selected-candidate", observationExit(record, "selected-candidate"), [
+            "bash",
+            "window.sh",
+            "chatgpt",
+            release,
+        ]);
     }
     if (record.collection) variantStages(record, requireStep, window);
     if (record.preparation) {
@@ -268,7 +271,9 @@ function installedPath(dir, record, work, command) {
 }
 
 function verifyWindowCase(file, record, name, side, nonces) {
-    const { version, nonce } = json(file);
+    const spec = json(file);
+    if (record.localePolicy) requireLanguage(spec, name.slice(0, -side.length - 1));
+    const { version, nonce } = spec;
     assert.equal(version, rpmFor(record, side).version, name);
     assert.equal(version, record.windows[name].version, name);
     assert.match(nonce, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
@@ -299,7 +304,9 @@ export function verifyWindowInputs(dir, record) {
     const hosts = indexedHosts(dir, record, work, command);
     const nonces = new Set();
     function window(phase, side, runtime) {
-        const name = `${phase}-${side}`;
+        for (const name of requiredCases(record, `${phase}-${side}`)) check(name, side, runtime);
+    }
+    function check(name, side, runtime) {
         const file = join(dir, `${name}.case.json`);
         command(
             name,

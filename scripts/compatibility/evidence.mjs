@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { coverage, describeCoverage } from "./coverage.mjs";
 import { conclusion, decision, exitCode, outcomes, plan } from "./decision.mts";
+import { interactions } from "./languages.mjs";
 import { regular, sha256 } from "./workspace.mjs";
 
 export { outcomes };
@@ -152,7 +153,7 @@ function execute(log, stage, cwd, program, args, options) {
     });
     save(join(log, `${stage.name}.log`), [stdout, stderr].join("\n"));
     if (
-        /^(before|after|installed|selected|published)-(reference|candidate|rpm-\d+-\d+-\d+)$/.test(
+        /^(before|after|installed|selected|published)(-zh)?-(reference|candidate|rpm-\d+-\d+-\d+)$/.test(
             stage.name,
         )
     )
@@ -215,12 +216,21 @@ function symptom({ rows, mode, commands }) {
 
 function observations(windows) {
     const rows = [];
-    for (const [phase, { version, status, continuity, state }] of Object.entries(windows ?? {})) {
+    for (const [
+        phase,
+        { version, status, continuity, state, locale, localeFixture },
+    ] of Object.entries(windows ?? {})) {
         const details = continuity
-            ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留，Ctrl+K 打开／拦截／恢复通过`
+            ? `切换 ${continuity.visits.length} 次（${interactions(continuity)
+                  .map((x) => `${x.choice} 鼠标 ${x.mouse}/键盘 ${x.keyboard}`)
+                  .join(
+                      "；",
+                  )}），抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留，Ctrl+K 打开／拦截／恢复通过`
             : symptom(state);
         const label = phase === "selected-candidate" ? "当前安装版（只读挂载）" : phase;
-        rows.push(`${label} (${version})：${status} ${details}`);
+        rows.push(
+            `${label} (${version} · ${locale ?? "未标注"}${localeFixture ? "，离线语言夹具" : ""})：${status} ${details}`,
+        );
     }
     return rows;
 }

@@ -232,3 +232,42 @@ test("missing, rerouted or cross-installed supplemental windows invalidate the w
     index.args[7] = step("index-reference").args[7];
     assert.throws(check);
 });
+
+test("a successful window needs its own supplemental locale, archive, and independent nonce", async (t) => {
+    const { localePolicy, language } = await import("../../../scripts/compatibility/languages.mjs");
+    const { record, save, check, step } = fixture(t);
+    record.localePolicy = localePolicy;
+    const names = Object.keys(record.windows);
+    for (const name of names) {
+        const { version } = record.windows[name];
+        Object.assign(record.windows[name], { status: "pass", locale: "en-US" });
+        save(`${name}.case.json`, { nonce: randomUUID(), version, locale: "en-US" });
+    }
+    for (const name of names) {
+        assert.throws(check);
+        const trial = structuredClone(step(name));
+        const other = name.replace("-", "-zh-");
+        const { version } = record.windows[name];
+        record.windows[other] = { version, status: "pass", ...language("after-zh") };
+        trial.name = other;
+        trial.args[3] = trial.args[3].replace(`${name}.case`, `${other}.case`);
+        trial.args[4] = trial.args[4].replace(name, other);
+        record.steps.push(trial);
+        save(`${other}.case.json`, { nonce: randomUUID(), version, ...language("after-zh") });
+    }
+    check();
+    const versionV = record.windows["installed-candidate"].version;
+    const file = "installed-zh-candidate.case.json";
+    for (const options of [
+        { locale: "zh-CN" },
+        { locale: "en-US", localeFixture: "offline-native-catalog" },
+        { locale: "zh-CN", localeFixture: "other" },
+    ]) {
+        save(file, { nonce: randomUUID(), version: versionV, ...options });
+        assert.throws(check, /locale|fixture/);
+    }
+    save(file, { nonce: randomUUID(), version: versionV, ...language("installed-zh") });
+    check();
+    step("installed-zh-candidate").args[2] = step("after-candidate").args[2];
+    assert.throws(check);
+});

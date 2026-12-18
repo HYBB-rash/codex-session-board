@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
-import { exercise } from "./checks.mjs";
+import { qualifyWindow } from "./checks.mjs";
 import { json, save } from "./evidence.mjs";
 import { verifyGateScope } from "./gate-scope.mjs";
 import { repeatVariants } from "./matrix.mjs";
@@ -185,8 +185,8 @@ function testInstallation(run, context, unpacked, version) {
                 ["dist/bin/codex-enhancer.js", "detect"],
                 { env },
             );
-            exercise(run, context, receipt.installed, "installed", "candidate");
-            exercise(run, context, receipt.installed, "installed", "reference");
+            qualifyWindow(run, context, receipt.installed, "installed", "candidate");
+            qualifyWindow(run, context, receipt.installed, "installed", "reference");
             repeatVariants(run, context, receipt.installed, "installed");
         },
         () => assert.deepEqual(launcher("uninstall"), { ...receipt, action: "uninstall" }),

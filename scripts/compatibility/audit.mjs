@@ -13,6 +13,7 @@ import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { verifyHandoff } from "./handoff.mjs";
+import { localePolicy, requiredCases } from "./languages.mjs";
 import { verifyVariants } from "./matrix.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { candidateVersion, preparation } from "./origin.mjs";
@@ -145,21 +146,23 @@ function verifyWindows(
 ) {
     const results = {};
     for (const side of sides) {
-        if (side !== "reference") verifyTrialWindow(dir, record, phase, side);
-        const key = `${phase}-${side}`;
-        const spec = json(join(dir, `${key}.case.json`));
-        assert.equal(spec.version, rpmFor(record, side).version);
-        assert.deepEqual(spec.rpm, runtimeRpm(rpmFor(record, side)));
-        assert.deepEqual(spec.rpc, rpcFor(record, side));
-        assert.deepEqual(spec.roles, roles[side]);
-        const exit = stage(record, key);
-        const regression = observationExit(record, key) === 3;
-        assert.equal(exit.exitCode, regression ? 3 : 0);
-        const stdout = readFileSync(join(dir, "logs", `${key}.log`), "utf8");
-        const proof = validateWindow({ stdout, status: exit.exitCode }, spec, regression);
-        const { factories, nonce, ...details } = proof;
-        assert.deepEqual(details, record.windows[key]);
-        results[side] = proof;
+        for (const key of requiredCases(record, `${phase}-${side}`)) {
+            const checked = key.slice(0, -side.length - 1);
+            if (side !== "reference") verifyTrialWindow(dir, record, checked, side);
+            const spec = json(join(dir, `${key}.case.json`));
+            assert.equal(spec.version, rpmFor(record, side).version);
+            assert.deepEqual(spec.rpm, runtimeRpm(rpmFor(record, side)));
+            assert.deepEqual(spec.rpc, rpcFor(record, side));
+            assert.deepEqual(spec.roles, roles[side]);
+            const exit = stage(record, key);
+            const regression = observationExit(record, key) === 3;
+            assert.equal(exit.exitCode, regression ? 3 : 0);
+            const stdout = readFileSync(join(dir, "logs", `${key}.log`), "utf8");
+            const proof = validateWindow({ stdout, status: exit.exitCode }, spec, regression);
+            const { factories, nonce, ...details } = proof;
+            assert.deepEqual(details, record.windows[key]);
+            if (checked === phase) results[side] = proof;
+        }
     }
     return results;
 }
@@ -259,6 +262,7 @@ export function crossCheck(root, dir, record, final = false) {
         assert.equal(record.conclusion, conclusion(record.status, record.decision.reviewEligible));
     assert.equal(record.schemaVersion, 4, "use the pinned controller for earlier evidence");
     assert.equal(record.scope, "fedora-x64-native-modes");
+    assert.equal(record.localePolicy, localePolicy);
     assert(record.steps.every((s) => s.status === "pass"));
     for (const sha of [record.controller, record.baseline]) assert.match(sha, /^[0-9a-f]{40}$/);
     git(root, "merge-base", "--is-ancestor", record.baseline, record.controller);

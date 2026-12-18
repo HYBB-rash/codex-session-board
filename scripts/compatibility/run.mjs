@@ -4,13 +4,14 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
-import { build, exercise, indexBoth } from "./checks.mjs";
+import { build, indexBoth, qualifyWindow } from "./checks.mjs";
 import { addsSupport, decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
 import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
+import { localePolicy } from "./languages.mjs";
 import { assessVariants, repeatVariants } from "./matrix.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
@@ -37,6 +38,7 @@ function pin(record, options) {
         historical: baseline !== controller,
         mainAtStart: mainRevision(root),
         node: process.version,
+        localePolicy,
     });
     assert(process.versions.node.startsWith("24."), "Node.js 24 required");
     assert(options["reference-rpm"], "--reference-rpm FILE is required");
@@ -126,17 +128,17 @@ function unchanged(run, context) {
 
 async function evaluate(run, context, options) {
     const { product } = context;
-    const reference = exercise(run, context, product, "before", "reference");
-    const candidate = exercise(run, context, product, "before", "candidate");
+    const reference = qualifyWindow(run, context, product, "before", "reference");
+    const candidate = qualifyWindow(run, context, product, "before", "candidate");
     if (run.record.published?.status === "admitted") {
         const released = run.step("published-runtime", () =>
             publishedRuntime(run.record, context.temp),
         );
-        exercise(run, context, released, "published", "candidate");
+        qualifyWindow(run, context, released, "published", "candidate");
     }
     if (run.record.access.installed.status === "admitted") {
         const selected = run.step("selected-runtime", () => selectedRuntime(product, run.record));
-        exercise(run, context, selected, "selected", "candidate");
+        qualifyWindow(run, context, selected, "selected", "candidate");
     }
     assert(matchesSource(root, run.record), "controller checkout or main changed");
     return resolveSet(run, context, options, { reference, candidate });
@@ -171,8 +173,8 @@ async function resolveSet(run, context, options, windows) {
     assert(!sameBuild(run.record.official) || addsSupport(run.record), "same build is health-only");
     const fixed = repair(run, { ...context, compiler }, windows, options["retry-blocked"]);
     build(run, fixed, "verification");
-    exercise(run, context, fixed, "after", "candidate");
-    exercise(run, context, fixed, "after", "reference");
+    qualifyWindow(run, context, fixed, "after", "candidate");
+    qualifyWindow(run, context, fixed, "after", "reference");
     repeatVariants(run, context, fixed, "after");
     return qualifyDelivery(run, context, fixed);
 }

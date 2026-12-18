@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { interactions } from "./languages.mjs";
 
 function review(record, access) {
     if (access?.status === "admitted") return "in-source";
@@ -14,7 +15,11 @@ export function coverage(record) {
         const evidence = keys.map((key) => ({
             key,
             status: record.windows[key].status,
-            locale: record.windows[key].locale ?? "en-US",
+            locale: record.windows[key].locale ?? null,
+            localeFixture: record.windows[key].localeFixture ?? null,
+            routes: record.windows[key].continuity
+                ? interactions(record.windows[key].continuity)
+                : [],
         }));
         return {
             side,

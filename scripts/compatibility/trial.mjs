@@ -47,7 +47,7 @@ export function trialBeforeWindow(run, context, runtime, phase, side) {
     const { root, app, inventory } = installation;
     const receipt = launcherReceipt(root, runtime);
     save(launcherFile(run.dir, phase, side), receipt);
-    verifyLauncher(launcherScope(run.record, side), phase, receipt);
+    verifyLauncher(launcherScope(run.record, side), phase.replace(/-zh$/, ""), receipt);
     return checkTree(app, inventory);
 }
 
@@ -58,7 +58,7 @@ export function requireRuntimeEvidence({ official, access, published, targetFile
 }
 
 function external(phase) {
-    return phase === "selected" || phase === "published";
+    return /^(selected|published)(-zh)?$/.test(phase);
 }
 
 function identicalRuntime({ official }, context, phase) {
@@ -86,7 +86,7 @@ export function verifyTrialWindow(dir, record, phase, side = "candidate") {
     const scoped = launcherScope(record, side);
     if (!scoped.lab && !external(phase)) return;
     assert(scoped.lab || sameBuild(scoped.official));
-    verifyLauncher(scoped, phase, json(launcherFile(dir, phase, side)));
+    verifyLauncher(scoped, phase.replace(/-zh$/, ""), json(launcherFile(dir, phase, side)));
 }
 
 export function reviewData({ official, lab, baseline, controller }, roles) {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
+import { language, localePolicy } from "./languages.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
 import { expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
@@ -180,6 +181,13 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
     return value;
 }
 
+export function qualifyWindow(run, context, product, phase, side) {
+    assert.equal(run.record.localePolicy, localePolicy);
+    const proof = exercise(run, context, product, phase, side);
+    if (proof.status === "pass") exercise(run, context, product, `${phase}-zh`, side);
+    return proof;
+}
+
 export function exercise(run, context, product, phase, side) {
     const { apps, tools, roles } = context;
     const name = `${phase}-${side}`;
@@ -191,6 +199,7 @@ export function exercise(run, context, product, phase, side) {
     const expected = expectedBuild(run.record, side);
     const spec = {
         nonce: randomUUID(),
+        ...language(phase),
         version: expected.version,
         rpm: runtimeRpm(rpmFor(run.record, side)),
         rpc: rpcFor(run.record, side),
@@ -212,6 +221,7 @@ export function exercise(run, context, product, phase, side) {
         run.record.windows ??= {};
         run.record.windows[name] = {
             version: spec.version,
+            ...language(phase),
             status: evidence.status,
             state: evidence.state,
             lifecycle: evidence.lifecycle,

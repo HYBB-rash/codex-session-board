@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { catalog, collect, verifyCatalog } from "./catalog.mjs";
-import { exercise, scan } from "./checks.mjs";
+import { qualifyWindow, scan } from "./checks.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { automatic } from "./enrollment.mjs";
 import { json, save } from "./evidence.mjs";
@@ -33,7 +33,7 @@ function setup(run, context, side) {
         entry.rpc = rpcContract(index);
         context.roles[side] = analysis.roles.candidate;
     });
-    return exercise(run, context, context.product, "before", side);
+    return qualifyWindow(run, context, context.product, "before", side);
 }
 
 export function assessVariants(run, context, options, reference, compiler) {
@@ -86,5 +86,5 @@ export function verifyVariants(dir, record, roles) {
 
 export function repeatVariants(run, context, product, phase) {
     for (const side of Object.keys(run.record.variants ?? {}))
-        exercise(run, context, product, phase, side);
+        qualifyWindow(run, context, product, phase, side);
 }
