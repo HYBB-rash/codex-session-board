@@ -54,6 +54,9 @@ test("a passing source checkout does not attest to a different installed release
     const record = compatible(dir);
     const release = "a".repeat(64);
     record.access.installed = { status: "admitted", release };
+    assert.throws(() => verifyStages(dir, record, true), /desktop-handoff/);
+    const index = record.steps.findIndex((s) => s.name === "extract-reference");
+    record.steps.splice(index, 0, { name: "desktop-handoff", status: "pass", durationMs: 1 });
     assert.throws(() => verifyStages(dir, record, true), /selected-runtime/);
     const command = structuredClone(record.steps.find((s) => s.name === "before-candidate"));
     command.name = "selected-candidate";

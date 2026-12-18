@@ -44,15 +44,48 @@ function verify(store, id) {
     return version;
 }
 
-export function selectedFiles(installed, base) {
-    const data =
+function dataHome(base) {
+    return (
         base ||
         (isAbsolute(process.env.XDG_DATA_HOME ?? "")
             ? process.env.XDG_DATA_HOME
-            : join(homedir(), ".local/share"));
-    const store = join(data, "codex-enhancer/official/state/releases");
+            : join(homedir(), ".local/share"))
+    );
+}
+
+export function installationStore(base) {
+    const data = dataHome(base);
+    return join(data, "codex-enhancer/official/state/releases");
+}
+
+function desktopEntry(lines) {
+    assert.equal(lines[0], "[Desktop Entry]");
+    const seen = new Set();
+    const allowed = [
+        "X-CodexEnhancer-Managed",
+        "Type",
+        "Name",
+        "Exec",
+        "Icon",
+        "Terminal",
+        "StartupNotify",
+        "StartupWMClass",
+        "Categories",
+    ];
+    for (const line of lines.slice(1)) {
+        if (!line) continue;
+        const key = line.split("=")[0];
+        assert(allowed.includes(key) && !seen.has(key), "unexpected desktop directive");
+        seen.add(key);
+    }
+    assert(lines.includes("Type=Application") && lines.includes("X-CodexEnhancer-Managed=true"));
+    assert(lines.some((line) => line.startsWith("Name=") && line.length > 5));
+}
+
+export function selectedFiles(installed, base) {
+    const store = installationStore(base);
     const pointer = join(store, "active.json");
-    const desktop = join(data, "applications/codex-enhancer.desktop");
+    const desktop = join(dataHome(base), "applications/codex-enhancer.desktop");
     if (installed.status === "not-installed") {
         assert(!existsSync(pointer) && !existsSync(desktop), "installation state changed");
         return { status: "not-installed" };
@@ -64,7 +97,7 @@ export function selectedFiles(installed, base) {
     assert.equal(current, installed.release, "selected release changed");
     assert.equal(verify(store, current), installed.version);
     const lines = readFileSync(desktop, "utf8").split("\n");
-    assert(lines.includes("X-CodexEnhancer-Managed=true"));
+    desktopEntry(lines);
     const entries = lines.filter((line) => line.startsWith("Exec="));
     assert.equal(entries.length, 1);
     const entry =

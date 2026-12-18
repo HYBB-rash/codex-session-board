@@ -11,6 +11,7 @@ import { diagnose } from "./diagnosis.mjs";
 import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
+import { verifyHandoff } from "./handoff.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { bindInputs, expectedBuild, runtimeRpm } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
@@ -260,6 +261,7 @@ export function crossCheck(root, dir, record, final = false) {
         assert.equal(record.targetSha256, record.official.candidate.rpmSha256);
     bindInputs(dirname(dirname(dir)), record.official, true);
     verifyTrial(dir, record);
+    verifyHandoff(record);
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
@@ -327,7 +329,11 @@ export function audit(root, dir, expectedHash) {
         baseline: record.baseline,
         verifiedRecord: record.status,
         conclusion: record.conclusion,
-        decision: record.decision,
+        decision:
+            checks.appliesToCurrentSource || checks.engineeringReview === "historical-only"
+                ? record.decision
+                : undefined,
+        recordedDecision: record.decision,
         published: record.published,
         installed: record.access.installed,
         desktop: record.selection,

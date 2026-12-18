@@ -61,6 +61,7 @@ export function verifyStages(dir, record, final) {
     for (const name of ["pin", ...feed, "rpm-verification", "snapshot"]) requireStep(name);
     build("baseline");
     requireStep("launcher-admission");
+    if (record.access.installed.status !== "not-installed") requireStep("desktop-handoff");
     requireStep("extract-reference");
     if (record.lab) requireStep("private-rpm");
     requireStep("build-digests");

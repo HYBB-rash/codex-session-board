@@ -66,7 +66,7 @@ test("pin the launcher separately from the selected runtime, including after poi
     const pointer = join(store, "active.json");
     mkdirSync(join(data, "applications"));
     const entry = join(data, "applications/codex-enhancer.desktop");
-    const desktop = `X-CodexEnhancer-Managed=true\nExec="${process.execPath}" "${bootstrap.dir}/dist/bin/codex-enhancer.js" official desktop start\n`;
+    const desktop = `[Desktop Entry]\nName=test\nType=Application\nX-CodexEnhancer-Managed=true\nExec="${process.execPath}" "${bootstrap.dir}/dist/bin/codex-enhancer.js" official desktop start\n`;
     writeFileSync(entry, desktop, { mode: 0o600 });
     writeFileSync(pointer, JSON.stringify({ current: active.id }), { mode: 0o600 });
     const check = () => selectedFiles(installed, data);
@@ -79,6 +79,16 @@ test("pin the launcher separately from the selected runtime, including after poi
     }
     writeFileSync(entry, `${desktop}Exec=other\n`);
     assert.throws(check);
+    for (const extra of [
+        "Hidden=true",
+        "DBusActivatable=true",
+        "TryExec=/tmp/other",
+        "[Other]",
+        " Type=Link",
+    ]) {
+        writeFileSync(entry, desktop + extra + "\n");
+        assert.throws(check);
+    }
     writeFileSync(entry, desktop);
     writeFileSync(pointer, JSON.stringify({ current: bootstrap.id }));
     assert.throws(check, /selected release/);

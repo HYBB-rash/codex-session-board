@@ -9,6 +9,7 @@ import { decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
 import { discover, verifyFeed } from "./feed.mjs";
+import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { bindInputs, experiment } from "./qualification.mjs";
@@ -91,6 +92,8 @@ function prepare(run, temp, options) {
         }
         throw error;
     }
+    if (record.access.installed.status !== "not-installed")
+        record.handoff = run.step("desktop-handoff", () => observeHandoff(record, temp));
     const context = { root, temp, product, tools, ...prepareApps(run, temp) };
     record.host = run.step("build-digests", () => verifyHosts(context, record));
     if (record.historical) build(run, tools, "controller");
