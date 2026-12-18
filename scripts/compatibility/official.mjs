@@ -82,11 +82,17 @@ function launcher(dir) {
 }
 
 export function admission(runtime, candidate) {
-    const load = launcher(runtime);
+    const { requireCompatibleBuild } = launcher(runtime)("./official-rpm.js");
+    assert.equal(typeof requireCompatibleBuild, "function");
     try {
-        const expected = load("./official-rpm.js").requireCompatibleBuild(candidate.version);
+        const expected = requireCompatibleBuild(candidate.version);
         return { status: "admitted", expected };
     } catch (error) {
+        if (
+            error.message !==
+            `官方 chatgpt RPM ${candidate.version} 尚未通过兼容性验证，请从原版入口打开。`
+        )
+            throw error;
         return { status: "launcher-blocked", reason: error.message };
     }
 }
