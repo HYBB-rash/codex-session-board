@@ -1511,6 +1511,7 @@ const modules = [
     "./interactions.js",
     "../sidebar/contract.js",
     "../extensions/desktop/fedora-profiles.js",
+    "../extensions/desktop/fedora-renderers.js",
     "../extensions/desktop/renderer.js",
     "../extensions/desktop/mode-control.js",
     "./mode-menu.js",
