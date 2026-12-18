@@ -129,6 +129,8 @@ node scripts/compatibility-maintenance.mjs run --reference-rpm "$REFERENCE_RPM" 
 
 由普通用户按需触发。需 Fedora x86_64、Node 24、可用的包缓存或网络、RPM、Python SQLite、Bubblewrap、Xvfb、Openbox。候选交互回归需要 Google Chrome 或 `BOARD_TEST_BROWSER` 指定的兼容浏览器；仅委托维修时需要已登录的 Codex CLI。默认检查本机官方安装。`$REFERENCE_RPM` 指向已验收的参考包。升级前加 `--discover` 验签仓库并下载，或用 `--target-rpm FILE` 指定新包，均可用 `--target-sha256 HEX` 固定预期值。目标不同于参考包时，验证发行包或本机选中的增强层也需要签名目标包。同版本须同包，拒绝回退；签名不承诺仓库新鲜度。
 
+`--force-agent` 仅供 P1.5 实证使用：即使故障也可由确定性 profile 解决，仍要求生成真实 Agent 任务。控制器可以登记已核验的 RPM，但 Agent 不能修改 profile、准入清单、发布门禁或测试标准；调用、回执和补丁仍须经过外部审计。
+
 [实验准入](../scripts/compatibility/rpm-lab.mjs)不同于正式启动。只在私有命名空间的 RPM 数据库副本安装、核验，不运行包脚本。历史参考与目标各用自己的安装归属。窗口按普通用户运行，资源和对应数据库只读，使用空白资料、模拟身份和回环模型。隔离通过或生成 `admission.json` 不授权访问正式资料。原安装未准入时继续从官方图标打开。
 
 [维护结论](../scripts/compatibility/decision.mts)分别记录源码、发行版、本机运行时。桌面转交在无授权、无官方可执行文件的隔离目录验证，不能替代运行时窗口。退出 0 时仍要区分无需更新与候选待审；退出 3 按范围补证、升级到已有发行版或查看回放；退出 2、无终态、输入变动或校验失败均不可采用。发行版通过时不重复维修；只有发行版失效而源码通过时，直接验证未改动源码的归档。
