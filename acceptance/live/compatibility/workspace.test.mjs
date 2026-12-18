@@ -13,7 +13,7 @@ import {
     status,
 } from "../../../scripts/compatibility/workspace.mjs";
 
-function repository(t) {
+function repository(t, extra = []) {
     const root = mkdtempSync(join(tmpdir(), "adapter-review-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const source = join(root, "source");
@@ -21,6 +21,7 @@ function repository(t) {
     writeFileSync(join(source, ".gitignore"), "ignored\n");
     writeFileSync(join(source, "adapter.ts"), "before\n");
     writeFileSync(join(source, "test.ts"), "expected\n");
+    for (const name of extra) writeFileSync(join(source, name), "before\n");
     git(source, "add", ".");
     commitFixture(source);
     return checkout(source, join(root, "work"), head(source));
@@ -116,3 +117,31 @@ for (const [name, attack] of Object.entries(attacks)) {
         assert.throws(() => review(work, { "adapter.ts": "after" }));
     });
 }
+
+test("actual porcelain paths round trip in byte order including multibyte, spaces and controls", (t) => {
+    const paths = ["前端 适配\n层\t.ts", "\uE000.ts", "🍐.ts", ' "odd" .ts'];
+    const work = repository(t, paths);
+    for (const name of paths) writeFileSync(join(work.dir, name), "changed\n");
+    const expected = Object.fromEntries(paths.map((name) => [name, "changed\n"]));
+    assert(review(work, expected).length > 0);
+    writeFileSync(join(work.dir, "adapter.ts.bak"), "");
+    assert.throws(() => review(work, expected));
+});
+
+test("exact repair bytes cannot be substituted by the UTF-8 replacement character", (t) => {
+    const work = repository(t);
+    writeFileSync(join(work.dir, "adapter.ts"), Buffer.from([255, 10]));
+    assert.throws(() => review(work, { "adapter.ts": "\ufffd\n" }));
+});
+
+test("neither an index change plus another edit nor similar control names are exempt", (t) => {
+    const work = repository(t);
+    const path = join(work.dir, "adapter.ts");
+    writeFileSync(path, "first");
+    git(work.dir, "add", "adapter.ts");
+    writeFileSync(path, "second");
+    assert.throws(() => review(work, { "adapter.ts": "second" }));
+    git(work.dir, "restore", "--staged", "adapter.ts");
+    writeFileSync(join(work.dir, ".codex-maintenance-trust.json"), "{}");
+    assert.throws(() => review(work, { "adapter.ts": "second" }));
+});

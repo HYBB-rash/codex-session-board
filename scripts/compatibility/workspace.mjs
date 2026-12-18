@@ -117,7 +117,7 @@ export function review({ dir, commit, initial }, expected) {
     assert.deepEqual(
         changes,
         Object.keys(expected)
-            .sort()
+            .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
             .map((path) => ({ status: " M", path })),
         "only exact unstaged adapter edits are permitted",
     );
@@ -125,7 +125,11 @@ export function review({ dir, commit, initial }, expected) {
         const file = join(dir, path);
         const info = regular(file);
         assert(info.size < 256 * 1024 && !(info.mode & 0o7111));
-        assert.equal(readFileSync(file, "utf8"), expected[path], "unreviewed adapter content");
+        assert.equal(typeof expected[path], "string");
+        assert(
+            readFileSync(file).equals(Buffer.from(expected[path])),
+            "unreviewed adapter content",
+        );
     }
     const patch = git(
         dir,
