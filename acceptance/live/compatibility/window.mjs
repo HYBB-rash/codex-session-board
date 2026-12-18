@@ -5,13 +5,13 @@ import * as rpc from "../../../dist/runtime/window-rpc.js";
 import {
     mark,
     model,
-    modelSeen,
     openDrawer,
     scriptModelResponse,
     until,
 } from "../composer/native-composer-cdp.mjs";
 import { open } from "./connection.mjs";
 import { inspect, surface, watchInput } from "./field.mjs";
+import { bindTurn, requestIdentity, verifyCompletion } from "./held-turn.mjs";
 import { verifyNativeTurn } from "./native-turn.mjs";
 import { hiddenSidebar, restoredSidebar, trackSidebar } from "./sidebar-lifetime.mjs";
 import { record, trial } from "./trial.mjs";
@@ -116,7 +116,7 @@ function windowRead(client, request) {
     return client.call(rpc.windowRpc, request);
 }
 
-async function start({ client, ev, send, wait, click }) {
+async function start({ client, ev, send, wait, click }, held) {
     const hosts = await windowRead(client);
     const local = hosts.filter((h) => h.hostId === "local");
     assert.equal(local.length, 1);
@@ -127,21 +127,13 @@ async function start({ client, ev, send, wait, click }) {
     await wait(`!!${submit}`, "native send");
     await click(submit);
     const threadId = await wait(`/^[a-f0-9-]{36}$/.test(${id})&&${id}`, "thread");
-    await until(() => modelSeen.some((x) => JSON.stringify(x.input).includes(prompt)), "loopback");
     const request = {
         ...local[0],
         method: "thread/read",
         params: { threadId, includeTurns: true },
         timeoutMs: 8000,
     };
-    async function read() {
-        const { thread } = await windowRead(client, request);
-        assert.equal(thread.id, threadId);
-        assert.equal(thread.turns.length, 1);
-        const [{ id: turnId, status }] = thread.turns;
-        assert(turnId);
-        return { threadId, turnId, status };
-    }
+    const read = await bindTurn(threadId, held, until, () => windowRead(client, request));
     const before = await read();
     record("turn", before);
     assert.equal(before.status, "inProgress");
@@ -302,11 +294,14 @@ function nativeLog(threadId) {
     return { starts: count("start"), interrupts: count("interrupt") };
 }
 
-function holdTurn() {
+function holdTurn(held) {
     const { promise, resolve } = Promise.withResolvers();
     scriptModelResponse(
         prompt,
-        Array(12).fill(async () => {
+        Array(12).fill(async (body) => {
+            const request = requestIdentity(body);
+            held.push(request);
+            record("held-request", request);
             await promise;
             return {
                 id: "isolated-mode",
@@ -320,13 +315,14 @@ function holdTurn() {
 }
 
 async function scenario(ui, current) {
-    const resolve = holdTurn();
+    const held = [];
+    const resolve = holdTurn(held);
     let turn;
     const visits = [];
     await trial(
         "interaction",
         async () => {
-            turn = await start(ui);
+            turn = await start(ui, held);
             await intact(ui, turn);
             for (const [i, index] of [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].entries()) {
                 await cycle(ui, i, index);
@@ -344,11 +340,7 @@ async function scenario(ui, current) {
         {
             release: resolve,
             complete: async () => {
-                if (turn)
-                    await until(
-                        async () => (await turn.read()).status === "completed",
-                        "completed turn",
-                    );
+                if (turn) await verifyCompletion(turn.read);
             },
         },
         () => inspect(ui, current),

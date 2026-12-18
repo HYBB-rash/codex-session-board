@@ -88,6 +88,15 @@ function rendererTurns(events, values, { before, after, visits }) {
     assert.match(client, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
     assert.deepEqual(connection, { hostId: "local", client });
     const sample = { ...connection, connected: "ready", watching: true, stopped: false };
+    const { threadId, turnId } = before;
+    const held = events.filter((e) => e.phase === "held-request" && e.value.threadId === threadId);
+    assert.deepEqual(
+        held.map((e) => e.value),
+        [{ threadId, turnId }],
+        "wrong or missing held request",
+    );
+    assert(events.indexOf(held[0]) > events.findIndex((e) => e.phase === "turn-client"));
+    assert(events.indexOf(held[0]) < events.findIndex((e) => e.phase === "turn"));
     const expected = ["turn-client", "turn", "native-turn"];
     for (const _ of visits) expected.push("native-turn", "intact");
     expected.push("native-turn", "native-receipts");
@@ -164,6 +173,7 @@ export function verifyWindowReceipts(stdout, result, rpm, rpc) {
         drawerEvents(events);
     } else {
         values("turn-client", 0);
+        values("held-request", 0);
         values("native-turn", 0);
         values("sidebar-hidden", 0);
         values("sidebar-restored", 0);

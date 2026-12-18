@@ -58,6 +58,7 @@ function turnEvents(continuity, lines, mark, clean) {
         stopped: false,
     };
     mark("turn-client", { hostId: "local", client });
+    mark("held-request", { threadId: before.threadId, turnId: before.turnId });
     mark("turn", before);
     mark("native-turn", { ...observed });
     for (let i = 0; i < 3; i++) {

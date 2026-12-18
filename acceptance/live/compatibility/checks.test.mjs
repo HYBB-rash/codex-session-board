@@ -299,6 +299,32 @@ test("a passing summary cannot replace the process, bridge, trusted click and na
     });
 });
 
+test("a title request cannot stand in for the held main turn during replay", () => {
+    const { check } = fixture();
+    const title = { phase: "held-request", value: { threadId: "title", turnId: "summary" } };
+    const replay = (change) =>
+        check(0, false, "", (events) => {
+            const index = events.findIndex((x) => x.phase === "turn");
+            events.splice(index, 0, title);
+            return change(events);
+        });
+    replay((events) => events);
+    const main = (row) => row.phase === "held-request" && row !== title;
+    assert.throws(() => replay((events) => events.filter((row) => !main(row))));
+    for (const action of ["duplicate", "late", "stale"]) {
+        assert.throws(() =>
+            replay((events) => {
+                const index = events.findIndex(main);
+                const entry = events[index];
+                if (action === "duplicate") events.splice(index, 0, entry);
+                if (action === "late") events.splice(-1, 0, ...events.splice(index, 1));
+                if (action === "stale") entry.value.turnId = "another";
+                return events;
+            }),
+        );
+    }
+});
+
 test("a correct RPC response cannot cover a stale renderer, switched host or missing stop observer", () => {
     const { check } = fixture();
     for (const change of [
