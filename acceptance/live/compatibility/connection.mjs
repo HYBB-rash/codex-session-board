@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, readlinkSync } from "node:fs";
+import { createRequire, Module } from "node:module";
+import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
+
+const runtime = createRequire(import.meta.url);
+const {
+    connect: attach,
+    evaluate,
+    sidebarContext,
+} = runtime("../../../dist/installer/official/attach.js");
+const { bindDocument } = runtime("../../../dist/installer/official/document.js");
+const { linuxConnectionOwner, linuxOwnsPort } = runtime(
+    "../../../dist/installer/official/linux-process.js",
+);
+const { createWindowWatches } = runtime("../../../dist/runtime/board/file-watches.js");
+const pid = Number(process.env.APP_PID);
+const port = Number(process.env.APP_CDP_PORT);
+const trace = { stage: (stage) => mark("inject", stage), event: mark, end: mark };
+
+function injection() {
+    const file = runtime.resolve("../../../dist/installer/official/board.js");
+    const controller = new Module(file);
+    controller.filename = file;
+    controller._compile(
+        `${readFileSync(file, "utf8")}\nObject.assign(exports,{inject,monitorBridge});`,
+        file,
+    );
+    return controller.exports;
+}
+
+async function inspectCache({ renderer, ids }) {
+    const matches = [...document.querySelectorAll("script[type=module][src]")].filter((script) => {
+        const url = new URL(script.src);
+        return url.origin === location.origin && `webview${url.pathname}` === renderer;
+    });
+    if (matches.length !== 1) throw Error("unexpected renderer");
+    const loader = (await import(matches[0].src)).__webpack_require__;
+    return ids.map((id) => {
+        const source = Function.prototype.toString.call(loader.m[id]);
+        const native = loader.c[id];
+        if (!native || native.id !== id) throw Error(`unloaded or mismatched cache: ${id}`);
+        const shape = Object.fromEntries(
+            Object.entries(Object.getOwnPropertyDescriptors(native.exports))
+                .filter(([key]) => key !== "__esModule")
+                .map(([key, { get, value }]) => [
+                    key,
+                    get ? "getter" : typeof value === "function" ? value.length : typeof value,
+                ]),
+        );
+        return { id, source, shape };
+    });
+}
+
+async function cache(client, { renderer, mode, commands, preference }) {
+    const roles = [mode, commands, preference];
+    const samples = await client.call(inspectCache, { renderer, ids: roles.map((r) => r.id) });
+    for (const [i, { id, source, shape }] of samples.entries()) {
+        const expected = roles[i];
+        assert.equal(id, expected.id);
+        assert.deepEqual(Object.keys(shape).sort(), expected.exports);
+        const variants = [`${id}:(${source})`, `${id}:${source}`, source];
+        assert(
+            variants.some(
+                (raw) => createHash("sha256").update(raw).digest("hex") === expected.sha256,
+            ),
+            `factory changed: ${id}`,
+        );
+    }
+    return samples;
+}
+
+async function inject(connection, current, identity) {
+    const board = injection();
+    assert(
+        await evaluate(
+            connection,
+            `window.top===window && !Object.hasOwn(window,"__codexEnhancerTodoNative") && typeof window.electronBridge?.sendMessageFromView==="function" && !window.__officialBridgeInstalled && !window.__codexEnhancerHost`,
+        ),
+    );
+    const { userId, accountId } = await sidebarContext(connection);
+    assert.deepEqual({ userId, accountId }, identity);
+    const channels = board.officialBoardChannels("/home/tester/ledger");
+    const page = {
+        connection,
+        binding: `__officialBridgeSend_${crypto.randomUUID().replaceAll("-", "")}`,
+        watches: createWindowWatches(),
+    };
+    const controller = new AbortController();
+    const lease = board.monitorBridge(page, controller.signal, current, identity, trace);
+    await board.inject(page, channels, undefined, lease.ended, trace);
+    assert(current());
+    channels.pages.add(page);
+    return async () => {
+        lease.ended.throwIfAborted();
+        controller.abort();
+        await lease.done;
+        channels.pages.delete(page);
+        assert(current());
+        await evaluate(connection, "window.__officialBridgeStop()");
+        assert(
+            await evaluate(
+                connection,
+                "!window.__officialBridgeInstalled && !window.__officialBridgeHost",
+            ),
+        );
+    };
+}
+
+export async function open(roles) {
+    assert.equal(readlinkSync(`/proc/${pid}/exe`), "/usr/lib/chatgpt/ChatGPT");
+    assert(linuxOwnsPort(port, pid));
+    const target = await until(async () => {
+        const pages = await targets();
+        return pages.length === 1 && pages[0];
+    }, "one official window");
+    const client = connect(target);
+    const identity = await seedIdentity(client);
+    assert(identity.userId && identity.accountId);
+    const factories = await cache(client, roles);
+    let peer;
+    const current = () => linuxOwnsPort(port, pid) && linuxConnectionOwner(pid, port, peer);
+    const socket = await attach(target.webSocketDebuggerUrl, 4000, (local) => {
+        peer = local;
+        return current();
+    });
+    const connection = await bindDocument(socket, target.id);
+    const stop = await inject(connection, current, identity);
+    return {
+        client,
+        factories,
+        async close() {
+            await stop();
+            connection.close();
+            client.close();
+        },
+    };
+}
