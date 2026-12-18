@@ -275,15 +275,15 @@ async function scenario(ui) {
 const { roles, nonce, version } = JSON.parse(readFileSync("/case.json", "utf8"));
 try {
     const { client, factories, close } = await open(roles);
-    let result;
+    let result, lifecycle;
     try {
         const ui = driver(client);
         result = await preflight(ui);
         if (result.status === "pass") result.continuity = await scenario(ui);
     } finally {
-        await close();
+        lifecycle = await close();
     }
-    mark("result", { nonce, version, factories, ...result });
+    mark("result", { nonce, version, factories, lifecycle, ...result });
     process.exitCode = result.status === "pass" ? 0 : 3;
 } catch (error) {
     console.error(error);

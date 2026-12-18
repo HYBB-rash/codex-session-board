@@ -106,6 +106,12 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
     assert.equal(value.nonce, spec.nonce);
     assert.equal(value.version, spec.version);
     checkFactories(value.factories, spec.roles);
+    const released = { tasks: 0, boards: 0, host: false, commands: false, owners: 0 };
+    assert.deepEqual(
+        value.lifecycle,
+        { initial: released, active: value.state.commands ? 1 : 0, final: released },
+        "unverified registration or cleanup",
+    );
     if (status === 3 && allowFailure) {
         assert.equal(value.status, "mode-regression");
         const { rows, mode, commands } = value.state;
@@ -145,6 +151,7 @@ export function exercise(run, context, product, phase, side) {
             version: spec.version,
             status: evidence.status,
             state: evidence.state,
+            lifecycle: evidence.lifecycle,
             continuity: evidence.continuity,
         };
         return evidence;

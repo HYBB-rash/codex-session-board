@@ -39,7 +39,9 @@ function fixture() {
         starts: 1,
         interrupts: 0,
     };
+    const released = { tasks: 0, boards: 0, host: false, commands: false, owners: 0 };
     const result = {
+        lifecycle: { initial: released, active: 1, final: { ...released } },
         nonce,
         version,
         factories,
@@ -59,6 +61,7 @@ test("a failed original case or old-version regression after repair never qualif
     assert.equal(check().status, "pass");
     delete result.continuity;
     result.status = "mode-regression";
+    result.lifecycle.active = 0;
     result.state = { rows: choices.slice(0, 2), mode: null, commands: false };
     assert.equal(check(3, true).status, "mode-regression");
     assert.throws(() => check(3, false));
@@ -67,6 +70,27 @@ test("a failed original case or old-version regression after repair never qualif
 });
 
 for (const [name, mutate] of Object.entries({
+    partialRelease: (r) => {
+        delete r.lifecycle;
+    },
+    alreadyMounted: (r) => {
+        r.lifecycle.initial.host = true;
+    },
+    duplicateCommands: (r) => {
+        r.lifecycle.active = 2;
+    },
+    missingOwner: (r) => {
+        r.lifecycle.active = 0;
+    },
+    staleListener: (r) => {
+        r.lifecycle.final.owners = 1;
+    },
+    leakedSidebar: (r) => {
+        r.lifecycle.final.tasks = 1;
+    },
+    leakedDrawer: (r) => {
+        r.lifecycle.final.boards = 1;
+    },
     stale: (r) => {
         r.nonce = randomUUID();
     },

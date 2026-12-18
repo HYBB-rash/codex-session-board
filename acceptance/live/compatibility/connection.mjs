@@ -108,6 +108,35 @@ async function inject(connection, current, identity) {
     };
 }
 
+async function commandOwners(client) {
+    const { result } = await client.send("Runtime.evaluate", {
+        expression: "document.documentElement",
+        returnByValue: false,
+    });
+    const { objectId } = result;
+    assert(objectId);
+    try {
+        const { listeners } = await client.send("DOMDebugger.getEventListeners", {
+            objectId,
+            depth: 1,
+        });
+        return listeners.filter((listener) => listener.type === "codex-enhancer:stop-commands")
+            .length;
+    } finally {
+        await client.send("Runtime.releaseObject", { objectId });
+    }
+}
+
+async function ownership(client) {
+    const result = await client.evaluate(`({
+        tasks:document.querySelectorAll("[data-codex-enhancer-tasks]").length,
+        boards:document.querySelectorAll('[data-codex-enhancer-page="session-board"]').length,
+        host:!!(window.__codexEnhancerHost || window.__officialBridgeHost || window.__officialBridgeStop),
+        commands:document.documentElement.hasAttribute("data-codex-enhancer-commands")
+    })`);
+    return { ...result, owners: await commandOwners(client) };
+}
+
 export async function open(roles) {
     assert.equal(readlinkSync(`/proc/${pid}/exe`), "/usr/lib/chatgpt/ChatGPT");
     assert(linuxOwnsPort(port, pid));
@@ -126,14 +155,27 @@ export async function open(roles) {
         return current();
     });
     const connection = await bindDocument(socket, target.id);
+    const initial = await ownership(client);
     const stop = await inject(connection, current, identity);
     return {
         client,
         factories,
         async close() {
-            await stop();
-            connection.close();
-            client.close();
+            try {
+                let active;
+                try {
+                    active = await commandOwners(client);
+                } finally {
+                    await stop();
+                }
+                const final = await ownership(client);
+                const lifecycle = { initial, active, final };
+                mark("lifecycle", lifecycle);
+                return lifecycle;
+            } finally {
+                connection.close();
+                client.close();
+            }
         },
     };
 }
