@@ -9,6 +9,7 @@ import {
     workspaceRouteChanged,
 } from "../extensions/desktop/conversation-route.js";
 import { renderedCloudPage } from "../extensions/desktop/main-conversation.js";
+import { currentModeBinding } from "../extensions/desktop/mode-control.js";
 import { productModeAttribute } from "../extensions/desktop/product-mode.js";
 import type {
     ConversationTarget,
@@ -1310,6 +1311,16 @@ function apply(host: HostState, payload: unknown): void {
     render(host);
 }
 
+const menuAttributes = [
+    "aria-disabled",
+    "aria-checked",
+    "aria-haspopup",
+    "aria-labelledby",
+    "disabled",
+    "id",
+    "role",
+];
+
 function watchShell(host: HostState, observer: MutationObserver): void {
     const root = document.documentElement;
     if (host.signal.aborted || !isHtmlElement(root)) return;
@@ -1330,6 +1341,7 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             sidebarScrollMarker,
             productModeAttribute,
             "aria-label",
+            ...menuAttributes,
             ...CONVERSATION_MARKERS,
         ],
     });
@@ -1343,24 +1355,29 @@ function shellChanged(mutation: MutationRecord): boolean {
         mutation.attributeName === productModeAttribute
     )
         return true;
+    const { attributeName: name, target: element } = mutation;
+    if (!isElement(element) || !name) return false;
     if (
-        (mutation.attributeName === "aria-expanded" ||
-            mutation.attributeName === "aria-controls") &&
-        isElement(mutation.target)
+        element.matches(
+            '[data-sidebar-navigation-root] button[aria-haspopup="menu"], [data-codex-enhancer-mode]',
+        )
     )
-        return mutation.target.matches(
-            '[data-sidebar-navigation-root] nav button[aria-haspopup="menu"], [data-thread-summary-panel-toggle]',
-        );
-    if (mutation.attributeName === "aria-label" && isElement(mutation.target))
-        return mutation.target.hasAttribute("data-codex-enhancer-mode");
-    if (mutation.attributeName && CONVERSATION_MARKERS.includes(mutation.attributeName))
         return true;
-    const element = mutation.target;
+    if (name === "aria-expanded" || name === "aria-controls")
+        return element.hasAttribute("data-thread-summary-panel-toggle");
+    if (name === "aria-label") return false;
+    if (menuAttributes.includes(name))
+        return (
+            element.matches(
+                '[data-sidebar-navigation-root] button, [role="menu"], [role="menuitem"]',
+            ) ||
+            (name === "role" && !!element.querySelector("[data-codex-enhancer-choice]"))
+        );
+    if (CONVERSATION_MARKERS.includes(name)) return true;
     return (
-        isElement(element) &&
-        (element.matches(`${NAVIGATION}, ${SUMMARY_TOGGLE}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
-            element.matches(sidebarScroll) ||
-            element.querySelector(`${NAVIGATION}, ${sidebarScroll}`) != null)
+        element.matches(`${NAVIGATION}, ${SUMMARY_TOGGLE}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
+        element.matches(sidebarScroll) ||
+        element.querySelector(`${NAVIGATION}, ${sidebarScroll}`) != null
     );
 }
 
@@ -1473,10 +1490,8 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
             if (!container?.isConnected || !container.shadowRoot?.querySelector("[data-v-app]"))
                 return false;
             if (document.querySelector(`[${ITEM}="session-board"]`)?.isConnected) return true;
-            return Boolean(
-                container.getAttribute(productModeAttribute) &&
-                    nativeModeControl(!!host.page?.drawer)?.isConnected,
-            );
+            const binding = currentModeBinding(!!host.page?.drawer);
+            return !!binding && container.getAttribute(productModeAttribute) === binding.native;
         },
     };
 }

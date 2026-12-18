@@ -137,7 +137,42 @@ function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     nav.remove();
 }
 
-function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }) {
+function verifyPopupLifetime({ button, menu, root, work, choice, toggles, verify }) {
+    const stale = choice();
+    const original = work.cloneNode(true);
+    work.replaceWith(original);
+    stale.click();
+    if (toggles.length) throw Error("a retired row confirmed an obsolete selection");
+    verify(true);
+    if (choice() === stale) throw Error("a replacement row kept an old mode listener");
+    original.replaceWith(work);
+    verify(true);
+    button.disabled = true;
+    choice().click();
+    if (toggles.length) throw Error("a disabled owner changed the sidebar");
+    button.disabled = false;
+    menu.removeAttribute("aria-labelledby");
+    choice().click();
+    if (toggles.length) throw Error("a stale popup confirmed a mode switch");
+    menu.setAttribute("aria-labelledby", button.id);
+    const newer = button.cloneNode(true);
+    button.addEventListener("keydown", () => button.replaceWith(newer), { once: true });
+    choice().click();
+    if (toggles.length) throw Error("a replaced button accepted a stale selection");
+    verify(true);
+    const retired = choice();
+    newer.replaceWith(button);
+    verify(true);
+    retired.click();
+    if (
+        toggles.length ||
+        retired.isConnected ||
+        root.querySelectorAll("[data-codex-enhancer-choice]").length !== 1
+    )
+        throw Error("remount retained a second selectable enhancement");
+}
+
+function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }, lifetime) {
     const root = document.createElement("aside");
     root.setAttribute("data-sidebar-navigation-root", "true");
     root.setAttribute("data-codex-enhancer-product-mode", "work");
@@ -153,11 +188,10 @@ function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }) {
     const menu = root.querySelector('[role="menu"]');
     const button = root.querySelector("button");
     const [codex, work, extra] = menu.children;
+    const toggles = [];
     const mode = createModeMenu(
         () => true,
-        () => {
-            throw Error("unverified selection changed the mode");
-        },
+        (value) => toggles.push(value),
     );
     const choice = () => menu.querySelector("[data-codex-enhancer-choice]");
     const verify = (accepted) => {
@@ -197,8 +231,46 @@ function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }) {
     verify(false);
     extra.lastElementChild.remove();
     verify(true);
+    lifetime({ button, menu, root, work, choice, toggles, verify });
     mode.stop();
     root.remove();
+}
+
+async function verifyModeObserver(receiver, tasks) {
+    const panel = document.createElement("div");
+    panel.setAttribute("data-sidebar-navigation-root", "true");
+    panel.innerHTML = `<div role="navigation">
+        <button id="observed-mode" aria-haspopup="menu" aria-expanded="true" aria-label="Mode: Codex" aria-controls="modes">Codex</button>
+        <div id="modes" role="menu" aria-labelledby="observed-mode">
+          <div role="menuitem" tabindex="-1" aria-checked="true">Codex</div>
+          <div role="menuitem" tabindex="-1">ChatGPT Work</div>
+        </div></div>`;
+    receiver.prepend(panel);
+    tasks.setAttribute("data-codex-enhancer-product-mode", "codex");
+    const button = panel.querySelector("button");
+    const popup = panel.querySelector('[role="menu"]');
+    const verify = async (expected, reason) => {
+        await Promise.resolve();
+        if (popup.querySelectorAll("[data-codex-enhancer-choice]").length !== expected)
+            throw Error("stale mode observer: " + reason);
+    };
+    await verify(1, "first mount");
+    button.disabled = true;
+    await verify(0, "disabled");
+    button.disabled = false;
+    await verify(1, "enabled");
+    button.hidden = true;
+    await verify(0, "hidden");
+    button.hidden = false;
+    await verify(1, "shown");
+    popup.removeAttribute("aria-labelledby");
+    await verify(0, "ownership lost");
+    popup.setAttribute("aria-labelledby", button.id);
+    await verify(1, "ownership restored");
+    popup.firstElementChild.ariaChecked = "false";
+    await verify(0, "no current mode");
+    tasks.removeAttribute("data-codex-enhancer-product-mode");
+    panel.remove();
 }
 
 const fixture = `<!doctype html>
@@ -304,7 +376,7 @@ const fixture = `<!doctype html>
     const menus = requireFrom("./host.js")("./mode-menu.js");
     (${verifyMenuIntegration})(menus, ${verifyReselection});
     (${verifyModeDecoy})(controls, menus);
-    (${verifyPopupOwnership})(controls, menus);
+    (${verifyPopupOwnership})(controls, menus, ${verifyPopupLifetime});
     popupBuild.remove();
     const runtime = {};
     new Function("exports", "require", sources["./host.js"])(runtime, requireFrom("./host.js"));
@@ -1336,6 +1408,7 @@ const fixture = `<!doctype html>
       },
     });
     const taskNode = document.querySelector(taskSelector);
+    await (${verifyModeObserver})(receiver, taskNode);
     const toggle = taskNode.querySelector("button");
     const nativeSection = receiver.querySelector("[data-app-action-sidebar-section]");
     toggle.click();

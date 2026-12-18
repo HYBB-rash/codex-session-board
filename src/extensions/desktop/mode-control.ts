@@ -33,7 +33,17 @@ function selectedRow(row: HTMLElement) {
     return !!row.querySelector("svg");
 }
 
-export function modePopup(button: HTMLButtonElement, native: ProductMode) {
+export interface ModePopup {
+    menu: HTMLElement;
+    rows: HTMLElement[];
+    selected: HTMLElement;
+}
+
+function selectable(row: HTMLElement) {
+    return row.ariaDisabled !== "true" && !row.hasAttribute("disabled") && row.checkVisibility();
+}
+
+function modePopup(button: HTMLButtonElement, native: ProductMode): ModePopup | undefined {
     const id = button.getAttribute("aria-controls");
     if (!id || !button.id || !button.isConnected) return;
     const menu = document.getElementById(id);
@@ -60,7 +70,7 @@ export function modePopup(button: HTMLButtonElement, native: ProductMode) {
     )
         return;
     const labels = rows.map((row) => rowLabels(row)[0]?.textContent?.trim() ?? "");
-    if (labels.includes("Enhancer")) return;
+    if (labels.includes("Enhancer") || !selectable(selected)) return;
     const titles = labels.map(modeTitle);
     if (
         titles[rows.indexOf(selected)] !== native ||
@@ -69,18 +79,18 @@ export function modePopup(button: HTMLButtonElement, native: ProductMode) {
         titles.filter(Boolean).length !== 2
     )
         return;
-    return { menu, rows, selected };
+    return { menu, rows: rows.filter(selectable), selected };
 }
 
 export function modeBinding(button: HTMLButtonElement, native: ProductMode | undefined) {
     if (!native || triggerMode(button) !== native) return;
-    if (button.ariaExpanded !== "true") return { button, popup: undefined };
+    if (button.ariaExpanded !== "true") return { button, native, popup: undefined };
     const popup = modePopup(button, native);
-    if (popup) return { button, popup };
+    if (popup) return { button, native, popup };
     return undefined;
 }
 
-export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
+export function currentModeBinding(covered = false) {
     const build = sidebarBuild();
     if (build === "legacy" || build === "ambiguous-renderer") return;
     const sidebar = document.querySelectorAll<HTMLButtonElement>(
@@ -90,6 +100,8 @@ export function nativeModeControl(covered = false): HTMLButtonElement | undefine
         (button) =>
             button.isConnected &&
             !button.disabled &&
+            !button.hidden &&
+            button.ariaHidden !== "true" &&
             button.ariaDisabled !== "true" &&
             triggerMode(button),
     );
@@ -100,5 +112,9 @@ export function nativeModeControl(covered = false): HTMLButtonElement | undefine
     if (covered && !controls.length && candidates.length === 1 && single?.checkVisibility())
         controls.push(single);
     const button = controls.length === 1 ? controls[0] : undefined;
-    return button && modeBinding(button, triggerMode(button))?.button;
+    return button && modeBinding(button, triggerMode(button));
+}
+
+export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
+    return currentModeBinding(covered)?.button;
 }

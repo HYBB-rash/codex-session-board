@@ -1,7 +1,12 @@
 /// <reference lib="dom" />
 
 import { reselectNativeMode } from "../extensions/desktop/mode-commands.js";
-import { modeBinding, type modePopup, rowLabels } from "../extensions/desktop/mode-control.js";
+import {
+    currentModeBinding,
+    type ModePopup,
+    modeBinding,
+    rowLabels,
+} from "../extensions/desktop/mode-control.js";
 import {
     observeProductMode,
     productModeAttribute,
@@ -54,13 +59,7 @@ function handleMenuKey(event: KeyboardEvent, rows: HTMLElement[], item: HTMLElem
     else target?.focus({ preventScroll: true });
 }
 
-type Popup = NonNullable<ReturnType<typeof modePopup>>;
-
-function appendChoice(
-    { menu, rows, selected }: Popup,
-    current: WindowMode,
-    choose: (enhancer: boolean) => void,
-) {
+function enhancement(selected: HTMLElement, current: WindowMode) {
     const item = selected.cloneNode(true) as HTMLElement;
     const [title, description] = rowLabels(item);
     if (!title) return;
@@ -79,28 +78,67 @@ function appendChoice(
     item.setAttribute("data-codex-enhancer-choice", "");
     if (!current.enhancer) item.querySelector("svg")?.remove();
     else selected.setAttribute("data-codex-enhancer-selected", "");
+    return item;
+}
+
+function appendChoice(
+    { menu, rows, selected }: ModePopup,
+    current: WindowMode,
+    read: () => ModePopup | undefined,
+    choose: (enhancer: boolean) => void,
+) {
+    const item = enhancement(selected, current);
+    if (!item) return;
     selected.parentElement?.append(item);
+    const matches = (next?: ModePopup) =>
+        next?.menu === menu &&
+        next.selected === selected &&
+        item.parentElement === selected.parentElement &&
+        next.rows.length === rows.length &&
+        rows.every((row, i) => row === next.rows[i]);
+    const live = () => matches(read());
     const events = new AbortController();
     const { signal } = events;
-    item.addEventListener("click", () => choose(true), { signal });
-    item.addEventListener("pointermove", () => item.focus({ preventScroll: true }), { signal });
+    item.addEventListener(
+        "click",
+        (event) => {
+            if (!event.defaultPrevented && live()) choose(true);
+        },
+        { signal },
+    );
+    item.addEventListener(
+        "pointermove",
+        () => {
+            if (document.activeElement !== item && live()) item.focus({ preventScroll: true });
+        },
+        { signal },
+    );
     item.addEventListener("focus", () => item.setAttribute("data-highlighted", ""), { signal });
     item.addEventListener("blur", () => item.removeAttribute("data-highlighted"), { signal });
     selected.addEventListener(
         "click",
         (event) => {
-            if (!event.defaultPrevented && current.enhancer) choose(false);
+            if (!event.defaultPrevented && current.enhancer && live()) choose(false);
         },
         { signal },
     );
-    menu.addEventListener("keydown", (event) => handleMenuKey(event, rows, item), {
-        capture: true,
-        signal,
-    });
-    return () => {
-        events.abort();
-        selected.removeAttribute("data-codex-enhancer-selected");
-        item.remove();
+    menu.addEventListener(
+        "keydown",
+        (event) => {
+            if (live()) handleMenuKey(event, rows, item);
+        },
+        {
+            capture: true,
+            signal,
+        },
+    );
+    return {
+        matches,
+        remove() {
+            events.abort();
+            selected.removeAttribute("data-codex-enhancer-selected");
+            item.remove();
+        },
     };
 }
 
@@ -108,19 +146,30 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
     let mode: WindowMode | undefined;
     let surface: HTMLElement | undefined;
     let trigger: HTMLButtonElement | undefined;
-    let menu: HTMLElement | null = null;
-    let removeChoice: (() => void) | undefined;
+    let choice: ReturnType<typeof appendChoice>;
     let restoreLabel: (() => void) | undefined;
 
-    function select(enhancer: boolean) {
-        if (!mode || !trigger?.isConnected || trigger.ariaExpanded !== "true" || !menu?.isConnected)
+    function activeBinding() {
+        if (
+            !mode ||
+            !surface?.isConnected ||
+            surface.getAttribute(productModeAttribute) !== mode.native
+        )
             return;
-        const next = selectMode(mode, enhancer ? "enhancer" : mode.native, allowed());
+        const binding = currentModeBinding();
+        return binding?.native === mode.native && binding.button === trigger ? binding : undefined;
+    }
+
+    function select(enhancer: boolean) {
+        if (!mode || !trigger) return;
+        const permitted = allowed();
+        if (!permitted) return;
+        const next = selectMode(mode, enhancer ? "enhancer" : mode.native, permitted);
         if (enhancer)
             trigger.dispatchEvent(
                 new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
             );
-        update(next, trigger);
+        if (activeBinding()) update(next, trigger);
     }
 
     function reselect() {
@@ -131,12 +180,7 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
         if (owner.getAttribute(productModeAttribute) !== active.native) return;
         const apply = () => {
             if (active !== mode || button !== trigger || owner !== surface) return;
-            if (
-                !owner.isConnected ||
-                !button.isConnected ||
-                owner.getAttribute(productModeAttribute) !== active.native
-            )
-                return;
+            if (!activeBinding()) return;
             update(selectMode(active, active.native, allowed()), button);
         };
         if (owner.isConnected) apply();
@@ -160,14 +204,14 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
         const binding = button && modeBinding(button, next?.native);
         const popup = binding?.popup;
         label(next, binding?.button);
-        if (popup?.menu !== menu || mode !== next || trigger !== binding?.button) {
-            removeChoice?.();
-            menu = popup?.menu ?? null;
-            removeChoice = undefined;
+        if (choice && (mode !== next || trigger !== binding?.button || !choice.matches(popup))) {
+            choice.remove();
+            choice = undefined;
         }
         trigger = binding?.button;
         mode = next;
-        if (mode && popup && !removeChoice) removeChoice = appendChoice(popup, mode, select);
+        if (mode && popup && !choice)
+            choice = appendChoice(popup, mode, () => activeBinding()?.popup, select);
         if (!!previous?.enhancer !== !!mode?.enhancer) changed(!!mode?.enhancer);
     }
 
