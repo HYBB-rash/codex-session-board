@@ -4,13 +4,17 @@ import test from "node:test";
 
 test("the same packaged profile selects one loader, sidebar and RPC; ambiguity and the wrong platform never enable them", (t) => {
     const load = createRequire(__filename);
-    const sdk = load("./fedora-profiles.js");
-    const saved = sdk.fedoraProfiles;
+    for (const name of ["./fedora-profiles.js", "./renderer.js", "../../runtime/window-rpc.js"]) {
+        const key = load.resolve(name);
+        const cached = load.cache[key];
+        delete load.cache[key];
+        t.after(() => {
+            if (cached) load.cache[key] = cached;
+            else delete load.cache[key];
+        });
+    }
     const profile = { renderer: "/assets/new-loader.41fc6398ac.js", version: "26.3.5" };
-    sdk.fedoraProfiles = [profile];
-    t.after(() => {
-        sdk.fedoraProfiles = saved;
-    });
+    load("./fedora-profiles.js").fedoraProfiles = [profile];
     const { sidebarBuild, usesWindowRpc, recognizedEntry } = load(
         "./renderer.js",
     ) as typeof import("./renderer.js");
