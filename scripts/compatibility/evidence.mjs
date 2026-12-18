@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { coverage, describeCoverage } from "./coverage.mjs";
 import { conclusion, decision, exitCode, outcomes, plan } from "./decision.mts";
 import { interactions } from "./languages.mjs";
+import { beginProgress, describeError, verifyProgress } from "./progress.mjs";
 import { regular, sha256 } from "./workspace.mjs";
 
 export { outcomes };
@@ -87,6 +88,7 @@ export function verifyEvidence(dir) {
     assert.deepEqual(report.artifacts, artifacts(dir), "evidence or artifact changed");
     assert([3, 4].includes(report.schemaVersion), "unsupported evidence schema");
     if (report.schemaVersion === 4) {
+        if (report.execution) verifyProgress(dir, report);
         assert(Object.hasOwn(outcomes, report.status));
         const proof = decision(report, report.status);
         assert.deepEqual(report.decision, proof, "decision mismatch");
@@ -329,19 +331,31 @@ export function begin(state = defaultState) {
         releaseReady: false,
         steps: [],
     };
+    const events = beginProgress(dir, record);
     function step(name, run) {
         assert.match(name, /^[a-z\d-]+$/);
         const tick = performance.now();
         const stage = { name, startedAt: new Date().toISOString(), status: "failed" };
         record.steps.push(stage);
+        events.start(stage);
         console.error(`[maintenance] ${name}`);
+        let result, failure;
         try {
-            const result = run(stage);
+            result = run(stage);
             stage.status = "pass";
-            return result;
-        } finally {
-            stage.durationMs = Math.round(performance.now() - tick);
+        } catch (error) {
+            stage.error = describeError(error);
+            failure = error;
         }
+        stage.durationMs = Math.round(performance.now() - tick);
+        try {
+            events.end(stage);
+        } catch (error) {
+            if (!stage.error) throw error;
+            stage.journalError = describeError(error);
+        }
+        if (stage.error) throw failure;
+        return result;
     }
     const command = (name, cwd, program, args, options = {}) =>
         step(name, (stage) => execute(log, stage, cwd, program, args, options));

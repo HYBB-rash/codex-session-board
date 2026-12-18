@@ -284,7 +284,10 @@ export function crossCheck(root, dir, record, final = false) {
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
     verifyResults(root, dir, record, expected);
-    if (final) verifyCoverage(record);
+    if (final) {
+        assert(record.execution, "missing progress journal");
+        verifyCoverage(record);
+    }
 }
 
 function verifyResults(root, dir, record, expected) {

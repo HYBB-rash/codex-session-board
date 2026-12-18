@@ -59,3 +59,60 @@ test("an unrecognized owner or broken terminal record never grants permission to
     writeFileSync(join(first, "report.json"), "{");
     assert.throws(() => claim(begin(root), task, true));
 });
+
+test("a killed controller leaves a durable last stage, not a reusable terminal diagnosis", async (t) => {
+    const state = mkdtempSync(join(tmpdir(), "interrupted-step-"));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const child = spawnSync(
+        process.execPath,
+        [
+            "--input-type=module",
+            "-e",
+            `
+        import {begin} from "./scripts/compatibility/evidence.mjs";
+        const run=begin(process.argv[1]);
+        console.log(run.dir);
+        run.step("pin",()=>{});
+        run.step("private-rpm",()=>process.kill(process.pid,"SIGTERM"));
+    `,
+            state,
+        ],
+        { encoding: "utf8", timeout: 5000 },
+    );
+    assert.equal(child.signal, "SIGTERM");
+    const dir = child.stdout.trim();
+    assert(!existsSync(join(dir, "report.json")));
+    const file = join(dir, "progress.jsonl");
+    assert(existsSync(file));
+    const { progress } = await import("../../../scripts/compatibility/progress.mjs");
+    const stopped = progress(dir);
+    assert.equal(stopped.active, false);
+    assert.deepEqual(stopped.last, { ...stopped.last, event: "start", name: "private-rpm" });
+    assert.equal(stopped.completed, 1);
+    writeFileSync(file, `${readFileSync(file, "utf8")}{`);
+    assert.equal(progress(dir).truncated, true);
+});
+
+test("first cause and failing cleanup are distinct receipts, not competing guesses", async (t) => {
+    const root = mkdtempSync(join(tmpdir(), "causes-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const run = begin(root);
+    for (const name of ["baseline-build", "cleanup-workspace"]) {
+        assert.throws(() =>
+            run.step(name, () => {
+                throw Object.assign(new Error(name), { code: "EIO" });
+            }),
+        );
+    }
+    run.finish("blocked", "build and cleanup");
+    const { verifyEvidence } = await import("../../../scripts/compatibility/evidence.mjs");
+    const report = verifyEvidence(run.dir);
+    assert.deepEqual(
+        report.steps.map((row) => row.error.code),
+        ["EIO", "EIO"],
+    );
+    const { verifyProgress } = await import("../../../scripts/compatibility/progress.mjs");
+    verifyProgress(run.dir, report);
+    report.steps.reverse();
+    assert.throws(() => verifyProgress(run.dir, report), /progress/);
+});
