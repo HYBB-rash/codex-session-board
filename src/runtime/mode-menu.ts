@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { reselectNativeMode } from "../extensions/desktop/mode-commands.js";
+import { modeBinding, type modePopup, rowLabels } from "../extensions/desktop/mode-control.js";
 import {
     observeProductMode,
     productModeAttribute,
@@ -53,24 +54,31 @@ function handleMenuKey(event: KeyboardEvent, rows: HTMLElement[], item: HTMLElem
     else target?.focus({ preventScroll: true });
 }
 
-function appendChoice(menu: HTMLElement, current: WindowMode, choose: (enhancer: boolean) => void) {
-    const rows = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const selected = rows.find((row) => row.querySelector(":scope > div > svg"));
-    if (!selected || rows.length !== 2 || rows[0]?.parentElement !== rows[1]?.parentElement) return;
+type Popup = NonNullable<ReturnType<typeof modePopup>>;
+
+function appendChoice(
+    { menu, rows, selected }: Popup,
+    current: WindowMode,
+    choose: (enhancer: boolean) => void,
+) {
     const item = selected.cloneNode(true) as HTMLElement;
-    const title = item.querySelector("span > span");
-    const description = title?.nextElementSibling;
-    if (!title || !description) return;
+    const [title, description] = rowLabels(item);
+    if (!title) return;
     title.textContent = "Enhancer";
-    description.textContent = navigator.language.startsWith("zh")
-        ? "按状态浏览会话，打开看板"
-        : "Organize sessions by status";
+    if (description)
+        description.textContent = navigator.language.startsWith("zh")
+            ? "按状态浏览会话，打开看板"
+            : "Organize sessions by status";
+    item.removeAttribute("id");
+    item.removeAttribute("aria-label");
+    item.removeAttribute("aria-labelledby");
+    item.removeAttribute("aria-checked");
     item.removeAttribute("data-radix-collection-item");
     item.removeAttribute("data-highlighted");
     item.tabIndex = -1;
     item.setAttribute("data-codex-enhancer-choice", "");
     if (!current.enhancer) item.querySelector("svg")?.remove();
-    else menu.setAttribute("data-codex-enhancer-selected", "");
+    else selected.setAttribute("data-codex-enhancer-selected", "");
     selected.parentElement?.append(item);
     const events = new AbortController();
     const { signal } = events;
@@ -91,7 +99,7 @@ function appendChoice(menu: HTMLElement, current: WindowMode, choose: (enhancer:
     });
     return () => {
         events.abort();
-        menu.removeAttribute("data-codex-enhancer-selected");
+        selected.removeAttribute("data-codex-enhancer-selected");
         item.remove();
     };
 }
@@ -149,18 +157,17 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
 
     function update(next?: WindowMode, button?: HTMLButtonElement) {
         const previous = mode;
-        const id = button?.ariaExpanded === "true" && button.getAttribute("aria-controls");
-        const popup = id ? document.getElementById(id) : null;
-        label(next, button);
-        if (popup !== menu || mode !== next || trigger !== button) {
+        const binding = button && modeBinding(button, next?.native);
+        const popup = binding?.popup;
+        label(next, binding?.button);
+        if (popup?.menu !== menu || mode !== next || trigger !== binding?.button) {
             removeChoice?.();
-            menu = popup;
+            menu = popup?.menu ?? null;
             removeChoice = undefined;
         }
-        trigger = button;
+        trigger = binding?.button;
         mode = next;
-        if (mode && menu?.role === "menu" && !removeChoice)
-            removeChoice = appendChoice(menu, mode, select);
+        if (mode && popup && !removeChoice) removeChoice = appendChoice(popup, mode, select);
         if (!!previous?.enhancer !== !!mode?.enhancer) changed(!!mode?.enhancer);
     }
 
@@ -170,7 +177,7 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
             const native = readProductMode(container?.getAttribute(productModeAttribute));
             const canLeave = !mode?.enhancer || mode.native === native || allowed();
             update(native && observeProductMode(mode, native, canLeave), button);
-            return !!mode && !!button;
+            return !!mode && !!trigger;
         },
         stop: () => update(),
     };

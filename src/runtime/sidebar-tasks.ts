@@ -48,7 +48,7 @@ function sectionVisibilityStyle() {
     style.setAttribute("data-codex-enhancer-task-style", "");
     style.textContent = `
         [data-codex-enhancer-mode] > span > span > span > svg,
-        [data-codex-enhancer-selected] [role=menuitem]:not([data-codex-enhancer-choice]) > div > svg {
+        [data-codex-enhancer-selected] svg {
             display: none !important;
         }
         [data-codex-enhancer-mode] > span > span > span::after { content: "Enhancer"; }

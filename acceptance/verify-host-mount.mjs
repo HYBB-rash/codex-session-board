@@ -22,7 +22,6 @@ function verifyReselection(surface, button, toggles, permit) {
     const frames = [];
     try {
         window.requestAnimationFrame = (callback) => frames.push(callback);
-        document.body.append(button);
         const remount = (allowed) => {
             surface.remove();
             reselect();
@@ -35,7 +34,6 @@ function verifyReselection(surface, button, toggles, permit) {
         permit(true);
         remount(true);
         if (toggles.join() !== "true,false") throw Error("the native selection was lost");
-        surface.prepend(button);
     } finally {
         window.requestAnimationFrame = schedule;
     }
@@ -64,20 +62,31 @@ function verifyModeDecoy({ nativeModeControl }, { createModeMenu }) {
     if (surface.querySelector("[data-codex-enhancer-choice]"))
         throw Error("Enhancer entered the settings menu");
     if (bound) throw Error("settings reported as a mode binding");
+    const button = surface.querySelector("button");
+    button.ariaLabel = "Current: ChatGPT Work";
+    button.textContent = "ChatGPT Work";
+    if (
+        menu.reconcile(surface, nativeModeControl()) ||
+        surface.querySelector("[data-codex-enhancer-choice]")
+    )
+        throw Error("mode-shaped button owns a non-mode menu");
     menu.stop();
     surface.remove();
 }
 
 function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     const surface = document.createElement("div");
-    surface.innerHTML = `<button aria-label="Switch mode Work" aria-expanded="true" aria-controls="test-choices"><span class="sr-only">Work</span></button>
-        <div id="test-choices" role="menu">
-          <div role="menuitem" tabindex="-1"><div><span><span>Work</span><span>ChatGPT</span></span><svg></svg></div></div>
-          <div role="menuitem" tabindex="-1">Codex</div>
+    const nav = document.createElement("nav");
+    nav.setAttribute("data-sidebar-navigation-root", "true");
+    nav.innerHTML = `<div role="navigation"><button id="trigger" aria-haspopup="menu" aria-label="Switch mode ChatGPT Work" aria-expanded="true" aria-controls="test-choices"><span class="sr-only">ChatGPT Work</span></button></div>
+        <div id="test-choices" role="menu" aria-labelledby="trigger">
+          <div role="menuitem" tabindex="-1"><div><span><span>ChatGPT Work</span><span>Explore</span></span><svg></svg></div></div>
+          <div role="menuitem" tabindex="-1"><div><span><span>Codex</span><span>Build</span></span></div></div>
         </div>`;
+    document.body.append(nav);
     document.body.append(surface);
-    const button = surface.querySelector("button");
-    const menu = surface.querySelector('[role="menu"]');
+    const button = nav.querySelector("button");
+    const menu = nav.querySelector('[role="menu"]');
     const choice = () => menu.querySelector("[data-codex-enhancer-choice]");
     let allowed = true;
     const toggles = [];
@@ -111,6 +120,9 @@ function verifyMenuIntegration({ createModeMenu }, reselectMode) {
         allowed = value;
     });
     choice().click();
+    button.textContent = "Codex";
+    button.ariaLabel = "Switch mode Codex";
+    menu.children[1].firstElementChild.append(menu.querySelector("svg"));
     observe("codex");
     const retired = choice();
     mode.stop();
@@ -118,10 +130,75 @@ function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     if (
         toggles.join() !== "true,false,true,false" ||
         choice() ||
-        button.ariaLabel !== "Switch mode Work"
+        button.ariaLabel !== "Switch mode Codex"
     )
         throw Error("stopping the menu retained the choice, label or handler");
     surface.remove();
+    nav.remove();
+}
+
+function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }) {
+    const root = document.createElement("aside");
+    root.setAttribute("data-sidebar-navigation-root", "true");
+    root.setAttribute("data-codex-enhancer-product-mode", "work");
+    root.innerHTML = `<section data-sidebar-primary-navigation="true">
+        <button id="native-mode" aria-haspopup="menu" aria-label="切换模式，当前模式：ChatGPT 工作" aria-expanded="true" aria-controls="native-options">ChatGPT 工作</button>
+        <div id="native-options" role="menu" aria-labelledby="native-mode">
+          <div role="menuitem" tabindex="-1"><b>Codex</b><small>交付项目</small></div>
+          <div role="menuitem" tabindex="-1"><header><b>ChatGPT 工作</b><small>探索</small></header><svg></svg></div>
+          <div role="menuitem" tabindex="-1">新增的原生选项</div>
+        </div>
+    </section>`;
+    document.body.append(root);
+    const menu = root.querySelector('[role="menu"]');
+    const button = root.querySelector("button");
+    const [codex, work, extra] = menu.children;
+    const mode = createModeMenu(
+        () => true,
+        () => {
+            throw Error("unverified selection changed the mode");
+        },
+    );
+    const choice = () => menu.querySelector("[data-codex-enhancer-choice]");
+    const verify = (accepted) => {
+        const binding = mode.reconcile(root, nativeModeControl());
+        if (!!choice() !== accepted || binding !== accepted)
+            throw Error("incorrect menu ownership");
+    };
+    verify(true);
+    const key = (value) =>
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }),
+        );
+    work.focus();
+    if (!key("ArrowDown")) throw Error("keyboard skipped a new native command");
+    extra.focus();
+    if (key("ArrowDown") || document.activeElement !== choice())
+        throw Error("last native command did not reach Enhancer");
+    if (key("ArrowUp") || document.activeElement !== extra)
+        throw Error("Enhancer did not return to added native option");
+    mode.stop();
+    menu.setAttribute("aria-labelledby", "someone-else");
+    verify(false);
+    menu.setAttribute("aria-labelledby", button.id);
+    const duplicate = menu.cloneNode(true);
+    root.append(duplicate);
+    verify(false);
+    duplicate.remove();
+    root.setAttribute("data-codex-enhancer-product-mode", "unknown");
+    verify(false);
+    root.setAttribute("data-codex-enhancer-product-mode", "codex");
+    verify(false);
+    root.setAttribute("data-codex-enhancer-product-mode", "work");
+    codex.append(work.querySelector("svg"));
+    verify(false);
+    work.append(codex.querySelector("svg"));
+    extra.append(document.createElement("svg"));
+    verify(false);
+    extra.lastElementChild.remove();
+    verify(true);
+    mode.stop();
+    root.remove();
 }
 
 const fixture = `<!doctype html>
@@ -218,7 +295,17 @@ const fixture = `<!doctype html>
       new Function("exports", "require", source)(exported, requireFrom(name));
       dependencies.set(modulePath(name), exported);
     }
-    (${verifyMenuIntegration})(requireFrom("./host.js")("./mode-menu.js"), ${verifyReselection});
+    const popupBuild = Object.assign(document.createElement("script"), {
+      type: "module",
+      src: "/assets/348410.72fffc68ce.js",
+    });
+    document.head.append(popupBuild);
+    const controls = requireFrom("./host.js")("./sidebar-tasks.js");
+    const menus = requireFrom("./host.js")("./mode-menu.js");
+    (${verifyMenuIntegration})(menus, ${verifyReselection});
+    (${verifyModeDecoy})(controls, menus);
+    (${verifyPopupOwnership})(controls, menus);
+    popupBuild.remove();
     const runtime = {};
     new Function("exports", "require", sources["./host.js"])(runtime, requireFrom("./host.js"));
     row.hidden = true;
@@ -898,7 +985,6 @@ const fixture = `<!doctype html>
       src: "/assets/348410.72fffc68ce.js",
     });
     document.head.append(modeBuild);
-    (${verifyModeDecoy})(requireFrom("./host.js")("./sidebar-tasks.js"), requireFrom("./host.js")("./mode-menu.js"));
     const modeSurface = document.createElement("div");
     modeSurface.setAttribute("data-sidebar-navigation-root", "true");
     modeSurface.innerHTML =
@@ -908,7 +994,7 @@ const fixture = `<!doctype html>
     modeMenu.id = "fixture-mode-menu";
     modeMenu.setAttribute("role", "menu");
     modeMenu.setAttribute("aria-labelledby", "fixture-mode");
-    modeMenu.innerHTML = '<button role="menuitem">Codex</button>';
+    modeMenu.innerHTML = '<button role="menuitem">Codex<svg></svg></button><button role="menuitem">ChatGPT Work</button>';
     document.body.append(modeSurface, modeMenu);
     const modeControl = modeSurface.querySelector("#fixture-mode");
     const pointer = () => new PointerEvent("pointerdown", {bubbles: true, cancelable: true});
@@ -1301,7 +1387,6 @@ const modules = [
     "./host.js",
     "../extensions/desktop/product-mode.js",
     "../extensions/desktop/mode-commands.js",
-    "./mode-menu.js",
     "./registry.js",
     "./requests.js",
     "./conversation-actions.js",
@@ -1318,6 +1403,7 @@ const modules = [
     "../extensions/desktop/fedora-profiles.js",
     "../extensions/desktop/renderer.js",
     "../extensions/desktop/mode-control.js",
+    "./mode-menu.js",
     "./sidebar-tasks.js",
 ];
 const sources = Object.fromEntries(

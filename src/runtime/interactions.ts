@@ -88,7 +88,7 @@ function modeActivation(
         return;
     const control = controlForWindow();
     if (!control) return;
-    const menuId = control.getAttribute("aria-controls");
+    const menuId = control.ariaExpanded === "true" && control.getAttribute("aria-controls");
     const menu = menuId ? document.getElementById(menuId) : null;
     if (!path.includes(control) && !(menu?.matches('[role="menu"]') && path.includes(menu))) return;
     if (event instanceof KeyboardEvent && event.repeat && ["Enter", " "].includes(event.key))
