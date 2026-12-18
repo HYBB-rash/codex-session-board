@@ -16,6 +16,8 @@ Mac startup checks both loopback families with temporary listeners. [System sock
 
 Window connections and native modes need separate checks. Host identity on the [currently bound client](../src/runtime/window-rpc.ts) does not establish that the window has a unique mode control. The menu also depends on [native selection and command registration](../src/extensions/desktop/native-modules.ts). The [sidebar](../src/runtime/sidebar-tasks.ts) takes over only on verified builds and layouts.
 
+Provenance and behavior in an [isolated trial](../scripts/compatibility/trial.mjs) grant no access to the daily profile. The launcher and renderer share [exact profiles](../src/extensions/desktop/fedora-profiles.ts) for new Fedora builds. Only human-reviewed product delivery can add one, not a repair Agent.
+
 Window protocol 2 isolates installation state and host ledgers from old writers. Each installation owns `state/window-v2/`. Host task and priority journals use separate v2 directories per account. Unresolved legacy state stops activation. The independent [recovery kit](../recovery/README.md) grants no runtime or write authority. See [platform verification and recovery delivery](../acceptance/official-window-convergence-20261214.zh.md) for acceptance and cutover conditions.
 
 ## Native UI lifecycle

@@ -16,6 +16,8 @@ Mac 启动前以两个自建回环监听核验双栈可见性。运行中用[系
 
 窗口连接与原生模式的适配条件分开核实。可在[当前绑定的客户端](../src/runtime/window-rpc.ts)上确认主机身份，并不能证明该窗口有唯一的模式控件。菜单还要读回[官方选择与命令注册](../src/extensions/desktop/native-modules.ts)，[侧栏](../src/runtime/sidebar-tasks.ts)只在已核实的构建和布局中接管。
 
+[隔离实验](../scripts/compatibility/trial.mjs)核实的包来源与窗口行为不能授权日常资料。新 Fedora 构建的[精确登记](../src/extensions/desktop/fedora-profiles.ts)由启动器和渲染层共享，须经人工审核随产品交付；维修 Agent 不能写入。
+
 窗口协议 2 将安装状态与主机账本分别隔离，阻止历史实现打开新目录。`state/window-v2/` 按安装保管，目标主机上的任务和优先级按账号写入 v2 目录。旧状态与旧写端未核清时中止，禁止隐式搬迁。独立[历史恢复工具](../recovery/README.zh.md)不授予运行或写入资格。平台验收与切换条件见[三平台复验与恢复交付](../acceptance/official-window-convergence-20261214.zh.md)。
 
 ## 原生界面的生命周期
