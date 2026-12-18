@@ -126,3 +126,51 @@ test("a selected or published launcher runs only against an independently signed
         requireRuntimeEvidence({ ...record, official: { ...source, candidate: reference } });
     }
 });
+
+test("offline recovery binds the old release to the real installed RPM, not the proposed target", async () => {
+    const { recoveryRoute } = await import("./recovery-route.mjs");
+    const release = "e".repeat(64);
+    const receipt = { status: "pending", releaseReady: false, engineeringReview: "current" };
+    const local = {
+        reference: supported(reference),
+        candidate: supported(reference),
+        installed: { ...supported(reference), release },
+    };
+    const input = {
+        historical: false,
+        official: { ...source, installed: reference },
+        access: { ...access, installed: { ...refused, release } },
+        lab: { action: "upgrade", verified: true, launcherGranted: false },
+    };
+    assert.equal(recoveryRoute(input, receipt, local), "reference");
+    for (const change of [
+        { status: "blocked" },
+        { engineeringReview: "development-only" },
+        { releaseReady: true },
+    ])
+        assert.throws(() => recoveryRoute(input, { ...receipt, ...change }, local));
+    assert.throws(() => recoveryRoute({ ...input, official: source }, receipt, local));
+    assert.throws(() =>
+        recoveryRoute(input, receipt, {
+            ...local,
+            installed: { ...local.installed, release: "0".repeat(64) },
+        }),
+    );
+    const old = {
+        ...local,
+        candidate: supported(candidate),
+        installed: { ...supported(candidate), release },
+    };
+    const history = {
+        ...input,
+        historical: true,
+        access: old,
+        official: { ...source, installed: candidate },
+        lab: { ...input.lab, action: "reinstall" },
+    };
+    assert.throws(() => recoveryRoute(history, receipt, old));
+    assert.equal(
+        recoveryRoute(history, { ...receipt, engineeringReview: "historical-only" }, old),
+        "candidate",
+    );
+});

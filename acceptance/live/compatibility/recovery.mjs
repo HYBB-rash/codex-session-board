@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { lstatSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { audit } from "../../../scripts/compatibility/audit.mjs";
-import { build, exercise } from "../../../scripts/compatibility/checks.mjs";
+import { build, exercise, qualifyWindow } from "../../../scripts/compatibility/checks.mjs";
 import { begin, json, save } from "../../../scripts/compatibility/evidence.mjs";
 import {
     fileHash,
@@ -10,7 +10,10 @@ import {
     selectedRuntime,
     verifyAssets,
 } from "../../../scripts/compatibility/official.mjs";
+import { expectedBuild } from "../../../scripts/compatibility/qualification.mjs";
+import { prepareApps, trialBeforeWindow } from "../../../scripts/compatibility/trial.mjs";
 import { checkout, git, head } from "../../../scripts/compatibility/workspace.mjs";
+import { recoveryRoute } from "./recovery-route.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const [dir, sha256, state] = process.argv.slice(2);
@@ -20,16 +23,15 @@ assert.match(sha256, /^[a-f0-9]{64}$/);
 function prepare(run, temp) {
     const receipt = audit(root, resolve(dir), sha256);
     assert.equal(receipt.verifiedRecord, "pending");
-    assert.equal(receipt.engineeringReview, "historical-only", "use the pinned controller");
     const input = json(join(resolve(dir), "report.json"));
-    assert(input.historical, "recovery uses a historical regression, not a delivery baseline");
-    assert(!input.lab, "recovery requires the current installed official host");
-    assert.equal(input.access.installed.status, "admitted");
+    assert.equal(receipt.status, "pending", "use the pinned controller");
     const tools = checkout(root, join(temp, "tools"), head(root)).dir;
     const broken = checkout(root, join(temp, "broken"), input.baseline).dir;
     build(run, tools, "controller");
     build(run, broken, "unadapted");
-    const selected = selectedRuntime(tools, input);
+    const current = launchers(tools, { ...input.official, candidate: input.official.installed });
+    const side = recoveryRoute(input, receipt, current);
+    const selected = selectedRuntime(tools, { access: current });
     assert.deepEqual(launchers(tools, input.official), input.access);
     const { candidate } = input;
     const unpacked = join(temp, `session-board-${candidate.version}-linux-x86_64`);
@@ -44,11 +46,18 @@ function prepare(run, temp) {
         access: input.access,
         official: input.official,
         rpc: input.rpc,
+        localePolicy: input.localePolicy,
+        referenceFile: input.referenceFile,
+        targetFile: input.targetFile,
     });
+    const apps = prepareApps(run, temp);
+    assert.deepEqual(run.record.lab, input.lab);
+    assert.deepEqual(run.record.referenceInstallation, input.referenceInstallation);
     return {
         tools,
         roles,
-        apps: { candidate: "/usr/lib/chatgpt" },
+        ...apps,
+        side,
         input,
         selected,
         unpacked,
@@ -110,19 +119,26 @@ function rehearse(run, temp, context) {
     const { input, selected, unpacked, failed, tools } = context;
     const deploy = deployment(run, context, temp);
     const before = deploy("known-good", "select", selected);
-    exercise(run, context, before.installed, "known-good", "candidate");
+    qualifyWindow(run, context, before.installed, "known-good", context.side);
     const next = deploy("adopt", "select", unpacked);
     assert.notEqual(before.release, next.release);
-    exercise(run, context, next.installed, "adopted", "candidate");
+    qualifyWindow(run, context, next.installed, "adopted", "candidate");
+    if (context.side === "reference")
+        qualifyWindow(run, context, next.installed, "adopted", "reference");
     assert.equal(deploy("corrupt", "damage", unpacked).detected, "invalid-runtime");
     const after = deploy("restore", "select", selected);
     assert.deepEqual(after, before);
-    exercise(run, context, after.installed, "restored", "candidate");
+    qualifyWindow(run, context, after.installed, "restored", context.side);
     const incompatible = deploy("unadapted", "select", failed);
-    const proof = exercise(run, context, incompatible.installed, "before", "candidate");
-    assert.equal(proof.status, "mode-regression");
+    if (input.historical) {
+        const proof = exercise(run, context, incompatible.installed, "before", "candidate");
+        assert.equal(proof.status, "mode-regression");
+    } else {
+        trialBeforeWindow(run, context, incompatible.installed, "before", "candidate");
+        assert.equal(json(join(run.dir, "before-launcher.json")).status, "launcher-blocked");
+    }
     assert.equal(deploy("disable", "disable", failed).removed, true);
-    verifyAssets(context.apps.candidate, input.access.candidate.expected);
+    verifyAssets(context.apps.candidate, expectedBuild(input, "candidate"));
     const { stdout } = run.command(
         "stock",
         tools,
@@ -133,10 +149,18 @@ function rehearse(run, temp, context) {
     assert(stdout.includes("official-only: visible; no debug flags or debugging port file"));
     assert.deepEqual(launchers(tools, input.official), input.access);
     assert.equal(fileHash(input.candidate.path), input.candidate.sha256);
-    return { before, next, after, disabled: incompatible.release, stockWindow: true };
+    return {
+        before,
+        next,
+        after,
+        disabled: incompatible.release,
+        stockWindow: true,
+        stockVersion: input.official.installed.version,
+    };
 }
 
 git(root, "diff", "--quiet", "HEAD", "--");
+assert(!lstatSync(resolve(state), { throwIfNoEntry: false }), "provide a fresh recovery directory");
 const run = begin(state);
 const temp = mkdtempSync(join(run.root, ".recovery-"));
 try {
