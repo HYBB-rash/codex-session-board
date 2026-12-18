@@ -142,6 +142,7 @@ function variantStages(record, requireStep, window) {
 
 function verifyRepair(record, { requireStep, build, window }) {
     requireStep("diagnose-regression");
+    if (record.repair?.method === "codex") requireStep("corroborate-adapter");
     requireStep("claim-task");
     assert([0, 1, 2].includes(record.agentCalls));
     for (let i = 1; i <= record.agentCalls; i++) {

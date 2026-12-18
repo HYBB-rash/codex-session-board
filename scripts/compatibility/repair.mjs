@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
+import { reproduce } from "./corroboration.mjs";
 import { automatic, reviewedFiles } from "./enrollment.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
 import { lock } from "./lock.mjs";
@@ -232,6 +233,10 @@ export function repair(run, context, windows, retryBlocked) {
     const task = run.step("diagnose-regression", () =>
         compiler.prepareTask(product, taskInputs(run.record, context.roles), windows),
     );
+    if (!automatic(task))
+        run.record.bindingReplay = run.step("corroborate-adapter", () =>
+            reproduce(product, task, run.record.historical),
+        );
     const prior = run.step("claim-task", () => claim(run, task, retryBlocked));
     return propose(run, context, task, prior);
 }

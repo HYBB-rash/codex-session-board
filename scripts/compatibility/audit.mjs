@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
+import { reproduce } from "./corroboration.mjs";
 import { verifyCoverage } from "./coverage.mjs";
 import { addsSupport, conclusion, decision, developmentOnly, outcomes, plan } from "./decision.mts";
 import { validatePackage } from "./delivery.mjs";
@@ -98,7 +99,10 @@ function sourceFingerprint(root, dir, record) {
     try {
         const { dir: source } = checkout(root, join(temp, "verified"), record.baseline);
         if (!record.preparation) {
-            const generated = profileChange(source, json(join(dir, "task.json")).inputs);
+            const task = json(join(dir, "task.json"));
+            if (automatic(task)) assert.equal(record.bindingReplay, undefined);
+            else assert.deepEqual(reproduce(source, task, record.historical), record.bindingReplay);
+            const generated = profileChange(source, task.inputs);
             git(source, "apply", join(dir, "repair.patch"));
             for (const [path, text] of Object.entries(generated))
                 assert.equal(
