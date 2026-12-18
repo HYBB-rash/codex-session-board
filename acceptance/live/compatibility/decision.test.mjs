@@ -59,7 +59,7 @@ for (const [source, published, installed, outcome, localUpdate, publication] of 
     test(`source ${source}, release ${published}, installed ${installed}: ${outcome}`, () => {
         const record = observation(source, published, installed);
         assert.equal(plan(record), outcome);
-        const status = outcome === "repair" ? "pending" : outcome;
+        const status = ["repair", "prepare"].includes(outcome) ? "pending" : outcome;
         const proof = decision(record, status);
         assert.equal(proof.localUpdate, localUpdate);
         assert.equal(proof.publication, publication);

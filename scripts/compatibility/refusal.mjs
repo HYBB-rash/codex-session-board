@@ -4,13 +4,15 @@ import { basename, dirname, join } from "node:path";
 import { json, privateDirectory, publish, verifyEvidence } from "./evidence.mjs";
 import { fileHash } from "./official.mjs";
 
-function key(root, { taskId, repair }) {
-    const { patchSha256 } = repair;
+function key(root, { taskId, repair, preparation }) {
+    assert.notEqual(Boolean(repair), Boolean(preparation));
+    const { patchSha256, sourceSha256 } = repair ?? preparation;
     assert.match(taskId, /^[a-f0-9]{64}$/);
-    assert.equal(repair.taskId, taskId);
-    assert.match(patchSha256, /^[a-f0-9]{64}$/);
-    const path = join(root, "tasks", taskId, `declined-${patchSha256}.json`);
-    return { path, taskId, patchSha256 };
+    assert.equal((repair ?? preparation).taskId, taskId);
+    const id = repair ? patchSha256 : sourceSha256;
+    assert.match(id, /^[a-f0-9]{64}$/);
+    const path = join(root, "tasks", taskId, `declined-${id}.json`);
+    return { path, taskId, patchSha256, sourceSha256 };
 }
 
 function refusal(root, report) {
@@ -46,7 +48,7 @@ export function decline(dir, expected) {
     const report = verifyEvidence(dir);
     assert.equal(report.status, "pending", "only pending proposals can be declined");
     assert.equal(fileHash(file), expected, "report changed during refusal");
-    const { path, taskId, patchSha256 } = key(root, report);
+    const { path, taskId, patchSha256, sourceSha256 } = key(root, report);
     privateDirectory(root);
     privateDirectory(dirname(path));
     if (!lstatSync(path, { throwIfNoEntry: false }))
@@ -54,6 +56,7 @@ export function decline(dir, expected) {
             status: "declined",
             taskId,
             patchSha256,
+            sourceSha256,
             releaseReady: false,
             run: basename(dir),
             reportSha256: expected,
@@ -64,5 +67,6 @@ export function decline(dir, expected) {
     assert.equal(decision.releaseReady, false);
     assert.equal(decision.taskId, taskId);
     assert.equal(decision.patchSha256, patchSha256);
+    assert.equal(decision.sourceSha256, sourceSha256);
     return { ...decision, path };
 }

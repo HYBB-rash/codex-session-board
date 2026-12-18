@@ -242,6 +242,10 @@ function summary(record) {
     if (blocked)
         rows.push(`阻塞：${inline(blocked.split("\n")[0].slice(0, 1000))}，详见 failure.log。`);
     if (repair) rows.push(...repairSummary(repair));
+    if (record.preparation)
+        rows.push(
+            `正式发行版未通过；直接打包已验证的源码树 ${record.preparation.tree}，未维修、未修改产品。`,
+        );
     if (candidate)
         rows.push(
             `候选：${inline(candidate.path)} · SHA-256 ${candidate.sha256}`,

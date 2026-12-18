@@ -13,6 +13,7 @@ import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { verifyHandoff } from "./handoff.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
+import { candidateVersion, preparation } from "./origin.mjs";
 import { verifyPublished } from "./publication.mjs";
 import { bindInputs, expectedBuild, runtimeRpm } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
@@ -91,20 +92,22 @@ function sourceFingerprint(root, dir, record) {
     const temp = mkdtempSync(join(tmpdir(), "compatibility-audit-"));
     try {
         const { dir: source } = checkout(root, join(temp, "verified"), record.baseline);
-        const generated = profileChange(source, json(join(dir, "task.json")).inputs);
-        git(source, "apply", join(dir, "repair.patch"));
-        for (const [path, text] of Object.entries(generated))
-            assert.equal(
-                readFileSync(join(source, path), "utf8"),
-                text,
-                "non-deterministic admission patch",
+        if (!record.preparation) {
+            const generated = profileChange(source, json(join(dir, "task.json")).inputs);
+            git(source, "apply", join(dir, "repair.patch"));
+            for (const [path, text] of Object.entries(generated))
+                assert.equal(
+                    readFileSync(join(source, path), "utf8"),
+                    text,
+                    "non-deterministic admission patch",
+                );
+            assert.deepEqual(
+                status(source),
+                record.repair.files.toSorted().map((path) => ({ path, status: " M" })),
             );
-        assert.deepEqual(
-            status(source),
-            record.repair.files.toSorted().map((path) => ({ path, status: " M" })),
-        );
-        git(source, "add", "--", ...record.repair.files);
-        assert.equal(git(source, "write-tree").toString().trim(), record.repair.tree);
+            git(source, "add", "--", ...record.repair.files);
+            assert.equal(git(source, "write-tree").toString().trim(), record.repair.tree);
+        }
         const code = [
             "import sys",
             "from pathlib import Path",
@@ -154,10 +157,7 @@ function verifyWindows(dir, record, roles, phase, sides = ["reference", "candida
 
 function archives(root, dir, record) {
     const { candidate } = record;
-    assert.equal(
-        candidate.version,
-        `${record.version}-p1.${record.repair.patchSha256.slice(0, 12)}`,
-    );
+    assert.equal(candidate.version, candidateVersion(record));
     assert.match(candidate.version, /^\d+\.\d+\.\d+-p1\.[\da-f]{12}$/);
     const folder = join(dir, "delivery", candidate.version);
     const { manifest, gate, status } = validatePackage(folder, record);
@@ -238,7 +238,7 @@ export function crossCheck(root, dir, record, final = false) {
     const expected = plan(record);
     assert.equal(
         record.status,
-        expected === "repair" ? "pending" : expected,
+        expected === "repair" || expected === "prepare" ? "pending" : expected,
         "wrong maintenance action",
     );
     assert.deepEqual(
@@ -276,14 +276,22 @@ export function crossCheck(root, dir, record, final = false) {
     if (record.access.installed.status === "admitted")
         verifyWindows(dir, record, analysis.roles, "selected", ["candidate"]);
     if (record.status === "pending") {
-        assert(!sameBuild(record.official), "same build is health-only");
-        verifyProposal(dir, record, analysis.roles, before);
-        verifyWindows(dir, record, analysis.roles, "after");
+        if (expected === "prepare") {
+            assert.deepEqual(record.preparation, preparation(root, record));
+            assert.equal(record.taskId, record.preparation.taskId);
+        } else {
+            assert.equal(record.preparation, undefined);
+            assert(!sameBuild(record.official), "same build is health-only");
+            verifyProposal(dir, record, analysis.roles, before);
+            verifyWindows(dir, record, analysis.roles, "after");
+        }
         verifyWindows(dir, record, analysis.roles, "installed");
         archives(root, dir, record);
         requireNotDeclined(dirname(dirname(dir)), record);
     } else {
-        assert(!record.candidate && !record.repair && record.agentCalls === 0);
+        assert(
+            !record.candidate && !record.repair && !record.preparation && record.agentCalls === 0,
+        );
     }
 }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { json } from "./evidence.mjs";
+import { snapshotArgument } from "./origin.mjs";
 import { regular } from "./workspace.mjs";
 
 export function observationExit(record, name) {
@@ -88,7 +89,11 @@ export function verifyStages(dir, record, final) {
         );
         requireStep("selected-candidate-proof");
     }
-    if (repair) verifyRepair(record, { requireStep, build, window });
+    if (record.preparation) {
+        requireStep("prepare-source");
+        requireStep("typecheck", ["npm", "run", "typecheck"]);
+        verifyDelivery(record, requireStep, window);
+    } else if (repair) verifyRepair(record, { requireStep, build, window });
     requireStep("confirm-inputs");
     if (repair) requireStep("hold-for-review");
     if (final) {
@@ -121,7 +126,7 @@ function verifyDelivery(record, requireStep, window) {
         "-B",
         "snapshot.py",
         record.baseline,
-        record.repair.patchSha256,
+        snapshotArgument(record),
         record.taskId,
     ]);
     requireStep("candidate-identity");
@@ -161,7 +166,7 @@ export function verifyPackageCommands(record) {
         "-B",
         tool,
         record.baseline,
-        record.repair.patchSha256,
+        snapshotArgument(record),
         record.taskId,
         output,
     ]);
@@ -292,7 +297,7 @@ export function verifyWindowInputs(dir, record) {
     if (record.published?.status === "admitted")
         window("published", "candidate", join(work, "published"));
     if (record.status === "pending") {
-        both("after", join(work, "verification"));
+        if (!record.preparation) both("after", join(work, "verification"));
         both("installed", installedPath(dir, record, work, command));
     }
     if (record.access.installed.status === "admitted") {

@@ -185,3 +185,51 @@ test("even detached controller evidence expires when the local maintenance basel
     assert.equal(mainRevision(dir), null);
     assert(!matchesSource(dir, record));
 });
+
+test("the unmodified-source path cannot smuggle a repair or suppress an empty patch rejection", async (t) => {
+    const { dir, commit } = repository(t);
+    const { preparation, snapshotArgument } = await import(
+        "../../../scripts/compatibility/origin.mjs"
+    );
+    const record = {
+        baseline: commit,
+        controller: commit,
+        agentCalls: 0,
+        windows: { "before-candidate": { status: "pass" } },
+        official: {
+            reference: { rpmSha256: "a".repeat(64) },
+            candidate: { headerSha256: "b".repeat(64) },
+        },
+        published: { sha256: "c".repeat(64) },
+    };
+    const source = preparation(dir, record);
+    assert.equal(snapshotArgument({ preparation: source }), "unchanged:" + source.sourceSha256);
+    assert.throws(() => preparation(dir, { ...record, repair: { files: [] } }));
+    assert.throws(() => preparation(dir, { ...record, agentCalls: 1 }));
+    const py = join(process.cwd(), "scripts/compatibility/snapshot.py");
+    const invoke = (digest, key = "unchanged") =>
+        execFileSync(
+            "python3",
+            [
+                "-IB",
+                "-c",
+                "import sys,runpy; print(runpy.run_path(sys.argv[1])[sys.argv[2]](*sys.argv[3:])[0])",
+                py,
+                key,
+                commit,
+                digest,
+                source.taskId,
+            ],
+            { cwd: dir, encoding: "utf8", stdio: "pipe" },
+        ).trim();
+    assert.equal(invoke(source.sourceSha256), source.tree);
+    assert.throws(() => invoke(source.sourceSha256, "snapshot"));
+    assert.throws(() => invoke("e".repeat(64)));
+    const file = join(dir, "adapter.ts");
+    writeFileSync(file, "unexpected");
+    assert.throws(() => invoke(source.sourceSha256));
+    git(dir, "add", file);
+    assert.throws(() => invoke(source.sourceSha256));
+    writeFileSync(file, "before\n");
+    assert.throws(() => invoke(source.sourceSha256));
+});

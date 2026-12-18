@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 export const outcomes = {
     compatible: "无需更新",
     upgrade: "请升级到已有发行版",
-    prepare: "需发布已验证源码",
     limited: "仅限已验证范围",
     pending: "候选待人工审批",
     blocked: "已阻塞",
@@ -15,6 +14,7 @@ type Support = "supported" | "launcher-blocked" | "regression" | "not-installed"
 interface Evidence {
     historical?: boolean;
     controller?: string;
+    preparation?: { tree: string };
     mainAtStart?: string | null;
     access?: { candidate: Admission; installed: Admission };
     published?: Admission;
@@ -100,18 +100,18 @@ export function decision(record: Evidence, status: Outcome) {
     const release = facts.published === "supported" ? "not-required" : "unknown";
     const publish = failure(facts.published) ? "required" : release;
     const development = developmentOnly(record);
+    const reviewEligible = status === "pending" && record.historical === false && !development;
     const active =
         status === "blocked" ? "diagnose" : action(facts, record.historical || development);
     return {
         ...facts,
         scope: record.historical ? "historical" : development ? "development" : "checked-source",
-        maintenance:
-            status === "pending" && !record.historical && !development
-                ? "review-candidate"
-                : active,
+        maintenance: reviewEligible ? "review-candidate" : active,
         localUpdate: access,
         publication: status === "blocked" || record.historical ? "unknown" : publish,
-        reviewEligible: status === "pending" && record.historical === false && !development,
+        proposal:
+            status === "pending" ? (record.preparation ? "unchanged-source" : "repair") : null,
+        reviewEligible,
     };
 }
 

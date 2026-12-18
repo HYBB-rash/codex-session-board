@@ -12,6 +12,7 @@ import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
+import { preparation } from "./origin.mjs";
 import { loadPublished, publication, publishedRuntime } from "./publication.mjs";
 import { bindInputs, experiment } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
@@ -138,6 +139,14 @@ async function evaluate(run, context, options) {
     }
     assert(matchesSource(root, run.record), "controller checkout or main changed");
     const next = plan(run.record);
+    if (next === "prepare") {
+        run.step("prepare-source", () => {
+            run.record.preparation = preparation(context.root, run.record);
+            run.record.taskId = run.record.preparation.taskId;
+            requireNotDeclined(run.root, run.record);
+        });
+        return qualifyDelivery(run, context, product);
+    }
     if (next !== "repair") {
         run.step("confirm-inputs", () => unchanged(run, context));
         return next;
@@ -153,6 +162,10 @@ async function evaluate(run, context, options) {
     build(run, fixed, "verification");
     exercise(run, context, fixed, "after", "candidate");
     exercise(run, context, fixed, "after", "reference");
+    return qualifyDelivery(run, context, fixed);
+}
+
+function qualifyDelivery(run, context, fixed) {
     run.command("typecheck", fixed, "npm", ["run", "typecheck"]);
     context.verifiedProduct = fixed;
     const current = verifyHosts(context, run.record);

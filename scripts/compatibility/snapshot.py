@@ -34,8 +34,26 @@ def snapshot(baseline, patch_digest, task_id):
                   "taskId": task_id, "archiveMtime": stamp}
 
 
+def unchanged(baseline, digest, task_id):
+    if not re.fullmatch("[0-9a-f]{40}", baseline) or not re.fullmatch("[0-9a-f]{64}", task_id):
+        raise ValueError("Invalid source identity")
+    if git("rev-parse", "HEAD").decode().strip() != baseline:
+        raise ValueError("Checkout changed")
+    git("diff", "--quiet", "HEAD", "--")
+    tree = git("rev-parse", f"{baseline}^{{tree}}").decode().strip()
+    if git("write-tree").decode().strip() != tree or sha256(f"unchanged:{tree}".encode()).hexdigest() != digest:
+        raise ValueError("Not an unchanged baseline")
+    stamp = int(git("show", "-s", "--format=%ct", baseline))
+    return tree, {"baseline": baseline, "tree": tree, "sourceSha256": digest,
+                  "taskId": task_id, "archiveMtime": stamp}
+
+
 def main(baseline, patch_digest, task_id, output):
-    tree, origin = snapshot(baseline, patch_digest, task_id)
+    if patch_digest.startswith("unchanged:"):
+        patch_digest = patch_digest.removeprefix("unchanged:")
+        tree, origin = unchanged(baseline, patch_digest, task_id)
+    else:
+        tree, origin = snapshot(baseline, patch_digest, task_id)
     version = json.loads(git("show", f"{tree}:package.json"))["version"]
     builder = runpy.run_path(str(Path(__file__).resolve().parents[1] / "board-candidate.py"))
     builder["build_snapshot"](Path.cwd(), tree, f"{version}-p1.{patch_digest[:12]}",

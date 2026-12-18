@@ -5,6 +5,7 @@ import { exercise } from "./checks.mjs";
 import { json, save } from "./evidence.mjs";
 import { verifyGateScope } from "./gate-scope.mjs";
 import { fileHash } from "./official.mjs";
+import { candidateVersion, snapshotArgument } from "./origin.mjs";
 import { git, regular } from "./workspace.mjs";
 
 const platforms = ["linux-x86_64", "macos-arm64", "windows-x64"];
@@ -66,11 +67,12 @@ function matchArchives(run, source, directory, manifest, gate) {
 export function validatePackage(directory, record) {
     const manifest = json(join(directory, "candidate.json"));
     const gate = json(join(directory, "release-gate.json"));
-    const { repair, baseline } = record;
-    assert.equal(manifest.baseline, baseline);
-    assert.equal(manifest.taskId, repair.taskId);
-    assert.equal(manifest.tree, repair.tree);
-    assert.equal(manifest.patchSha256, repair.patchSha256);
+    const provenance = record.preparation ?? record.repair;
+    assert.equal(manifest.baseline, record.baseline);
+    assert.equal(manifest.taskId, provenance.taskId);
+    assert.equal(manifest.tree, provenance.tree);
+    assert.equal(manifest.patchSha256, provenance.patchSha256);
+    assert.equal(manifest.sourceSha256, provenance.sourceSha256);
     assert.equal(manifest.version, basename(directory));
     assert.equal(manifest.buildLogSha256, fileHash(join(directory, "build.log")));
     assert.equal(manifest.automatedReportSha256, fileHash(join(directory, "release-gate.json")));
@@ -92,7 +94,7 @@ export function validatePackage(directory, record) {
 
 function packageTree(run, context, source) {
     const { record } = run;
-    const { repair, baseline } = record;
+    const { taskId, baseline } = record;
     const script = join(context.tools, "scripts/compatibility/snapshot.py");
     const delivery = join(context.temp, "packages");
     git(source, "diff", "--quiet", "--");
@@ -100,10 +102,10 @@ function packageTree(run, context, source) {
         "candidate-gates",
         source,
         "python3",
-        ["-B", script, baseline, repair.patchSha256, repair.taskId, delivery],
+        ["-B", script, baseline, snapshotArgument(record), taskId, delivery],
         { seconds: 1200 },
     );
-    const version = `${record.version}-p1.${repair.patchSha256.slice(0, 12)}`;
+    const version = candidateVersion(record);
     const directory = join(delivery, version);
     const { manifest, gate, status } = run.step("candidate-identity", () =>
         validatePackage(directory, record),
@@ -220,8 +222,7 @@ function prepareCandidate(run, context, source) {
 }
 
 export function retainBuildLog(run, temp) {
-    const { version, repair } = run.record;
-    const id = `${version}-p1.${repair.patchSha256.slice(0, 12)}`;
+    const id = candidateVersion(run.record);
     assert.match(id, /^\d+\.\d+\.\d+-p1\.[a-f0-9]{12}$/);
     const packages = join(temp, "packages");
     for (const name of ["build.log", "release-gate.json"]) {
