@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save } from "./evidence.mjs";
-import { verifyAssets } from "./official.mjs";
+import { sameBuild, verifyAssets } from "./official.mjs";
 import { sha256 } from "./workspace.mjs";
 
 export function build(run, folder, phase) {
@@ -45,7 +45,7 @@ export function indexBoth(run, context, inspection) {
     const reference = scan(run, context, "reference"),
         candidate = scan(run, context, "candidate", inspection);
     return run.step("mode-evidence", () => {
-        const analysis = diagnose(reference, candidate);
+        const analysis = diagnose(reference, candidate, { health: sameBuild(run.record.official) });
         save(join(run.dir, "analysis.json"), analysis);
         assert.equal(analysis.decision, "runtime-verification-required", analysis.reason);
         const summary = (index) => ({

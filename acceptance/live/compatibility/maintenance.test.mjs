@@ -124,3 +124,17 @@ test("missing, unreadable and empty inputs replace stale static conclusions with
         assert.equal(result.automaticallyEnablesBindings, false);
     }
 });
+
+test("only the controller can require paired same-build verification; never infer compatibility from duplicate indexes", () => {
+    const base = index("1.2.3");
+    const same = structuredClone(base);
+    same.build.resources = "/another/root";
+    assert.equal(diagnose(base, same).decision, "blocked");
+    const health = diagnose(base, same, { health: true });
+    assert.equal(health.decision, "runtime-verification-required");
+    assert.equal(health.automaticallyEnablesBindings, false);
+    assert.equal(health.counts.changed, 0);
+    same.records[2].exports = ["unexpected"];
+    assert.equal(diagnose(base, same, { health: true }).decision, "blocked");
+    assert.equal(diagnose(base, index("1.2.4"), { health: true }).decision, "blocked");
+});

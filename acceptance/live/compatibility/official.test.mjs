@@ -101,3 +101,21 @@ test("RPM 6 stores the same single pinned signature in OPENPGP, never treat a mi
     ])
         assert.throws(() => packageIdentity(row("6", "(none)", modern), bad));
 });
+
+test("a same-version health check requires a signed reference identical to the installed package, not just a version", () => {
+    const identity = parseIdentity(line, proof);
+    const reference = { ...identity, rpmSha256: "f".repeat(64), checks: proof };
+    const access = { status: "admitted", expected: { version: identity.version } };
+    const pair = { reference: access, candidate: access, installed: access };
+    const verify = (override) =>
+        requireAdmission(
+            { reference, candidate: identity, installed: identity, ...override },
+            pair,
+        );
+    verify({});
+    verify({ candidate: reference });
+    for (const field of ["signature", "headerSha256", "payloadSha256", "rpmSha256"])
+        assert.throws(() => verify({ candidate: { ...identity, [field]: "d".repeat(64) } }));
+    assert.throws(() => verify({ reference: identity }));
+    assert.throws(() => verify({ reference: { ...reference, version: "26.1.3" } }));
+});

@@ -171,6 +171,34 @@ export function launchers(runtime, { reference, candidate }) {
     };
 }
 
+export function sameBuild({ reference, candidate }) {
+    return reference.version === candidate.version;
+}
+
+function requireIdentical({ reference, candidate, installed }) {
+    assert.match(reference.rpmSha256, sha);
+    requireSignedReference(reference);
+    for (const field of ["name", "version", "headerSha256", "payloadSha256", "signature"])
+        for (const source of [candidate, installed])
+            assert.equal(
+                reference[field],
+                source[field],
+                `same version but different RPM: ${field}`,
+            );
+    if (candidate.rpmSha256 !== undefined)
+        assert.equal(
+            reference.rpmSha256,
+            candidate.rpmSha256,
+            "same version with different package bytes",
+        );
+}
+
+function requireSignedReference(reference) {
+    const { name, version, signature, headerSha256, payloadSha256, checks } = reference;
+    assert.equal(typeof checks, "string");
+    parseIdentity([name, version, signature, headerSha256, payloadSha256].join("\t"), checks);
+}
+
 export function requireAdmission(vendor, launchers) {
     for (const kind of ["reference", "candidate", "installed"]) {
         const { status, reason } = launchers[kind];
@@ -185,6 +213,10 @@ export function requireAdmission(vendor, launchers) {
             vendor.installed[field],
             "target is not the installed official RPM",
         );
+    if (sameBuild(vendor)) {
+        assert.deepEqual(launchers.reference.expected, launchers.candidate.expected);
+        return requireIdentical(vendor);
+    }
     assert(
         vendor.candidate.version.localeCompare(vendor.reference.version, "en", { numeric: true }) >
             0,

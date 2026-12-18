@@ -9,7 +9,7 @@ import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
-import { fileHash, requireAdmission, vendor } from "./official.mjs";
+import { fileHash, requireAdmission, sameBuild, vendor } from "./official.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
 import { selectedFiles } from "./selection.mjs";
@@ -177,7 +177,7 @@ function verifyAnalysis(dir, record) {
     const indexes = ["reference", "candidate"].map((side) =>
         json(join(dir, "indexes", side, "index.json")),
     );
-    const analysis = diagnose(...indexes);
+    const analysis = diagnose(...indexes, { health: sameBuild(record.official) });
     assert.equal(analysis.decision, "runtime-verification-required");
     assert.deepEqual(analysis, json(join(dir, "analysis.json")));
     assert.deepEqual(analysis.counts, record.scan.counts);
@@ -213,6 +213,7 @@ export function crossCheck(root, dir, record, final = false) {
     const analysis = verifyAnalysis(dir, record);
     const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
+        assert(!sameBuild(record.official), "same build is health-only");
         originalAgent(dir, record, analysis.roles, before);
         verifyWindows(dir, record, analysis.roles, "after");
         verifyWindows(dir, record, analysis.roles, "installed");

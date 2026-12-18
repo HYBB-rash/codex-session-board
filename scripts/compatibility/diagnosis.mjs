@@ -86,16 +86,29 @@ export function locateModes(index) {
     return { renderer, ...roles };
 }
 
-export function diagnose(reference, candidate) {
+export function diagnose(reference, candidate, { health = false } = {}) {
     const base = { schemaVersion: 2, automaticallyEnablesBindings: false };
     try {
         const roles = { reference: locateModes(reference), candidate: locateModes(candidate) };
-        assert.notEqual(reference.build.version, candidate.build.version, "same official version");
-        assert.notEqual(
-            reference.build.archives["webview.asar"],
-            candidate.build.archives["webview.asar"],
-            "same renderer",
-        );
+        if (health) {
+            const evidence = (index) => ({ ...index, build: { ...index.build, resources: null } });
+            assert.deepEqual(
+                evidence(reference),
+                evidence(candidate),
+                "inconsistent health indexes",
+            );
+        } else {
+            assert.notEqual(
+                reference.build.version,
+                candidate.build.version,
+                "same official version",
+            );
+            assert.notEqual(
+                reference.build.archives["webview.asar"],
+                candidate.build.archives["webview.asar"],
+                "same renderer",
+            );
+        }
         if (candidate.referenceBuildSha256 != null)
             assert.equal(candidate.referenceBuildSha256, reference.build.sha256);
         const report = compareBuildIndexes(reference, candidate);

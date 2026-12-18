@@ -12,6 +12,7 @@ import {
     extract,
     launchers,
     requireAdmission,
+    sameBuild,
     selectedRuntime,
     vendor,
     verifyBuilds,
@@ -117,6 +118,7 @@ async function evaluate(run, context, options) {
         run.step("confirm-inputs", () => unchanged(run, context));
         return "compatible";
     }
+    assert(!sameBuild(run.record.official), "inconsistent same-build windows; repair refused");
     const compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
     const fixed = repair(
         run,
