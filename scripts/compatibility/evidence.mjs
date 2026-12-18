@@ -94,6 +94,30 @@ export function verifyEvidence(dir) {
     return report;
 }
 
+export function windowErrors(stdout) {
+    const errors = [];
+    for (const line of stdout.split("\n")) {
+        if (!/^\{"phase":"(ownership-lost|failure|cleanup)"/.test(line)) continue;
+        const event = JSON.parse(line);
+        if (event.phase !== "cleanup" || event.value?.success !== true) errors.push(event);
+    }
+    return errors;
+}
+
+function requireWindowHealth(stdout, stage) {
+    const events = windowErrors(stdout);
+    if (!events.length) return;
+    stage.windowErrors = events;
+    const { phase, value } = events[0];
+    const message =
+        phase === "ownership-lost"
+            ? "官方监听或连接归属失效，已拒绝候选。请先核实宿主和套接字，再从新窗口复验。"
+            : `${value?.name}: ${String(value?.message ?? "cleanup failed")
+                  .split("\n")[0]
+                  .slice(0, 480)}`;
+    throw Error(`${stage.name} ${message} 见 ${stage.log}`);
+}
+
 function execute(log, stage, cwd, program, args, options) {
     const { seconds = 240, accept = [0], env } = options;
     const processResult = spawnSync(
@@ -118,14 +142,11 @@ function execute(log, stage, cwd, program, args, options) {
         log: `logs/${stage.name}.log`,
     });
     save(join(log, `${stage.name}.log`), [stdout, stderr].join("\n"));
+    if (/^(before|after|installed|selected)-(reference|candidate)$/.test(stage.name))
+        requireWindowHealth(stdout ?? "", stage);
     if (error) throw error;
-    if (signal || !accept.includes(status)) {
-        if (stdout?.includes('{"phase":"ownership-lost"'))
-            throw Error(
-                `${stage.name} 官方监听或连接归属失效，已拒绝候选。请先核实宿主和套接字，再从新窗口复验。见 ${stage.log}`,
-            );
+    if (signal || !accept.includes(status))
         throw Error(`${stage.name} exited ${signal ?? status}; see ${stage.log}`);
-    }
     return { status, stdout };
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
-import { json, save } from "./evidence.mjs";
+import { json, save, windowErrors } from "./evidence.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
 import { sha256 } from "./workspace.mjs";
 
@@ -120,6 +120,7 @@ function continuity(proof) {
 
 export function validateWindow({ status, stdout }, spec, allowFailure) {
     assert(!stdout.includes('{"phase":"ownership-lost"'), "official window ownership lost");
+    assert(!windowErrors(stdout).length, "window failure or incomplete cleanup");
     const lines = stdout.split("\n").filter((s) => s.startsWith('{"phase":"result"'));
     assert.equal(lines.length, 1, "missing or duplicate isolated-window evidence");
     const { value } = JSON.parse(lines[0]);

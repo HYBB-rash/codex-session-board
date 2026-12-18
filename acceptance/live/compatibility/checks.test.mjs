@@ -59,8 +59,8 @@ function fixture() {
         state: { rows: choices, mode: "work", commands: true },
         continuity,
     };
-    function check(status = 0, allow = false) {
-        const stdout = JSON.stringify({ phase: "result", value: result });
+    function check(status = 0, allow = false, prefix = "") {
+        const stdout = prefix + JSON.stringify({ phase: "result", value: result });
         return validateWindow({ status, stdout }, { nonce, version, roles }, allow);
     }
     return { result, check };
@@ -205,4 +205,34 @@ test("an ownership loss cannot be misreported as a broken mode selector", (t) =>
     const { result } = fixture();
     const stdout = [event, JSON.stringify({ phase: "result", value: result })].join("\n");
     assert.throws(() => validateWindow({ status: 0, stdout }, {}, false), /ownership lost/);
+});
+
+test("the first error survives a contradictory exit and later errors in the command receipt", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "failed-cleanup-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const run = begin(root);
+    const events = [
+        {
+            phase: "failure",
+            value: { order: 1, name: "interaction", message: "drawer deadline\nstack" },
+        },
+        { phase: "failure", value: { order: 2, name: "complete", message: "turn deadline" } },
+        { phase: "cleanup", value: { name: "complete", success: false } },
+    ];
+    const prefix = `${events.map((event) => JSON.stringify(event)).join("\n")}\n`;
+    assert.throws(() => fixture().check(0, false, prefix), /window failure/);
+    assert.throws(
+        () => fixture().check(0, false, `${JSON.stringify(events[2])}\n`),
+        /window failure/,
+    );
+    assert.throws(
+        () =>
+            run.command("before-candidate", root, process.execPath, [
+                "-e",
+                "console.log(process.argv[1])",
+                prefix,
+            ]),
+        /interaction.*drawer deadline.*logs\/before-candidate/,
+    );
+    assert.deepEqual(run.record.steps[0].windowErrors, events);
 });
