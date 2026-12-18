@@ -119,8 +119,13 @@ function execute(log, stage, cwd, program, args, options) {
     });
     save(join(log, `${stage.name}.log`), [stdout, stderr].join("\n"));
     if (error) throw error;
-    if (signal || !accept.includes(status))
+    if (signal || !accept.includes(status)) {
+        if (stdout?.includes('{"phase":"ownership-lost"'))
+            throw Error(
+                `${stage.name} 官方监听或连接归属失效，已拒绝候选。请先核实宿主和套接字，再从新窗口复验。见 ${stage.log}`,
+            );
         throw Error(`${stage.name} exited ${signal ?? status}; see ${stage.log}`);
+    }
     return { status, stdout };
 }
 

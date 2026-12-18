@@ -79,6 +79,21 @@ function checkFactories(samples, roles) {
 
 const choices = ["ChatGPT Work", "Codex", "Enhancer"];
 
+function verifyOwnership(checkpoints) {
+    assert(Array.isArray(checkpoints) && checkpoints.length === 3, "missing shortcut ownership");
+    let last = 0;
+    for (const pair of checkpoints) {
+        assert(Array.isArray(pair) && pair.length === 2);
+        for (const sequence of pair) {
+            assert(
+                Number.isSafeInteger(sequence) && sequence > last,
+                "missing fresh monitor check",
+            );
+            last = sequence;
+        }
+    }
+}
+
 function continuity(proof) {
     const { before, after, visits, starts, interrupts, draft } = proof;
     assert(before.threadId && before.turnId && before.status === "inProgress");
@@ -89,6 +104,7 @@ function continuity(proof) {
         [true, false, true],
         "missing or invalid Ctrl+K behavior",
     );
+    verifyOwnership(proof.shortcutOwnership);
     const order = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0];
     assert.deepEqual(
         visits,
@@ -103,6 +119,7 @@ function continuity(proof) {
 }
 
 export function validateWindow({ status, stdout }, spec, allowFailure) {
+    assert(!stdout.includes('{"phase":"ownership-lost"'), "official window ownership lost");
     const lines = stdout.split("\n").filter((s) => s.startsWith('{"phase":"result"'));
     assert.equal(lines.length, 1, "missing or duplicate isolated-window evidence");
     const { value } = JSON.parse(lines[0]);

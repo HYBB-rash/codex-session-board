@@ -9,6 +9,31 @@ import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.m
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
 const choices = ["ChatGPT Work", "Codex", "Enhancer"];
+function successfulTurn() {
+    const before = { threadId: "thread", turnId: "turn", status: "inProgress" };
+    const visits = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].map((index, i) => ({
+        choice: choices[index],
+        keyboard: !!(i % 2),
+        drawer: index === 2,
+        refocused: index === 2,
+        remounted: i === 1 || i === 4,
+    }));
+    return {
+        visits,
+        before,
+        after: { ...before, status: "completed" },
+        draft: true,
+        searchShortcut: [true, false, true],
+        shortcutOwnership: [
+            [4, 5],
+            [6, 7],
+            [8, 9],
+        ],
+        starts: 1,
+        interrupts: 0,
+    };
+}
+
 function fixture() {
     const nonce = randomUUID(),
         version = "26.1.2";
@@ -23,23 +48,7 @@ function fixture() {
             return [key, { id, exports: Object.keys(shape).sort(), sha256: sha256(source) }];
         }),
     );
-    const before = { threadId: "thread", turnId: "turn", status: "inProgress" };
-    const visits = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].map((index, i) => ({
-        choice: choices[index],
-        keyboard: !!(i % 2),
-        drawer: index === 2,
-        refocused: index === 2,
-        remounted: i === 1 || i === 4,
-    }));
-    const continuity = {
-        visits,
-        before,
-        after: { ...before, status: "completed" },
-        draft: true,
-        searchShortcut: [true, false, true],
-        starts: 1,
-        interrupts: 0,
-    };
+    const continuity = successfulTurn();
     const released = { tasks: 0, boards: 0, host: false, commands: false, owners: 0 };
     const result = {
         lifecycle: { initial: released, active: 1, final: { ...released } },
@@ -71,6 +80,18 @@ test("a failed original case or old-version regression after repair never qualif
 });
 
 for (const [name, mutate] of Object.entries({
+    missingHeartbeat: (r) => {
+        delete r.continuity.shortcutOwnership;
+    },
+    failedOwnership: (r) => {
+        r.continuity.shortcutOwnership[1][1] = false;
+    },
+    repeatedOwnership: (r) => {
+        r.continuity.shortcutOwnership[0][1] = 4;
+    },
+    lostRenewal: (r) => {
+        r.continuity.shortcutOwnership[1] = [];
+    },
     missingShortcut: (r) => {
         delete r.continuity.searchShortcut;
     },
@@ -163,3 +184,25 @@ for (const phase of [
         assert(!record.candidate && !record.releaseReady);
     });
 }
+
+test("an ownership loss cannot be misreported as a broken mode selector", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "identity-loss-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const run = begin(root);
+    const event = JSON.stringify({
+        phase: "ownership-lost",
+        value: { reason: "connection", sequence: 3 },
+    });
+    assert.throws(
+        () =>
+            run.command("installed-reference", root, process.execPath, [
+                "-e",
+                "console.log(process.argv[1]);process.exit(1)",
+                event,
+            ]),
+        /连接归属失效/,
+    );
+    const { result } = fixture();
+    const stdout = [event, JSON.stringify({ phase: "result", value: result })].join("\n");
+    assert.throws(() => validateWindow({ status: 0, stdout }, {}, false), /ownership lost/);
+});

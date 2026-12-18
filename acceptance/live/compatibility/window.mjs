@@ -29,7 +29,7 @@ const choices = ["ChatGPT Work", "Codex", "Enhancer"];
 const draft = "unsent test draft";
 const prompt = "Hold this test run through mode selection";
 
-function driver(client) {
+function driver(client, next) {
     const { evaluate: ev, send } = client;
     async function click(element) {
         const point = await ev(
@@ -58,7 +58,18 @@ function driver(client) {
         writeFileSync(`/evidence/${name}.png`, Buffer.from(data, "base64"), { flag: "wx" });
     }
     const wait = (expr, label = expr) => until(() => ev(expr), label);
-    return { client, ev, send, click, key, screenshot, wait, searchShortcut: [] };
+    return {
+        client,
+        ev,
+        send,
+        click,
+        key,
+        screenshot,
+        wait,
+        next,
+        searchShortcut: [],
+        shortcutOwnership: [],
+    };
 }
 
 async function menuState({ ev, click, wait }) {
@@ -183,6 +194,7 @@ async function cycle(ui, i, index) {
 async function searchShortcut(ui, expected) {
     const { send, ev, key, wait } = ui;
     const search = 'document.activeElement?.placeholder==="Search ChatGPT"';
+    const before = await ui.next();
     assert(!(await ev(search)));
     for (const type of ["rawKeyDown", "keyUp"])
         await send("Input.dispatchKeyEvent", {
@@ -202,10 +214,13 @@ async function searchShortcut(ui, expected) {
         await wait(`!(${search})`, "search dismissed");
         await delay(300);
     }
+    const after = await ui.next();
     assert(
         await ev(`!!window.__officialBridgeHost && fixture.route===location.href && !!${tasks}`),
     );
     ui.searchShortcut.push(visible);
+    ui.shortcutOwnership.push([before, after]);
+    mark("shortcut-ownership", { before, after });
 }
 
 async function exerciseDrawer(ui, i) {
@@ -253,7 +268,7 @@ function nativeLog(threadId) {
     return { starts: count("start"), interrupts: count("interrupt") };
 }
 
-async function scenario(ui) {
+function holdTurn() {
     const { promise, resolve } = Promise.withResolvers();
     scriptModelResponse(
         prompt,
@@ -267,6 +282,11 @@ async function scenario(ui) {
             };
         }),
     );
+    return resolve;
+}
+
+async function scenario(ui) {
+    const resolve = holdTurn();
     let turn;
     const visits = [];
     try {
@@ -301,15 +321,16 @@ async function scenario(ui) {
         ...nativeLog(turn.before.threadId),
         draft: true,
         searchShortcut: ui.searchShortcut,
+        shortcutOwnership: ui.shortcutOwnership,
     };
 }
 
 const { roles, nonce, version } = JSON.parse(readFileSync("/case.json", "utf8"));
 try {
-    const { client, factories, close } = await open(roles);
+    const { client, factories, close, next } = await open(roles);
     let result, lifecycle;
     try {
-        const ui = driver(client);
+        const ui = driver(client, next);
         result = await preflight(ui);
         if (result.status === "pass") result.continuity = await scenario(ui);
     } catch (error) {

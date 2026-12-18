@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { waitForListener } from "./listener.mjs";
+import { monitorOwnership, waitForListener } from "./listener.mjs";
 
 function probe(checks) {
     return {
@@ -45,3 +45,45 @@ test("a foreign listener or changed process or port file terminates discovery", 
     };
     await assert.rejects(waitForListener(changing), /changed/);
 });
+
+test("a shortcut waits for a fresh monitor observation, not the initial proof or a timer", async () => {
+    const monitor = monitorOwnership(
+        () => true,
+        () => true,
+        assert.fail,
+    );
+    assert(monitor.check());
+    let ticks = 0;
+    assert.equal(
+        await monitor.next(() => {
+            if (++ticks === 2) monitor.check();
+        }),
+        2,
+    );
+    await assert.rejects(
+        monitor.next(() => {}),
+        /no new ownership/,
+    );
+});
+
+for (const reason of ["listener", "connection"])
+    test(`a failed ${reason} sample stays fatal even if the same port subsequently looks available`, async () => {
+        let active = true;
+        const events = [];
+        const monitor = monitorOwnership(
+            () => reason !== "listener" || active,
+            () => reason !== "connection" || active,
+            (phase, data) => events.push([phase, data]),
+        );
+        assert(monitor.check());
+        await assert.rejects(
+            monitor.next(() => {
+                active = false;
+                assert(!monitor.check());
+                active = true;
+                assert(!monitor.check());
+            }),
+            /lost official/,
+        );
+        assert.deepEqual(events, [["ownership-lost", { reason, sequence: 1 }]]);
+    });

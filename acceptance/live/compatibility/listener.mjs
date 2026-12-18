@@ -14,3 +14,27 @@ export async function waitForListener({ identity, owns, uncontested }, delay = w
     }
     throw new Error("could not verify the official listener before connecting");
 }
+
+export function monitorOwnership(listener, connection, report) {
+    let sequence = 0,
+        failure;
+    function check() {
+        if (failure) return false;
+        const reason = !listener() ? "listener" : !connection() ? "connection" : null;
+        if (reason) {
+            failure = new Error(`lost official ${reason} ownership`);
+            report("ownership-lost", { reason, sequence });
+            return false;
+        }
+        sequence++;
+        return true;
+    }
+    async function next(delay = wait) {
+        const before = sequence;
+        for (let i = 0; i < 100 && !failure && sequence === before; i++) await delay(50);
+        if (failure) throw failure;
+        assert(sequence > before, "no new ownership proof from the bridge monitor");
+        return sequence;
+    }
+    return { check, next };
+}

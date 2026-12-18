@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readlinkSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
-import { waitForListener } from "./listener.mjs";
+import { monitorOwnership, waitForListener } from "./listener.mjs";
 
 const runtime = createRequire(import.meta.url);
 const {
@@ -179,7 +179,11 @@ export async function open(roles) {
     assert(identity.userId && identity.accountId);
     const factories = await cache(client, roles);
     let peer;
-    const current = () => linuxOwnsPort(port, pid) && linuxConnectionOwner(pid, port, peer);
+    const { check: current, next } = monitorOwnership(
+        () => linuxOwnsPort(port, pid),
+        () => linuxConnectionOwner(pid, port, peer),
+        mark,
+    );
     const socket = await attach(target.webSocketDebuggerUrl, 4000, (local) => {
         peer = local;
         return current();
@@ -190,6 +194,7 @@ export async function open(roles) {
     return {
         client,
         factories,
+        next,
         async close() {
             try {
                 let active;
