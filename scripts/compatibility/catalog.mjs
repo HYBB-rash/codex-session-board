@@ -29,14 +29,17 @@ export function requested(options) {
 
 function obligations(report) {
     const rows = proposedPackages(report);
-    if (report.repair?.method === "codex" && report.access.candidate.status === "admitted")
-        rows.push({ file: report.targetFile, rpm: report.official.candidate });
+    if (report.access?.candidate?.status === "admitted") {
+        const { candidate, reference } = report.official;
+        const fallback = reference.version === candidate.version ? report.referenceFile : undefined;
+        const file = report.targetFile ?? report.anchors?.[candidate.version]?.file ?? fallback;
+        rows.push({ file, rpm: candidate });
+    }
     for (const row of [
         ...Object.values(report.variants ?? {}),
         ...Object.values(report.anchors ?? {}),
     ]) {
-        if (!row.origins?.some((link) => link.kind === "explicit" || link.kind === "retained"))
-            continue;
+        if (!row.origins?.length) continue;
         const present = rows.find((entry) => entry.rpm.version === row.rpm.version);
         if (present) sameIdentity(present.rpm, row.rpm);
         else rows.push(row);

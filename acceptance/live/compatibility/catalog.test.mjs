@@ -307,3 +307,48 @@ test("a final review protects linked vetoes until the decision has been recorded
         /declined/,
     );
 });
+
+for (const origin of ["unchanged", "supplement-only"])
+    test(`a pending ${origin} delivery keeps its admitted target and explicitly requested signed versions`, (t) => {
+        const { root, record } = setup(t);
+        const taskId = sha256(cVersion);
+        const access = { status: "admitted" };
+        const supplemental = (version, access) => ({
+            rpm: rpm(version),
+            file: join(root, "missing.rpm"),
+            origins: [{ kind: "signed-input" }],
+            access,
+        });
+        const changes =
+            origin === "unchanged"
+                ? {
+                      preparation: { taskId, sourceSha256: sha256("unchanged") },
+                      repair: undefined,
+                  }
+                : {
+                      repair: {
+                          taskId,
+                          method: "verified-profile",
+                          files: ["src/extensions/desktop/fedora-profiles.ts"],
+                          patchSha256: sha256("configuration"),
+                      },
+                  };
+        const older = "26.1.2";
+        const addition = origin === "unchanged" ? access : { status: "launcher-blocked" };
+        const active = previous(root, cVersion, true, {
+            ...changes,
+            access: { candidate: access, installed: { status: "not-installed" } },
+            variants: {
+                earlier: supplemental(older, access),
+                extra: supplemental(bVersion, addition),
+            },
+        });
+        const obligations = () => collect(root, record, {}).proposals[0].versions;
+        assert.deepEqual(obligations(), [older, bVersion, cVersion]);
+        const revoked = origin === "unchanged" ? [] : [bVersion];
+        assert.deepEqual(decline(active.dir, active.sha256).versions, revoked);
+        assert.deepEqual(
+            obligations(),
+            [older, bVersion, cVersion].filter((v) => !revoked.includes(v)),
+        );
+    });
