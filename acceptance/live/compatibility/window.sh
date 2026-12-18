@@ -34,6 +34,22 @@ request_max_retries = 0
 stream_max_retries = 0
 CONFIG
     exec xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" dbus-run-session -- bash -seu <<'START'
+        phase=startup
+        retain_failure() {
+            local status=$?
+            trap - EXIT
+            set +e
+            if [[ $phase == startup && $status != 0 ]]; then
+                printf '{"phase":"failure","time":%s,"value":{"order":1,"name":"official-startup","message":"Official client did not provide a debugging endpoint","exitCode":%s}}\n' "$(date +%s%3N)" "$status"
+            fi
+            if [[ $status != 0 && ( $phase == startup || $status != 3 ) ]]; then
+                for name in app openbox; do
+                    [[ -f $HOME/$name.log ]] && tail -c 131072 "$HOME/$name.log" >"/evidence/$name.failure.log"
+                done
+            fi
+            exit "$status"
+        }
+        trap retain_failure EXIT
         openbox --sm-disable >openbox.log 2>&1 &
         setsid /usr/lib/chatgpt/ChatGPT --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
             --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
@@ -45,8 +61,10 @@ CONFIG
             sleep 0.25
         done
         APP_CDP_PORT=$(head -1 profile/DevToolsActivePort)
+        [[ $APP_CDP_PORT =~ ^[1-9][0-9]{0,4}$ && $APP_CDP_PORT -le 65535 ]]
         export APP_CDP_PORT
         cd /project
-        exec node acceptance/live/compatibility/window.mjs
+        phase=window
+        node acceptance/live/compatibility/window.mjs
 START
 ISOLATED
