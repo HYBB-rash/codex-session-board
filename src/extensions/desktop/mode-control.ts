@@ -18,11 +18,7 @@ function triggerMode(button: HTMLButtonElement) {
     const [value, other] = labels.filter((name) => label.includes(name));
     if (!value || other) return;
     const description = label.replace(value, "").trim();
-    if (
-        button.ariaExpanded === "false" &&
-        !/(?:\bmode\b|模式|^current[:：]$|^当前[:：]$)/iu.test(description)
-    )
-        return;
+    if (!/(?:\bmode\b|模式|^current[:：]$|^当前[:：]$)/iu.test(description)) return;
     if (value === title) return mode;
     if (value === "Enhancer" && button.getAttribute("data-codex-enhancer-mode") === mode)
         return mode;

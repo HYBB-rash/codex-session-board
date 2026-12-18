@@ -204,6 +204,10 @@ function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }, lifetim
         if (!!choice() !== accepted || binding !== accepted)
             throw Error("incorrect menu ownership");
     };
+    const originalLabel = button.ariaLabel;
+    button.ariaLabel = "ChatGPT 工作设置";
+    verify(false);
+    button.ariaLabel = originalLabel;
     verify(true);
     const key = (value) =>
         document.activeElement.dispatchEvent(
