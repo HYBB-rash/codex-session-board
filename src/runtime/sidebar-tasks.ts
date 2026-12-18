@@ -6,26 +6,13 @@ import { labels, oldArchiveSection } from "../extensions/placement.js";
 import { type MountSidebarTaskView, sidebarDetached } from "../sidebar/contract.js";
 import { sidebarInputBoundary } from "./interactions.js";
 
+export { nativeModeControl } from "../extensions/desktop/mode-control.js";
 export { usesWindowRpc } from "../extensions/desktop/renderer.js";
 
 export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
 export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
-
-export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
-    const build = sidebarBuild();
-    if (build === "legacy" || build === "ambiguous-renderer") return;
-    const selector =
-        '[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]';
-    const candidates = [...document.querySelectorAll<HTMLButtonElement>(selector)];
-    const controls = candidates.filter((control) =>
-        control.checkVisibility({ visibilityProperty: true }),
-    );
-    if (covered && !controls.length && candidates.length === 1 && candidates[0]?.checkVisibility())
-        return candidates[0];
-    return controls.length === 1 ? controls[0] : undefined;
-}
 
 function visibleScrolls(checked: boolean) {
     const selector = checked ? `aside nav ${sidebarScroll}` : sidebarScroll;

@@ -293,3 +293,16 @@ test("a passing summary cannot replace the process, bridge, trusted click and na
         x[0] = "method=turn/interrupt ";
     });
 });
+
+test("a missing menu despite live mode and commands is a distinct regression, never a passing window", () => {
+    const { check, result } = fixture();
+    delete result.continuity;
+    result.status = "menu-regression";
+    result.state.rows = choices.slice(0, 2);
+    assert.equal(check(3, true).status, "menu-regression");
+    assert.throws(() => check(3, false));
+    assert.throws(() => check(0, true));
+    result.state.commands = false;
+    result.lifecycle.active = 0;
+    assert.throws(() => check(3, true));
+});

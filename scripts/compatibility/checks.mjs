@@ -138,7 +138,10 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
         { initial: released, active: value.state.commands ? 1 : 0, final: released },
         "unverified registration or cleanup",
     );
-    if (status === 3 && allowFailure) {
+    if (status === 3 && allowFailure && value.status === "menu-regression") {
+        assert.deepEqual(value.state, { rows: choices.slice(0, 2), mode: "work", commands: true });
+        assert(!value.continuity);
+    } else if (status === 3 && allowFailure) {
         assert.equal(value.status, "mode-regression");
         const { rows, mode, commands } = value.state;
         assert.equal(typeof commands, "boolean");

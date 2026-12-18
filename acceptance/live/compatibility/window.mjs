@@ -14,7 +14,7 @@ import { open } from "./connection.mjs";
 import { inspect, surface, watchInput } from "./field.mjs";
 import { record, trial } from "./trial.mjs";
 
-const button = `document.querySelector('[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]')`;
+const button = `(()=>{const controls=[...document.querySelectorAll('aside nav button[aria-haspopup="menu"]')].filter(el=>el.checkVisibility()&&/^Switch mode, current mode: (ChatGPT Work|Codex|Enhancer)$/.test(el.ariaLabel));return controls.length===1?controls[0]:null})()`;
 const menu = `document.getElementById(${button}.getAttribute("aria-controls"))`;
 const items = `[...${menu}.querySelectorAll("[role=menuitem]")]`;
 const editor =
@@ -100,6 +100,10 @@ async function preflight(ui) {
     }
     await delay(1200);
     assert.deepEqual(await menuState(ui), state, "inconsistent mode failure");
+    if (state.mode === "work" && state.commands && state.rows.length === 2) {
+        assert.deepEqual(state.rows, choices.slice(0, 2));
+        return { status: "menu-regression", state };
+    }
     assert.deepEqual(state.rows, state.mode ? choices : choices.slice(0, 2));
     assert(state.mode === null || state.mode === "work");
     return { status: "mode-regression", state };
