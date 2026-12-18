@@ -9,8 +9,9 @@ import { maintain } from "./compatibility/run.mjs";
 
 const usage = `Usage:
   node scripts/compatibility-maintenance.mjs run --reference-rpm FILE
-    [--target-rpm FILE] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
+    [--target-rpm FILE | --discover] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
   Target: installed Fedora x86_64 chatgpt RPM. Baseline: clean HEAD or a merged Git commit.
+  --discover: fetch the signed Fedora feed and RPM once, never install it.
   Exit 0: 无需更新 or 待人工审批 (never release); exit 2: 已阻塞.
   Verify a recorded qualification, not a new compatibility decision or release:
   node scripts/compatibility-maintenance.mjs audit --run-dir DIR [--report-sha256 HEX]
@@ -64,6 +65,7 @@ try {
             options: {
                 "reference-rpm": { type: "string" },
                 "target-rpm": { type: "string" },
+                discover: { type: "boolean" },
                 baseline: { type: "string" },
                 "state-dir": { type: "string" },
                 "retry-blocked": { type: "boolean" },

@@ -8,6 +8,7 @@ import { validateWindow } from "./checks.mjs";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
+import { verifyFeed } from "./feed.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
@@ -204,6 +205,7 @@ export function crossCheck(root, dir, record, final = false) {
         record.official,
         "official input changed",
     );
+    verifyFeed(dir, record);
     requireAdmission(record.official, record.access);
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);

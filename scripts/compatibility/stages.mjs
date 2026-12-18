@@ -49,7 +49,8 @@ export function verifyStages(dir, record, final) {
 
     const repair = record.status === "pending";
     assert.equal(record.historical, record.baseline !== record.controller);
-    for (const stage of ["pin", "rpm-verification", "snapshot"]) requireStep(stage);
+    const feed = record.feed ? ["signed-feed", "fetch-package"] : [];
+    for (const name of ["pin", ...feed, "rpm-verification", "snapshot"]) requireStep(name);
     build("baseline");
     for (const stage of ["launcher-admission", "extract-reference", "build-digests"])
         requireStep(stage);

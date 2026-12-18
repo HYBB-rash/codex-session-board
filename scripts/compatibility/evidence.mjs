@@ -135,6 +135,10 @@ function guardSummary(fixture) {
 }
 
 function inspectionSummary(record, rows) {
+    if (record.feed)
+        rows.push(
+            `签名仓库修订 ${record.feed.revision} · ${record.feed.file} · SHA-256 ${record.feed.sha256}。仅按需检查，不安装。`,
+        );
     if (record.selection?.entryVersion)
         rows.push(
             `桌面入口 ${record.selection.entryVersion} → 当前运行时 ${record.access.installed.version}；入口和选中版本分别核对。`,

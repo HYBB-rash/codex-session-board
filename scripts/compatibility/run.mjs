@@ -6,6 +6,7 @@ import { crossCheck } from "./audit.mjs";
 import { build, exercise, indexBoth } from "./checks.mjs";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
+import { discover, verifyFeed } from "./feed.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import {
     extract,
@@ -37,16 +38,22 @@ function pin(record, options) {
     assert(process.versions.node.startsWith("24."), "Node.js 24 required");
     assert(options["reference-rpm"], "--reference-rpm FILE is required");
     record.referenceFile = resolve(options["reference-rpm"]);
+    assert(
+        !(options.discover && options["target-rpm"]),
+        "choose either --discover or --target-rpm",
+    );
     if (options["target-rpm"]) record.targetFile = resolve(options["target-rpm"]);
 }
 
 function prepare(run, temp, options) {
     const { record } = run;
     run.step("pin", () => pin(record, options));
-    const official = run.step("rpm-verification", () =>
-        vendor(record.referenceFile, record.targetFile),
-    );
-    record.official = official;
+    if (options.discover) discover(run, temp);
+    const official = run.step("rpm-verification", () => {
+        record.official = vendor(record.referenceFile, record.targetFile);
+        verifyFeed(run.dir, record);
+        return record.official;
+    });
     const { product, tools } = run.step("snapshot", () => {
         const product = checkout(root, join(temp, "product"), record.baseline).dir;
         const tools = record.historical

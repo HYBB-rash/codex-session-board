@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { regular } from "./workspace.mjs";
 
 const key = "3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4";
+export const signingFingerprint = key.toUpperCase();
 const query =
-    "%{NEVRA}\\t%{VERSION}\\t%{RPMFORMAT}\t%{RSAHEADER:pgpsig}\t[%{OPENPGP:pgpsig}|]\\t%{SHA256HEADER}\\t%{PAYLOADSHA256}\\n";
+    "%{NEVRA}\t%{VERSION}\t%{RPMFORMAT}\t%{RSAHEADER:pgpsig}\t[%{OPENPGP:pgpsig}|]\t%{SHA256HEADER}\t%{PAYLOADSHA256}\n";
 const sha = /^[a-f0-9]{64}$/;
 
 function run(file, ...args) {
