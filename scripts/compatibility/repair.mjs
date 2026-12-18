@@ -77,7 +77,7 @@ function inspectPrior(location, run, task, retryBlocked) {
             continue;
         }
         const report = verifyEvidence(prior);
-        assert.equal(report.schemaVersion, 3, "unknown owner proof schema");
+        assert.equal(report.schemaVersion, 4, "unknown owner proof schema");
         assert.equal(report.taskId, task.taskId);
         if (report.status === "blocked") {
             lastBlocked = prior;

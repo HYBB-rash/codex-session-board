@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { decision, exitCode, outcomes, plan } from "./decision.mts";
+import { conclusion, decision, exitCode, outcomes, plan } from "./decision.mts";
 import { regular, sha256 } from "./workspace.mjs";
 
 export { outcomes };
@@ -83,7 +83,14 @@ export function verifyEvidence(dir) {
     const bytes = readFileSync(file);
     const report = JSON.parse(bytes.toString("utf8"));
     assert.deepEqual(report.artifacts, artifacts(dir), "evidence or artifact changed");
-    assert.equal(report.schemaVersion, 3, "unsupported evidence schema");
+    assert([3, 4].includes(report.schemaVersion), "unsupported evidence schema");
+    if (report.schemaVersion === 4) {
+        assert(Object.hasOwn(outcomes, report.status));
+        const proof = decision(report, report.status);
+        assert.deepEqual(report.decision, proof, "decision mismatch");
+        assert.equal(report.exitCode, exitCode(report.status, proof.reviewEligible));
+        assert.equal(report.conclusion, conclusion(report.status, proof.reviewEligible));
+    }
     const path = join(dir, "summary.md");
     regular(path);
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
@@ -225,10 +232,10 @@ function repairSummary(repair) {
 }
 
 function summary(record) {
-    const { status, baseline, version, official, repair, candidate, blocked, steps } = record;
+    const { baseline, version, official, repair, candidate, blocked, steps } = record;
     const installed = record.access?.installed;
     const rows = [
-        `# ${outcomes[status]} · Fedora 原生模式与抽屉`,
+        `# ${record.conclusion} · Fedora 原生模式与抽屉`,
         `受测源码 ${version ?? "未知"} · ${baseline ?? "未核实"}${record.historical ? "（历史回放，不替换现行产品）" : ""}`,
         `官方 RPM：${official?.reference.version ?? "?"} → ${official?.candidate.version ?? "?"}；安装启动器 ${installed?.version ?? ""}：${installed?.status ?? "未核实"}`,
         `耗时 ${(record.durationMs / 1000).toFixed(1)} 秒 · 维修 Agent ${record.agentCalls} 次`,
@@ -249,7 +256,7 @@ function summary(record) {
     if (candidate)
         rows.push(
             `候选：${inline(candidate.path)} · SHA-256 ${candidate.sha256}`,
-            "仅待人工审查。拒绝时无需回写或卸载，正式安装未切换。如原增强入口不再兼容，使用官方原版入口。",
+            "仅供审查，是否具备当前审批资格须用外部摘要复核。正式安装未切换。如原增强入口不再兼容，使用官方原版入口。",
             `独立验收：${record.gate?.automated ?? 0} 项自动断言通过。releaseReady=false，现场和正式发布门槛仍未通过。`,
         );
     rows.push(
@@ -271,15 +278,17 @@ function complete(dir, record, start, status, blocked) {
         assert.equal(Boolean(record.candidate), status === "pending");
         if (status !== "pending") assert.equal(plan(record), status);
     }
+    const proof = decision(record, status);
     Object.assign(record, {
         status,
-        conclusion: outcomes[status],
+        decision: proof,
+        conclusion: conclusion(status, proof.reviewEligible),
+        exitCode: exitCode(status, proof.reviewEligible),
         blocked,
         durationMs: Math.round(performance.now() - start),
         finishedAt: new Date().toISOString(),
     });
     record.artifacts = artifacts(dir);
-    record.decision = decision(record, status);
     const body = summary(record);
     record.summarySha256 = sha256(body);
     const bytes = `${JSON.stringify(record, null, 2)}\n`;
@@ -287,7 +296,7 @@ function complete(dir, record, start, status, blocked) {
     save(join(dir, "summary.md"), text);
     publish(join(dir, "report.json"), bytes);
     console.log(`${text}\n${dir}/report.json`);
-    return exitCode(status);
+    return record.exitCode;
 }
 
 export function begin(state = defaultState) {
@@ -296,7 +305,7 @@ export function begin(state = defaultState) {
     const log = privateDirectory(join(dir, "logs"));
     const start = performance.now();
     const record = {
-        schemaVersion: 3,
+        schemaVersion: 4,
         scope: "fedora-x64-native-modes",
         startedAt: new Date().toISOString(),
         agentCalls: 0,

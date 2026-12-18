@@ -115,7 +115,12 @@ export function decision(record: Evidence, status: Outcome) {
     };
 }
 
-export function exitCode(status: Outcome) {
+export function conclusion(status: Outcome, eligible: boolean) {
+    if (status === "pending" && !eligible) return "仅供工程复核，不可批准";
+    return outcomes[status];
+}
+
+export function exitCode(status: Outcome, eligible: boolean) {
     if (status === "blocked") return 2;
-    return status === "compatible" || status === "pending" ? 0 : 3;
+    return status === "compatible" || (status === "pending" && eligible) ? 0 : 3;
 }

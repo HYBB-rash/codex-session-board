@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { audit } from "./compatibility/audit.mjs";
-import { exitCode } from "./compatibility/decision.mts";
 import { diagnose } from "./compatibility/diagnosis.mjs";
 import { decline } from "./compatibility/refusal.mjs";
 import { maintain } from "./compatibility/run.mjs";
@@ -92,10 +91,7 @@ try {
             options["report-sha256"],
         );
         console.log(JSON.stringify(receipt, null, 2));
-        process.exitCode =
-            receipt.pinned && receipt.sourceMatches && receipt.installationMatches
-                ? exitCode(receipt.verifiedRecord)
-                : 2;
+        process.exitCode = receipt.exitCode;
     } else if (command === "check") check(args);
     else if (command === "repair" && args[0] === "--probe") {
         const options = values(args.slice(1), ["state-dir"]);

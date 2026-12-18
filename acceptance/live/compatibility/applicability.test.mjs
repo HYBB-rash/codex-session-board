@@ -16,7 +16,7 @@ test("neither changing the schema nor deleting it can detach a summary from a re
     run.finish("blocked", "fixture");
     const report = verifyEvidence(run.dir);
     writeFileSync(join(run.dir, "summary.md"), "approved");
-    for (const schemaVersion of [2, 4, 999, null, undefined]) {
+    for (const schemaVersion of [2, 5, 999, null, undefined]) {
         writeFileSync(join(run.dir, "report.json"), JSON.stringify({ ...report, schemaVersion }));
         assert.throws(() => verifyEvidence(run.dir), /schema/);
     }

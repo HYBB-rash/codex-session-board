@@ -64,7 +64,10 @@ for (const [source, published, installed, outcome, localUpdate, publication] of 
         assert.equal(proof.localUpdate, localUpdate);
         assert.equal(proof.publication, publication);
         assert.equal(proof.reviewEligible, status === "pending");
-        assert.equal(exitCode(status), ["compatible", "pending"].includes(status) ? 0 : 3);
+        assert.equal(
+            exitCode(status, proof.reviewEligible),
+            ["compatible", "pending"].includes(status) ? 0 : 3,
+        );
         const audit = applicability({ ...record, status, decision: proof }, current);
         assert.equal(audit.appliesToCurrentProduct, status === "compatible");
         assert.equal(audit.engineeringReview === "not-required", status === "compatible");
@@ -81,7 +84,8 @@ test("historical, incomplete and stale observations never imply universal compat
     assert.throws(() => plan({ ...record, steps: [] }));
     assert.equal(plan({ ...record, selection: {} }), "limited");
     assert.equal(decision(record, "blocked").reviewEligible, false);
-    assert.equal(exitCode("blocked"), 2);
+    assert.equal(exitCode("blocked", false), 2);
+    assert.equal(exitCode("pending", false), 3);
 });
 
 test("development-only work never grants a current approval or release verdict", () => {

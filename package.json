@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "1.3.17",
+    "version": "1.3.18",
     "private": true,
     "description": "Controlled launcher and session management runtime for verified official Codex Desktop windows.",
     "bin": {
@@ -8,7 +8,7 @@
     },
     "scripts": {
         "build": "node scripts/build.mjs",
-        "typecheck": "vue-tsc -p tsconfig.json",
+        "typecheck": "vue-tsc -p tsconfig.json && tsc -p scripts/compatibility",
         "enhancer": "npm run build --silent && node dist/bin/codex-enhancer.js",
         "install": "node scripts/npm-install.mjs",
         "lint": "biome check . && node scripts/format-tsx.mjs && npm run --silent lint:vue && node scripts/check-comments.mjs && node scripts/check-tsx-render.mjs && node scripts/check-composer-boundary.mjs && node scripts/check-navigation-boundary.mjs && node scripts/check-session-boundary.mjs && node scripts/check-dropdown-boundary.mjs",

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
-import { decision, outcomes, plan } from "./decision.mts";
+import { conclusion, decision, outcomes, plan } from "./decision.mts";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
@@ -246,8 +246,9 @@ export function crossCheck(root, dir, record, final = false) {
         decision(record, record.status),
         "incorrect maintenance scope",
     );
-    if (final) assert.equal(record.conclusion, outcomes[record.status]);
-    assert.equal(record.schemaVersion, 3, "unsupported evidence schema");
+    if (final)
+        assert.equal(record.conclusion, conclusion(record.status, record.decision.reviewEligible));
+    assert.equal(record.schemaVersion, 4, "use the pinned controller for earlier evidence");
     assert.equal(record.scope, "fedora-x64-native-modes");
     assert(record.steps.every((s) => s.status === "pass"));
     for (const sha of [record.controller, record.baseline]) assert.match(sha, /^[0-9a-f]{40}$/);
@@ -342,17 +343,16 @@ export function audit(root, dir, expectedHash) {
         installationMatches: !!record.selection,
     });
     assert.equal(fileHash(join(dir, "report.json")), reportSha256, "report changed during audit");
+    const bound = checks.pinned && checks.sourceMatches && checks.installationMatches;
     return {
         scope: record.scope,
         controller: record.controller,
         baseline: record.baseline,
         verifiedRecord: record.status,
-        conclusion: record.conclusion,
-        decision:
-            checks.appliesToCurrentSource || checks.engineeringReview === "historical-only"
-                ? record.decision
-                : undefined,
-        recordedDecision: record.decision,
+        status: bound ? record.status : "blocked",
+        exitCode: bound ? record.exitCode : 2,
+        conclusion: bound ? record.conclusion : "已阻塞：审核摘要缺失或输入已变化",
+        decision: bound ? record.decision : undefined,
         published: record.published,
         installed: record.access.installed,
         desktop: record.selection,
