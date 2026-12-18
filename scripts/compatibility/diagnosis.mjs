@@ -86,6 +86,15 @@ export function locateModes(index) {
     return { renderer, ...roles };
 }
 
+function rendererEvidence({ rendererPage, resources, records }) {
+    const inRenderer = (row) => row.archive === "webview.asar";
+    return {
+        rendererPage,
+        resources: resources.filter(inRenderer),
+        records: records.filter(inRenderer).map(({ view, ...row }) => row),
+    };
+}
+
 export function diagnose(reference, candidate, { health = false } = {}) {
     const base = { schemaVersion: 2, automaticallyEnablesBindings: false };
     try {
@@ -103,11 +112,15 @@ export function diagnose(reference, candidate, { health = false } = {}) {
                 candidate.build.version,
                 "same official version",
             );
-            assert.notEqual(
-                reference.build.archives["webview.asar"],
-                candidate.build.archives["webview.asar"],
-                "same renderer",
-            );
+            if (
+                reference.build.archives["webview.asar"] ===
+                candidate.build.archives["webview.asar"]
+            )
+                assert.deepEqual(
+                    rendererEvidence(reference),
+                    rendererEvidence(candidate),
+                    "inconsistent indexes for the same renderer",
+                );
         }
         if (candidate.referenceBuildSha256 != null)
             assert.equal(candidate.referenceBuildSha256, reference.build.sha256);

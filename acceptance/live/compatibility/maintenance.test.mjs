@@ -138,3 +138,17 @@ test("only the controller can require paired same-build verification; never infe
     assert.equal(diagnose(base, same, { health: true }).decision, "blocked");
     assert.equal(diagnose(base, index("1.2.4"), { health: true }).decision, "blocked");
 });
+
+test("a newer verified release with an unchanged renderer must still run the window contract", () => {
+    const original = index("1.2.3");
+    const next = structuredClone(original);
+    next.build.version = "1.2.4";
+    next.build.archives["app.asar"] = sha256("updated backend");
+    next.build.sha256 = sha256(JSON.stringify(next.build.archives));
+    next.records[3].view.filename = "changed-root";
+    const result = diagnose(original, next);
+    assert.equal(result.decision, "runtime-verification-required");
+    assert.equal(result.automaticallyEnablesBindings, false);
+    next.records[3].sha256 = sha256("contradictory evidence");
+    assert.equal(diagnose(original, next).decision, "blocked");
+});
