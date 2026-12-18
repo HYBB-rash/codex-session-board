@@ -4,17 +4,19 @@ import { record } from "./trial.mjs";
 export function watchInput() {
     const events = [];
     window.__trialInput = events;
-    for (const type of ["click", "pointerdown", "pointerup", "focusin", "pagehide"]) {
-        window.addEventListener(
-            type,
-            (event) => {
-                const id = event.composedPath()[0]?.id;
-                if (type !== "pagehide" && !["board-expand", "board-collapse"].includes(id)) return;
-                events.push({ type, id, trusted: event.isTrusted, at: Date.now() });
-                if (events.length > 28) events.shift();
-            },
-            true,
-        );
+    function observe(event) {
+        const { type } = event;
+        const id = event.composedPath()[0]?.id;
+        if (type === "keydown") {
+            if (event.key !== "Escape") return;
+            const board = document.querySelector('[data-codex-enhancer-page="session-board"]');
+            if (!board?.checkVisibility({ visibilityProperty: true })) return;
+        } else if (type !== "pagehide" && !["board-expand", "board-collapse"].includes(id)) return;
+        events.push({ type, id, key: event.key, trusted: event.isTrusted, at: Date.now() });
+        if (events.length > 28) events.shift();
+    }
+    for (const type of ["click", "pointerdown", "pointerup", "focusin", "pagehide", "keydown"]) {
+        window.addEventListener(type, observe, true);
     }
 }
 

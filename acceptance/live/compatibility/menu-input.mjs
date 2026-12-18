@@ -60,8 +60,11 @@ export async function selectRow(ui, items, labels, choice, keyboard) {
     await move("Home", 0);
     await move("ArrowDown", 1);
     await move("ArrowUp", 0);
-    if (index === labels.length - 1) await move("End", index);
-    else for (let i = 1; i <= index; i++) await move("ArrowDown", i);
+    if (index === labels.length - 1) {
+        await move("End", index);
+        await move("ArrowDown", 0);
+        await move("ArrowUp", index);
+    } else for (let i = 1; i <= index; i++) await move("ArrowDown", i);
     await ui.key("Enter");
 }
 

@@ -5,6 +5,7 @@ import { readFileSync, readlinkSync, statSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { isDeepStrictEqual } from "node:util";
 import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
+import { watchInput } from "./field.mjs";
 import { configureLocale } from "./language-fixture.mjs";
 import { monitorOwnership, waitForListener } from "./listener.mjs";
 import { record, trial } from "./trial.mjs";
@@ -235,6 +236,7 @@ async function session(roles, { target, initial: host }, client, startup) {
     const connection = await bindDocument(socket, target.id);
     startup.document = () => connection.close();
     const initial = await ownership(client);
+    await client.call(watchInput);
     const stop = await inject(connection, current, identity, startup);
     return {
         client,

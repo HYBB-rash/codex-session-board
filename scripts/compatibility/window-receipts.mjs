@@ -12,15 +12,39 @@ function processIdentity(values) {
     assert.match(host.portFile, /^[\da-f]{64}$/);
 }
 
-function drawerEvents(events) {
-    const drawers = events.filter(
-        ({ phase }) => phase === "before-drawer" || phase === "after-drawer",
+const drawerPhases = ["before-drawer", "after-drawer", "closed-drawer"];
+
+function closedDrawer({ focused, events }, start, finish) {
+    assert.equal(focused, true, "drawer handle lost focus");
+    const observed = events.filter(
+        ({ at }) => Number.isSafeInteger(at) && at >= start && at <= finish,
     );
-    assert.equal(drawers.length, 8);
+    const inputs = observed.filter(
+        ({ type, id, key }) =>
+            (id === "board-collapse" && type === "click") ||
+            (type === "keydown" && key === "Escape"),
+    );
+    assert.equal(inputs.length, 1, "missing or duplicate drawer dismissal");
+    const [close] = inputs;
+    assert.equal(close.trusted, true);
+    const restored = observed
+        .slice(observed.indexOf(close) + 1)
+        .some(
+            ({ type, id, trusted, at }) =>
+                id === "board-expand" && type === "focusin" && trusted === true && at >= close.at,
+        );
+    assert(restored, "missing focus transfer after drawer dismissal");
+    return close.type;
+}
+
+function drawerEvents(events) {
+    const drawers = events.filter(({ phase }) => drawerPhases.includes(phase));
+    assert.equal(drawers.length, 12);
+    const dismissals = [];
     let last = 0;
     for (const [index, { phase, time, value }] of drawers.entries()) {
-        const open = index % 2 === 1;
-        assert.equal(phase, open ? "after-drawer" : "before-drawer");
+        assert.equal(phase, drawerPhases[index % 3]);
+        const open = phase === "after-drawer";
         assert(Number.isSafeInteger(time) && time >= last);
         assert.equal(value.platform, "linux");
         assert.equal(value.visible, "visible");
@@ -36,16 +60,18 @@ function drawerEvents(events) {
             assert.equal(clicks.length, 1, "missing or duplicate drawer click");
             assert.equal(clicks[0].trusted, true);
         }
+        if (phase === "closed-drawer") dismissals.push(closedDrawer(value, last, time));
         last = time;
     }
+    assert.deepEqual(dismissals, ["keydown", "click", "keydown", "keydown"]);
 }
 
 function sidebarLifecycle(events, visits) {
-    const phases = ["sidebar-hidden", "sidebar-restored", "before-drawer", "intact"];
+    const phases = ["sidebar-hidden", "sidebar-restored", ...drawerPhases, "intact"];
     const actual = events.filter((e) => phases.includes(e.phase));
     const expected = visits.flatMap((visit) => [
         ...(visit.remounted ? phases.slice(0, 2) : []),
-        ...(visit.drawer ? ["before-drawer"] : []),
+        ...(visit.drawer ? drawerPhases : []),
         "intact",
     ]);
     assert.deepEqual(
@@ -131,7 +157,8 @@ function route({ actions, labels, focused }, choice, keyboard) {
         ["ArrowDown", labels[0]],
         ["ArrowUp", labels[1]],
     ];
-    if (index === labels.length - 1) expected.push(["End", labels[0]]);
+    if (index === labels.length - 1)
+        expected.push(["End", labels[0]], ["ArrowDown", choice], ["ArrowUp", labels[0]]);
     else for (const label of labels.slice(0, index)) expected.push(["ArrowDown", label]);
     assert.deepEqual(actual, [...expected, ["Enter", choice]]);
 }
@@ -279,7 +306,7 @@ export function verifyWindowReceipts(stdout, result, spec) {
         values("native-turn", 0);
         values("sidebar-hidden", 0);
         values("sidebar-restored", 0);
-        for (const phase of ["turn", "intact", "shortcut", "after-drawer", "native-receipts"])
+        for (const phase of ["turn", "intact", "shortcut", ...drawerPhases, "native-receipts"])
             values(phase, 0);
     }
     verifyCleanup(values, !!result.continuity);

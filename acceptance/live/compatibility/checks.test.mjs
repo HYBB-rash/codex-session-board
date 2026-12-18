@@ -511,3 +511,81 @@ test("language metadata alone cannot certify an English fallback or authorize pr
     result.state.rows = choices.slice(0, 2);
     assert.throws(() => check(3, true), /language fixture/);
 });
+
+test("drawer visits do not prove that the handle regained focus", () => {
+    const { check } = fixture();
+    assert.throws(() =>
+        check(0, false, "", (lines) => lines.filter((x) => x.phase !== "closed-drawer")),
+    );
+});
+
+test("trusted Enter on Enhancer cannot replace arrow navigation across the last row", () => {
+    const { check } = fixture();
+    assert.throws(() =>
+        check(0, false, "", (lines) => {
+            const row = lines.find(
+                (x) =>
+                    x.phase === "mode-selection" && x.value.actions.some((e) => e.action === "End"),
+            );
+            const end = row.value.actions.findIndex((e) => e.action === "End");
+            row.value.actions.splice(end + 1, row.value.actions.length - end - 2);
+            return lines;
+        }),
+    );
+});
+
+test("drawer handback requires a fresh trusted action followed by handle focus", () => {
+    const { check } = fixture();
+    for (const i of [0, 1, 2, 3]) {
+        for (const mutate of [
+            (x) => {
+                x.focused = false;
+            },
+            (x) => {
+                x.events[0].trusted = false;
+            },
+            (x) => {
+                x.events[0].at = 0;
+            },
+            (x) => {
+                x.events.push(x.events[0]);
+            },
+            (x) => {
+                x.events.at(-1).id = "other";
+            },
+            (x) => {
+                x.events.at(-1).trusted = false;
+            },
+            (x) => {
+                x.events.reverse();
+            },
+            (x) => {
+                Object.assign(
+                    x.events[0],
+                    i === 1
+                        ? { type: "keydown", key: "Escape" }
+                        : { type: "click", id: "board-collapse" },
+                );
+            },
+        ])
+            assert.throws(() =>
+                check(0, false, "", (lines) => {
+                    mutate(lines.filter((x) => x.phase === "closed-drawer")[i].value);
+                    return lines;
+                }),
+            );
+    }
+});
+
+test("a mutated menu receipt must not mutate the summary or following cases", () => {
+    const { result, check } = fixture();
+    const expected = structuredClone(result);
+    assert.throws(() =>
+        check(0, false, "", (lines) => {
+            lines.find((x) => x.phase === "mode-dismiss").value.labels.push("Settings");
+            return lines;
+        }),
+    );
+    assert.deepEqual(result, expected);
+    assert.deepEqual(check(), expected);
+});

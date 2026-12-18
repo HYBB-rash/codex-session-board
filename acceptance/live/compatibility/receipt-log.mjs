@@ -41,7 +41,8 @@ function selection(mark, native, phase, choice, keyboard) {
         ["ArrowDown", choices[0]],
         ["ArrowUp", "Codex"],
     ];
-    if (choice === "Enhancer") keys.push(["End", choices[0]]);
+    if (choice === "Enhancer")
+        keys.push(["End", choices[0]], ["ArrowDown", "Enhancer"], ["ArrowUp", choices[0]]);
     if (choice === "Codex") keys.push(["ArrowDown", choices[0]]);
     keys.push(["Enter", choice]);
     input(mark, phase, native, choices, choice, keyboard ? keys : [pointer, ["click", choice]]);
@@ -50,7 +51,7 @@ function selection(mark, native, phase, choice, keyboard) {
 function cycles(visits, lines, mark, observed) {
     let mode = "work";
     const selected = new Set();
-    for (const visit of visits) {
+    for (const [index, visit] of visits.entries()) {
         const { choice, keyboard } = visit;
         if (choice !== "Enhancer") mode = choice === "Codex" ? "codex" : "work";
         selection(mark, mode, "mode-selection", choice, keyboard);
@@ -72,6 +73,20 @@ function cycles(visits, lines, mark, observed) {
                 expanded: "true",
                 drawer: true,
                 events: [{ type: "click", id: "board-expand", trusted: true, at: lines.length }],
+            });
+            const close =
+                index % 2
+                    ? { type: "keydown", key: "Escape" }
+                    : { type: "click", id: "board-collapse" };
+            mark("closed-drawer", {
+                ...surface,
+                expanded: "false",
+                drawer: false,
+                focused: true,
+                events: [
+                    { ...close, trusted: true, at: lines.length },
+                    { type: "focusin", id: "board-expand", trusted: true, at: lines.length },
+                ],
             });
         }
         mark("native-turn", { ...observed });
@@ -110,7 +125,7 @@ function turnEvents(continuity, lines, mark, clean) {
 export function receiptLog(result, rpm, rpc) {
     const lines = [];
     function mark(phase, value) {
-        lines.push({ phase, value, time: lines.length });
+        lines.push({ phase, value: structuredClone(value), time: lines.length });
     }
     function clean(...names) {
         for (const name of names) mark("cleanup", { name, success: true });

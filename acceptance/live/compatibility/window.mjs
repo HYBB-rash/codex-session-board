@@ -10,7 +10,7 @@ import {
     until,
 } from "../composer/native-composer-cdp.mjs";
 import { open } from "./connection.mjs";
-import { inspect, surface, watchInput } from "./field.mjs";
+import { inspect, surface } from "./field.mjs";
 import { bindTurn, requestIdentity, verifyCompletion } from "./held-turn.mjs";
 import { finishInput, openMenu, selectRow } from "./menu-input.mjs";
 import { verifyNativeTurn } from "./native-turn.mjs";
@@ -325,7 +325,11 @@ async function exerciseDrawer(ui, i) {
     );
     await delay(300);
     assert(await ev(`${enabled} && ${tasks}.shadowRoot.activeElement===${expand}`));
+    const closed = await client.call(surface);
+    record("closed-drawer", closed);
+    assert(closed.focused && !closed.drawer);
     if (i === 1) await searchShortcut(ui, true);
+    return closed;
 }
 
 function nativeLog(threadId) {
@@ -379,14 +383,14 @@ async function scenario(ui, current) {
                 const keyboard = [1, 2, 5, 6, 8, 9].includes(i);
                 await select(ui, index, keyboard, "mode-selection");
                 if ([0, 1, 3].includes(i)) await select(ui, index, !keyboard, "mode-reselect");
-                if (index === 2) await exerciseDrawer(ui, i);
+                const closed = index === 2 ? await exerciseDrawer(ui, i) : undefined;
                 await intact(ui, turn);
                 visits.push({
                     choice: choices[index],
                     keyboard,
                     remounted: i === 1 || i === 4,
-                    drawer: index === 2,
-                    refocused: index === 2,
+                    drawer: !!closed,
+                    refocused: closed?.focused ?? false,
                 });
                 mark("intact", visits.at(-1));
             }
@@ -425,7 +429,6 @@ async function qualify() {
     const result = await trial(
         "window",
         async () => {
-            await client.call(watchInput);
             const result = await trial(
                 "preflight",
                 () => preflight(ui),
