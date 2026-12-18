@@ -17,6 +17,8 @@ export function preparation(root, record) {
             published: published.sha256,
             reference: official.reference.rpmSha256,
             target: official.candidate.headerSha256,
+            additional: Object.values(record.variants ?? {}).map((row) => row.rpm.rpmSha256),
+            anchors: Object.keys(record.anchors ?? {}),
         }),
     );
     return { tree, sourceSha256, taskId };

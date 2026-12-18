@@ -18,7 +18,7 @@ import { inLedger } from "./lock.mjs";
 import { verifyVariants } from "./matrix.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { candidateVersion, preparation } from "./origin.mjs";
-import { verifyPublished } from "./publication.mjs";
+import { publishedSides, verifyPublished } from "./publication.mjs";
 import { bindInputs, expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
 import { adapterEdits, requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
@@ -291,11 +291,12 @@ function verifyResults(root, dir, record, expected) {
     const analysis = verifyAnalysis(dir, record);
     if (record.lab)
         assert.deepEqual(json(join(dir, "admission.json")), reviewData(record, analysis.roles));
-    if (record.collection) verifyVariants(dir, record, analysis.roles);
-    else assert(!record.variants && record.status !== "pending", "missing signed regression set");
+    assert(record.collection, "missing signed regression set");
+    verifyVariants(dir, record, analysis.roles);
     const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.published?.status === "admitted")
         verifyWindows(dir, record, analysis.roles, "published", ["candidate"]);
+    verifyWindows(dir, record, analysis.roles, "published", publishedSides(record));
     if (record.access.installed.status === "admitted")
         verifyWindows(dir, record, analysis.roles, "selected", ["candidate"]);
     if (record.status === "pending") {

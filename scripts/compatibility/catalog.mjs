@@ -278,7 +278,7 @@ export function verifyCatalog(root, record) {
         const { file, rpm, origins } = record.variants[side];
         assert.deepEqual({ file, rpm, origins }, expected);
     }
-    if (record.status !== "pending" || record.historical) return;
+    if (record.historical) return;
     const latest = collect(root, record, {});
     for (const version of latest.excluded ?? [])
         assert(

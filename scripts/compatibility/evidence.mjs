@@ -360,7 +360,7 @@ function explainDecision(record, rows) {
     const proof = record.decision;
     rows.push(
         `源码：${proof.source}；正式发行版 ${record.published?.version ?? ""}：${proof.published}；选中运行时：${proof.selected}；入口转交：${proof.desktop}。`,
-        `本机升级：${proof.localUpdate}；是否需发布：${proof.publication}；维护动作：${proof.maintenance}。`,
+        `本机更新（目标构建）：${proof.localUpdate}；整组是否需发布：${proof.publication}；维护动作：${proof.maintenance}。`,
     );
     if (record.published)
         rows.push(
@@ -370,6 +370,12 @@ function explainDecision(record, rows) {
         rows.push("缺少已发布基线的独立证据，不能推断已发布产品兼容。");
     if (proof.localUpdate === "required")
         rows.push("本机原增强层不可用。先使用官方入口；取得可信发行包后从新版解包目录更新。");
+    if (record.collection?.excluded?.length)
+        rows.push(`已剔除被拒登记：${record.collection.excluded.join("、")}。未继承其审批资格。`);
+    if (proof.localUpdate === "required" && proof.published === "supported")
+        rows.push(
+            "若现用官方版本不同，先经官方渠道升级到已验证的目标构建，再从已验证发行包更新增强层。若发行版更旧，需人工核对回退，不要自动降级。",
+        );
     if (proof.maintenance === "inspect-source")
         rows.push("发行版可用，开发源码未通过。先检查源码差异，未重复维修。");
 }

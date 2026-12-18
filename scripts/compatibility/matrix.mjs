@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { catalog, collect, verifyCatalog } from "./catalog.mjs";
 import { qualifyWindow, scan } from "./checks.mjs";
+import { plan, supplemental } from "./decision.mts";
 import { diagnose } from "./diagnosis.mjs";
 import { automatic } from "./enrollment.mjs";
 import { json, save } from "./evidence.mjs";
 import { admission } from "./official.mjs";
-import { refusals } from "./refusal.mjs";
+import { distribution, publishedSides } from "./publication.mjs";
 import { taskInputs } from "./repair.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
 import { installVariant, verifyVariant } from "./rpm-lab.mjs";
@@ -39,19 +40,20 @@ function setup(run, context, side) {
 export function assessVariants(run, context, options, reference, compiler) {
     const { record, root } = run;
     run.step("signed-set", () => {
-        if (record.access.candidate.status === "launcher-blocked")
-            assert(
-                !refusals(root).versions.has(record.official.candidate.version),
-                "target registration declined",
-            );
         record.collection = collect(root, record, options);
         Object.assign(record, catalog(root, record));
     });
     context.installations = {};
     const observations = {};
     for (const side of Object.keys(record.variants)) observations[side] = setup(run, context, side);
+    if (record.published && supplemental(record).length) {
+        record.distribution = run.step("published-set", () => distribution(record, context.temp));
+        for (const side of publishedSides(record))
+            qualifyWindow(run, context, join(context.temp, "published"), "published", side);
+    }
     if (!Object.keys(observations).length) return;
     run.step("review-set", () => {
+        if (plan(record) !== "repair") return;
         for (const input of taskInputs(record, context.roles).additional) {
             const candidate = observations[input.key];
             if (!input.trial.needsProfile)

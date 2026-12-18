@@ -144,3 +144,65 @@ test("adding earlier support is not permission to regress the current reference 
     row.windows["before-candidate"].status = "menu-regression";
     assert.throws(() => plan(row), /same-build/);
 });
+
+function portfolio(source, published) {
+    const subject = observation("pass", "pass", "pass");
+    const admission = (state) => ({ status: state === "launcher-blocked" ? state : "admitted" });
+    subject.variants = { earlier: { access: admission(source) } };
+    subject.windows["before-earlier"] = {
+        status: source === "launcher-blocked" ? "menu-regression" : source,
+    };
+    subject.distribution = { earlier: admission(published) };
+    if (published !== "launcher-blocked")
+        subject.windows["published-earlier"] = { status: published };
+    return subject;
+}
+for (const [source, released, result, issue] of [
+    ["pass", "pass", "compatible", "not-required"],
+    ["pass", "launcher-blocked", "prepare", "required"],
+    ["pass", "mode-regression", "prepare", "required"],
+    ["launcher-blocked", "pass", "limited", "not-required"],
+    ["launcher-blocked", "launcher-blocked", "repair", "required"],
+]) {
+    test(`target C passes but the decision also covers B (source ${source}, released ${released})`, () => {
+        const row = portfolio(source, released);
+        assert.equal(plan(row), result);
+        const outcome = ["repair", "prepare"].includes(result) ? "pending" : result;
+        const proof = decision(row, outcome);
+        assert.equal(proof.publication, issue);
+        assert.equal(proof.published, "supported");
+        assert.equal(proof.localUpdate, "not-required");
+        if (result === "limited") assert.equal(proof.maintenance, "inspect-source");
+        delete row.distribution;
+        assert.throws(() => plan(row), /supplemental publication/);
+    });
+}
+test("an explicitly requested reference also needs published proof; no invented results", () => {
+    const row = observation("pass", "pass", "pass");
+    row.official = { reference: { version: "26.1.1" }, candidate: { version: "26.1.2" } };
+    row.anchors = { "26.1.1": {} };
+    row.windows["before-reference"] = { status: "pass" };
+    assert.throws(() => plan(row), /supplemental publication/);
+    row.distribution = { reference: { status: "admitted" } };
+    assert.throws(() => plan(row), /supplemental publication/);
+    row.windows["published-reference"] = { status: "pass" };
+    assert.equal(plan(row), "compatible");
+    row.distribution.unrequested = { status: "launcher-blocked" };
+    assert.throws(() => plan(row), /supplemental publication/);
+});
+test("a delivery must include the installed intermediate build, not just verify its launcher", () => {
+    const row = observation("pass", "launcher-blocked", "launcher-blocked");
+    row.official = {
+        installed: { version: "26.1.2" },
+        reference: { version: "26.1.1" },
+        candidate: { version: "26.1.3" },
+    };
+    row.collection = { files: [], proposals: [] };
+    assert.throws(() => plan(row), /--include-rpm/);
+    row.variants = {
+        intermediate: { rpm: row.official.installed, access: { status: "admitted" } },
+    };
+    row.distribution = { intermediate: { status: "launcher-blocked" } };
+    row.windows["before-intermediate"] = { status: "pass" };
+    assert.equal(plan(row), "prepare");
+});

@@ -192,10 +192,11 @@ export function exercise(run, context, product, phase, side) {
     const { apps, tools, roles } = context;
     const name = `${phase}-${side}`;
     const allowFailure =
-        side === "candidate"
-            ? ["before", "selected", "published"].includes(phase)
+        phase === "published" ||
+        (side === "candidate"
+            ? ["before", "selected"].includes(phase)
             : phase === "before" &&
-              run.record.variants?.[side]?.access.status === "launcher-blocked";
+              run.record.variants?.[side]?.access.status === "launcher-blocked");
     const expected = expectedBuild(run.record, side);
     const spec = {
         nonce: randomUUID(),

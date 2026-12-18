@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { supplemental } from "./decision.mts";
 import { json } from "./evidence.mjs";
 import { requiredCases, requireLanguage } from "./languages.mjs";
 import { snapshotArgument } from "./origin.mjs";
+import { publishedSides } from "./publication.mjs";
 import { rpmFor } from "./qualification.mjs";
 import { regular } from "./workspace.mjs";
 
@@ -13,7 +15,11 @@ export function observationExit(record, name) {
         assert.equal(record.variants[name.slice(7)].access.status, "launcher-blocked");
         return 3;
     }
-    if (!["before-candidate", "selected-candidate", "published-candidate"].includes(name)) return 0;
+    if (
+        !["before-candidate", "selected-candidate", "published-candidate"].includes(name) &&
+        !/^published-(reference|rpm-\d+-\d+-\d+)$/.test(name)
+    )
+        return 0;
     return ["mode-regression", "menu-regression", "menu-commands-regression"].includes(status)
         ? 3
         : 0;
@@ -125,6 +131,11 @@ function variantStages(record, requireStep, window) {
         requireStep(`index-${side}`, ["node", "composer-build.mjs", "index"]);
         requireStep(`evidence-${side}`);
         window(`before-${side}`, observationExit(record, `before-${side}`));
+    }
+    if (record.published && supplemental(record).length) {
+        requireStep("published-set");
+        for (const side of publishedSides(record))
+            window(`published-${side}`, observationExit(record, `published-${side}`));
     }
     if (sides.length) requireStep("review-set");
 }
@@ -332,6 +343,7 @@ export function verifyWindowInputs(dir, record) {
     both("before", join(work, "product"));
     if (record.published?.status === "admitted")
         window("published", "candidate", join(work, "published"));
+    for (const side of publishedSides(record)) window("published", side, join(work, "published"));
     if (record.status === "pending") {
         if (!record.preparation) both("after", join(work, "verification"));
         both("installed", installedPath(dir, record, work, command));

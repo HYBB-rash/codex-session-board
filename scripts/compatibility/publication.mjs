@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { supplemental } from "./decision.mts";
 import { fileHash } from "./official.mjs";
 import { expectedBuild } from "./qualification.mjs";
 import { isolatedAdmission } from "./rpm-namespace.mjs";
@@ -48,6 +49,23 @@ export function loadPublished({ archive, sha256 }, official, temp) {
     return { ...pinned, ...identity, ...access };
 }
 
+export function distribution(record, temp) {
+    const entries = supplemental(record).map((side) => {
+        const expected = expectedBuild(record, side);
+        const access = isolatedAdmission(join(temp, "published"), expected.version);
+        if (access.status === "admitted")
+            assert.deepEqual(access.expected, expected, "supplemental release identity mismatch");
+        return [side, access];
+    });
+    if (entries.length) return Object.fromEntries(entries);
+}
+
+export function publishedSides(record) {
+    return Object.keys(record.distribution ?? {}).filter(
+        (key) => record.distribution[key].status === "admitted",
+    );
+}
+
 export function verifyPublished(record) {
     const { published } = record;
     if (!published) return assert.equal(record.publication, undefined);
@@ -59,6 +77,11 @@ export function verifyPublished(record) {
             loadPublished(published, record.official, temp),
             published,
             "release identity or admission changed",
+        );
+        assert.deepEqual(
+            distribution(record, temp),
+            record.distribution,
+            "supplemental publication changed",
         );
         if (published.status === "admitted")
             assert.deepEqual(published.expected, expectedBuild(record, "candidate"));

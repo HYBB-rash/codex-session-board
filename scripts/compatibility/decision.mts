@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 export const outcomes = {
     compatible: "无需更新",
-    upgrade: "请升级到已有发行版",
+    upgrade: "请使用已验证的发行版",
     limited: "仅限已验证范围",
     pending: "候选待人工审批",
     blocked: "已阻塞",
@@ -13,13 +13,20 @@ type Admission = { release?: string; status: "admitted" | "launcher-blocked" | "
 type Support = "supported" | "launcher-blocked" | "regression" | "not-installed" | "unknown";
 interface Evidence {
     historical?: boolean;
-    official?: { reference: { version: string }; candidate: { version: string } };
+    official?: {
+        reference: { version: string };
+        candidate: { version: string };
+        installed?: { version: string };
+    };
     controller?: string;
     preparation?: { tree: string };
     mainAtStart?: string | null;
     access?: { candidate: Admission; installed: Admission };
     published?: Admission;
-    variants?: Record<string, { access: Admission }>;
+    variants?: Record<string, { access: Admission; rpm?: { version: string } }>;
+    collection?: unknown;
+    anchors?: Record<string, unknown>;
+    distribution?: Record<string, Admission>;
     windows?: Record<string, { status: string }>;
     selection?: { entry?: string };
     steps: { name: string; status: string }[];
@@ -104,17 +111,64 @@ export function addsSupport(record: Evidence) {
     return variants.some(([, entry]) => entry.access.status === "launcher-blocked");
 }
 
-function variantPolicy(record: Evidence, published: Support) {
+export function supplemental(record: Evidence) {
+    const sides = Object.keys(record.variants ?? {});
+    const reference = record.official?.reference.version;
+    if (
+        reference &&
+        reference !== record.official?.candidate.version &&
+        record.anchors?.[reference]
+    )
+        sides.push("reference");
+    return sides;
+}
+
+function jointEvidence(record: Evidence, facts: ReturnType<typeof evidence>) {
+    const source: Support = addsSupport(record) ? "launcher-blocked" : facts.source;
+    const distribution = supplemental(record).map((side) =>
+        support(record.distribution?.[side], record.windows?.[`published-${side}`]),
+    );
+    const published = distribution.find(failure) ?? facts.published;
+    return { ...facts, source, published };
+}
+
+function requireDistribution(record: Evidence) {
+    const expected = record.published ? supplemental(record) : [];
+    assert.deepEqual(
+        Object.keys(record.distribution ?? {}),
+        expected,
+        "missing or unexpected supplemental publication",
+    );
+    for (const side of expected) {
+        const admission = record.distribution?.[side];
+        const window = record.windows?.[`published-${side}`];
+        const result = support(admission, window);
+        assert(
+            result === "supported" || failure(result),
+            "unknown supplemental publication result",
+        );
+        if (admission?.status === "launcher-blocked")
+            assert(!window, "unadmitted supplemental publication");
+    }
+}
+
+function requireCurrentRegression(record: Evidence) {
+    const { installed, candidate, reference } = record.official ?? {};
+    if (!installed || !record.collection) return;
+    const additional = Object.values(record.variants ?? {}).map((row) => row.rpm?.version);
+    assert(
+        [candidate?.version, reference?.version, ...additional].includes(installed.version),
+        `installed client also requires regression: --include-rpm for ${installed.version}`,
+    );
+}
+
+function variantPolicy(record: Evidence) {
     for (const [side, row] of Object.entries(record.variants ?? {})) {
         const result = record.windows?.[`before-${side}`]?.status;
         if (row.access.status === "launcher-blocked") {
             assert(
                 result === "pass" || result === "menu-regression",
                 "unsupported supplemental regression",
-            );
-            assert(
-                published !== "supported",
-                "verify supplemental publication coverage separately",
             );
         } else {
             assert.equal(row.access.status, "admitted");
@@ -131,10 +185,16 @@ export function plan(record: Evidence) {
     assert.notEqual(facts.source, "unknown");
     assert.notEqual(facts.selected, "unknown");
     if (record.published) assert.notEqual(facts.published, "unknown");
-    variantPolicy(record, facts.published);
-    if (addsSupport(record) || (record.historical && failure(facts.source))) return "repair";
-    const next = action(facts, record.historical);
-    if (next === "repair" || next === "upgrade" || next === "prepare") return next;
+    variantPolicy(record);
+    requireDistribution(record);
+    const joint = jointEvidence(record, facts);
+    const next =
+        record.historical && failure(joint.source) ? "repair" : action(joint, record.historical);
+    if (next === "repair" || next === "prepare") {
+        requireCurrentRegression(record);
+        return next;
+    }
+    if (next === "upgrade") return next;
     return next === "complete" && !developmentOnly(record) ? "compatible" : "limited";
 }
 
@@ -148,12 +208,13 @@ function update({ selected, desktop }: ReturnType<typeof evidence>) {
 export function decision(record: Evidence, status: Outcome) {
     const facts = evidence(record);
     const access = status === "blocked" ? "unknown" : update(facts);
-    const release = facts.published === "supported" ? "not-required" : "unknown";
-    const publish = failure(facts.published) ? "required" : release;
+    const joint = jointEvidence(record, facts);
+    const release = joint.published === "supported" ? "not-required" : "unknown";
+    const publish = failure(joint.published) ? "required" : release;
     const development = developmentOnly(record);
     const reviewEligible = status === "pending" && record.historical === false && !development;
     const active =
-        status === "blocked" ? "diagnose" : action(facts, record.historical || development);
+        status === "blocked" ? "diagnose" : action(joint, record.historical || development);
     return {
         ...facts,
         scope: record.historical ? "historical" : development ? "development" : "checked-source",

@@ -148,17 +148,10 @@ async function evaluate(run, context, options) {
 
 async function resolveSet(run, context, options, windows) {
     const { tools, product } = context;
-    const initial = plan(run.record);
-    let compiler;
-    if (
-        ["repair", "prepare"].includes(initial) ||
-        options["include-rpm"] ||
-        options["from-proposal"]
-    ) {
-        compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
-        assessVariants(run, context, options, windows.reference, compiler);
-        assert(matchesSource(root, run.record), "controller checkout or main changed");
-    }
+    plan(run.record);
+    const compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
+    assessVariants(run, context, options, windows.reference, compiler);
+    assert(matchesSource(root, run.record), "controller checkout or main changed");
     const next = plan(run.record);
     if (next === "prepare") {
         run.step("prepare-source", () => {

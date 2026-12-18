@@ -27,6 +27,9 @@ export function coverage(record) {
             headerSha256: rpm.headerSha256,
             packageSha256: rpm.rpmSha256 ?? null,
             registration: review(record, access),
+            published:
+                (side === "candidate" ? record.published : record.distribution?.[side])?.status ??
+                "unknown",
             origins: inputs?.origins ?? [],
             evidence,
         };
@@ -67,8 +70,8 @@ const names = {
 };
 
 export function describeCoverage(rows) {
-    return rows.map(({ version, side, registration, origins }) => {
+    return rows.map(({ version, side, registration, origins, published }) => {
         const previous = origins.map((parent) => parent.sha256?.slice(0, 12) ?? "签名包");
-        return `${version} · ${side} · ${names[registration]}${previous.length ? ` · 输入 ${previous.join("、")}` : ""}`;
+        return `${version} · ${side} · ${names[registration]} · 发行准入 ${published}${previous.length ? ` · 输入 ${previous.join("、")}` : ""}`;
     });
 }
