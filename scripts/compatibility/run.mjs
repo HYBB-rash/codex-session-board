@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
 import { verifyCatalog } from "./catalog.mjs";
-import { build, indexBoth, qualifyWindow } from "./checks.mjs";
+import { build, failedWindow, indexBoth, qualifyWindow } from "./checks.mjs";
 import { invocation } from "./cost.mjs";
 import { addsSupport, decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
@@ -263,6 +263,7 @@ export async function maintain(options, opened) {
         const last = run.record.steps.at(-1);
         const step =
             run.record.steps.find((s) => s.status === "failed") ?? (last?.transient ? last : null);
+        run.record.failedWindow = failedWindow(run.dir, step);
         run.record.primaryFailure = { step: step?.name ?? null, ...describeError(error) };
         return finish(run, temp, "blocked", error);
     }

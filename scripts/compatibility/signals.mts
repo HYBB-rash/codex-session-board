@@ -19,6 +19,8 @@ interface Phase {
 }
 interface RecordView {
     status: string;
+    failedWindow?: { name: string; status?: string; version?: string };
+    windows?: Record<string, { version: string; status: string }>;
     steps: Phase[];
     repair?: { method: string };
     preparation?: unknown;
@@ -157,6 +159,34 @@ export function diagnosis(record: RecordView) {
             );
         return null;
     }
+    return incident(record);
+}
+
+function incident(record: RecordView) {
     const stage = failedPhase(record);
+    const loss = record.failedWindow;
+    if (loss?.status && loss.name === stage?.name) {
+        const prior = record.windows?.[loss.name.replace(/^after-/, "before-")];
+        if (
+            loss.name.startsWith("after-") &&
+            prior?.version === loss.version &&
+            prior?.status === "pass"
+        )
+            return {
+                stage: stage.name,
+                ...observed(
+                    "product-adapter",
+                    "同一构建在补丁前通过，补丁后已独立核实退化回执。拒绝该补丁，复核新旧适配与时序。",
+                ),
+            };
+        if (loss.name.startsWith("installed-"))
+            return {
+                stage: stage.name,
+                ...possibilities(
+                    ["delivery", "product-adapter", "acceptance-tool"],
+                    "安装后交互有退化回执。比较源码和安装后的启动器、运行时与窗口状态。",
+                ),
+            };
+    }
     return { stage: stage?.name ?? null, ...(stage ? cause(stage) : other("")) };
 }

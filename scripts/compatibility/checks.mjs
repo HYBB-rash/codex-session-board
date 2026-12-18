@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
 import { language, localePolicy } from "./languages.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
+import { describeError } from "./progress.mjs";
 import { expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
 import { negativeControls } from "./receipt-controls.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
@@ -187,6 +189,21 @@ export function checkedWindow({ status, stdout }, spec, allowFailure) {
     const evidence = check(stdout);
     const controls = negativeControls(stdout, evidence.status === "pass", check);
     return { evidence, controls };
+}
+
+export function failedWindow(dir, step) {
+    if (step?.exitCode !== 3 || step.status !== "failed" || step.signal) return;
+    const { name } = step;
+    if (!/^(after|installed)-(reference|candidate|rpm-\d+-\d+-\d+)$/.test(name)) return;
+    try {
+        const spec = json(join(dir, `${name}.case.json`));
+        const stdout = readFileSync(join(dir, "logs", `${name}.log`), "utf8");
+        const { evidence, controls } = checkedWindow({ stdout, status: 3 }, spec, true);
+        const { version, state, status } = evidence;
+        return { name, version, state, status, controls };
+    } catch (error) {
+        return { name, unverified: describeError(error) };
+    }
 }
 
 export function qualifyWindow(run, context, product, phase, side) {

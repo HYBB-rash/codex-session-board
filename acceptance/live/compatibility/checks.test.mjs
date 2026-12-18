@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { validateWindow } from "../../../scripts/compatibility/checks.mjs";
+import { failedWindow, validateWindow } from "../../../scripts/compatibility/checks.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 import { requireTurnBinding } from "./native-turn.mjs";
@@ -81,7 +81,7 @@ function fixture(language = {}) {
             allow,
         );
     }
-    return { result, check };
+    return { result, check, spec: { nonce, version, rpm, roles, rpc, ...language } };
 }
 
 test("a failed original case or old-version regression after repair never qualifies", () => {
@@ -677,4 +677,38 @@ test("a weakened validator cannot pass its controls just by accepting the unmodi
     ]) {
         assert.throws(() => guarding(accept), { code: "ERR_ACCEPTANCE_SELF_CHECK" });
     }
+});
+
+test("retain independently verified failure details without converting a regression into a pass", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "failed-reference-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { check, result, spec } = fixture();
+    delete result.continuity;
+    result.status = "menu-regression";
+    result.state.rows = choices.slice(0, 2);
+    const { save, privateDirectory } = await import("../../../scripts/compatibility/evidence.mjs");
+    const { diagnosis } = await import("../../../scripts/compatibility/signals.mts");
+    const step = { status: "failed", name: "after-reference", signal: null, exitCode: 3 };
+    const log = join(privateDirectory(join(dir, "logs")), "after-reference.log");
+    save(join(dir, "after-reference.case.json"), spec);
+    check(3, true, "", (lines) => {
+        save(log, lines.map((x) => JSON.stringify(x)).join("\n"));
+        return lines;
+    });
+    const captured = failedWindow(dir, step);
+    assert.equal(captured.status, "menu-regression");
+    const report = {
+        status: "blocked",
+        steps: [step],
+        failedWindow: captured,
+        windows: { "before-reference": { version: spec.version, status: "pass" } },
+    };
+    assert.deepEqual(diagnosis(report).hypotheses, ["product-adapter"]);
+    assert.equal(step.status, "failed");
+    assert.throws(() => check(3, false));
+    rmSync(log);
+    report.failedWindow = failedWindow(dir, step);
+    assert(report.failedWindow.unverified);
+    assert.equal(diagnosis(report).certainty, "unresolved");
+    assert.equal(failedWindow(dir, { ...step, name: "after-zh-reference" }), undefined);
 });
