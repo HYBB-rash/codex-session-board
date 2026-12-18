@@ -12,6 +12,22 @@ function processIdentity(values) {
     assert.match(host.portFile, /^[\da-f]{64}$/);
 }
 
+function verifiedDocument(values, events) {
+    const [row] = values("committed-document", 1);
+    const { target, frame, loader, ready, waits, ...surface } = row;
+    for (const id of [target, frame, loader]) assert(typeof id === "string" && id);
+    assert(["interactive", "complete"].includes(ready));
+    assert(Array.isArray(waits) && waits.length < 450);
+    for (const reason of waits)
+        assert(["initial-blank", "initial-world", "loading"].includes(reason));
+    const path = "app://-/index.html";
+    assert.deepEqual(surface, { top: true, origin: "app://-", path, document: path, bridge: true });
+    const position = (name) => events.findIndex((e) => e.phase === name);
+    const index = position("committed-document");
+    assert(index > position("official-host") && index < position("rpc-cache"));
+    if (position("language-fixture") !== -1) assert(index < position("language-fixture"));
+}
+
 const drawerPhases = ["before-drawer", "after-drawer", "closed-drawer"];
 
 function closedDrawer({ focused, events }, start, finish) {
@@ -306,6 +322,7 @@ export function verifyWindowReceipts(stdout, result, spec) {
     assert.deepEqual(values("runtime-rpm", 1), [rpm]);
     verifyRpcCache(rpc, values("rpc-cache", 1)[0]);
     processIdentity(values);
+    verifiedDocument(values, events);
     menuEvents(events, result, verifyLocale(values, result, spec));
     if (result.continuity) {
         rendererTurns(events, values, result.continuity);

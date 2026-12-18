@@ -4,8 +4,14 @@ import { networkInterfaces } from "node:os";
 import { record } from "./trial.mjs";
 
 function isolatedCatalog() {
-    if (window.top !== window || location.origin !== "app://-")
-        throw Error("unexpected language fixture target");
+    if (
+        window.top !== window ||
+        location.origin !== "app://-" ||
+        location.pathname !== "/index.html"
+    )
+        throw Error(
+            `unexpected language fixture target: top=${window.top === window}, origin=${location.origin}, path=${location.pathname}`,
+        );
     if (navigator.language !== "zh-CN")
         throw Error(`unexpected browser locale ${navigator.language}`);
     function bootstrap(client) {

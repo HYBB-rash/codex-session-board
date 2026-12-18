@@ -141,6 +141,18 @@ export function receiptLog(result, rpm, rpc) {
         device: "9",
         portFile: "a".repeat(64),
     });
+    mark("committed-document", {
+        target: "p",
+        frame: "f",
+        loader: "l",
+        top: true,
+        origin: "app://-",
+        path: "app://-/index.html",
+        document: "app://-/index.html",
+        bridge: true,
+        ready: "interactive",
+        waits: [],
+    });
     mark("rpc-cache", rpc);
     clean("releaseObject");
     if (result.localeFixture !== undefined)

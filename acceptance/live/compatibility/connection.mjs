@@ -8,6 +8,7 @@ import { connect, mark, seedIdentity, targets, until } from "../composer/native-
 import { watchInput } from "./field.mjs";
 import { configureLocale } from "./language-fixture.mjs";
 import { monitorOwnership, waitForListener } from "./listener.mjs";
+import { committed, confirmDocument } from "./startup-document.mjs";
 import { record, trial } from "./trial.mjs";
 
 const runtime = createRequire(import.meta.url);
@@ -207,6 +208,7 @@ async function officialPage() {
         uncontested,
     });
     mark("verified-listener", { attempts });
+    const deadline = performance.now() + 18000;
     const target = await until(async () => {
         const pages = await targets();
         return pages.length === 1 && pages[0];
@@ -214,13 +216,18 @@ async function officialPage() {
     assert.deepEqual(listenerIdentity(), initial);
     assert(linuxOwnsPort(port, pid));
     record("official-host", initial);
-    return { target, initial };
+    return { target, initial, deadline };
 }
 
-async function session(roles, { target, initial: host }, client, startup) {
+async function session(roles, { target, initial: host, deadline }, client, startup) {
+    const proof = await committed(client, target, deadline);
+    assert.deepEqual(listenerIdentity(), host);
+    assert(linuxOwnsPort(port, pid));
+    record("committed-document", proof);
     await configureLocale(client);
     const identity = await seedIdentity(client, false, process.env.APP_LOCALE);
     assert(identity.userId && identity.accountId);
+    await confirmDocument(client, target, proof);
     const factories = await cache(client, roles);
     let peer;
     const { check: current, next } = monitorOwnership(
