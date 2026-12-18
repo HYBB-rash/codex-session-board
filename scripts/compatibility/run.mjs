@@ -196,6 +196,7 @@ function finish(run, temp, status, failure) {
         }
     }
     if (temp) cleanup("cleanup-workspace", temp);
+    if (run.record.execution.ppid !== process.ppid) errors.push(Error("controller parent changed"));
     if (!errors.length && status === "pending") {
         let unlock;
         try {
@@ -221,8 +222,9 @@ function finish(run, temp, status, failure) {
     return run.finish("blocked", errors.map((e) => e?.message ?? String(e)).join("；另有异常："));
 }
 
-export async function maintain(options) {
+export async function maintain(options, opened) {
     const run = begin(options["state-dir"]);
+    opened?.(run.dir);
     console.error(`[maintenance] ${run.dir}`);
     let temp, status;
     try {

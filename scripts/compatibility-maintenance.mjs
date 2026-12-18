@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { audit } from "./compatibility/audit.mjs";
 import { diagnose } from "./compatibility/diagnosis.mjs";
+import { inspectRun, supervise } from "./compatibility/observer.mjs";
 import { decline } from "./compatibility/refusal.mjs";
-import { maintain } from "./compatibility/run.mjs";
 
 const usage = `Usage:
   node scripts/compatibility-maintenance.mjs run --reference-rpm FILE
@@ -19,6 +19,8 @@ const usage = `Usage:
   Exit 0: 无需更新 or 候选待人工审批 (never release); 2: 已阻塞; 3: 限定范围或需行动。
   Verify a recorded qualification, not a new compatibility decision or release:
   node scripts/compatibility-maintenance.mjs audit --run-dir DIR [--report-sha256 HEX]
+  Inspect a running or interrupted job (no qualification):
+  node scripts/compatibility-maintenance.mjs inspect --run-dir DIR
   Decline a proposal in this private state (no install, no release):
   node scripts/compatibility-maintenance.mjs decline --run-dir DIR --report-sha256 HEX
   Isolated synthetic Codex diagnostic only (never an approvable candidate):
@@ -80,7 +82,12 @@ try {
                 "retry-blocked": { type: "boolean" },
             },
         });
-        process.exitCode = await maintain(options);
+        process.exitCode = await supervise(options);
+    } else if (command === "inspect") {
+        const options = values(args, ["run-dir"]);
+        const diagnostic = inspectRun(resolve(options["run-dir"]));
+        console.log(JSON.stringify(diagnostic, null, 2));
+        process.exitCode = diagnostic.exitCode;
     } else if (command === "--help") console.log(usage);
     else if (command === "decline") {
         const options = values(args, ["run-dir", "report-sha256"]);
@@ -106,7 +113,7 @@ try {
     else throw new Error(usage);
 } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    if (["run", "audit", "decline"].includes(process.argv[2])) {
+    if (["run", "inspect", "audit", "decline"].includes(process.argv[2])) {
         console.error(
             JSON.stringify({
                 status: "blocked",
