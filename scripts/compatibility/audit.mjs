@@ -9,6 +9,7 @@ import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
+import { verifyStages } from "./stages.mjs";
 import { checkout, git, head, sha256, status } from "./workspace.mjs";
 
 function originalAgent(dir, record) {
@@ -126,11 +127,31 @@ function archives(root, dir, record) {
         if (platform === "linux-x86_64") {
             assert.equal(candidate.path, join(folder, file));
             assert.equal(candidate.sha256, archive.archiveSha256);
+            assert.equal(candidate.runtimeSha256, archive.runtimeSha256);
         }
     }
+    installation(dir, record);
+}
+
+function installation(dir, record) {
+    const { candidate } = record;
     const install = (action) =>
         JSON.parse(readFileSync(join(dir, "logs", `isolated-${action}.log`), "utf8"));
     const receipt = install("install");
+    const detected = json(join(dir, "logs/installed-detect.log"));
+    assert.equal(detected.appDir, "/usr/lib/chatgpt");
+    assert.equal(detected.binary, join(detected.appDir, "ChatGPT"));
+    assert.equal(detected.build, record.host);
+    assert.equal(
+        receipt.installed,
+        join(
+            detected.dataDir,
+            "../../data/codex-enhancer/official/state/releases",
+            receipt.release,
+        ),
+    );
+    assert.equal(receipt.version, candidate.version);
+    assert.equal(receipt.action, "install");
     assert.deepEqual(install("uninstall"), { ...receipt, action: "uninstall" });
     assert.equal(receipt.build, record.host);
     assert.equal(receipt.release, candidate.installation.release);
@@ -158,37 +179,7 @@ function verifyAnalysis(dir, record) {
     return analysis;
 }
 
-function completed(record) {
-    for (const name of [
-        "pin",
-        "rpm-verification",
-        "snapshot",
-        "baseline-build",
-        "launcher-admission",
-        "build-digests",
-        "index-reference",
-        "index-candidate",
-        "confirm-inputs",
-    ])
-        stage(record, name);
-    if (record.status === "pending") {
-        for (const name of [
-            "audit-edits",
-            "clean-patch-replay",
-            "verification-build",
-            "typecheck",
-            "candidate-gates",
-            "compare-tested-runtime",
-            "isolated-install",
-            "installed-detect",
-            "isolated-uninstall",
-            "hold-for-review",
-        ])
-            stage(record, name);
-    }
-}
-
-export function crossCheck(root, dir, record) {
+export function crossCheck(root, dir, record, final = false) {
     assert.equal(record.releaseReady, false);
     assert(["pending", "compatible"].includes(record.status), "not a completed qualification");
     assert.equal(record.scope, "fedora-x64-native-modes");
@@ -201,7 +192,7 @@ export function crossCheck(root, dir, record) {
         "official input changed",
     );
     requireAdmission(record.official, record.access);
-    completed(record);
+    verifyStages(dir, record, final);
     const analysis = verifyAnalysis(dir, record);
     windowPair(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
@@ -219,7 +210,7 @@ export function audit(root, dir, expectedHash) {
     if (expectedHash !== undefined)
         assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
     const record = verifyEvidence(dir);
-    crossCheck(root, dir, record);
+    crossCheck(root, dir, record, true);
     return {
         scope: record.scope,
         controller: record.controller,

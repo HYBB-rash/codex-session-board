@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { verifyStages } from "../../../scripts/compatibility/stages.mjs";
+
+function compatible(dir) {
+    const commands = {
+        "baseline-dependencies": ["npm", "ci"],
+        "baseline-build": ["npm", "run", "build"],
+        "index-reference": ["node", "scripts/composer-build.mjs", "index"],
+        "index-candidate": ["node", "scripts/composer-build.mjs", "index"],
+        "before-reference": ["/usr/bin/bash", "acceptance/live/compatibility/window.sh"],
+        "before-candidate": ["/usr/bin/bash", "acceptance/live/compatibility/window.sh"],
+    };
+    const ordered = [
+        "pin",
+        "rpm-verification",
+        "snapshot",
+        "baseline-dependencies",
+        "baseline-build",
+        "launcher-admission",
+        "extract-reference",
+        "build-digests",
+        "index-reference",
+        "index-candidate",
+        "mode-evidence",
+        "before-reference",
+        "before-reference-proof",
+        "before-candidate",
+        "before-candidate-proof",
+        "confirm-inputs",
+        "audit-evidence",
+    ];
+    mkdirSync(join(dir, "logs"));
+    const steps = ordered.map((name) => {
+        const step = { name, status: "pass", durationMs: 1 };
+        if (!commands[name]) return step;
+        const [program, ...args] = commands[name];
+        const log = `logs/${name}.log`;
+        writeFileSync(join(dir, log), "fixture");
+        return { ...step, program, args, log, exitCode: 0, signal: null };
+    });
+    return { historical: false, controller: "same", baseline: "same", status: "compatible", steps };
+}
+
+test("missing stage, command, log, exit, or verification can never be covered by other passing steps", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "stages-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const record = compatible(dir);
+    verifyStages(dir, record, true);
+    for (const step of record.steps) {
+        const steps = record.steps.filter((s) => s !== step);
+        assert.throws(() => verifyStages(dir, { ...record, steps }, true));
+        if (!step.program) continue;
+        for (const missing of ["program", "args", "exitCode", "signal", "log"]) {
+            const broken = structuredClone(record);
+            delete broken.steps.find((s) => s.name === step.name)[missing];
+            assert.throws(() => verifyStages(dir, broken, true));
+        }
+    }
+    assert.throws(() => verifyStages(dir, { ...record, status: "pending" }, true));
+    assert.throws(() =>
+        verifyStages(dir, { ...record, steps: [...record.steps, record.steps[0]] }, true),
+    );
+    rmSync(join(dir, record.steps.find((s) => s.program).log));
+    assert.throws(() => verifyStages(dir, record, true));
+});
