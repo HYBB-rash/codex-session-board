@@ -81,21 +81,16 @@ export function verifyEvidence(dir) {
     regular(file);
     const bytes = readFileSync(file);
     const report = JSON.parse(bytes.toString("utf8"));
-    if (report.schemaVersion === 3) {
-        const path = join(dir, "summary.md");
-        regular(path);
-        const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-            readFileSync(path),
-        );
-        const suffix = reportFooter(sha256(bytes));
-        assert(text.endsWith(suffix), "summary refers to another report");
-        assert.equal(
-            sha256(text.slice(0, -suffix.length)),
-            report.summarySha256,
-            "summary changed",
-        );
-    }
     assert.deepEqual(report.artifacts, artifacts(dir), "evidence or artifact changed");
+    assert.equal(report.schemaVersion, 3, "unsupported evidence schema");
+    const path = join(dir, "summary.md");
+    regular(path);
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        readFileSync(path),
+    );
+    const suffix = reportFooter(sha256(bytes));
+    assert(text.endsWith(suffix), "summary refers to another report");
+    assert.equal(sha256(text.slice(0, -suffix.length)), report.summarySha256, "summary changed");
     return report;
 }
 
@@ -130,6 +125,10 @@ function execute(log, stage, cwd, program, args, options) {
 }
 
 function inspectionSummary(record, rows) {
+    if (record.selection?.entryVersion)
+        rows.push(
+            `桌面入口 ${record.selection.entryVersion} → 当前运行时 ${record.access.installed.version}；入口和选中版本分别核对。`,
+        );
     if (record.status === "compatible" && record.access?.installed.status === "not-installed")
         rows.push("未发现已选中的安装版本。本结论仅适用于受测源码。");
     if (record.inspection) {

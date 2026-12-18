@@ -33,6 +33,22 @@ export function head(dir) {
     return line(dir, "rev-parse", "--verify", "HEAD^{commit}");
 }
 
+export function cleanController(dir) {
+    const changed = git(
+        dir,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=normal",
+        "--ignore-submodules=none",
+    );
+    const hidden = git(dir, "ls-files", "-v", "-z")
+        .toString()
+        .split("\0")
+        .some((line) => line && !line.startsWith("H "));
+    return !changed.length && !hidden;
+}
+
 export function parseStatus(bytes) {
     if (!bytes.length) return [];
     const fields = new TextDecoder("utf-8", { fatal: true }).decode(bytes).split("\0");

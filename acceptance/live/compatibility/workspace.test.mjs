@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
     checkout,
+    cleanController,
     git,
     head,
     parseStatus,
@@ -144,4 +145,21 @@ test("neither an index change plus another edit nor similar control names are ex
     git(work.dir, "restore", "--staged", "adapter.ts");
     writeFileSync(join(work.dir, ".codex-maintenance-trust.json"), "{}");
     assert.throws(() => review(work, { "adapter.ts": "second" }));
+});
+
+test("controller eligibility refuses untracked, dirty and hidden source", (t) => {
+    const { dir } = repository(t);
+    assert(cleanController(dir));
+    writeFileSync(join(dir, "ignored"), "ok");
+    assert(cleanController(dir));
+    writeFileSync(join(dir, "extra"), "no");
+    assert(!cleanController(dir));
+    rmSync(join(dir, "extra"));
+    git(dir, "update-index", "--assume-unchanged", "adapter.ts");
+    assert(!cleanController(dir));
+    git(dir, "update-index", "--no-assume-unchanged", "adapter.ts");
+    writeFileSync(join(dir, "adapter.ts"), "changed");
+    assert(!cleanController(dir));
+    git(dir, "add", "adapter.ts");
+    assert(!cleanController(dir));
 });

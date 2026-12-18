@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { applicability } from "../../../scripts/compatibility/audit.mjs";
+import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
+import { selectedFiles } from "../../../scripts/compatibility/selection.mjs";
+import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
+
+test("neither changing the schema nor deleting it can detach a summary from a review", (t) => {
+    const state = mkdtempSync(join(tmpdir(), "applicability-"));
+    t.after(() => rmSync(state, { recursive: true, force: true }));
+    const run = begin(state);
+    run.step("test", () => {});
+    run.finish("compatible");
+    const report = verifyEvidence(run.dir);
+    writeFileSync(join(run.dir, "summary.md"), "approved");
+    for (const schemaVersion of [2, 4, 999, null, undefined]) {
+        writeFileSync(join(run.dir, "report.json"), JSON.stringify({ ...report, schemaVersion }));
+        assert.throws(() => verifyEvidence(run.dir), /schema/);
+    }
+});
+
+test("audit distinguishes recorded evidence, the actual current installation, and human review", () => {
+    const match = { pinned: true, sourceMatches: true, installationMatches: true };
+    const pending = { status: "pending", historical: false };
+    assert.equal(applicability(pending, match).engineeringReview, "current");
+    for (const key of Object.keys(match)) {
+        const stale = applicability(pending, { ...match, [key]: false });
+        assert.equal(stale.engineeringReview, "unavailable");
+        assert.equal(stale.appliesToCurrentProduct, false);
+    }
+    const history = applicability({ ...pending, historical: true }, match);
+    assert.equal(history.appliesToCurrentProduct, false);
+    assert.equal(history.engineeringReview, "historical-only");
+    const compatible = applicability({ ...pending, status: "compatible" }, match);
+    assert.equal(compatible.engineeringReview, "not-required");
+    assert.equal(compatible.appliesToCurrentProduct, true);
+});
+
+function deploy(store, version) {
+    const files = ["bin/codex-enhancer.js", "installer/official/linux-command.js"].map((path) => ({
+        path,
+        sha256: sha256(version),
+    }));
+    const bytes = JSON.stringify({ version, files, platform: "linux-x86_64" });
+    const id = sha256(bytes);
+    const dir = join(store, id);
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(join(dir, "release.json"), bytes, { mode: 0o600 });
+    const runtime = join(dir, "dist/bin/codex-enhancer.js");
+    mkdirSync(join(dir, "dist/bin"));
+    mkdirSync(join(dir, "dist/installer/official"), { recursive: true });
+    for (const { path } of files) writeFileSync(join(dir, "dist", path), version, { mode: 0o600 });
+    return { id, dir, runtime };
+}
+
+test("pin the launcher separately from the selected runtime, including after pointer rollback", (t) => {
+    const data = mkdtempSync(join(tmpdir(), "launcher-"));
+    t.after(() => rmSync(data, { recursive: true, force: true }));
+    const store = join(data, "codex-enhancer/official/state/releases");
+    const active = deploy(store, "1.2.0"),
+        bootstrap = deploy(store, "1.1.9");
+    const installed = { status: "admitted", release: active.id, version: "1.2.0" };
+    const pointer = join(store, "active.json");
+    mkdirSync(join(data, "applications"));
+    const entry = join(data, "applications/codex-enhancer.desktop");
+    const desktop = `X-CodexEnhancer-Managed=true\nExec="${process.execPath}" "${bootstrap.dir}/dist/bin/codex-enhancer.js" official desktop start\n`;
+    writeFileSync(entry, desktop, { mode: 0o600 });
+    writeFileSync(pointer, JSON.stringify({ current: active.id }), { mode: 0o600 });
+    const check = () => selectedFiles(installed, data);
+    assert.equal(check().entry, bootstrap.id);
+    for (const { runtime } of [active, bootstrap]) {
+        const version = runtime === active.runtime ? "1.2.0" : "1.1.9";
+        writeFileSync(runtime, "replaced");
+        assert.throws(check, /selected files/);
+        writeFileSync(runtime, version);
+    }
+    writeFileSync(entry, `${desktop}Exec=other\n`);
+    assert.throws(check);
+    writeFileSync(entry, desktop);
+    writeFileSync(pointer, JSON.stringify({ current: bootstrap.id }));
+    assert.throws(check, /selected release/);
+    assert.throws(() => selectedFiles({ status: "not-installed" }, data));
+});

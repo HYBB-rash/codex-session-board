@@ -9,8 +9,9 @@ import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
+import { selectedFiles } from "./selection.mjs";
 import { verifyStages, verifyWindowInputs } from "./stages.mjs";
-import { checkout, git, head, status } from "./workspace.mjs";
+import { checkout, cleanController, git, head, status } from "./workspace.mjs";
 
 function originalAgent(dir, record) {
     const { repair } = record;
@@ -174,6 +175,7 @@ function verifyAnalysis(dir, record) {
 export function crossCheck(root, dir, record, final = false) {
     assert.equal(record.releaseReady, false);
     assert(["pending", "compatible"].includes(record.status), "not a completed qualification");
+    assert.equal(record.schemaVersion, 3, "unsupported evidence schema");
     assert.equal(record.scope, "fedora-x64-native-modes");
     assert(record.steps.every((s) => s.status === "pass"));
     for (const sha of [record.controller, record.baseline]) assert.match(sha, /^[0-9a-f]{40}$/);
@@ -200,12 +202,40 @@ export function crossCheck(root, dir, record, final = false) {
     }
 }
 
+export function applicability(record, { pinned, sourceMatches, installationMatches }) {
+    const proven = pinned && sourceMatches && installationMatches;
+    const appliesToCurrentProduct = proven && !record.historical;
+    let engineeringReview = "unavailable";
+    if (proven && record.status === "pending")
+        engineeringReview = record.historical ? "historical-only" : "current";
+    if (appliesToCurrentProduct && record.status === "compatible")
+        engineeringReview = "not-required";
+    return {
+        pinned,
+        sourceMatches,
+        installationMatches,
+        appliesToCurrentProduct,
+        engineeringReview,
+    };
+}
+
 export function audit(root, dir, expectedHash) {
     const reportSha256 = fileHash(join(dir, "report.json"));
     if (expectedHash !== undefined)
         assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
     const record = verifyEvidence(dir);
     crossCheck(root, dir, record, true);
+    const currentHead = head(root);
+    const sourceMatches = record.controller === currentHead && cleanController(root);
+    const installed = selectedFiles(record.access.installed);
+    if (record.selection)
+        assert.deepEqual(record.selection, installed, "installation changed since qualification");
+    const checks = applicability(record, {
+        pinned: expectedHash !== undefined,
+        sourceMatches,
+        installationMatches: !!record.selection,
+    });
+    assert.equal(fileHash(join(dir, "report.json")), reportSha256, "report changed during audit");
     return {
         scope: record.scope,
         controller: record.controller,
@@ -213,6 +243,7 @@ export function audit(root, dir, expectedHash) {
         verifiedRecord: record.status,
         releaseReady: false,
         reportSha256,
-        currentHead: head(root),
+        currentHead,
+        ...checks,
     };
 }

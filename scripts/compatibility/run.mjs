@@ -16,13 +16,14 @@ import {
     verifyBuilds,
 } from "./official.mjs";
 import { repair } from "./repair.mjs";
-import { checkout, git, head } from "./workspace.mjs";
+import { selectedFiles } from "./selection.mjs";
+import { checkout, cleanController, git, head } from "./workspace.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 
 function pin(record, options) {
     const controller = head(root);
-    git(root, "diff", "--quiet", "HEAD", "--");
+    assert(cleanController(root), "controller must be clean, with no hidden or untracked source");
     const requested = options.baseline ?? controller;
     assert.match(requested, /^[a-f0-9]{8,40}$/);
     const baseline = git(root, "rev-parse", "--verify", `${requested}^{commit}`).toString().trim();
@@ -59,6 +60,7 @@ function prepare(run, temp, options) {
         run.step("launcher-admission", () => {
             record.access = launchers(product, official);
             requireAdmission(official, record.access);
+            record.selection = selectedFiles(record.access.installed);
         });
     } catch (error) {
         if (canInspect(official, record.access)) {
@@ -136,6 +138,8 @@ export async function maintain(options) {
         const proof = JSON.parse(JSON.stringify({ ...run.record, status }));
         run.step("audit-evidence", () => crossCheck(root, run.dir, proof));
         assert.equal(head(root), run.record.controller, "controller revision changed");
+        assert(cleanController(root), "controller checkout changed during verification");
+        assert.deepEqual(selectedFiles(run.record.access.installed), run.record.selection);
         return run.finish(status);
     } catch (error) {
         if (run.record.candidate)
