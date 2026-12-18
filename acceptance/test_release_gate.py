@@ -4,7 +4,7 @@ import io
 import json
 from pathlib import Path
 import runpy
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
@@ -215,6 +215,31 @@ class ReleaseGateTests(unittest.TestCase):
             release_gate.node_results(self.root, "node", {"entry"}, {
                 "entry": {"file": "src/extensions/discovery.test.ts", "test": "duplicate"},
             })
+
+    @patch("release_gate.execute")
+    def test_board_browser_diagnostic_cannot_replace_a_failed_gate(self, run):
+        tests = {"entry": {"file": "acceptance/board-interaction.test.mjs", "test": "preview"}}
+        event = '{"phase":"board-browser","test":"preview","reason":"timeout","exitCode":0}'
+        for stream in ("tap", "stderr"):
+            output = f"# {event}\n" if stream == "tap" else ""
+            log = f"{event}\n" if stream == "stderr" else ""
+            run.return_value = CompletedProcess([], 1, output + "not ok 1 - preview\n", log + "unrelated\n")
+            records, errors = release_gate.node_results(self.root, "node", {"entry"}, tests)
+            self.assertEqual(records, {"entry": "fail"})
+            self.assertIn("Node 测试失败", errors[0])
+            self.assertEqual(errors[1:], [event])
+        run.return_value = CompletedProcess([], 1, 'ok 1 - preview\n# {"phase":"board-browser",\n', None)
+        records, errors = release_gate.node_results(self.root, "node", {"entry"}, tests)
+        self.assertEqual(records, {"entry": "pass"})
+        self.assertEqual(errors, ["Node 测试失败 acceptance/board-interaction.test.mjs"])
+
+    @patch("release_gate.execute")
+    def test_board_runner_deadline_keeps_the_first_complete_browser_failure(self, run):
+        tests = {"entry": {"file": "acceptance/board-interaction.test.mjs", "test": "preview"}}
+        event = '{"phase":"board-browser","test":"preview","reason":"missing-output"}'
+        run.side_effect = TimeoutExpired("node", 180, output=f"# {event}\n# truncated".encode())
+        with self.assertRaisesRegex(ValueError, "timed out.*missing-output"):
+            release_gate.node_results(self.root, "node", {"entry"}, tests)
 
     def test_clean_build_requires_all_automated_checks_and_keeps_field_work_pending(self):
         verify = runpy.run_path(str(release_gate.ROOT / "scripts/board-candidate.py"))["automated_report"]

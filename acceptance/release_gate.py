@@ -136,6 +136,24 @@ def tap_results(output):
                 yield name, "pass" if outcome == "ok" else "fail"
 
 
+def board_browser_diagnostics(path, process):
+    if path.name != "board-interaction.test.mjs":
+        return
+    for output in (process.stdout, process.stderr):
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", errors="replace")
+        for row in (output or "").splitlines():
+            line = row.removeprefix("# ")
+            if len(line) > 4096 or not line.startswith('{"phase":"board-browser",'):
+                continue
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if event.get("phase") == "board-browser" and text(event.get("test")) and text(event.get("reason")):
+                yield line
+
+
 def node_results(root, node, requested, tests):
     groups = {}
     for identifier in sorted(requested & tests.keys()):
@@ -151,7 +169,13 @@ def node_results(root, node, requested, tests):
     records = {}
     errors = []
     for path, required in groups.items():
-        process = execute(root, [node, "--test", "--test-reporter=tap", str(path)])
+        try:
+            process = execute(root, [node, "--test", "--test-reporter=tap", str(path)])
+        except subprocess.TimeoutExpired as error:
+            event = next(board_browser_diagnostics(path, error), None)
+            if event:
+                raise ValueError(f"{error}: {event}") from error
+            raise
         native = {}
         for test, status in tap_results(process.stdout):
             need(test not in native, f"重复的 Node 断言结果 {test}")
@@ -162,6 +186,7 @@ def node_results(root, node, requested, tests):
                 errors.append(f"Node 测试缺少断言 {test}")
         if process.returncode:
             errors.append(f"Node 测试失败 {path.relative_to(root)}")
+            errors.extend(board_browser_diagnostics(path, process))
     return records, errors
 
 
