@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
-import { decline, requireNotDeclined } from "../../../scripts/compatibility/refusal.mjs";
+import {
+    adapterEdits,
+    decline,
+    requireNotDeclined,
+} from "../../../scripts/compatibility/refusal.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
 function pending(root, patch, task = "task") {
@@ -116,4 +120,17 @@ test("a rejected RPM cannot silently return via a regenerated or composite patch
     requireNotDeclined(other, mixed.record);
     assert.deepEqual(decline(mixed.dir, mixed.hash).versions, [b, c]);
     assert.throws(() => requireNotDeclined(state, bundle([c], "next").record), /declined/);
+});
+
+test("another Git abbreviation, moved hunk or additional RPM cannot resurrect refused adapter code", () => {
+    const change = (id, n = 1, value = "next") =>
+        "diff --git a/src/adapter.ts b/src/adapter.ts\n" +
+        `index ${id}..${id} 100644\n--- a/src/adapter.ts\n+++ b/src/adapter.ts\n@@ -${n} +${n} @@\n-old\n+${value}\n`;
+    const profile = "src/extensions/desktop/fedora-profiles.ts";
+    const extra = change("aa").replaceAll("src/adapter.ts", profile);
+    const edits = adapterEdits(change("aaaaaaa"));
+    assert.equal(edits.length, 1);
+    assert.deepEqual(adapterEdits(extra + change("a".repeat(40), 9)), edits);
+    assert.notDeepEqual(adapterEdits(change("aa", 9, "other")), edits);
+    assert.notDeepEqual(adapterEdits(change("aa").replaceAll("adapter", "different")), edits);
 });

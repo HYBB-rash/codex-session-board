@@ -1,9 +1,24 @@
 import assert from "node:assert/strict";
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { profilesFile } from "./enrollment.mjs";
 import { json, privateDirectory, publish, verifyEvidence } from "./evidence.mjs";
 import { fileHash } from "./official.mjs";
+
+import { sha256 } from "./workspace.mjs";
+
+export function adapterEdits(patch) {
+    const edits = [];
+    for (const section of patch.toString("utf8").split(/(?=^diff --git )/m)) {
+        const path = /^diff --git a\/(\S+) b\/\1$/m.exec(section)?.[1];
+        assert(path, "unknown patch section");
+        if (path === profilesFile) continue;
+        const lines = section.split("\n").filter((line) => /^[+-]/.test(line));
+        assert(lines.length > 2, "missing source edits");
+        edits.push(sha256(JSON.stringify([path, lines])));
+    }
+    return edits;
+}
 
 function key(root, { taskId, repair, preparation }) {
     assert.notEqual(Boolean(repair), Boolean(preparation));
@@ -46,17 +61,24 @@ function readRefusal(root, path) {
     assert.equal(identity.path, path);
     for (const name of ["patchSha256", "sourceSha256", "taskId"])
         assert.equal(identity[name], row[name]);
+    let edits = [];
+    if (original.artifacts["repair.patch"]) {
+        const patch = readFileSync(join(dirname(report), "repair.patch"));
+        assert.equal(sha256(patch), identity.patchSha256);
+        edits = adapterEdits(patch);
+    }
     const versions = components(original);
     if (row.versions) assert.deepEqual(row.versions, versions);
-    return versions;
+    return { versions, edits };
 }
 
 export function refusals(root) {
     const tasks = join(root, "tasks");
     const artifacts = new Map();
     const versions = new Map();
+    const edits = new Map();
     const parent = lstatSync(tasks, { throwIfNoEntry: false });
-    if (!parent) return { artifacts, versions };
+    if (!parent) return { artifacts, versions, edits };
     assert(parent.isDirectory(), "invalid tasks directory");
     for (const task of readdirSync(tasks, { withFileTypes: true })) {
         if (!/^[a-f0-9]{64}$/.test(task.name)) continue;
@@ -66,17 +88,20 @@ export function refusals(root) {
             if (!name.startsWith("declined-")) continue;
             const path = join(dir, name);
             artifacts.set(name, path);
-            for (const version of readRefusal(root, path)) versions.set(version, path);
+            const components = readRefusal(root, path);
+            for (const version of components.versions) versions.set(version, path);
+            for (const edit of components.edits) edits.set(edit, path);
         }
     }
-    return { artifacts, versions };
+    return { artifacts, versions, edits };
 }
 
 function refusal(root, report) {
-    const { artifacts, versions } = refusals(root);
+    const { artifacts, versions, edits } = refusals(root);
     const patch = artifacts.get(basename(key(root, report).path));
     return (
         patch ??
+        report.repair?.adapterEdits?.map((id) => edits.get(id)).find(Boolean) ??
         components(report)
             .map((version) => versions.get(version))
             .find(Boolean)

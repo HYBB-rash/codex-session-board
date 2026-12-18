@@ -17,7 +17,7 @@ def snapshot(baseline, patch_digest, task_id):
     if git("rev-parse", "HEAD").decode().strip() != baseline:
         raise ValueError("Verification checkout changed")
     tree = git("write-tree").decode().strip()
-    diff = git("diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-renames", baseline, tree, "--")
+    diff = git("diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-renames", baseline, tree, "--")
     if not diff or sha256(diff).hexdigest() != patch_digest:
         raise ValueError("Staged snapshot differs from the independently reviewed patch")
     files = git("diff", "--name-status", "-z", "--no-renames", baseline, tree, "--").decode().split("\0")[:-1]

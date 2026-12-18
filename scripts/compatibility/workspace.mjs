@@ -151,6 +151,7 @@ export function review({ dir, commit, initial }, expected) {
         dir,
         "diff",
         "--binary",
+        "--full-index",
         "--no-ext-diff",
         "--no-textconv",
         "--no-renames",

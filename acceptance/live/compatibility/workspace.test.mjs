@@ -71,6 +71,7 @@ test("only the reviewed content of existing, unlinked, unstaged files crosses to
     const allowed = { "adapter.ts": "repaired\n" };
     const patch = review(work, allowed);
     assert.match(patch.toString(), /\+repaired/);
+    assert.match(patch.toString(), /^index [a-f0-9]{40}\.\.[a-f0-9]{40} 100644$/m);
     const clean = checkout(work.dir, join(work.dir, "..", "verification"), work.commit);
     const file = join(work.dir, "..", "patch");
     writeFileSync(file, patch);

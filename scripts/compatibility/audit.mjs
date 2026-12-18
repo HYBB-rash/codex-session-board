@@ -17,7 +17,7 @@ import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { candidateVersion, preparation } from "./origin.mjs";
 import { verifyPublished } from "./publication.mjs";
 import { bindInputs, expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
-import { requireNotDeclined } from "./refusal.mjs";
+import { adapterEdits, requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
 import { verifyTrial } from "./rpm-lab.mjs";
@@ -55,6 +55,7 @@ function verifyProposal(dir, record, roles, before) {
     assert.equal(taskId, repair.taskId);
     assert.deepEqual(repair.files, reviewedFiles(task));
     assert.equal(fileHash(join(dir, "repair.patch")), repair.patchSha256);
+    assert.deepEqual(adapterEdits(readFileSync(join(dir, "repair.patch"))), repair.adapterEdits);
     let origin = dir;
     if (repair.reused) {
         assert.match(repair.reused, /^\d+-[a-zA-Z0-9]+$/);

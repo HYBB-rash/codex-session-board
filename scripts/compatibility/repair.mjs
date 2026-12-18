@@ -6,7 +6,7 @@ import { attempt, budget, verifyInvocation } from "./agent.mjs";
 import { automatic, reviewedFiles } from "./enrollment.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
 import { expectedBuild, rpmFor } from "./qualification.mjs";
-import { isDeclined, requireNotDeclined } from "./refusal.mjs";
+import { adapterEdits, isDeclined, requireNotDeclined } from "./refusal.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
 
 function lock(location) {
@@ -180,6 +180,7 @@ function independentlyApply(run, context, proposal, task, file, patch) {
         reason: answer.reason,
         tree,
         patchSha256: sha256(patch),
+        adapterEdits: adapterEdits(patch),
         files: paths,
         method: automatic(task) ? "verified-profile" : "codex",
     };
