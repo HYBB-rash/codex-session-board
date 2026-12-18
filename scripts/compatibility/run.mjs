@@ -16,7 +16,7 @@ import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { localePolicy } from "./languages.mjs";
 import { lock } from "./lock.mjs";
 import { assessVariants, repeatVariants } from "./matrix.mjs";
-import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
+import { fileHash, launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
 import { describeError } from "./progress.mjs";
 import { loadPublished, publication, publishedRuntime } from "./publication.mjs";
@@ -203,13 +203,25 @@ function finish(run, temp, status, failure) {
     }
     if (temp) cleanup("cleanup-workspace", temp);
     if (run.record.execution.ppid !== process.ppid) errors.push(Error("controller parent changed"));
-    if (!errors.length && status === "pending") {
+    if (!errors.length) {
         let unlock;
         try {
             run.step("seal-qualification", () => {
                 unlock = lock(run.root, 45);
                 verifyCatalog(run.root, { ...run.record, status });
-                requireNotDeclined(run.root, run.record);
+                if (status === "pending") requireNotDeclined(run.root, run.record);
+                const { referenceFile, targetFile, official, published } = run.record;
+                assert.deepEqual(
+                    vendor(referenceFile, targetFile),
+                    official,
+                    "RPM changed before sealing",
+                );
+                if (published)
+                    assert.equal(
+                        fileHash(published.archive),
+                        published.sha256,
+                        "published archive changed",
+                    );
                 assert(matchesSource(root, run.record), "source changed before sealing");
                 assert.deepEqual(selectedFiles(run.record.access.installed), run.record.selection);
             });
@@ -222,7 +234,6 @@ function finish(run, temp, status, failure) {
             unlock?.();
         }
     }
-    if (!errors.length) return run.finish(status);
     if (run.record.candidate) cleanup("revoke-delivery", join(run.dir, "delivery"));
     save(join(run.dir, "failure.log"), inspect(errors, { depth: 6, maxStringLength: 50000 }));
     return run.finish("blocked", errors.map((e) => e?.message ?? String(e)).join("；另有异常："));

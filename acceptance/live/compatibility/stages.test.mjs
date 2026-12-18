@@ -33,6 +33,7 @@ function compatible(dir) {
         "confirm-inputs",
         "audit-evidence",
         "cleanup-workspace",
+        "seal-qualification",
     ];
     mkdirSync(join(dir, "logs"));
     const steps = ordered.map((name) => {
@@ -64,7 +65,7 @@ test("a passing source checkout does not attest to a different installed release
     command.args.push("/usr/lib/chatgpt", join(dir, "releases", release));
     writeFileSync(join(dir, command.log), "fixture");
     const pass = { status: "pass", durationMs: 1 };
-    record.steps.splice(-3, 0, { ...pass, name: "selected-runtime" }, command, {
+    record.steps.splice(-4, 0, { ...pass, name: "selected-runtime" }, command, {
         ...pass,
         name: "selected-candidate-proof",
     });

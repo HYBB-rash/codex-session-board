@@ -373,7 +373,7 @@ export function audit(root, dir, expectedHash) {
         assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
     const record = verifyEvidence(dir);
     const check = () => recordedDecision(root, dir, record, reportSha256, expectedHash);
-    return record.status === "pending" ? inLedger(dirname(dirname(dir)), check) : check();
+    return inLedger(dirname(dirname(dir)), check);
 }
 
 function recordedDecision(root, dir, record, reportSha256, expectedHash) {

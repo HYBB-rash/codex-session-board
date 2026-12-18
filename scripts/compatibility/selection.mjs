@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -68,7 +68,8 @@ export function selectedFiles(installed, base) {
     const pointer = join(store, "active.json");
     const desktop = join(dataHome(base), "applications/codex-enhancer.desktop");
     if (installed.status === "not-installed") {
-        assert(!existsSync(pointer) && !existsSync(desktop), "installation state changed");
+        for (const file of [pointer, desktop])
+            assert(!lstatSync(file, { throwIfNoEntry: false }), "installation state changed");
         return { status: "not-installed" };
     }
     assert(["admitted", "launcher-blocked"].includes(installed.status));

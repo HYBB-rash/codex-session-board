@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { applicability } from "../../../scripts/compatibility/audit.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
@@ -104,4 +104,21 @@ test("pin the launcher separately from the selected runtime, including after poi
     writeFileSync(pointer, JSON.stringify({ current: bootstrap.id }));
     assert.throws(check, /selected release/);
     assert.throws(() => selectedFiles({ status: "not-installed" }, data));
+});
+
+test("broken desktop or pointer links are conflicts, not evidence of an absent installation", (t) => {
+    const data = mkdtempSync(join(tmpdir(), "dangling-installation-"));
+    t.after(() => rmSync(data, { recursive: true, force: true }));
+    const absent = () => selectedFiles({ status: "not-installed" }, data);
+    assert.deepEqual(absent(), { status: "not-installed" });
+    for (const file of [
+        "applications/codex-enhancer.desktop",
+        "codex-enhancer/official/state/releases/active.json",
+    ]) {
+        const path = join(data, file);
+        mkdirSync(dirname(path), { recursive: true });
+        symlinkSync("gone", path);
+        assert.throws(absent, /installation state changed/);
+        rmSync(path);
+    }
 });

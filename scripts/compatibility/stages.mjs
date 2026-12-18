@@ -100,7 +100,7 @@ export function verifyStages(dir, record, final) {
     if (final) {
         requireStep("audit-evidence");
         requireStep("cleanup-workspace");
-        if (repair) requireStep("seal-qualification");
+        requireStep("seal-qualification");
     }
     assert.equal(cursor, record.steps.length, "unexpected maintenance stages");
 }
