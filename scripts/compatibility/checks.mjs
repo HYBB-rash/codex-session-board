@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { diagnose } from "./diagnosis.mjs";
+import { json, save } from "./evidence.mjs";
+import { verifyAssets } from "./official.mjs";
+import { sha256 } from "./workspace.mjs";
+
+export function build(run, folder, phase) {
+    run.command(`${phase}-dependencies`, folder, "npm", [
+        "ci",
+        "--no-fund",
+        "--no-audit",
+        "--prefer-offline",
+    ]);
+    run.command(`${phase}-build`, folder, "npm", ["run", "build"]);
+}
+
+function scan(run, context, side) {
+    const { tools, apps } = context;
+    const out = join(run.dir, side);
+    run.command(`index-${side}`, tools, process.execPath, [
+        "scripts/composer-build.mjs",
+        "index",
+        "--platform",
+        "linux",
+        "--arch",
+        "x64",
+        "--resources",
+        join(apps[side], "resources"),
+        "--out",
+        out,
+    ]);
+    const index = json(join(out, "index.json"));
+    const { version, archiveSha256, rendererSha256 } = run.record.access[side].expected;
+    assert.equal(index.build.version, version);
+    assert.deepEqual(index.build.archives, {
+        "app.asar": archiveSha256,
+        "webview.asar": rendererSha256,
+    });
+    return index;
+}
+
+export function indexBoth(run, context) {
+    const reference = scan(run, context, "reference"),
+        candidate = scan(run, context, "candidate");
+    return run.step("mode-evidence", () => {
+        const analysis = diagnose(reference, candidate);
+        save(join(run.dir, "analysis.json"), analysis);
+        assert.equal(analysis.decision, "runtime-verification-required", analysis.reason);
+        const summary = (index) => ({
+            records: index.records.length,
+            resources: index.resources.length,
+            scanned: index.assetCoverage.scannedPackedJavaScript,
+        });
+        run.record.scan = {
+            reference: summary(reference),
+            candidate: summary(candidate),
+            counts: analysis.counts,
+            automaticallyEnablesBindings: false,
+        };
+        return analysis.roles;
+    });
+}
+
+function checkFactories(samples, roles) {
+    assert.equal(samples.length, 3);
+    for (const [i, role] of [roles.mode, roles.commands, roles.preference].entries()) {
+        const { id, source, shape } = samples[i];
+        assert.equal(role.id, id);
+        assert.deepEqual(Object.keys(shape).sort(), role.exports);
+        assert(
+            [`${id}:(${source})`, `${id}:${source}`, source].some((s) => sha256(s) === role.sha256),
+        );
+    }
+    assert(Object.values(samples[0].shape).includes("object"));
+    for (const arity of [1, 2, 3]) assert(Object.values(samples[1].shape).includes(arity));
+}
+
+const choices = ["ChatGPT Work", "Codex", "Enhancer"];
+
+function continuity(proof) {
+    const { before, after, visits, starts, interrupts, draft } = proof;
+    assert(before.threadId && before.turnId && before.status === "inProgress");
+    assert.deepEqual(after, { ...before, status: "completed" });
+    assert.deepEqual([starts, interrupts, draft], [1, 0, true]);
+    const order = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0];
+    assert.deepEqual(
+        visits,
+        order.map((index, i) => ({
+            choice: choices[index],
+            keyboard: !!(i % 2),
+            remounted: i === 1 || i === 4,
+            drawer: index === 2,
+            refocused: index === 2,
+        })),
+    );
+}
+
+export function validateWindow({ status, stdout }, spec, allowFailure) {
+    const lines = stdout.split("\n").filter((s) => s.startsWith('{"phase":"result"'));
+    assert.equal(lines.length, 1, "missing or duplicate isolated-window evidence");
+    const { value } = JSON.parse(lines[0]);
+    assert.match(spec.nonce, /^[0-9a-f-]{36}$/);
+    assert.match(spec.version, /^\d+\.\d+\.\d+$/);
+    assert.equal(value.nonce, spec.nonce);
+    assert.equal(value.version, spec.version);
+    checkFactories(value.factories, spec.roles);
+    if (status === 3 && allowFailure) {
+        assert.equal(value.status, "mode-regression");
+        const { rows, mode, commands } = value.state;
+        assert.equal(typeof commands, "boolean");
+        assert(mode === null || (mode === "work" && !commands));
+        assert.deepEqual(rows, mode ? choices : choices.slice(0, 2));
+        assert(!value.continuity);
+    } else {
+        assert.equal(status, 0);
+        assert.equal(value.status, "pass");
+        assert.deepEqual(value.state, { rows: choices, mode: "work", commands: true });
+        continuity(value.continuity);
+    }
+    return value;
+}
+
+export function exercise(run, context, product, phase, side) {
+    const { apps, tools, roles } = context;
+    const name = `${phase}-${side}`;
+    const allowFailure = phase === "before" && side === "candidate";
+    const expected = run.record.access[side].expected;
+    const spec = { nonce: randomUUID(), version: expected.version, roles: roles[side] };
+    const file = join(run.dir, `${name}.case.json`);
+    save(file, spec);
+    verifyAssets(apps[side], expected);
+    const result = run.command(
+        name,
+        tools,
+        "/usr/bin/bash",
+        ["acceptance/live/compatibility/window.sh", apps[side], product, file, join(run.dir, name)],
+        { seconds: 150, accept: allowFailure ? [0, 3] : [0] },
+    );
+    return run.step(`${name}-proof`, () => {
+        const evidence = validateWindow(result, spec, allowFailure);
+        run.record.windows ??= {};
+        run.record.windows[name] = {
+            version: spec.version,
+            status: evidence.status,
+            state: evidence.state,
+            continuity: evidence.continuity,
+        };
+        return evidence;
+    });
+}
