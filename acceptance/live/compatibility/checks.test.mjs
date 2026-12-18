@@ -8,6 +8,8 @@ import { validateWindow } from "../../../scripts/compatibility/checks.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
+import { receiptLog } from "./receipt-log.mjs";
+
 const choices = ["ChatGPT Work", "Codex", "Enhancer"];
 function successfulTurn() {
     const before = { threadId: "thread", turnId: "turn", status: "inProgress" };
@@ -59,8 +61,12 @@ function fixture() {
         state: { rows: choices, mode: "work", commands: true },
         continuity,
     };
-    function check(status = 0, allow = false, prefix = "") {
-        const stdout = prefix + JSON.stringify({ phase: "result", value: result });
+    function check(status = 0, allow = false, prefix = "", filter = (x) => x) {
+        const stdout =
+            prefix +
+            filter(receiptLog(result))
+                .map((x) => JSON.stringify(x))
+                .join("\n");
         return validateWindow({ status, stdout }, { nonce, version, roles }, allow);
     }
     return { result, check };
@@ -235,4 +241,46 @@ test("the first error survives a contradictory exit and later errors in the comm
         /interaction.*drawer deadline.*logs\/before-candidate/,
     );
     assert.deepEqual(run.record.steps[0].windowErrors, events);
+});
+
+test("a passing summary cannot replace the process, bridge, trusted click and native turn receipts", () => {
+    const { check } = fixture();
+    for (const phase of [
+        "official-host",
+        "cleanup",
+        "intact",
+        "turn",
+        "shortcut",
+        "shortcut-ownership",
+        "before-drawer",
+        "after-drawer",
+        "native-receipts",
+        "lifecycle",
+    ])
+        assert.throws(() => check(0, false, "", (lines) => lines.filter((x) => x.phase !== phase)));
+    const breakProof = (phase, mutate) =>
+        assert.throws(() =>
+            check(0, false, "", (lines) => {
+                mutate(lines.find((x) => x.phase === phase).value);
+                return lines;
+            }),
+        );
+    breakProof("after-drawer", (x) => {
+        x.events[0].trusted = false;
+    });
+    breakProof("after-drawer", (x) => {
+        x.events[0].at = 0;
+    });
+    breakProof("before-drawer", (x) => {
+        x.bridge = false;
+    });
+    breakProof("after-drawer", (x) => {
+        x.platform = "darwin";
+    });
+    breakProof("official-host", (x) => {
+        x.portFile = "bad";
+    });
+    breakProof("native-receipts", (x) => {
+        x[0] = "method=turn/interrupt ";
+    });
 });

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
+import { verifyWindowReceipts } from "./window-receipts.mjs";
 import { sha256 } from "./workspace.mjs";
 
 export function build(run, folder, phase) {
@@ -148,6 +149,7 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
         assert.deepEqual(value.state, { rows: choices, mode: "work", commands: true });
         continuity(value.continuity);
     }
+    verifyWindowReceipts(stdout, value);
     return value;
 }
 
