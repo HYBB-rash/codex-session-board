@@ -4,6 +4,14 @@ import { basename, dirname, join, resolve } from "node:path";
 import { json } from "./evidence.mjs";
 import { regular } from "./workspace.mjs";
 
+export function observationExit(record, name) {
+    const status = record.windows?.[name]?.status;
+    if (!["before-candidate", "selected-candidate", "published-candidate"].includes(name)) return 0;
+    return ["mode-regression", "menu-regression", "menu-commands-regression"].includes(status)
+        ? 3
+        : 0;
+}
+
 function checkCommand(dir, step, [program, ...prefix], exitCode) {
     const { name, args, log, signal } = step;
     if (program === "npm") {
@@ -61,15 +69,19 @@ export function verifyStages(dir, record, final) {
         requireStep(`index-${side}`, ["node", "composer-build.mjs", "index"]);
     requireStep("mode-evidence");
     window("before-reference");
-    window("before-candidate", repair ? 3 : 0);
-    if (repair) verifyRepair(record, { requireStep, build, window });
-    else if (record.access.installed.status === "admitted") {
+    window("before-candidate", observationExit(record, "before-candidate"));
+    if (record.access.installed.status === "admitted") {
         const { release } = record.access.installed;
         assert.match(release, /^[a-f0-9]{64}$/);
         requireStep("selected-runtime");
-        requireStep("selected-candidate", ["bash", "window.sh", "chatgpt", release]);
+        requireStep(
+            "selected-candidate",
+            ["bash", "window.sh", "chatgpt", release],
+            observationExit(record, "selected-candidate"),
+        );
         requireStep("selected-candidate-proof");
     }
+    if (repair) verifyRepair(record, { requireStep, build, window });
     requireStep("confirm-inputs");
     if (repair) requireStep("hold-for-review");
     if (final) {
@@ -273,7 +285,8 @@ export function verifyWindowInputs(dir, record) {
     if (record.status === "pending") {
         both("after", join(work, "verification"));
         both("installed", installedPath(dir, record, work, command));
-    } else if (record.access.installed.status === "admitted") {
+    }
+    if (record.access.installed.status === "admitted") {
         const path = selectedPath(steps.get("selected-candidate"), record.access.installed);
         window("selected", "candidate", path);
     }

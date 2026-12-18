@@ -13,9 +13,10 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { decision, exitCode, outcomes, plan } from "./decision.mts";
 import { regular, sha256 } from "./workspace.mjs";
 
-export const outcomes = { compatible: "无需更新", pending: "待人工审批", blocked: "已阻塞" };
+export { outcomes };
 export const defaultState = join(
     process.env.XDG_STATE_HOME || join(homedir(), ".local/state"),
     "codex-enhancer",
@@ -169,18 +170,14 @@ function inspectionSummary(record, rows) {
         rows.push(
             `桌面入口 ${record.selection.entryVersion} → 当前运行时 ${record.access.installed.version}；入口和选中版本分别核对。`,
         );
-    if (record.status === "compatible" && record.access?.installed.status === "not-installed")
-        rows.push("未发现已选中的安装版本。本结论仅适用于受测源码。");
+    if (record.access?.installed.status === "not-installed")
+        rows.push("未安装增强层，不推断其他用户的安装情况。");
     if (record.lab) {
         rows.push(
             `已验签的临时 RPM：${record.lab.owner}，私有安装归属与 ${record.lab.entries} 个应用条目已核实，未替换本机安装。`,
             `目标正式准入（维修前）：受测启动器 ${record.access.candidate.status}，本机选中版本 ${record.access.installed.status}。隔离验证不授权正式启动。`,
         );
         if (record.scan) rows.push("admission.json 为审核数据，不能直接用于日常安装。");
-        if (record.status === "compatible" && record.access.installed.status === "launcher-blocked")
-            rows.push(
-                "无需更新仅指受测增强行为。本机仍不能通过增强入口启动该版本，须另行审批并部署准入数据。",
-            );
     }
     if (record.inspection) {
         const { drift, guardFixture } = record.inspection;
@@ -237,6 +234,7 @@ function summary(record) {
         `耗时 ${(record.durationMs / 1000).toFixed(1)} 秒 · 维修 Agent ${record.agentCalls} 次`,
         "窗口验证仅限隔离环境、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
     ];
+    explainDecision(record, rows);
     inspectionSummary(record, rows);
     if (record.interrupted?.length)
         rows.push(`已隔离无终态的运行：${record.interrupted.join("、")}。未采信遗留结果。`);
@@ -267,6 +265,7 @@ function complete(dir, record, start, status, blocked) {
     else {
         assert(record.steps.length && record.steps.every((x) => x.status === "pass"));
         assert.equal(Boolean(record.candidate), status === "pending");
+        if (status !== "pending") assert.equal(plan(record), status);
     }
     Object.assign(record, {
         status,
@@ -276,6 +275,7 @@ function complete(dir, record, start, status, blocked) {
         finishedAt: new Date().toISOString(),
     });
     record.artifacts = artifacts(dir);
+    record.decision = decision(record, status);
     const body = summary(record);
     record.summarySha256 = sha256(body);
     const bytes = `${JSON.stringify(record, null, 2)}\n`;
@@ -283,7 +283,7 @@ function complete(dir, record, start, status, blocked) {
     save(join(dir, "summary.md"), text);
     publish(join(dir, "report.json"), bytes);
     console.log(`${text}\n${dir}/report.json`);
-    return status === "blocked" ? 2 : 0;
+    return exitCode(status);
 }
 
 export function begin(state = defaultState) {
@@ -324,4 +324,18 @@ export function begin(state = defaultState) {
         }
     }
     return run;
+}
+
+function explainDecision(record, rows) {
+    const proof = record.decision;
+    rows.push(
+        `源码：${proof.source}；正式发行版 ${record.published?.version ?? ""}：${proof.published}；选中运行时：${proof.selected}；入口转交：${proof.desktop}。`,
+        `本机升级：${proof.localUpdate}；是否需发布：${proof.publication}；维护动作：${proof.maintenance}。`,
+    );
+    if (proof.published === "unknown")
+        rows.push("缺少已发布基线的独立证据，不能推断已发布产品兼容。");
+    if (proof.localUpdate === "required")
+        rows.push("本机原增强层不可用。先使用官方入口；取得可信发行包后从新版解包目录更新。");
+    if (proof.maintenance === "inspect-source")
+        rows.push("发行版可用，开发源码未通过。先检查源码差异，未重复维修。");
 }

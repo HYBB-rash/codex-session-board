@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
 import { build, exercise, indexBoth } from "./checks.mjs";
+import { decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
 import { discover, verifyFeed } from "./feed.mjs";
@@ -115,15 +116,14 @@ async function evaluate(run, context, options) {
     const { product, tools } = context;
     const reference = exercise(run, context, product, "before", "reference");
     const candidate = exercise(run, context, product, "before", "candidate");
-    if (candidate.status === "pass") {
-        if (run.record.access.installed.status === "admitted") {
-            const selected = run.step("selected-runtime", () =>
-                selectedRuntime(product, run.record),
-            );
-            exercise(run, context, selected, "selected", "candidate");
-        }
+    if (run.record.access.installed.status === "admitted") {
+        const selected = run.step("selected-runtime", () => selectedRuntime(product, run.record));
+        exercise(run, context, selected, "selected", "candidate");
+    }
+    const next = plan(run.record);
+    if (next !== "repair") {
         run.step("confirm-inputs", () => unchanged(run, context));
-        return "compatible";
+        return next;
     }
     assert(!sameBuild(run.record.official), "inconsistent same-build windows; repair refused");
     const compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
@@ -178,7 +178,9 @@ export async function maintain(options) {
         temp = mkdtempSync(join(run.root, ".work-"));
         const context = prepare(run, temp, options);
         status = await evaluate(run, context, options);
-        const proof = JSON.parse(JSON.stringify({ ...run.record, status }));
+        const proof = JSON.parse(
+            JSON.stringify({ ...run.record, status, decision: decision(run.record, status) }),
+        );
         run.step("audit-evidence", () => crossCheck(root, run.dir, proof));
         assert.equal(head(root), run.record.controller, "controller revision changed");
         assert(cleanController(root), "controller checkout changed during verification");

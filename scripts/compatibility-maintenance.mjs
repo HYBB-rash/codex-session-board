@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { audit } from "./compatibility/audit.mjs";
+import { exitCode } from "./compatibility/decision.mts";
 import { diagnose } from "./compatibility/diagnosis.mjs";
 import { decline } from "./compatibility/refusal.mjs";
 import { maintain } from "./compatibility/run.mjs";
@@ -12,7 +13,7 @@ const usage = `Usage:
     [--target-rpm FILE | --discover] [--target-sha256 HEX] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
   Target: installed Fedora x86_64 chatgpt RPM. Baseline: clean HEAD or a merged Git commit.
   --discover: verify the signed feed and RPM. New builds use a private RPM root only.
-  Exit 0: 无需更新 or 待人工审批 (never release); exit 2: 已阻塞.
+  Exit 0: 无需更新 or 候选待人工审批 (never release); 2: 已阻塞; 3: 限定范围或需行动。
   Verify a recorded qualification, not a new compatibility decision or release:
   node scripts/compatibility-maintenance.mjs audit --run-dir DIR [--report-sha256 HEX]
   Decline a proposal in this private state (no install, no release):
@@ -87,6 +88,10 @@ try {
             options["report-sha256"],
         );
         console.log(JSON.stringify(receipt, null, 2));
+        process.exitCode =
+            receipt.pinned && receipt.sourceMatches && receipt.installationMatches
+                ? exitCode(receipt.verifiedRecord)
+                : 2;
     } else if (command === "check") check(args);
     else if (command === "repair" && args[0] === "--probe") {
         const options = values(args.slice(1), ["state-dir"]);

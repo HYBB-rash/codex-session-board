@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
+import { decision, outcomes, plan } from "./decision.mts";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
@@ -17,7 +18,12 @@ import { taskInputs } from "./repair.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
 import { verifyTrial } from "./rpm-lab.mjs";
 import { selectedFiles } from "./selection.mjs";
-import { verifyPackageCommands, verifyStages, verifyWindowInputs } from "./stages.mjs";
+import {
+    observationExit,
+    verifyPackageCommands,
+    verifyStages,
+    verifyWindowInputs,
+} from "./stages.mjs";
 import { reviewData, verifyTrialWindow } from "./trial.mjs";
 import { checkout, cleanController, git, head, sha256, status } from "./workspace.mjs";
 
@@ -118,7 +124,7 @@ function stage(record, name) {
     assert.equal(matches.length, 1, `missing or duplicate stage: ${name}`);
     const [result] = matches;
     assert.equal(result.status, "pass", name);
-    if (result.program && name !== "before-candidate") assert.equal(result.exitCode, 0, name);
+    if (result.program) assert.equal(result.exitCode, observationExit(record, name), name);
     return result;
 }
 
@@ -133,7 +139,7 @@ function verifyWindows(dir, record, roles, phase, sides = ["reference", "candida
         assert.deepEqual(spec.rpc, record.rpc[side]);
         assert.deepEqual(spec.roles, roles[side]);
         const exit = stage(record, key);
-        const regression = key === "before-candidate" && record.status === "pending";
+        const regression = observationExit(record, key) === 3;
         assert.equal(exit.exitCode, regression ? 3 : 0);
         const stdout = readFileSync(join(dir, "logs", `${key}.log`), "utf8");
         const proof = validateWindow({ stdout, status: exit.exitCode }, spec, regression);
@@ -223,7 +229,22 @@ function verifyAnalysis(dir, record) {
 
 export function crossCheck(root, dir, record, final = false) {
     assert.equal(record.releaseReady, false);
-    assert(["pending", "compatible"].includes(record.status), "not a completed qualification");
+    assert(
+        Object.hasOwn(outcomes, record.status) && record.status !== "blocked",
+        "not a completed qualification",
+    );
+    const expected = plan(record);
+    assert.equal(
+        record.status,
+        expected === "repair" ? "pending" : expected,
+        "wrong maintenance action",
+    );
+    assert.deepEqual(
+        record.decision,
+        decision(record, record.status),
+        "incorrect maintenance scope",
+    );
+    if (final) assert.equal(record.conclusion, outcomes[record.status]);
     assert.equal(record.schemaVersion, 3, "unsupported evidence schema");
     assert.equal(record.scope, "fedora-x64-native-modes");
     assert(record.steps.every((s) => s.status === "pass"));
@@ -246,6 +267,8 @@ export function crossCheck(root, dir, record, final = false) {
     if (record.lab)
         assert.deepEqual(json(join(dir, "admission.json")), reviewData(record, analysis.roles));
     const before = verifyWindows(dir, record, analysis.roles, "before");
+    if (record.access.installed.status === "admitted")
+        verifyWindows(dir, record, analysis.roles, "selected", ["candidate"]);
     if (record.status === "pending") {
         assert(!sameBuild(record.official), "same build is health-only");
         verifyProposal(dir, record, analysis.roles, before);
@@ -255,14 +278,17 @@ export function crossCheck(root, dir, record, final = false) {
         requireNotDeclined(dirname(dirname(dir)), record);
     } else {
         assert(!record.candidate && !record.repair && record.agentCalls === 0);
-        if (record.access.installed.status === "admitted")
-            verifyWindows(dir, record, analysis.roles, "selected", ["candidate"]);
     }
 }
 
 export function applicability(record, { pinned, sourceMatches, installationMatches }) {
     const proven = pinned && sourceMatches && installationMatches;
-    const appliesToCurrentProduct = proven && !record.historical;
+    const appliesToCurrentSource = proven && !record.historical;
+    const appliesToCurrentProduct =
+        appliesToCurrentSource &&
+        record.status === "compatible" &&
+        record.decision?.maintenance === "complete" &&
+        plan(record) === "compatible";
     let engineeringReview = "unavailable";
     if (proven && record.status === "pending")
         engineeringReview = record.historical ? "historical-only" : "current";
@@ -272,6 +298,7 @@ export function applicability(record, { pinned, sourceMatches, installationMatch
         pinned,
         sourceMatches,
         installationMatches,
+        appliesToCurrentSource,
         appliesToCurrentProduct,
         engineeringReview,
     };
@@ -299,6 +326,11 @@ export function audit(root, dir, expectedHash) {
         controller: record.controller,
         baseline: record.baseline,
         verifiedRecord: record.status,
+        conclusion: record.conclusion,
+        decision: record.decision,
+        published: record.published,
+        installed: record.access.installed,
+        desktop: record.selection,
         releaseReady: false,
         reportSha256,
         currentHead,

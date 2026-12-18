@@ -47,7 +47,24 @@ test("a compatible record cannot be declined as a proposal", (t) => {
     const root = mkdtempSync(join(tmpdir(), "decline-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const run = begin(root);
-    run.step("fixture", () => {});
+    run.step("rpm-verification", () => {});
+    run.step("build-digests", () => {});
+    run.step("desktop-handoff", () => {});
+    const admitted = { status: "admitted" };
+    const pass = {
+        status: "pass",
+        state: { rows: ["ChatGPT Work", "Codex", "Enhancer"], mode: "work", commands: true },
+    };
+    Object.assign(run.record, {
+        access: { candidate: admitted, installed: admitted },
+        selection: { entry: "test" },
+        published: admitted,
+        windows: {
+            "before-candidate": pass,
+            "published-candidate": pass,
+            "selected-candidate": pass,
+        },
+    });
     run.finish("compatible");
     const hash = sha256(readFileSync(join(run.dir, "report.json")));
     assert.throws(() => decline(run.dir, hash), /pending/);

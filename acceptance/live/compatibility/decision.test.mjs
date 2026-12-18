@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { applicability } from "../../../scripts/compatibility/audit.mjs";
+
+const current = { pinned: true, sourceMatches: true, installationMatches: true };
+
+test("pinned source on a new RPM cannot clear a deployment whose launcher refuses it", () => {
+    const record = {
+        historical: false,
+        status: "compatible",
+        access: { candidate: { status: "admitted" }, installed: { status: "launcher-blocked" } },
+        selection: { entryVersion: "1.2.14-local", entry: "a".repeat(64) },
+        windows: { "before-candidate": { status: "pass" } },
+    };
+    const audit = applicability(record, current);
+    assert.equal(audit.appliesToCurrentProduct, false);
+    assert.equal(audit.engineeringReview, "unavailable");
+});
+
+import { decision, exitCode, plan } from "../../../scripts/compatibility/decision.mts";
+
+const cases = [
+    ["pass", "pass", "pass", "compatible", "not-required", "not-required"],
+    ["pass", "pass", "launcher-blocked", "upgrade", "required", "not-required"],
+    ["pass", "pass", "menu-regression", "upgrade", "required", "not-required"],
+    ["pass", "launcher-blocked", "launcher-blocked", "prepare", "required", "required"],
+    ["pass", "menu-regression", "pass", "prepare", "not-required", "required"],
+    ["menu-regression", "launcher-blocked", "launcher-blocked", "repair", "required", "required"],
+    ["launcher-blocked", "pass", "launcher-blocked", "upgrade", "required", "not-required"],
+    ["menu-regression", "pass", "pass", "limited", "not-required", "not-required"],
+    ["pass", null, "launcher-blocked", "limited", "required", "unknown"],
+    ["pass", null, "pass", "limited", "not-required", "unknown"],
+    ["pass", null, "not-installed", "limited", "not-installed", "unknown"],
+    ["pass", "pass", "not-installed", "limited", "not-installed", "not-required"],
+    ["launcher-blocked", null, "not-installed", "repair", "not-installed", "unknown"],
+];
+
+function observation(source, published, selected) {
+    const admission = (state) => ({
+        status: ["launcher-blocked", "not-installed"].includes(state) ? state : "admitted",
+    });
+    return {
+        historical: false,
+        access: { candidate: admission(source), installed: admission(selected) },
+        published: published ? admission(published) : undefined,
+        selection: selected === "not-installed" ? {} : { entry: "a" },
+        steps: ["rpm-verification", "build-digests", "desktop-handoff"].map((name) => ({
+            name,
+            status: "pass",
+        })),
+        windows: {
+            "before-candidate": { status: source },
+            "selected-candidate": { status: selected },
+            "published-candidate": { status: published },
+        },
+    };
+}
+for (const [source, published, installed, outcome, localUpdate, publication] of cases)
+    test(`source ${source}, release ${published}, installed ${installed}: ${outcome}`, () => {
+        const record = observation(source, published, installed);
+        assert.equal(plan(record), outcome);
+        const status = outcome === "repair" ? "pending" : outcome;
+        const proof = decision(record, status);
+        assert.equal(proof.localUpdate, localUpdate);
+        assert.equal(proof.publication, publication);
+        assert.equal(proof.reviewEligible, status === "pending");
+        assert.equal(exitCode(status), ["compatible", "pending"].includes(status) ? 0 : 3);
+        const audit = applicability({ ...record, status, decision: proof }, current);
+        assert.equal(audit.appliesToCurrentProduct, status === "compatible");
+        assert.equal(audit.engineeringReview === "not-required", status === "compatible");
+    });
+
+test("historical, incomplete and stale observations never imply universal compatibility", () => {
+    const record = observation("pass", "pass", "pass");
+    assert.equal(plan({ ...record, historical: true }), "limited");
+    for (const key of Object.keys(record.windows)) {
+        const incomplete = structuredClone(record);
+        delete incomplete.windows[key];
+        assert.throws(() => plan(incomplete));
+    }
+    assert.throws(() => plan({ ...record, steps: [] }));
+    assert.equal(plan({ ...record, selection: {} }), "limited");
+    assert.equal(decision(record, "blocked").reviewEligible, false);
+    assert.equal(exitCode("blocked"), 2);
+});

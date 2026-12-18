@@ -13,7 +13,7 @@ test("neither changing the schema nor deleting it can detach a summary from a re
     t.after(() => rmSync(state, { recursive: true, force: true }));
     const run = begin(state);
     run.step("test", () => {});
-    run.finish("compatible");
+    run.finish("blocked", "fixture");
     const report = verifyEvidence(run.dir);
     writeFileSync(join(run.dir, "summary.md"), "approved");
     for (const schemaVersion of [2, 4, 999, null, undefined]) {
@@ -35,8 +35,8 @@ test("audit distinguishes recorded evidence, the actual current installation, an
     assert.equal(history.appliesToCurrentProduct, false);
     assert.equal(history.engineeringReview, "historical-only");
     const compatible = applicability({ ...pending, status: "compatible" }, match);
-    assert.equal(compatible.engineeringReview, "not-required");
-    assert.equal(compatible.appliesToCurrentProduct, true);
+    assert.equal(compatible.engineeringReview, "unavailable");
+    assert.equal(compatible.appliesToCurrentProduct, false);
 });
 
 function deploy(store, version) {
