@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
+import { verifyCoverage } from "./coverage.mjs";
 import { addsSupport, conclusion, decision, developmentOnly, outcomes, plan } from "./decision.mts";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
@@ -278,6 +279,7 @@ export function crossCheck(root, dir, record, final = false) {
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
     verifyResults(root, dir, record, expected);
+    if (final) verifyCoverage(record);
 }
 
 function verifyResults(root, dir, record, expected) {
@@ -365,6 +367,7 @@ export function audit(root, dir, expectedHash) {
         exitCode: bound ? record.exitCode : 2,
         conclusion: bound ? record.conclusion : "已阻塞：审核摘要缺失或输入已变化",
         decision: bound ? record.decision : undefined,
+        coverage: bound ? record.coverage : undefined,
         published: record.published,
         installed: record.access.installed,
         desktop: record.selection,

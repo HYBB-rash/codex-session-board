@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { coverage, describeCoverage } from "./coverage.mjs";
 import { conclusion, decision, exitCode, outcomes, plan } from "./decision.mts";
 import { regular, sha256 } from "./workspace.mjs";
 
@@ -246,6 +247,7 @@ function summary(record) {
         "窗口验证仅限隔离环境、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
     ];
     explainDecision(record, rows);
+    rows.push(...describeCoverage(record.coverage));
     inspectionSummary(record, rows);
     if (record.interrupted?.length)
         rows.push(`已隔离无终态的运行：${record.interrupted.join("、")}。未采信遗留结果。`);
@@ -292,6 +294,7 @@ function complete(dir, record, start, status, blocked) {
         durationMs: Math.round(performance.now() - start),
         finishedAt: new Date().toISOString(),
     });
+    record.coverage = coverage(record);
     record.artifacts = artifacts(dir);
     const body = summary(record);
     record.summarySha256 = sha256(body);
