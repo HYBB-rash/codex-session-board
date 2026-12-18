@@ -9,6 +9,7 @@ import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
+import { requireNotDeclined } from "./refusal.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { verifyStages, verifyWindowInputs } from "./stages.mjs";
 import { checkout, cleanController, git, head, status } from "./workspace.mjs";
@@ -195,6 +196,7 @@ export function crossCheck(root, dir, record, final = false) {
         verifyWindows(dir, record, analysis.roles, "after");
         verifyWindows(dir, record, analysis.roles, "installed");
         archives(root, dir, record);
+        requireNotDeclined(dirname(dirname(dir)), record);
     } else {
         assert(!record.candidate && !record.repair && record.agentCalls === 0);
         if (record.access.installed.status === "admitted")

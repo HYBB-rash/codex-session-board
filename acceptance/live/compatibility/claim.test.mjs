@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { begin, privateDirectory, save } from "../../../scripts/compatibility/evidence.mjs";
+import { decline } from "../../../scripts/compatibility/refusal.mjs";
 import { claim } from "../../../scripts/compatibility/repair.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
@@ -70,4 +71,16 @@ test("earlier blocked attempts cannot hide a running or successful retry", (t) =
     const reused = claim(begin(root), task, false);
     assert.deepEqual(reused.answer, answer);
     assert.equal(join(root, "runs", reused.reused), retry.dir);
+});
+
+test("a refusal never triggers automatic repair or reuse; ask explicitly for a different proposal", (t) => {
+    const root = state(t);
+    const initial = begin(root);
+    claim(initial, task, false);
+    finishRepair(initial);
+    decline(initial.dir, sha256(readFileSync(join(initial.dir, "report.json"))));
+    assert.throws(() => claim(begin(root), task, false), /declined proposal/);
+    const retry = begin(root);
+    assert.equal(claim(retry, task, true), undefined);
+    retry.finish("blocked", "test");
 });

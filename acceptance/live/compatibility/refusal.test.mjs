@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
+import { decline, requireNotDeclined } from "../../../scripts/compatibility/refusal.mjs";
+import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
+
+function pending(root, patch) {
+    const run = begin(root);
+    const taskId = sha256("task");
+    run.record.taskId = taskId;
+    run.record.repair = { taskId, patchSha256: sha256(patch), files: [] };
+    run.record.candidate = { path: "fixture", sha256: sha256("archive") };
+    run.step("mock", () => {});
+    run.finish("pending");
+    const bytes = readFileSync(join(run.dir, "report.json"));
+    return { run, report: verifyEvidence(run.dir), hash: sha256(bytes), bytes };
+}
+
+test("refusal is idempotent, blocks an identical proposal and never mutates the original candidate", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "decline-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const { run, hash, report, bytes } = pending(root, "old");
+    requireNotDeclined(root, report);
+    assert.throws(() => decline(run.dir, "f".repeat(64)), /SHA-256/);
+    requireNotDeclined(root, report);
+    const result = decline(run.dir, hash);
+    assert.equal(result.status, "declined");
+    assert.equal(result.releaseReady, false);
+    assert.deepEqual(decline(run.dir, hash), result);
+    assert.deepEqual(readFileSync(join(run.dir, "report.json")), bytes);
+    assert.deepEqual(verifyEvidence(run.dir), report);
+    assert.throws(() => requireNotDeclined(root, report), /declined/);
+    const duplicate = pending(root, "old");
+    assert.throws(() => requireNotDeclined(root, duplicate.report), /declined/);
+    requireNotDeclined(root, pending(root, "new").report);
+    writeFileSync(result.path, "{}");
+    assert.throws(() => requireNotDeclined(root, report));
+});
+
+test("a compatible record cannot be declined as a proposal", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "decline-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const run = begin(root);
+    run.step("fixture", () => {});
+    run.finish("compatible");
+    const hash = sha256(readFileSync(join(run.dir, "report.json")));
+    assert.throws(() => decline(run.dir, hash), /pending/);
+});

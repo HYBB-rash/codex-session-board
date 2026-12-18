@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { audit } from "./compatibility/audit.mjs";
 import { diagnose } from "./compatibility/diagnosis.mjs";
+import { decline } from "./compatibility/refusal.mjs";
 import { maintain } from "./compatibility/run.mjs";
 
 const usage = `Usage:
@@ -13,6 +14,8 @@ const usage = `Usage:
   Exit 0: 无需更新 or 待人工审批 (never release); exit 2: 已阻塞.
   Verify a recorded qualification, not a new compatibility decision or release:
   node scripts/compatibility-maintenance.mjs audit --run-dir DIR [--report-sha256 HEX]
+  Decline a proposal in this private state (no install, no release):
+  node scripts/compatibility-maintenance.mjs decline --run-dir DIR --report-sha256 HEX
   Isolated synthetic Codex diagnostic only (never an approvable candidate):
   node scripts/compatibility-maintenance.mjs repair --probe --state-dir DIR
   Static diagnostics only:
@@ -68,7 +71,12 @@ try {
         });
         process.exitCode = await maintain(options);
     } else if (command === "--help") console.log(usage);
-    else if (command === "audit") {
+    else if (command === "decline") {
+        const options = values(args, ["run-dir", "report-sha256"]);
+        console.log(
+            JSON.stringify(decline(resolve(options["run-dir"]), options["report-sha256"]), null, 2),
+        );
+    } else if (command === "audit") {
         const options = values(args, ["run-dir"], ["report-sha256"]);
         const receipt = audit(
             resolve(import.meta.dirname, ".."),
@@ -86,7 +94,7 @@ try {
     else throw new Error(usage);
 } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    if (["run", "audit"].includes(process.argv[2])) {
+    if (["run", "audit", "decline"].includes(process.argv[2])) {
         console.error(
             JSON.stringify({
                 status: "blocked",

@@ -4,6 +4,7 @@ import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:
 import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
+import { isDeclined, requireNotDeclined } from "./refusal.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
 
 function lock(location) {
@@ -78,6 +79,10 @@ function inspectPrior(location, run, task, retryBlocked) {
         assert.equal(report.taskId, task.taskId);
         if (report.status === "blocked") {
             lastBlocked = prior;
+            continue;
+        }
+        if (isDeclined(run.root, report)) {
+            lastBlocked = `declined proposal: ${prior}`;
             continue;
         }
         return reuse(prior, report, task, id);
@@ -160,6 +165,7 @@ function independentlyApply(run, context, proposal, task, file, patch) {
         patchSha256: sha256(patch),
         files: task.allowedFiles,
     };
+    requireNotDeclined(run.root, run.record);
     return work.dir;
 }
 
