@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -42,6 +43,13 @@ def build(ref, version, output, offline):
     build_snapshot(ROOT, commit, version, output, offline, {"commit": commit})
 
 
+def package_environment(provenance):
+    if "archiveMtime" not in provenance:
+        return None
+    timestamp = int(provenance["archiveMtime"])
+    return {**os.environ, "TAR_OPTIONS": f"--sort=name --mtime=@{timestamp}"}
+
+
 def build_snapshot(repo, revision, version, output, offline, provenance):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9_.-]+)?", version, re.ASCII):
         raise ValueError("版本格式无效")
@@ -61,11 +69,11 @@ def build_snapshot(repo, revision, version, output, offline, provenance):
         log_path = delivery / "build.log"
         try:
             with log_path.open("w", encoding="utf-8") as log:
-                def checked(name, *command):
+                def checked(name, *command, env=None):
                     print(f"board-candidate: {name}", file=sys.stderr, flush=True)
                     print(f"\n[{name}]", file=log, flush=True)
                     start = monotonic()
-                    subprocess.run(command, cwd=source, stdout=log, stderr=subprocess.STDOUT, check=True)
+                    subprocess.run(command, cwd=source, stdout=log, stderr=subprocess.STDOUT, check=True, env=env)
                     durations[name] = round((monotonic() - start) * 1000)
                     checks[name] = "pass"
 
@@ -80,7 +88,7 @@ def build_snapshot(repo, revision, version, output, offline, provenance):
                 archives = {}
                 for platform in PLATFORMS:
                     checked(f"package:{platform}", "node", "dist/bin/codex-enhancer.js", "package",
-                            version, str(delivery), platform)
+                            version, str(delivery), platform, env=package_environment(provenance))
                     archives[platform] = delivery / f"session-board-{version}-{platform}.tar.gz"
             print("board-candidate: automated gate", file=sys.stderr, flush=True)
             command = [sys.executable, "-B", "acceptance/release_gate.py"]

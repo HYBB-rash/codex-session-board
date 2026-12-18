@@ -26,7 +26,9 @@ def snapshot(baseline, patch_digest, task_id):
     if (len(paths & adapters) != 1 or paths - adapters - {"src/runtime/sidebar-tasks.ts"}
             or any(code != "M" for code in files[::2])):
         raise ValueError("Out-of-scope maintenance tree")
-    return tree, {"baseline": baseline, "tree": tree, "patchSha256": patch_digest, "taskId": task_id}
+    stamp = int(git("show", "-s", "--format=%ct", baseline))
+    return tree, {"baseline": baseline, "tree": tree, "patchSha256": patch_digest,
+                  "taskId": task_id, "archiveMtime": stamp}
 
 
 def main(baseline, patch_digest, task_id, output):
