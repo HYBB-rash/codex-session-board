@@ -13,8 +13,14 @@ test("the same packaged profile selects one loader, sidebar and RPC; ambiguity a
             else delete load.cache[key];
         });
     }
-    const profile = { renderer: "/assets/new-loader.41fc6398ac.js", version: "26.3.5" };
-    load("./fedora-profiles.js").fedoraProfiles = [profile];
+    const profile = {
+        renderer: "/assets/new-loader.41fc6398ac.js",
+        version: "26.3.5",
+        rendererSha256: "a".repeat(64),
+    };
+    const sdk = load("./fedora-profiles.js");
+    const shared = { ...profile, version: "26.3.6" };
+    sdk.fedoraProfiles = [profile, shared];
     const { sidebarBuild, usesWindowRpc, recognizedEntry } = load(
         "./renderer.js",
     ) as typeof import("./renderer.js");
@@ -39,6 +45,19 @@ test("the same packaged profile selects one loader, sidebar and RPC; ambiguity a
         });
     }
     assert.equal(recognizedEntry(), entry);
+    assert.equal(sidebarBuild(), "renderer:" + profile.rendererSha256);
+    assert.equal(usesWindowRpc(), true);
+    for (const conflict of [
+        profile,
+        { ...shared, rendererSha256: "b".repeat(64) },
+        { ...shared, renderer: "/assets/different.js" },
+    ]) {
+        sdk.fedoraProfiles = [profile, conflict];
+        assert.equal(sidebarBuild(), "ambiguous-renderer");
+        assert.equal(usesWindowRpc(), false);
+        assert.throws(recognizedEntry);
+    }
+    sdk.fedoraProfiles = [profile];
     assert.equal(sidebarBuild(), profile.version);
     assert.equal(usesWindowRpc(), true);
     assert(windowRpcSource().includes(JSON.stringify([profile.renderer])));

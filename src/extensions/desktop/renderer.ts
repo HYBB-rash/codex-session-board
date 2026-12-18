@@ -1,14 +1,12 @@
 import { fedoraProfiles } from "./fedora-profiles.js";
+import { consistentRenderer, fedoraBase } from "./fedora-renderers.js";
 
 const windowsStoreBuild = "26.1212.2500.0";
 const fedoraBuild = "26.1212.21740";
-const windowRpcBuilds = new Map([
-    ["/assets/348410.db75a7f5a0.js", fedoraBuild],
+const windowRpcBuilds = new Map<string, string>([
+    ...Object.entries(fedoraBase).map(([version, entry]) => [entry.renderer, version] as const),
     ["/assets/348410.05d7693a3f.js", windowsStoreBuild],
     ["/assets/348410.ea3d945f39.js", "26.1209.41427"],
-    ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
-    ["/assets/348410.4632351aa0.js", "26.1209.22210"],
-    ["/assets/348410.676ed1a9f4.js", "26.1209.32027"],
 ]);
 const rendererBuilds = new Map([
     ...windowRpcBuilds,
@@ -17,7 +15,17 @@ const rendererBuilds = new Map([
     ["/assets/348410.e9ea667b94.js", "26.1123.101703"],
 ]);
 
-export const fedoraEntries: readonly string[] = fedoraProfiles.map((profile) => profile.renderer);
+export const fedoraEntries: readonly string[] = [
+    ...new Set(
+        fedoraProfiles
+            .filter(
+                (profile) =>
+                    !rendererBuilds.has(profile.renderer) &&
+                    consistentRenderer(profile, fedoraProfiles),
+            )
+            .map((profile) => profile.renderer),
+    ),
+];
 
 function match(script: HTMLScriptElement) {
     const { origin, pathname, hash, search } = new URL(script.src);
@@ -25,12 +33,21 @@ function match(script: HTMLScriptElement) {
     const build = rendererBuilds.get(pathname);
     const profiles = fedoraProfiles.filter((profile) => profile.renderer === pathname);
     if (!build && !profiles.length) return undefined;
-    if (hash || search || profiles.length > 1 || (build && profiles.length))
+    if (
+        hash ||
+        search ||
+        profiles.some((row) => !consistentRenderer(row, fedoraProfiles)) ||
+        (build && profiles.length && !Object.hasOwn(fedoraBase, build))
+    )
         return { state: "ambiguous" as const };
-    const profile = profiles[0];
+    const profile = build ? undefined : profiles[0];
     if (profile && (window !== window.top || location.origin !== "app://-"))
         return { state: "ambiguous" as const };
-    return { state: "recognized" as const, script, build: profile?.version ?? build, profile };
+    const binding =
+        profile && profiles.length > 1
+            ? `renderer:${profile.rendererSha256}`
+            : (profile?.version ?? build);
+    return { state: "recognized" as const, script, build: binding, profile };
 }
 
 function currentRenderer() {

@@ -63,6 +63,25 @@ test("a reviewed profile accepts only its own RPM header, payload and version, n
     assert.equal(rpmIdentity(record.replace(headerSha256, "d".repeat(64))), undefined);
     assert.equal(rpmIdentity(record.replace(payloadSha256, "e".repeat(64))), undefined);
     assert.throws(() => requireCompatibleBuild("26.1.3"));
+    const next = {
+        ...profile,
+        version: "26.1.3",
+        headerSha256: "f".repeat(64),
+        backendSha256: "6".repeat(64),
+    };
+    sdk.fedoraProfiles = [profile, next];
+    assert.equal(requireCompatibleBuild(next.version).backendSha256, next.backendSha256);
+    assert.equal(requireCompatibleBuild(profile.version).backendSha256, profile.backendSha256);
+    const newer = record.replace(profile.version, next.version);
+    assert.equal(rpmIdentity(newer), undefined);
+    assert.equal(
+        rpmIdentity(newer.replace(headerSha256, next.headerSha256))?.headerSha256,
+        next.headerSha256,
+    );
+    sdk.fedoraProfiles = [profile, { ...next, rendererSha256: "7".repeat(64) }];
+    assert.equal(rpmIdentity(record), undefined);
+    assert.throws(() => requireCompatibleBuild(profile.version), /冲突/);
+    assert.throws(() => requireCompatibleBuild(next.version), /冲突/);
     sdk.fedoraProfiles = [profile, profile];
     assert.equal(rpmIdentity(record), undefined);
     assert.throws(() => requireCompatibleBuild(profile.version), /冲突/);
