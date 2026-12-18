@@ -21,7 +21,7 @@ function remount(mark) {
     });
 }
 
-function cycles(visits, lines, mark) {
+function cycles(visits, lines, mark, observed) {
     for (const visit of visits) {
         if (visit.remounted) remount(mark);
         if (visit.drawer) {
@@ -41,8 +41,36 @@ function cycles(visits, lines, mark) {
                 events: [{ type: "click", id: "board-expand", trusted: true, at: lines.length }],
             });
         }
+        mark("native-turn", { ...observed });
         mark("intact", visit);
     }
+}
+
+function turnEvents(continuity, lines, mark, clean) {
+    const { before, visits, after } = continuity;
+    const client = "162671e2-ee5a-49e0-90b3-4930e5dcdbf5";
+    const observed = {
+        ...before,
+        hostId: "local",
+        client,
+        connected: "ready",
+        watching: true,
+        stopped: false,
+    };
+    mark("turn-client", { hostId: "local", client });
+    mark("turn", before);
+    mark("native-turn", { ...observed });
+    for (let i = 0; i < 3; i++) {
+        const visible = i !== 1;
+        mark("shortcut", { expected: visible, visible });
+        mark("shortcut-ownership", { before: 4 + i * 2, after: 5 + i * 2 });
+    }
+    cycles(visits, lines, mark, observed);
+    clean("release", "complete");
+    mark("native-turn", { ...observed, ...after });
+    mark("native-receipts", [
+        `response_routed conversationId=${before.threadId} method=turn/start `,
+    ]);
 }
 
 export function receiptLog(result, rpm, rpc) {
@@ -66,20 +94,7 @@ export function receiptLog(result, rpm, rpc) {
     });
     mark("rpc-cache", rpc);
     clean("releaseObject");
-    if (result.continuity) {
-        const { before, visits } = result.continuity;
-        mark("turn", before);
-        for (let i = 0; i < 3; i++) {
-            const visible = i !== 1;
-            mark("shortcut", { expected: visible, visible });
-            mark("shortcut-ownership", { before: 4 + i * 2, after: 5 + i * 2 });
-        }
-        cycles(visits, lines, mark);
-        clean("release", "complete");
-        mark("native-receipts", [
-            `response_routed conversationId=${before.threadId} method=turn/start `,
-        ]);
-    }
+    if (result.continuity) turnEvents(result.continuity, lines, mark, clean);
     clean("releaseObject", "abort", "drained", "remove", "stop", "releaseObject");
     mark("lifecycle", result.lifecycle);
     clean("document", "client", "close", "disconnect", "stopModel");

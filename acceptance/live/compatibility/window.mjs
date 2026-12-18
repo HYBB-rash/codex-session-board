@@ -12,6 +12,7 @@ import {
 } from "../composer/native-composer-cdp.mjs";
 import { open } from "./connection.mjs";
 import { inspect, surface, watchInput } from "./field.mjs";
+import { verifyNativeTurn } from "./native-turn.mjs";
 import { hiddenSidebar, restoredSidebar, trackSidebar } from "./sidebar-lifetime.mjs";
 import { record, trial } from "./trial.mjs";
 
@@ -119,6 +120,7 @@ async function start({ client, ev, send, wait, click }) {
     const hosts = await windowRead(client);
     const local = hosts.filter((h) => h.hostId === "local");
     assert.equal(local.length, 1);
+    record("turn-client", local[0]);
     await ev(`${editor}.focus()`);
     await send("Input.insertText", { text: prompt });
     const submit = `[...document.querySelectorAll('button[aria-label="Send"]')].find(x=>x.checkVisibility()&&!x.disabled)`;
@@ -148,10 +150,10 @@ async function start({ client, ev, send, wait, click }) {
         `void(window.fixture={editor:${editor},main:${active},tasks:${tasks},host:window.__officialBridgeHost,route:location.href});fixture.editor.focus()`,
     );
     await send("Input.insertText", { text: draft });
-    return { before, read };
+    return { before, read, connection: local[0] };
 }
 
-async function intact({ ev }, { before, read }, status = "inProgress") {
+async function intact({ ev, client }, { before, read, connection }, status = "inProgress") {
     const state = await ev(
         `({main:!!fixture.main&&fixture.main===${active},tasks:fixture.tasks===${tasks},count:document.querySelectorAll("[data-codex-enhancer-tasks]").length,editor:fixture.editor===${editor},text:fixture.editor.textContent,owner:fixture.host===window.__officialBridgeHost,route:fixture.route===location.href,id:${id}})`,
     );
@@ -165,7 +167,9 @@ async function intact({ ev }, { before, read }, status = "inProgress") {
         route: true,
         id: before.threadId,
     });
-    assert.deepEqual(await read(), { ...before, status });
+    const turn = await read();
+    assert.deepEqual(turn, { ...before, status });
+    await verifyNativeTurn(client, connection, turn);
 }
 
 async function remount({ ev, wait, click, client }) {

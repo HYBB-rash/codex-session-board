@@ -258,6 +258,8 @@ test("a passing summary cannot replace the process, bridge, trusted click and na
         "cleanup",
         "intact",
         "turn",
+        "turn-client",
+        "native-turn",
         "shortcut",
         "shortcut-ownership",
         "before-drawer",
@@ -294,6 +296,28 @@ test("a passing summary cannot replace the process, bridge, trusted click and na
     breakProof("native-receipts", (x) => {
         x[0] = "method=turn/interrupt ";
     });
+});
+
+test("a correct RPC response cannot cover a stale renderer, switched host or missing stop observer", () => {
+    const { check } = fixture();
+    for (const change of [
+        { hostId: "remote-ssh:peer" },
+        { threadId: "other" },
+        { turnId: "other" },
+        { status: "interrupted" },
+        { watching: false },
+        { stopped: true },
+        { connected: "unavailable" },
+        { client: "162671e2-ee5a-49e0-90b3-4930e5dcdbf6" },
+    ])
+        for (const index of [0, 4, 13])
+            assert.throws(() =>
+                check(0, false, "", (rows) => {
+                    const events = rows.filter(({ phase }) => phase === "native-turn");
+                    Object.assign(events[index].value, change);
+                    return rows;
+                }),
+            );
 });
 
 test("a missing menu despite live mode and commands is a distinct regression, never a passing window", () => {

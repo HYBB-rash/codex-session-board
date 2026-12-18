@@ -82,6 +82,25 @@ function sidebarLifecycle(events, visits) {
     }
 }
 
+function rendererTurns(events, values, { before, after, visits }) {
+    const [connection] = values("turn-client", 1);
+    const { client } = connection;
+    assert.match(client, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert.deepEqual(connection, { hostId: "local", client });
+    const sample = { ...connection, connected: "ready", watching: true, stopped: false };
+    const expected = ["turn-client", "turn", "native-turn"];
+    for (const _ of visits) expected.push("native-turn", "intact");
+    expected.push("native-turn", "native-receipts");
+    assert.deepEqual(
+        events.filter((e) => expected.includes(e.phase)).map((e) => e.phase),
+        expected,
+    );
+    assert.deepEqual(values("native-turn", visits.length + 2), [
+        ...Array(visits.length + 1).fill({ ...sample, ...before }),
+        { ...sample, ...after },
+    ]);
+}
+
 function nativeReceipts(values, { before, visits, searchShortcut, shortcutOwnership }) {
     assert.deepEqual(values("turn", 1), [before]);
     assert.deepEqual(values("intact", 12), visits);
@@ -139,10 +158,13 @@ export function verifyWindowReceipts(stdout, result, rpm, rpc) {
     verifyRpcCache(rpc, values("rpc-cache", 1)[0]);
     processIdentity(values);
     if (result.continuity) {
+        rendererTurns(events, values, result.continuity);
         nativeReceipts(values, result.continuity);
         sidebarLifecycle(events, result.continuity.visits);
         drawerEvents(events);
     } else {
+        values("turn-client", 0);
+        values("native-turn", 0);
         values("sidebar-hidden", 0);
         values("sidebar-restored", 0);
         for (const phase of ["turn", "intact", "shortcut", "after-drawer", "native-receipts"])
