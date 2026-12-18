@@ -87,6 +87,7 @@ function verifyProposal(dir, record, roles, before) {
     else {
         assert.equal(repair.agent, `agent-${record.agentCalls}`);
         assert.equal(stage(record, repair.agent).exitCode, 0);
+        assert.deepEqual(stage(record, repair.agent).usage, usage);
     }
     assert.equal(thread, repair.thread);
     assert.deepEqual(usage, repair.usage);
@@ -290,6 +291,10 @@ export function crossCheck(root, dir, record, final = false) {
     verifyResults(root, dir, record, expected);
     if (final) {
         assert(record.execution, "missing progress journal");
+        assert(
+            record.invocation && record.cost && Object.hasOwn(record, "diagnostic"),
+            "missing maintenance telemetry",
+        );
         verifyCoverage(record);
     }
 }
@@ -387,6 +392,7 @@ function recordedDecision(root, dir, record, reportSha256, expectedHash) {
         decision: bound ? record.decision : undefined,
         coverage: bound ? record.coverage : undefined,
         diagnostic: bound ? record.diagnostic : undefined,
+        cost: bound ? record.cost : undefined,
         published: record.published,
         installed: record.access.installed,
         desktop: record.selection,

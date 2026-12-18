@@ -6,9 +6,10 @@ import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
 import { verifyCatalog } from "./catalog.mjs";
 import { build, indexBoth, qualifyWindow } from "./checks.mjs";
+import { invocation } from "./cost.mjs";
 import { addsSupport, decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
-import { begin, json, save } from "./evidence.mjs";
+import { begin, json, publish, save } from "./evidence.mjs";
 import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
@@ -61,7 +62,11 @@ function pin(record, options) {
 
 function prepare(run, temp, options) {
     const { record } = run;
-    run.step("pin", () => pin(record, options));
+    run.step("pin", () => {
+        pin(record, options);
+        record.invocation = invocation(run.dir, record, options);
+        publish(join(run.dir, "invocation.json"), record.invocation);
+    });
     if (options.discover) discover(run, temp);
     const official = run.step("rpm-verification", () => {
         record.official = vendor(record.referenceFile, record.targetFile);

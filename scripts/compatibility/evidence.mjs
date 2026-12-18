@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { cost } from "./cost.mjs";
 import { coverage, describeCoverage } from "./coverage.mjs";
 import { conclusion, decision, exitCode, outcomes, plan } from "./decision.mts";
 import { interactions } from "./languages.mjs";
@@ -90,6 +91,9 @@ export function verifyEvidence(dir) {
     assert([3, 4].includes(report.schemaVersion), "unsupported evidence schema");
     if (report.schemaVersion === 4) {
         if (report.execution) verifyProgress(dir, report);
+        if (report.invocation)
+            assert.deepEqual(json(join(dir, "invocation.json")), report.invocation);
+        if (report.cost) assert.deepEqual(cost(report), report.cost, "incorrect maintenance cost");
         if (Object.hasOwn(report, "diagnostic"))
             assert.deepEqual(
                 report.diagnostic,
@@ -275,6 +279,7 @@ function summary(record) {
         "窗口验证仅限隔离环境、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
     ];
     explainDecision(record, rows);
+    explainCosts(record.cost, rows);
     rows.push(...describeCoverage(record.coverage));
     inspectionSummary(record, rows);
     if (record.interrupted?.length)
@@ -324,6 +329,7 @@ function complete(dir, record, start, status, blocked) {
         finishedAt: new Date().toISOString(),
     });
     record.diagnostic = diagnosis(record);
+    record.cost = cost(record);
     record.coverage = coverage(record);
     record.artifacts = artifacts(dir);
     const body = summary(record);
@@ -386,6 +392,21 @@ export function begin(state = defaultState) {
         }
     }
     return run;
+}
+
+function explainCosts(cost, rows) {
+    const { calls, automaticRetries, callsWithoutUsage, reportedUsage } = cost.agent;
+    const tokens = !calls
+        ? "本次未消费 Agent Token"
+        : reportedUsage
+          ? `已记录 Token 输入 ${reportedUsage.input_tokens}（缓存 ${reportedUsage.cached_input_tokens ?? "未知"}）／输出 ${reportedUsage.output_tokens}`
+          : "Token 不可得";
+    rows.push(
+        `Agent 自动重试 ${automaticRetries} 次；${tokens}；${callsWithoutUsage} 次未取得用量。执行内人工干预 0 次。`,
+    );
+    rows.push(
+        `同一控制器此前执行相同参数 ${cost.priorSameCommand.length} 次，不能据此推断操作者或输入字节未变；本次显式请求重试：${cost.explicitRetry ? "是" : "否"}。`,
+    );
 }
 
 function explainDecision(record, rows) {

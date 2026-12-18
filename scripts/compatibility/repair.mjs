@@ -112,11 +112,19 @@ function invoke(run, context, task, prior) {
         const work = checkout(context.root, join(context.temp, agent), run.record.baseline);
         if (prior) return { work, ...prior };
         const output = join(run.dir, agent);
-        run.record.agentCalls++;
         const outcome = run.step(agent, (stage) => {
-            const result = attempt(work, task, output);
-            stage.exitCode = result.receipt.exitCode;
+            const result = attempt(
+                work,
+                task,
+                output,
+                () => {
+                    run.record.agentCalls++;
+                },
+                ({ exitCode, signal, overloaded, timedOut }) =>
+                    Object.assign(stage, { exitCode, signal, overloaded, timedOut }),
+            );
             stage.transient = result.retry;
+            if (!result.retry) stage.usage = result.usage;
             return result;
         });
         if (!outcome.retry) return { work, agent, ...outcome };

@@ -267,7 +267,7 @@ export function verifyInvocation(folder, task, nonce) {
     return { receipt, ...inspected };
 }
 
-export function attempt(work, task, output) {
+export function attempt(work, task, output, started, observe) {
     review(work, {});
     mkdirSync(output, { mode: 0o700 });
     const save = (name, data) =>
@@ -281,6 +281,7 @@ export function attempt(work, task, output) {
     const cwd = synthetic ? join(output, "empty") : work.dir;
     if (synthetic) mkdirSync(cwd, { mode: 0o700 });
     const executable = synthetic ? { file: "codex" } : cliIdentity();
+    started();
     const result = runCodex(cwd, input, args, executable.file);
     const { receipt, stdout } = record(save, result, start, {
         args,
@@ -289,6 +290,7 @@ export function attempt(work, task, output) {
         input,
         executable,
     });
+    observe(receipt);
     if (!synthetic) assert.equal(fileHash(executable.file), executable.sha256, "Codex CLI changed");
     review(work, {});
     if (receipt.timedOut || receipt.overloaded) return { retry: true, receipt };
