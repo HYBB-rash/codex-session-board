@@ -116,6 +116,22 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 核对官方仓库签名、发行身份、文件指纹和升级前后差异。[Fedora 现场记录](official-window-fedora-20261214.zh.md)包含只读命令、受控机器前提和待验项。
 
+### P1.0 原生模式与抽屉 · 2026-12-18
+
+从干净的产品提交运行[维护入口](../scripts/compatibility-maintenance.mjs)，目标是本机已安装的官方 Fedora x86_64 RPM。保留升级前的签名 RPM；`--baseline a455f0cb` 仅用于重演下述历史故障。
+
+```sh
+node scripts/compatibility-maintenance.mjs run --reference-rpm state/event-20261215/chatgpt-26.1209.21633-1.x86_64.rpm
+```
+
+[首轮](p1-compatibility-20261216.zh.md)的静态歧义不等于运行故障。第二轮使用 21633 → 21740 的真实隔离窗口、临时身份与回环模型。原始回执在本机 `~/.local/state/codex-enhancer-p1-20261218/maintenance/runs/`：
+
+- `1797579580950-ZDzOZP`：`309230d9` 双版通过，目标窗口另验选中安装的 1.2.23-local，无需更新。只验源码会漏报已部署的旧适配，反例见证据根目录的 `selected-at-risk/`。
+- `1797579026527-669VWF`：控制器 `a3cae6d3` 在生产基线 1.1.80 上复现菜单只剩两项。一次 Codex 维修后，独立源码和隔离安装的 Linux 归档均通过双版回归。历史候选不替换现行产品。审阅时用 `audit --run-dir <目录> --report-sha256 353742a7f03d00d0c91386219c1510f4272c8838aefcd04331766f720f52ba7d` 核对该次记录，不能据此放行其他输入或正式发布。
+- `1797579026926-O8t0jv`：42035 验签通过，启动器拒绝，未启动，行为未知。篡改、越界与进程故障实验见证据根目录的 `negative-matrix/`，不是新增的真实客户端故障。
+
+**待解决**：P1 未准入构建仍须独立审核精确身份与摘要并更新启动器；未识别的能力或适配位置交人工，不能把观察值变成准入规则。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
+
 ## Fedora 双入口
 
 原生图标必须保持不变，增强图标只能从当前已验证的发行目录启动。先完全退出再切换入口。分别复验 SELinux enforcing、Wayland 和 X11。社区版和真实默认用户资料要单独核对。
