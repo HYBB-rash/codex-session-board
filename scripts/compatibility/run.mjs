@@ -65,7 +65,7 @@ function prepare(run, temp, options) {
     } catch (error) {
         if (canInspect(official, record.access)) {
             try {
-                inspectBlockedUpdate(run, temp, tools);
+                inspectBlockedUpdate(run, temp, tools, product);
             } catch (diagnostic) {
                 throw new Error(`${error.message}; static inspection: ${diagnostic.message}`, {
                     cause: diagnostic,

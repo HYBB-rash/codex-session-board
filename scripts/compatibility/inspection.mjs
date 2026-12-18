@@ -25,7 +25,7 @@ export function summarizeDrift({ reference, candidate }) {
     );
 }
 
-export function inspectBlockedUpdate(run, temp, tools) {
+export function inspectBlockedUpdate(run, temp, tools, product) {
     const { record } = run;
     const { access, official, targetFile, referenceFile } = record;
     assert(canInspect(official, access));
@@ -46,10 +46,16 @@ export function inspectBlockedUpdate(run, temp, tools) {
     record.inspection = inspection;
     if (record.historical) build(run, tools, "controller");
     const roles = indexBoth(run, { tools, apps }, observed);
+    const { stdout } = run.command("renderer-guard-fixture", product, process.execPath, [
+        join(tools, "acceptance/live/compatibility/renderer-guard.mjs"),
+        roles.reference.renderer,
+        roles.candidate.renderer,
+    ]);
     run.step("confirm-static-inputs", () => {
         assert.deepEqual(vendor(referenceFile, targetFile), official);
         verifyAssets(apps.reference, access.reference.expected);
         verifyAssets(apps.candidate, observed);
         inspection.drift = summarizeDrift(roles);
+        inspection.guardFixture = JSON.parse(stdout);
     });
 }

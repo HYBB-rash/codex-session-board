@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { canInspect, summarizeDrift } from "../../../scripts/compatibility/inspection.mjs";
 import { requireAdmission } from "../../../scripts/compatibility/official.mjs";
@@ -35,4 +36,27 @@ test("distinguish a moved mode, new registry exports and unchanged preference wi
         commands: ["exports", "sha256"],
         preference: [],
     });
+});
+
+test("exercise the product renderer guards without running the unknown client's JavaScript", () => {
+    const reference = "webview/assets/348410.db75a7f5a0.js";
+    const candidate = "webview/assets/348410.fffffffffe.js";
+    const check = (path) =>
+        spawnSync(
+            process.execPath,
+            ["acceptance/live/compatibility/renderer-guard.mjs", reference, path],
+            { encoding: "utf8" },
+        );
+    const result = check(candidate);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+        reference: { renderer: reference, windowRpc: true, menuQueried: true, menuFound: true },
+        candidate: { renderer: candidate, windowRpc: false, menuQueried: false, menuFound: false },
+    });
+    for (const value of [
+        "webview/assets/../app.js",
+        "webview/assets/other.js?cmd=1",
+        "https://host/app.js",
+    ])
+        assert.notEqual(check(value).status, 0);
 });

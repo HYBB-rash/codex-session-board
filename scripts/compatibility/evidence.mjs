@@ -124,6 +124,16 @@ function execute(log, stage, cwd, program, args, options) {
     return { status, stdout };
 }
 
+function guardSummary(fixture) {
+    const rows = ["受测源码的入口夹具（模拟同源页面，不是官方窗口）："];
+    for (const { renderer, windowRpc, menuQueried, menuFound } of Object.values(fixture)) {
+        const menu = !menuQueried ? "未查询" : menuFound ? "匹配模拟按钮" : "未匹配";
+        rows.push(`${inline(renderer)}：窗口 RPC ${windowRpc ? "可选" : "不可选"}，菜单${menu}。`);
+    }
+    rows.push("请独立核对官方包准入、侧栏入口和窗口 RPC，不要直接登记观察到的路径。");
+    return rows;
+}
+
 function inspectionSummary(record, rows) {
     if (record.selection?.entryVersion)
         rows.push(
@@ -132,8 +142,9 @@ function inspectionSummary(record, rows) {
     if (record.status === "compatible" && record.access?.installed.status === "not-installed")
         rows.push("未发现已选中的安装版本。本结论仅适用于受测源码。");
     if (record.inspection) {
-        const { drift } = record.inspection;
+        const { drift, guardFixture } = record.inspection;
         rows.push("未准入构建仅作静态检查，没有启动、绑定或维修。观察到的摘要不构成信任凭据。");
+        if (guardFixture) rows.push(...guardSummary(guardFixture));
         if (drift)
             rows.push(
                 `静态变化（详见 analysis.json）：${Object.entries(drift)
@@ -172,7 +183,7 @@ function summary(record) {
         `受测源码 ${version ?? "未知"} · ${baseline ?? "未核实"}${record.historical ? "（历史回放，不替换现行产品）" : ""}`,
         `官方 RPM：${official?.reference.version ?? "?"} → ${official?.candidate.version ?? "?"}；安装启动器 ${installed?.version ?? ""}：${installed?.status ?? "未核实"}`,
         `耗时 ${(record.durationMs / 1000).toFixed(1)} 秒 · 维修 Agent ${record.agentCalls} 次`,
-        "仅隔离官方窗口、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
+        "窗口验证仅限隔离环境、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
     ];
     inspectionSummary(record, rows);
     if (record.interrupted?.length)
