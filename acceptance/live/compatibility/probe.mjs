@@ -48,6 +48,7 @@ async function exercise(run, temp) {
     run.record.before = await binding(work.dir, fixture);
     assert.equal(run.record.before, false, "missing initial failure");
     const task = compiler.prepareTask(work.dir, { baseline, kind: "synthetic" }, fixture.windows);
+    run.record.taskId = task.taskId;
     save(join(run.dir, "task.json"), task);
     const independent = propose(run, { root: source, temp, compiler }, task);
     assert.deepEqual(run.record.repair.files, [path]);

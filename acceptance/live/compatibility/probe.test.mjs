@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { head } from "../../../scripts/compatibility/workspace.mjs";
 
@@ -18,6 +18,18 @@ test("an external task and a pre-existing workspace never grant repair access", 
     ]);
     assert.notEqual(result.status, 0);
 });
+
+function checkIdentity(dir, record) {
+    const task = JSON.parse(readFileSync(join(dir, "task.json"), "utf8"));
+    assert.match(task.taskId, /^[a-f0-9]{64}$/);
+    assert.equal(record.taskId, task.taskId, "probe omitted the task needed to check refusal");
+    for (let attempt = 1; attempt <= record.agentCalls; attempt++) {
+        const receipt = JSON.parse(
+            readFileSync(join(dir, `agent-${attempt}`, "receipt.json"), "utf8"),
+        );
+        assert.equal(receipt.taskId, record.taskId);
+    }
+}
 
 test("a failed CLI cannot fall back to old answers, even with an apparent successful edit", (t) => {
     const state = mkdtempSync(join(tmpdir(), "repair guard-"));
@@ -53,6 +65,7 @@ test("a failed CLI cannot fall back to old answers, even with an apparent succes
         const record = JSON.parse(readFileSync(result.stdout.trim(), "utf8"));
         assert.equal(record.status, "blocked", fault);
         assert.equal(record.baseline, head(process.cwd()));
+        checkIdentity(dirname(result.stdout.trim()), record);
         assert(!record.repair);
         assert.equal(
             record.agentCalls,

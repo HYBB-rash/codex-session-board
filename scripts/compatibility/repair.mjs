@@ -209,6 +209,7 @@ export function repair(run, context, windows, retryBlocked) {
 }
 
 export function propose(run, context, task, prior) {
+    assert.equal(run.record.taskId, task.taskId, "unregistered repair task");
     const { compiler } = context;
     const proposal = invoke(run, context, task, prior);
     const file = join(run.dir, "repair.patch");
