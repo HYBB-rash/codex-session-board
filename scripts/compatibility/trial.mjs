@@ -38,12 +38,8 @@ export function verifyHosts(context, record) {
 }
 
 export function trialBeforeWindow(run, context, runtime, phase, side) {
-    if (side === "reference") return checkTree(context.apps.reference, context.reference);
-    const extra = run.record.variants?.[side];
-    const installation = extra
-        ? context.installations[side]
-        : (context.trial ?? identicalRuntime(run.record, context, phase));
-    if (!installation) return;
+    if (!requiresReceipt(run.record, side, phase)) return;
+    const installation = checkRoot(context, side);
     const { root, app, inventory } = installation;
     const receipt = launcherReceipt(root, runtime);
     save(launcherFile(run.dir, phase, side), receipt);
@@ -57,18 +53,23 @@ export function requireRuntimeEvidence({ official, access, published, targetFile
         assert(targetFile, "外部运行时复验需要签名目标包，请指定 --target-rpm 或 --discover。");
 }
 
-function external(phase) {
-    return /^(selected|published)(-zh)?$/.test(phase);
+function requiresReceipt({ official, lab }, side, phase) {
+    if (side !== "candidate" || lab || sameBuild(official)) return true;
+    assert(
+        !/^(selected|published)(-zh)?$/.test(phase),
+        "external launcher requires the exact private RPM",
+    );
+    return false;
 }
 
-function identicalRuntime({ official }, context, phase) {
-    if (!external(phase)) return;
-    assert(sameBuild(official), "external launcher requires the exact private RPM");
-    return {
-        root: context.referenceRoot,
-        app: context.apps.reference,
-        inventory: context.reference,
-    };
+function checkRoot(context, side) {
+    if (side !== "candidate" && side !== "reference") return context.installations[side];
+    if (side === "candidate" && context.trial) return context.trial;
+    const app = context.apps.reference;
+    const root = join(app, "../../..");
+    assert(root !== "/" && app === join(root, "usr/lib/chatgpt"));
+    if (context.referenceRoot) assert.equal(context.referenceRoot, root);
+    return { root, app, inventory: context.reference };
 }
 
 function launcherFile(dir, phase, side) {
@@ -78,14 +79,18 @@ function launcherFile(dir, phase, side) {
 
 function launcherScope(record, side) {
     if (side === "candidate") return record;
+    if (side === "reference")
+        return {
+            official: { candidate: record.official.reference },
+            access: { candidate: record.access.reference },
+        };
     const { rpm, lab, access } = record.variants[side];
     return { official: { candidate: rpm }, access: { candidate: access }, lab };
 }
 
 export function verifyTrialWindow(dir, record, phase, side = "candidate") {
+    if (!requiresReceipt(record, side, phase)) return;
     const scoped = launcherScope(record, side);
-    if (!scoped.lab && !external(phase)) return;
-    assert(scoped.lab || sameBuild(scoped.official));
     verifyLauncher(scoped, phase.replace(/-zh$/, ""), json(launcherFile(dir, phase, side)));
 }
 

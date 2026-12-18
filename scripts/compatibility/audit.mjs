@@ -148,7 +148,7 @@ function verifyWindows(
     for (const side of sides) {
         for (const key of requiredCases(record, `${phase}-${side}`)) {
             const checked = key.slice(0, -side.length - 1);
-            if (side !== "reference") verifyTrialWindow(dir, record, checked, side);
+            verifyTrialWindow(dir, record, checked, side);
             const spec = json(join(dir, `${key}.case.json`));
             assert.equal(spec.version, rpmFor(record, side).version);
             assert.deepEqual(spec.rpm, runtimeRpm(rpmFor(record, side)));
