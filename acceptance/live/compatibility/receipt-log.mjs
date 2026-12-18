@@ -1,5 +1,29 @@
+function remount(mark) {
+    mark("sidebar-hidden", {
+        oldHostConnected: false,
+        removed: true,
+        detached: true,
+        released: true,
+        tasks: 0,
+        retained: false,
+        visible: false,
+        parked: false,
+    });
+    mark("sidebar-restored", {
+        oldHostConnected: false,
+        newHost: true,
+        sameScroll: false,
+        oldScrollConnected: false,
+        sameView: true,
+        tasks: 1,
+        styles: 1,
+        active: true,
+    });
+}
+
 function cycles(visits, lines, mark) {
     for (const visit of visits) {
+        if (visit.remounted) remount(mark);
         if (visit.drawer) {
             const surface = {
                 platform: "linux",

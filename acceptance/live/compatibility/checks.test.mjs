@@ -314,3 +314,40 @@ test("a missing menu despite live mode and commands is a distinct regression, ne
     result.state.rows = choices;
     assert.throws(() => check(3, true));
 });
+
+test("a retained scroll must leave the old native host, lose the view while inert and regain it on a new host", () => {
+    function portal(events) {
+        for (const { phase, value } of events) {
+            if (phase === "sidebar-hidden") value.retained = value.parked = true;
+            if (phase === "sidebar-restored") value.sameScroll = value.oldScrollConnected = true;
+        }
+        return events;
+    }
+    const { check } = fixture();
+    const exercise = (filter) => check(0, false, "", filter);
+    for (const layout of [portal, (rows) => rows]) {
+        let sample;
+        exercise((events) => {
+            sample = layout(events);
+            return sample;
+        });
+        for (const phase of ["sidebar-hidden", "sidebar-restored"]) {
+            assert.throws(() => exercise(() => sample.filter((x) => x.phase !== phase)));
+            const index = sample.findIndex((x) => x.phase === phase);
+            for (const name of Object.keys(sample[index].value)) {
+                const broken = structuredClone(sample);
+                const { value } = broken[index];
+                const actual = value[name];
+                value[name] = typeof actual === "boolean" ? !actual : actual + 1;
+                assert.throws(() => exercise(() => broken), name);
+            }
+        }
+    }
+    assert.throws(() =>
+        exercise((events) => {
+            const index = events.findIndex((x) => x.phase === "sidebar-hidden");
+            [events[index], events[index + 1]] = [events[index + 1], events[index]];
+            return events;
+        }),
+    );
+});

@@ -40,6 +40,48 @@ function drawerEvents(events) {
     }
 }
 
+function sidebarLifecycle(events, visits) {
+    const phases = ["sidebar-hidden", "sidebar-restored", "before-drawer", "intact"];
+    const actual = events.filter((e) => phases.includes(e.phase));
+    const expected = visits.flatMap((visit) => [
+        ...(visit.remounted ? phases.slice(0, 2) : []),
+        ...(visit.drawer ? ["before-drawer"] : []),
+        "intact",
+    ]);
+    assert.deepEqual(
+        actual.map((event) => event.phase),
+        expected,
+        "missing sidebar transfer",
+    );
+    const transitions = actual.filter((e) => e.phase.startsWith("sidebar-"));
+    const retained = transitions[0].value.retained;
+    assert.equal(typeof retained, "boolean");
+    for (const { phase, value } of transitions) {
+        if (phase === "sidebar-hidden")
+            assert.deepEqual(value, {
+                oldHostConnected: false,
+                removed: true,
+                detached: true,
+                released: true,
+                tasks: 0,
+                retained,
+                visible: false,
+                parked: retained,
+            });
+        else
+            assert.deepEqual(value, {
+                oldHostConnected: false,
+                newHost: true,
+                sameScroll: retained,
+                oldScrollConnected: retained,
+                sameView: true,
+                tasks: 1,
+                styles: 1,
+                active: true,
+            });
+    }
+}
+
 function nativeReceipts(values, { before, visits, searchShortcut, shortcutOwnership }) {
     assert.deepEqual(values("turn", 1), [before]);
     assert.deepEqual(values("intact", 12), visits);
@@ -58,6 +100,28 @@ function nativeReceipts(values, { before, visits, searchShortcut, shortcutOwners
     assert(line.includes("method=turn/start ") && !line.includes("method=turn/interrupt"));
 }
 
+function verifyCleanup(values, completed) {
+    const cleanup = [
+        "releaseObject",
+        ...(completed ? ["release", "complete"] : []),
+        "releaseObject",
+        "abort",
+        "drained",
+        "remove",
+        "stop",
+        "releaseObject",
+        "document",
+        "client",
+        "close",
+        "disconnect",
+        "stopModel",
+    ];
+    assert.deepEqual(
+        values("cleanup", cleanup.length),
+        cleanup.map((name) => ({ name, success: true })),
+    );
+}
+
 export function verifyWindowReceipts(stdout, result, rpm, rpc) {
     const events = stdout
         .split("\n")
@@ -74,32 +138,17 @@ export function verifyWindowReceipts(stdout, result, rpm, rpc) {
     assert.deepEqual(values("runtime-rpm", 1), [rpm]);
     verifyRpcCache(rpc, values("rpc-cache", 1)[0]);
     processIdentity(values);
-    const cleanup = ["releaseObject"];
     if (result.continuity) {
         nativeReceipts(values, result.continuity);
+        sidebarLifecycle(events, result.continuity.visits);
         drawerEvents(events);
-        cleanup.push("release", "complete");
     } else {
+        values("sidebar-hidden", 0);
+        values("sidebar-restored", 0);
         for (const phase of ["turn", "intact", "shortcut", "after-drawer", "native-receipts"])
             values(phase, 0);
     }
-    cleanup.push(
-        "releaseObject",
-        "abort",
-        "drained",
-        "remove",
-        "stop",
-        "releaseObject",
-        "document",
-        "client",
-        "close",
-        "disconnect",
-        "stopModel",
-    );
-    assert.deepEqual(
-        values("cleanup", cleanup.length),
-        cleanup.map((name) => ({ name, success: true })),
-    );
+    verifyCleanup(values, !!result.continuity);
     assert.deepEqual(values("lifecycle", 1), [result.lifecycle]);
     assert.equal(events.at(-1)?.phase, "result");
 }

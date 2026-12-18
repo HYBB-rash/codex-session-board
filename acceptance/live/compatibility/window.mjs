@@ -12,6 +12,7 @@ import {
 } from "../composer/native-composer-cdp.mjs";
 import { open } from "./connection.mjs";
 import { inspect, surface, watchInput } from "./field.mjs";
+import { hiddenSidebar, restoredSidebar, trackSidebar } from "./sidebar-lifetime.mjs";
 import { record, trial } from "./trial.mjs";
 
 const button = `(()=>{const controls=[...document.querySelectorAll('aside nav button[aria-haspopup="menu"]')].filter(el=>el.checkVisibility()&&/^Switch mode, current mode: (ChatGPT Work|Codex|Enhancer)$/.test(el.ariaLabel));return controls.length===1?controls[0]:null})()`;
@@ -167,16 +168,32 @@ async function intact({ ev }, { before, read }, status = "inProgress") {
     assert.deepEqual(await read(), { ...before, status });
 }
 
-async function remount({ ev, wait, click }) {
+async function remount({ ev, wait, click, client }) {
     const hide = `[...document.querySelectorAll("button[aria-label]")].find(b=>b.ariaLabel.startsWith("Hide sidebar")&&b.checkVisibility())`;
-    await ev(`void(fixture.parent=${tasks}.parentElement)`);
+    await client.call(trackSidebar);
     await click(hide);
-    await wait(`!${enabled}`, "hidden");
+    await wait(
+        `!${enabled} && !fixture.tasks.isConnected && !fixture.sidebar.host.isConnected`,
+        "sidebar owner and view detached",
+    );
     await delay(450);
+    const hidden = await client.call(hiddenSidebar);
+    record("sidebar-hidden", hidden);
+    assert(hidden.released && hidden.removed && hidden.detached);
+    assert(!hidden.visible && hidden.parked === hidden.retained);
     await click(hide.replace("Hide sidebar", "Show sidebar"));
-    await wait(`${enabled} && ${tasks}.parentElement!==fixture.parent`, "sidebar reattached");
+    const parent = `${tasks}.parentElement`;
+    const owner = `${parent}.closest("aside")`;
+    const binding = hidden.retained
+        ? `${parent}===fixture.sidebar.scroll && fixture.sidebar.scroll.isConnected`
+        : `${parent}!==fixture.sidebar.scroll && !fixture.sidebar.scroll.isConnected`;
+    await wait(
+        `${enabled} && ${binding} && ${owner}?.isConnected && ${owner}!==fixture.sidebar.host`,
+        "sidebar reattached",
+    );
     await delay(400);
-    assert(await ev(`${tasks}===fixture.tasks && !fixture.parent.isConnected`));
+    record("sidebar-restored", await client.call(restoredSidebar));
+    assert(await ev(`${tasks}===fixture.tasks && ${binding} && !fixture.sidebar.host.isConnected`));
 }
 
 async function cycle(ui, i, index) {
