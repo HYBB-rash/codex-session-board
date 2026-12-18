@@ -12,9 +12,14 @@ export function claim(run, task, retryBlocked) {
     assert.deepEqual(json(file), task, "task identity changed");
     run.record.taskId = task.taskId;
     save(join(run.dir, "task.json"), task);
+    let lastBlocked;
     for (let generation = 1; generation <= 100; generation++) {
         const owner = join(location, `owner-${generation}.json`);
         if (!existsSync(owner)) {
+            assert(
+                !lastBlocked || retryBlocked,
+                `prior repair blocked: ${lastBlocked}; use --retry-blocked after resolving the cause`,
+            );
             save(owner, { run: basename(run.dir) });
             return;
         }
@@ -25,10 +30,7 @@ export function claim(run, task, retryBlocked) {
         const report = verifyEvidence(prior);
         assert.equal(report.taskId, task.taskId);
         if (report.status === "blocked") {
-            assert(
-                retryBlocked,
-                `prior repair blocked: ${prior}; use --retry-blocked after resolving the cause`,
-            );
+            lastBlocked = prior;
             continue;
         }
         assert.equal(report.status, "pending");

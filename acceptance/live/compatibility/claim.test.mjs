@@ -26,10 +26,7 @@ test("same inputs do not start a second task, even after failure, without an exp
         undefined,
     );
 });
-test("only the original proposal can be reused, not its test or approval status", (t) => {
-    const root = state(t);
-    const first = begin(root);
-    claim(first, task, false);
+function finishRepair(first) {
     const folder = privateDirectory(join(first.dir, "agent-1"));
     const answer = {
         taskId: task.taskId,
@@ -68,9 +65,30 @@ test("only the original proposal can be reused, not its test or approval status"
     first.record.candidate = { path: "fixture", sha256: sha256("fixture") };
     first.step("fixture", () => {});
     first.finish("pending");
+    return { answer, folder };
+}
+test("only the original proposal can be reused, not its test or approval status", (t) => {
+    const root = state(t);
+    const first = begin(root);
+    claim(first, task, false);
+    const { answer, folder } = finishRepair(first);
     const reused = claim(begin(root), task, false);
     assert.deepEqual(reused.answer, answer);
+    assert.equal(join(root, "runs", reused.reused), first.dir);
     assert(!reused.candidate);
     writeFileSync(join(folder, "events.jsonl"), "stale");
     assert.throws(() => claim(begin(root), task, false), /evidence or artifact changed/);
+});
+test("earlier blocked attempts cannot hide a running or successful retry", (t) => {
+    const root = state(t);
+    const blocked = begin(root);
+    claim(blocked, task, false);
+    blocked.finish("blocked", "service unavailable");
+    const retry = begin(root);
+    claim(retry, task, true);
+    assert.throws(() => claim(begin(root), task, false), /running or incomplete/);
+    const { answer } = finishRepair(retry);
+    const reused = claim(begin(root), task, false);
+    assert.deepEqual(reused.answer, answer);
+    assert.equal(join(root, "runs", reused.reused), retry.dir);
 });
