@@ -44,6 +44,7 @@ function pin(record, options) {
         node: process.version,
         nodeSha256: nodeDigest(),
         localePolicy,
+        forceAgent: options["force-agent"] === true,
     });
     assert(process.versions.node.startsWith("24."), "Node.js 24 required");
     assert(options["reference-rpm"], "--reference-rpm FILE is required");

@@ -117,8 +117,9 @@ export function profileChange(root, inputs) {
 
 export function automatic(task) {
     return Boolean(
-        (task.inputs?.trial?.needsProfile ||
-            task.inputs?.additional?.some((x) => x.trial?.needsProfile)) &&
+        !task.inputs?.forceAgent &&
+            (task.inputs?.trial?.needsProfile ||
+                task.inputs?.additional?.some((x) => x.trial?.needsProfile)) &&
             task.allowedFiles?.length === 0 &&
             Object.keys(task.sites).length === 0,
     );

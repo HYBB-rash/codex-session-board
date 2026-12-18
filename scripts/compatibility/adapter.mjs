@@ -131,7 +131,9 @@ export function prepareTask(root, inputs, windows) {
         });
     } else assert.equal(candidate.status, "mode-regression");
     const sites =
-        menu || admittedBehavior ? {} : allowedSites(root, candidate.state, inputs.candidate);
+        (menu || admittedBehavior) && !inputs.forceAgent
+            ? {}
+            : allowedSites(root, candidate.state, inputs.candidate);
     const loaded = { reference: reference.factories, candidate: candidate.factories };
     verifySemantics(inputs, sites, loaded);
     const task = {
@@ -142,7 +144,7 @@ export function prepareTask(root, inputs, windows) {
         observed: candidate.state,
         sites,
         allowedFiles: [...new Set(Object.values(sites).map((x) => x.path))],
-        lookupApi: menu || admittedBehavior ? null : helper(),
+        lookupApi: (menu || admittedBehavior) && !inputs.forceAgent ? null : helper(),
         controllerOnly: adding
             ? "Only the controller registers verified RPM and renderer identities. No Agent edits to these files."
             : null,

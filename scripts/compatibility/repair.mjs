@@ -217,6 +217,7 @@ export function taskInputs(record, roles) {
         controller: record.controller,
         mainAtStart: record.mainAtStart ?? null,
         version: record.version,
+        forceAgent: record.forceAgent === true,
         budget,
         reference: side("reference"),
         candidate: side("candidate"),

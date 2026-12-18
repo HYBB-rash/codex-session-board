@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { budget, inspectAgent } from "../../../scripts/compatibility/agent.mjs";
+import { automatic } from "../../../scripts/compatibility/enrollment.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
 const nonce = "first",
@@ -38,6 +39,15 @@ test("a fresh Agent message is only a proposed edit, never an approval", () => {
     const parsed = inspect(events());
     assert.deepEqual(parsed.answer, answer);
     assert.equal(parsed.candidate, undefined);
+});
+
+test("force-agent turns a deterministic profile task into a real Agent task", () => {
+    const task = {
+        inputs: { forceAgent: true, trial: { needsProfile: true } },
+        allowedFiles: ["src/extensions/desktop/native-modules.ts"],
+        sites: { commands: {} },
+    };
+    assert.equal(automatic(task), false);
 });
 for (const [fault, override] of Object.entries({
     timeout: { timedOut: true },

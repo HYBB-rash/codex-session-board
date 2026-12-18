@@ -9,13 +9,14 @@ import { decline } from "./compatibility/refusal.mjs";
 
 const usage = `Usage:
   node scripts/compatibility-maintenance.mjs run --reference-rpm FILE
-    [--target-rpm FILE | --discover] [--target-sha256 HEX] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
+    [--target-rpm FILE | --discover] [--target-sha256 HEX] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked] [--force-agent]
     [--published-archive FILE --published-sha256 HEX]
     [--include-rpm EARLIER_RPM]... [--from-proposal SHA256:RUN_DIRECTORY]...
   --discover 验签官方仓库并下载。否则默认检查本机 Fedora x86_64 客户端；跨版本验证已发行或选中运行时需签名目标包。
   --published-archive 与 --published-sha256 同用：维护者确认稳定包已实际发行，摘要来自独立发布记录。未知时两者都省略。
   --include-rpm 和 --from-proposal 补充回归版本。只重取签名输入，不复用补丁、审批或授权降级。
   用干净 main 作现行判断。--baseline 指定祖先时仅作历史实验，--retry-blocked 仅在排除原因后使用。
+  --force-agent 仅用于 P1.5 实证：确定性 profile 也必须生成真实 Agent 任务；不会把 profile 写权限交给 Agent。
   Exit 0: 无需更新 or 候选待人工审批 (never release); 2: 已阻塞; 3: 限定范围或需行动。
   用原控制器与独立保存的报告摘要复核，不会批准发布；缺少摘要不能取得当前资格：
   node scripts/compatibility-maintenance.mjs audit --run-dir DIR [--report-sha256 HEX]
@@ -80,6 +81,7 @@ try {
                 baseline: { type: "string" },
                 "state-dir": { type: "string" },
                 "retry-blocked": { type: "boolean" },
+                "force-agent": { type: "boolean" },
             },
         });
         process.exitCode = await supervise(options);
