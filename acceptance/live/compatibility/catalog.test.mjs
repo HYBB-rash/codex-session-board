@@ -175,3 +175,51 @@ test("a pending mapping-only change creates a regression obligation, not a profi
     assert.deepEqual(decline(b.dir, b.sha256).versions, []);
     assert.equal(collect(root, record, {}).proposals.length, 1);
 });
+
+test("a new obligation on the reference needs its own anchor, not just an older source-only window", (t) => {
+    const { root, record } = setup(t);
+    record.collection = collect(root, record, {});
+    Object.assign(record, {
+        ...catalog(root, record),
+        status: "compatible",
+        published: { status: "admitted" },
+    });
+    verifyCatalog(root, record);
+    previous(root, record.official.reference.version);
+    assert.throws(() => verifyCatalog(root, record), /new pending registration/);
+});
+
+for (const place of ["anchor", "admitted-variant"])
+    test(`linked mapping-only RPM remains a regression obligation after passing as ${place}`, (t) => {
+        const origin = setup(t),
+            { root, record } = setup(t);
+        const taskId = sha256(bVersion);
+        const access = { status: "admitted" };
+        const b = previous(origin.root, bVersion, true, {
+            access: { candidate: access, installed: { status: "not-installed" } },
+            repair: {
+                taskId,
+                patchSha256: taskId,
+                method: "codex",
+                files: ["src/extensions/desktop/native-modules.ts"],
+            },
+        });
+        const row = {
+            file: join(origin.root, "missing.rpm"),
+            rpm: rpm(bVersion),
+            origins: [{ kind: "explicit", ...b, taskId, baseline: "d".repeat(40) }],
+        };
+        const third =
+            place === "anchor"
+                ? {
+                      anchors: { [bVersion]: row },
+                      official: { candidate: rpm(cVersion), reference: rpm(bVersion) },
+                  }
+                : { variants: { earlier: { ...row, access } } };
+        const c = previous(root, cVersion, true, third);
+        assert.deepEqual(collect(root, record, {}).proposals, [
+            { ...c, kind: "retained", versions: [bVersion, cVersion] },
+        ]);
+        assert.deepEqual(decline(b.dir, b.sha256).versions, []);
+        assert.deepEqual(collect(root, record, {}).proposals[0].versions, [bVersion, cVersion]);
+    });

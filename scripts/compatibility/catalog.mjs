@@ -26,6 +26,16 @@ function obligations(report) {
     const rows = proposedPackages(report);
     if (report.repair?.method === "codex" && report.access.candidate.status === "admitted")
         rows.push({ file: report.targetFile, rpm: report.official.candidate });
+    for (const row of [
+        ...Object.values(report.variants ?? {}),
+        ...Object.values(report.anchors ?? {}),
+    ]) {
+        if (!row.origins?.some((link) => link.kind === "explicit" || link.kind === "retained"))
+            continue;
+        const present = rows.find((entry) => entry.rpm.version === row.rpm.version);
+        if (present) sameIdentity(present.rpm, row.rpm);
+        else rows.push(row);
+    }
     return rows.map((row) => ({
         ...row,
         origins: row.origins ?? report.anchors?.[row.rpm.version]?.origins ?? [],
@@ -76,7 +86,7 @@ function lineage() {
         }
         const row = obligations(report).find((item) => item.rpm.version === version);
         assert(row, "missing linked RPM");
-        assert.equal(row.rpm.rpmSha256, rpm.rpmSha256, "linked RPM mismatch");
+        sameIdentity(row.rpm, rpm);
         const key = JSON.stringify([dir, link.sha256, version]);
         if (confirmed.has(key)) return confirmed.get(key);
         assert(!seen.has(key) && seen.size < 64, "cyclic or excessive proposal chain");
@@ -124,7 +134,8 @@ function* priorObligations(root, target) {
 }
 
 function sameIdentity(prior, rpm) {
-    assert.equal(prior.headerSha256, rpm.headerSha256, "conflicting RPM identities");
+    for (const key of ["name", "version", "headerSha256", "payloadSha256", "signature"])
+        assert.equal(prior[key], rpm[key], "conflicting RPM identities");
     if (prior.rpmSha256 && rpm.rpmSha256)
         assert.equal(prior.rpmSha256, rpm.rpmSha256, "conflicting RPM intentions");
 }
@@ -280,22 +291,20 @@ export function verifyCatalog(root, record) {
     }
     if (record.historical) return;
     const latest = collect(root, record, {});
+    const included = new Map(
+        [...Object.values(variants), ...Object.values(anchors)].map((row) => [
+            row.rpm.version,
+            row.rpm,
+        ]),
+    );
     for (const version of latest.excluded ?? [])
         assert(
-            ![
-                ...Object.values(variants).map((row) => row.rpm.version),
-                record.official.candidate.version,
-            ].includes(version),
+            !included.has(version) && record.official.candidate.version !== version,
             "registration declined after collection",
         );
-    for (const { version } of inputs(root, { ...record, collection: latest })) {
-        const included = [
-            record.official.reference,
-            ...Object.values(variants).map((row) => row.rpm),
-        ];
-        assert(
-            included.some((rpm) => rpm.version === version),
-            `new pending registration: ${version}; rerun on the current set`,
-        );
+    for (const { version, prior } of inputs(root, { ...record, collection: latest })) {
+        const measured = included.get(version);
+        assert(measured, `new pending registration: ${version}; rerun on the current set`);
+        sameIdentity(measured, prior);
     }
 }
