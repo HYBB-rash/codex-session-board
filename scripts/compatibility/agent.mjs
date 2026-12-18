@@ -36,8 +36,8 @@ const instructions = [
     "For mode and commands, author only a new five-argument mappedExports call, not a statement. The controller supplies the existing lookupApi if absent and automatically keeps the old expression as a nullish fallback.",
     "Use modules, exact factory id, 3-12 distinct literal substring markers (2-120 characters each) including a generation-specific one, an object mapping public to native export names, and true for loaded-only. No other calls or variables.",
     "Identify the native selection atom (public lP) and the registry (aP checks availability, Zu checks for defaults, zf registers and returns an unregister function) by comparing old/new semantics. Shape numbers are function arities. The loaded arrays are ordered selection, commands, preference.",
-    "Only if a sidebar site is requested: author its entire return expression. The target already has a signed, admitted renderer and window RPC. Use the checked sidebar on precisely that Fedora build on Linux; do not change Store or any other behavior. Do not add a version.",
-    "Only ternaries, &&, ||, build compared on the left with === or !== to fedoraBuild or windowsStoreBuild, window.__officialPlatform compared on the left to 'linux', and return values build or 'legacy'. No return keyword or semicolon.",
+    "Only if a sidebar site is requested: author its entire return expression. The target already has a signed, admitted renderer and window RPC. Use the checked sidebar on precisely that Fedora build on Linux in the verified official top-level document only. Platform and script alone must not trigger a query. Keep Store and all other behavior unchanged. Do not add a version.",
+    "Only ternaries, &&, ||, build compared on the left with === or !== to fedoraBuild or windowsStoreBuild, window.__officialPlatform compared to 'linux', location.origin compared to 'app://-', window compared to window.top, and return values build or 'legacy'. No return keyword or semicolon.",
     "The controller will audit, format and replay the edits on independent clean sources. Do not claim tests passed.",
 ].join("\n");
 
@@ -107,7 +107,7 @@ export function inspectAgent(receipt, eventsText, taskId, nonce) {
     return { thread: thread.thread_id, usage, answer };
 }
 
-function cli(schemaPath) {
+function cli(schemaPath, synthetic) {
     const disabled = [
         "shell_tool",
         "unified_exec",
@@ -124,7 +124,7 @@ function cli(schemaPath) {
         "exec",
         "--ephemeral",
         "--ignore-user-config",
-        "--skip-git-repo-check",
+        ...(synthetic ? ["--skip-git-repo-check"] : []),
         "--sandbox",
         "read-only",
         ...disabled.flatMap((name) => ["--disable", name]),
@@ -203,10 +203,11 @@ export function attempt(work, task, output) {
             }),
         ),
     );
-    const args = cli(join(output, "schema.json"));
+    const synthetic = task.inputs.kind === "synthetic";
+    const args = cli(join(output, "schema.json"), synthetic);
     const start = performance.now();
-    const cwd = join(output, "empty");
-    mkdirSync(cwd, { mode: 0o700 });
+    const cwd = synthetic ? join(output, "empty") : work.dir;
+    if (synthetic) mkdirSync(cwd, { mode: 0o700 });
     const result = runCodex(cwd, input, args);
     const { receipt, stdout } = record(save, result, start, args, task, nonce, input);
     review(work, {});

@@ -119,6 +119,8 @@ function inputs({ record }, { roles }) {
             ...record.access[key].expected,
             renderer,
             rpm: record.official[key].headerSha256,
+            payload: record.official[key].payloadSha256,
+            packageSha256: record.official[key].rpmSha256 ?? null,
             locators: Object.fromEntries(
                 Object.entries(bindings).map(([name, { id, entry, start, end, sha256 }]) => [
                     name,

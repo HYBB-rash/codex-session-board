@@ -60,7 +60,16 @@ function allowedSites(root, { mode, commands }, target) {
         assert(surface.text.includes(`["${renderer}", fedoraBuild]`));
         const site = surface.site("sidebarBuild");
         assert(site.before.includes("build === fedoraBuild"));
-        sites.sidebar = site;
+        const rpc = read(root, "src/runtime/window-rpc.ts");
+        const guards = rpc
+            .source(rpc.named("windowRpc"))
+            .split("\n")
+            .filter(
+                (line) =>
+                    line.includes("window !== window.top") || line.includes("location.origin !=="),
+            );
+        assert.equal(guards.length, 2, "missing official RPC ownership checks");
+        sites.sidebar = { ...site, documentRejections: guards.map((x) => x.trim()) };
     }
     assert(Object.keys(sites).length > 0, "not a supported mode adapter failure");
     return sites;

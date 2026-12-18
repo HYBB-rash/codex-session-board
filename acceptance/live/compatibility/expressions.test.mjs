@@ -39,6 +39,7 @@ test("never alter platform, unknown build, store or ambiguous renderer handling"
         '"legacy"',
         'build === fedoraBuild ? build : "legacy"',
         'window.__officialPlatform === "linux" ? build : "legacy"',
+        'build === windowsStoreBuild || (build === fedoraBuild && window.__officialPlatform !== "linux") ? "legacy" : build',
         "process.exit()",
         "build || run()",
         "build || (() => false)",

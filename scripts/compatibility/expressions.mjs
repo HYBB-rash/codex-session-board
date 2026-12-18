@@ -64,14 +64,26 @@ export function projection(code, site, sample, previous) {
     return `mappedExports(modules, ${json(sample.id)}, ${json(markers)}, ${json(names)}, true)`;
 }
 
+function operand(node) {
+    if (node.type === "Literal") return JSON.stringify(literal(node));
+    if (node.type === "Identifier") return node.name;
+    assert(node.type === "MemberExpression" && !node.computed && !node.optional);
+    assert(node.object.type === "Identifier" && node.property.type === "Identifier");
+    return `${node.object.name}.${node.property.name}`;
+}
+
 function compare(node, env) {
-    const platform = node.left.type === "MemberExpression" && literal(node.right) === "linux";
-    const build =
-        node.left.name === "build" &&
-        ["fedoraBuild", "windowsStoreBuild"].includes(node.right.name);
-    assert(platform || build);
     assert(["===", "!=="].includes(node.operator));
-    return (evaluate(node.left, env) === evaluate(node.right, env)) === (node.operator === "===");
+    const pair = [operand(node.left), operand(node.right)].sort().join(" ");
+    const predicates = {
+        "build fedoraBuild": env.build === "fedora",
+        "build windowsStoreBuild": env.build === "store",
+        '"linux" window.__officialPlatform': env.linux,
+        '"app://-" location.origin': env.official,
+        "window window.top": env.top,
+    };
+    assert(Object.hasOwn(predicates, pair), `unsupported comparison: ${pair}`);
+    return predicates[pair] === (node.operator === "===");
 }
 
 function evaluate(node, env) {
@@ -79,19 +91,11 @@ function evaluate(node, env) {
         case "ParenthesizedExpression":
             return evaluate(node.expression, env);
         case "Identifier":
-            assert(["build", "fedoraBuild", "windowsStoreBuild"].includes(node.name));
-            return env[node.name];
+            assert.equal(node.name, "build");
+            return env.build;
         case "Literal":
-            assert(["linux", "legacy"].includes(literal(node)));
+            assert.equal(literal(node), "legacy");
             return node.value;
-        case "MemberExpression":
-            assert(
-                !node.computed &&
-                    node.object.type === "Identifier" &&
-                    node.object.name === "window" &&
-                    node.property.name === "__officialPlatform",
-            );
-            return env.platform;
         case "ConditionalExpression": {
             const yes = evaluate(node.consequent, env),
                 no = evaluate(node.alternate, env);
@@ -115,15 +119,15 @@ function evaluate(node, env) {
 
 export function rendererExpression(code) {
     const ast = expression(code);
-    assert(/^[\w ._="()&|!?:'\n\t]+$/.test(code));
-    const fedoraBuild = "fedora",
-        windowsStoreBuild = "store";
-    for (const build of [fedoraBuild, windowsStoreBuild, "other", "ambiguous-renderer", "legacy"]) {
-        for (const platform of [undefined, "linux", "win32", "darwin", "unknown"]) {
-            const legacy =
-                build === windowsStoreBuild || (build === fedoraBuild && platform !== "linux");
+    assert(/^[\w ._="()&|!?:'/\n\t-]+$/.test(code));
+    for (const build of ["fedora", "store", "other", "ambiguous-renderer", "legacy"]) {
+        for (let i = 0; i < 8; i++) {
+            const linux = Boolean(i & 1),
+                official = Boolean(i & 2),
+                top = Boolean(i & 4);
+            const legacy = build === "store" || (build === "fedora" && !(linux && official && top));
             assert.equal(
-                evaluate(ast, { build, platform, fedoraBuild, windowsStoreBuild }),
+                evaluate(ast, { build, linux, official, top }),
                 legacy ? "legacy" : build,
                 "renderer admission changed",
             );
