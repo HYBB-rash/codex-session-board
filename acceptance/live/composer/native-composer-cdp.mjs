@@ -170,10 +170,11 @@ await new Promise((resolve, reject) => {
     model.once("error", reject);
     model.listen(19741, "127.0.0.1", resolve);
 });
-async function seedIdentity(client, worktreePicker = false) {
+async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
     const { button, evaluate, call } = client;
     await until(
         async () => {
+            if (locale === "zh-CN") await button("跳过");
             await button("Skip");
             return evaluate('!!document.querySelector("[data-app-shell-workspace]")');
         },

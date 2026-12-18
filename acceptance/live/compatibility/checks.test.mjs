@@ -37,7 +37,7 @@ function successfulTurn() {
     };
 }
 
-function fixture() {
+function fixture(language = {}) {
     const nonce = randomUUID(),
         version = "26.1.2";
     const rpm = {
@@ -60,6 +60,7 @@ function fixture() {
     const continuity = successfulTurn();
     const released = { tasks: 0, boards: 0, host: false, commands: false, owners: 0 };
     const result = {
+        ...language,
         lifecycle: { initial: released, active: 1, final: { ...released } },
         nonce,
         version,
@@ -74,7 +75,11 @@ function fixture() {
             filter(receiptLog(result, structuredClone(rpm), structuredClone(samples)))
                 .map((x) => JSON.stringify(x))
                 .join("\n");
-        return validateWindow({ status, stdout }, { nonce, version, rpm, roles, rpc }, allow);
+        return validateWindow(
+            { status, stdout },
+            { nonce, version, rpm, roles, rpc, ...language },
+            allow,
+        );
     }
     return { result, check };
 }
@@ -457,4 +462,52 @@ test("a mode visit requires trusted menu input, dismissal and verified selection
                 return lines;
             }),
         );
+});
+
+test("an English window must not satisfy a Chinese case", () => {
+    const { result, check } = fixture();
+    result.locale = "zh-CN";
+    result.localeFixture = "offline-native-catalog";
+    assert.throws(() => check());
+});
+
+test("language metadata alone cannot certify an English fallback or authorize product edits", () => {
+    const language = { locale: "zh-CN", localeFixture: "offline-native-catalog" };
+    const { result, check } = fixture(language);
+    check();
+    assert.throws(() => check(0, true), /language fixture/);
+    fixture({ locale: "zh-CN" }).check();
+    assert.throws(() => fixture({ ...language, locale: "en-US" }).check());
+    assert.throws(() => fixture({ ...language, localeFixture: "unknown" }).check());
+    for (const phase of ["language-fixture", "native-locale"])
+        assert.throws(() =>
+            check(0, false, "", (rows) => rows.filter((row) => row.phase !== phase)),
+        );
+    for (const change of [
+        (events) => {
+            events["language-fixture"].sameUser = false;
+        },
+        (events) => {
+            events["language-fixture"].before = "Cached";
+        },
+        (events) => {
+            events["native-locale"].title = "ChatGPT Work";
+        },
+        (events) => {
+            events["mode-dismiss"].labels[0] = "ChatGPT Work";
+        },
+        (events) => {
+            events["mode-selection"].label = "Switch mode, current mode: ChatGPT Work";
+        },
+    ])
+        assert.throws(() =>
+            check(0, false, "", (rows) => {
+                change(Object.fromEntries(rows.map(({ phase, value }) => [phase, value])));
+                return rows;
+            }),
+        );
+    delete result.continuity;
+    result.status = "menu-regression";
+    result.state.rows = choices.slice(0, 2);
+    assert.throws(() => check(3, true), /language fixture/);
 });

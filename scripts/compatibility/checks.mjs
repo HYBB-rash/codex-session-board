@@ -154,6 +154,10 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
     const lines = stdout.split("\n").filter((s) => s.startsWith('{"phase":"result"'));
     assert.equal(lines.length, 1, "missing or duplicate isolated-window evidence");
     const { value } = JSON.parse(lines[0]);
+    assert(
+        !allowFailure || spec.localeFixture === undefined,
+        "a language fixture cannot diagnose product compatibility",
+    );
     assert.match(spec.nonce, /^[0-9a-f-]{36}$/);
     assert.match(spec.version, /^\d+\.\d+\.\d+$/);
     assert.equal(value.nonce, spec.nonce);
@@ -172,7 +176,7 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
         assert.deepEqual(value.state, { rows: choices, mode: "work", commands: true });
         continuity(value.continuity);
     }
-    verifyWindowReceipts(stdout, value, spec.rpm, spec.rpc);
+    verifyWindowReceipts(stdout, value, spec);
     return value;
 }
 

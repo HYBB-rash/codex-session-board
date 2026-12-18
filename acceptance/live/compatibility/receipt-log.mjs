@@ -128,11 +128,30 @@ export function receiptLog(result, rpm, rpc) {
     });
     mark("rpc-cache", rpc);
     clean("releaseObject");
+    if (result.localeFixture !== undefined)
+        mark("language-fixture", {
+            before: "NoValues",
+            source: "Bootstrap:Recognized",
+            success: true,
+            enabled: true,
+            sameUser: true,
+        });
+    const locale = result.locale ?? "en-US";
+    const translate = (name) => (locale === "zh-CN" && name === choices[0] ? "ChatGPT 工作" : name);
+    mark("native-locale", { browser: locale, document: locale, title: translate(choices[0]) });
     for (let i = 0; i < (result.continuity ? 1 : 2); i++) {
         const { mode, rows } = result.state;
         input(mark, "mode-dismiss", mode, rows, choices[0], [pointer, ["Escape", "menu"]]);
     }
     if (result.continuity) turnEvents(result.continuity, lines, mark, clean);
+    if (locale === "zh-CN") {
+        for (const { phase, value } of lines) {
+            if (!phase.startsWith("mode-")) continue;
+            value.label = `切换模式，当前模式：${translate(value.label.split(": ")[1])}`;
+            value.labels = value.labels.map(translate);
+            for (const action of value.actions) action.target = translate(action.target);
+        }
+    }
     clean("releaseObject", "abort", "drained", "remove", "stop", "releaseObject");
     mark("lifecycle", result.lifecycle);
     clean("document", "client", "close", "disconnect", "stopModel");

@@ -5,6 +5,7 @@ import { readFileSync, readlinkSync, statSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { isDeepStrictEqual } from "node:util";
 import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
+import { configureLocale } from "./language-fixture.mjs";
 import { monitorOwnership, waitForListener } from "./listener.mjs";
 import { record, trial } from "./trial.mjs";
 
@@ -165,6 +166,7 @@ function listenerIdentity() {
     assert.equal(running.ino, installed.ino);
     assert.equal(owner.binary, binary);
     for (const arg of [
+        `--lang=${process.env.APP_LOCALE}`,
         "--user-data-dir=/home/tester/profile",
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
@@ -215,7 +217,8 @@ async function officialPage() {
 }
 
 async function session(roles, { target, initial: host }, client, startup) {
-    const identity = await seedIdentity(client);
+    await configureLocale(client);
+    const identity = await seedIdentity(client, false, process.env.APP_LOCALE);
     assert(identity.userId && identity.accountId);
     const factories = await cache(client, roles);
     let peer;

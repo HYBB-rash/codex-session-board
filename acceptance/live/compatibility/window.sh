@@ -33,6 +33,16 @@ wire_api = "responses"
 request_max_retries = 0
 stream_max_retries = 0
 CONFIG
+    APP_LOCALE=$(node -p 'require("/case.json").locale ?? "en-US"')
+    case "$APP_LOCALE" in
+        en-US) ;;
+        zh-CN)
+            export LANG=zh_CN.UTF-8 LANGUAGE=zh_CN
+            printf '\n[desktop]\nlocaleOverride = "zh-CN"\n' >> "$CODEX_HOME/config.toml"
+            ;;
+        *) exit 1 ;;
+    esac
+    export APP_LOCALE
     exec xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" dbus-run-session -- bash -seu <<'START'
         phase=startup
         retain_failure() {
@@ -51,7 +61,7 @@ CONFIG
         }
         trap retain_failure EXIT
         openbox --sm-disable >openbox.log 2>&1 &
-        setsid /usr/lib/chatgpt/ChatGPT --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
+        setsid /usr/lib/chatgpt/ChatGPT --lang="$APP_LOCALE" --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
             --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
             --user-data-dir="$HOME/profile" >app.log 2>&1 &
         export APP_PID=$!

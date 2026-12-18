@@ -136,17 +136,51 @@ function route({ actions, labels, focused }, choice, keyboard) {
     assert.deepEqual(actual, [...expected, ["Enter", choice]]);
 }
 
-function menuEvents(events, { state, continuity }) {
+function verifyLocale(values, result, spec) {
+    assert.equal(result.locale, spec.locale);
+    assert.equal(result.localeFixture, spec.localeFixture);
+    const { locale = "en-US", localeFixture } = spec;
+    assert(["en-US", "zh-CN"].includes(locale));
+    const work = locale === "zh-CN" ? "ChatGPT 工作" : "ChatGPT Work";
+    assert.deepEqual(values("native-locale", 1), [
+        { browser: locale, document: locale, title: work },
+    ]);
+    if (localeFixture === undefined) values("language-fixture", 0);
+    else {
+        assert.equal(localeFixture, "offline-native-catalog");
+        assert.equal(locale, "zh-CN");
+        assert.equal(result.status, "pass", "a language fixture cannot trigger product repair");
+        assert.deepEqual(values("language-fixture", 1), [
+            {
+                before: "NoValues",
+                source: "Bootstrap:Recognized",
+                enabled: true,
+                success: true,
+                sameUser: true,
+            },
+        ]);
+    }
+    return (name) => (name === "ChatGPT Work" ? work : name);
+}
+
+function menuEvents(events, { state, continuity }, translate) {
     const sequence = events.filter(
         (e) => e.phase.startsWith("mode-") || ["turn", "intact", "native-turn"].includes(e.phase),
     );
+    let pattern;
     function take(phase, choice, mode) {
         const event = sequence.shift();
         assert.equal(event?.phase, phase, "missing or misplaced menu input");
         const proof = event.value;
-        assert.deepEqual(proof.labels.toSorted(), state.rows.toSorted());
+        assert.deepEqual(proof.labels.toSorted(), state.rows.map(translate).toSorted());
         assert.equal(proof.native, mode);
-        assert.equal(proof.label, `Switch mode, current mode: ${choice}`);
+        assert.deepEqual(
+            proof.labels.filter((name) => proof.label.includes(name)),
+            [translate(choice)],
+        );
+        pattern ??= proof.label.split(translate(choice));
+        assert(pattern.length === 2 && pattern.join("").trim());
+        assert.equal(proof.label, pattern.join(translate(choice)));
         return proof;
     }
     for (let i = 0; i < (continuity ? 1 : 2); i++) {
@@ -165,8 +199,9 @@ function menuEvents(events, { state, continuity }) {
     }
     for (const { choice, keyboard } of continuity?.visits ?? []) {
         if (choice !== "Enhancer") mode = choice === "Codex" ? "codex" : "work";
-        route(take("mode-selection", choice, mode), choice, keyboard);
-        if (!selected.has(choice)) route(take("mode-reselect", choice, mode), choice, !keyboard);
+        route(take("mode-selection", choice, mode), translate(choice), keyboard);
+        if (!selected.has(choice))
+            route(take("mode-reselect", choice, mode), translate(choice), !keyboard);
         selected.add(choice);
         assert.equal(sequence.shift()?.phase, "native-turn");
         assert.equal(sequence.shift()?.phase, "intact");
@@ -215,7 +250,8 @@ function verifyCleanup(values, completed) {
     );
 }
 
-export function verifyWindowReceipts(stdout, result, rpm, rpc) {
+export function verifyWindowReceipts(stdout, result, spec) {
+    const { rpm, rpc } = spec;
     const events = stdout
         .split("\n")
         .filter((x) => x.startsWith('{"phase":"'))
@@ -231,7 +267,7 @@ export function verifyWindowReceipts(stdout, result, rpm, rpc) {
     assert.deepEqual(values("runtime-rpm", 1), [rpm]);
     verifyRpcCache(rpc, values("rpc-cache", 1)[0]);
     processIdentity(values);
-    menuEvents(events, result);
+    menuEvents(events, result, verifyLocale(values, result, spec));
     if (result.continuity) {
         rendererTurns(events, values, result.continuity);
         nativeReceipts(values, result.continuity);

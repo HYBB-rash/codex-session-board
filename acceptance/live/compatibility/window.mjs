@@ -17,7 +17,31 @@ import { verifyNativeTurn } from "./native-turn.mjs";
 import { hiddenSidebar, restoredSidebar, trackSidebar } from "./sidebar-lifetime.mjs";
 import { record, trial } from "./trial.mjs";
 
-const button = `(()=>{const controls=[...document.querySelectorAll('aside nav button[aria-haspopup="menu"]')].filter(el=>el.checkVisibility()&&/^Switch mode, current mode: (ChatGPT Work|Codex|Enhancer)$/.test(el.ariaLabel));return controls.length===1?controls[0]:null})()`;
+const chinese = process.env.APP_LOCALE === "zh-CN";
+const words = chinese
+    ? {
+          work: "ChatGPT 工作",
+          send: "发送",
+          hide: "隐藏侧边栏",
+          show: "显示侧边栏",
+          search: "搜索 ChatGPT",
+      }
+    : {
+          work: "ChatGPT Work",
+          send: "Send",
+          hide: "Hide sidebar",
+          show: "Show sidebar",
+          search: "Search ChatGPT",
+      };
+const button = `(()=>{
+    const controls=[...document.querySelectorAll('button[aria-haspopup="menu"][aria-expanded]')].filter(el=>{
+        const title=el.textContent.trim();
+        return !el.disabled&&el.ariaDisabled!=="true"&&el.checkVisibility({visibilityProperty:true})
+            &&["ChatGPT Work","ChatGPT 工作","Codex"].includes(title)
+            &&(el.ariaLabel?.includes(title)||el.ariaLabel?.includes("Enhancer"));
+    });
+    return controls.length===1?controls[0]:null;
+})()`;
 const menu = `document.getElementById(${button}.getAttribute("aria-controls"))`;
 const items = `[...${menu}.querySelectorAll("[role=menuitem]")]`;
 const editor =
@@ -31,6 +55,7 @@ const page = `document.querySelector('[data-codex-enhancer-page="session-board"]
 const drawer = `${page}?.checkVisibility({visibilityProperty:true})`;
 const native = `document.querySelector("[data-codex-enhancer-product-mode]")?.getAttribute("data-codex-enhancer-product-mode")`;
 const choices = ["ChatGPT Work", "Codex", "Enhancer"];
+const translated = [words.work, "Codex", "Enhancer"];
 const draft = "unsent test draft";
 const prompt = "Hold this test run through mode selection";
 
@@ -91,7 +116,7 @@ async function menuState(ui, keyboard = false) {
     );
     await delay(250);
     const labels = await ev(`${items}.map(el=>el.innerText.split("\\n")[0])`);
-    const rows = choices.filter((label) => labels.includes(label));
+    const rows = choices.filter((_, i) => labels.includes(translated[i]));
     assert.equal(labels.length, rows.length, "unrecognized or repeated native mode");
     assert.deepEqual(rows.slice(0, 2), choices.slice(0, 2));
     return {
@@ -118,6 +143,15 @@ async function dismiss(ui, screenshot) {
 async function preflight(ui) {
     await ui.wait(`!!${editor} && !!${button} && !!${tasks}`, "native surfaces");
     await delay(850);
+    const observed = await ui.ev(
+        `({browser:navigator.language,document:document.documentElement.lang,title:${button}.textContent.trim()})`,
+    );
+    record("native-locale", observed);
+    assert.deepEqual(
+        observed,
+        { browser: process.env.APP_LOCALE, document: process.env.APP_LOCALE, title: words.work },
+        "official UI locale mismatch",
+    );
     const state = await dismiss(ui, true);
     if (state.mode === "work" && state.commands && state.rows.length === 3) {
         assert.deepEqual(state.rows, choices);
@@ -146,7 +180,7 @@ async function start({ client, ev, send, wait, click }, held) {
     record("turn-client", local[0]);
     await ev(`${editor}.focus()`);
     await send("Input.insertText", { text: prompt });
-    const submit = `[...document.querySelectorAll('button[aria-label="Send"]')].find(x=>x.checkVisibility()&&!x.disabled)`;
+    const submit = `[...document.querySelectorAll('button[aria-label="${words.send}"]')].find(x=>x.checkVisibility()&&!x.disabled)`;
     await wait(`!!${submit}`, "native send");
     await click(submit);
     const threadId = await wait(`/^[a-f0-9-]{36}$/.test(${id})&&${id}`, "thread");
@@ -188,7 +222,7 @@ async function intact({ ev, client }, { before, read, connection }, status = "in
 }
 
 async function remount({ ev, wait, click, client }) {
-    const hide = `[...document.querySelectorAll("button[aria-label]")].find(b=>b.ariaLabel.startsWith("Hide sidebar")&&b.checkVisibility())`;
+    const hide = `[...document.querySelectorAll("button[aria-label]")].find(b=>b.ariaLabel.startsWith("${words.hide}")&&b.checkVisibility())`;
     await client.call(trackSidebar);
     await click(hide);
     await wait(
@@ -200,7 +234,7 @@ async function remount({ ev, wait, click, client }) {
     record("sidebar-hidden", hidden);
     assert(hidden.released && hidden.removed && hidden.detached);
     assert(!hidden.visible && hidden.parked === hidden.retained);
-    await click(hide.replace("Hide sidebar", "Show sidebar"));
+    await click(hide.replace(words.hide, words.show));
     const parent = `${tasks}.parentElement`;
     const owner = `${parent}.closest("aside")`;
     const binding = hidden.retained
@@ -220,9 +254,9 @@ async function select(ui, index, keyboard, phase) {
     const { labels, rows, commands, mode } = await menuState(ui, keyboard);
     assert.deepEqual(rows, choices);
     assert(commands);
-    await selectRow(ui, items, labels, choices[index], keyboard);
+    await selectRow(ui, items, labels, translated[index], keyboard);
     await wait(
-        `${button}.ariaExpanded==="false"&&${button}.ariaLabel.endsWith(${JSON.stringify(choices[index])})`,
+        `${button}.ariaExpanded==="false"&&${button}.ariaLabel.includes(${JSON.stringify(translated[index])})`,
         "selected mode",
     );
     await delay(280);
@@ -234,7 +268,7 @@ async function select(ui, index, keyboard, phase) {
 
 async function searchShortcut(ui, expected) {
     const { send, ev, key, wait } = ui;
-    const search = 'document.activeElement?.placeholder==="Search ChatGPT"';
+    const search = `document.activeElement?.placeholder==="${words.search}"`;
     const before = await ui.next();
     assert(!(await ev(search)));
     for (const type of ["rawKeyDown", "keyUp"])
@@ -382,7 +416,9 @@ async function scenario(ui, current) {
 }
 
 async function qualify() {
-    const { roles, nonce, version } = JSON.parse(readFileSync("/case.json", "utf8"));
+    const { roles, nonce, version, locale, localeFixture } = JSON.parse(
+        readFileSync("/case.json", "utf8"),
+    );
     const { client, factories, close, current, next } = await open(roles);
     let lifecycle;
     const ui = driver(client, next);
@@ -405,7 +441,7 @@ async function qualify() {
             },
         },
     );
-    return { nonce, version, factories, lifecycle, ...result };
+    return { nonce, version, locale, localeFixture, factories, lifecycle, ...result };
 }
 
 try {
