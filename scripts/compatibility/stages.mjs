@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { json } from "./evidence.mjs";
 import { regular } from "./workspace.mjs";
 
 function checkCommand(dir, step, [program, ...prefix], exitCode) {
@@ -100,4 +101,118 @@ function verifyDelivery(record, requireStep, window) {
         "uninstall",
         record.candidate.version,
     ]);
+}
+
+function indexedHosts(dir, record, work, command) {
+    const hosts = { reference: join(work, "rpm/usr/lib/chatgpt"), candidate: "/usr/lib/chatgpt" };
+    for (const [side, app] of Object.entries(hosts)) {
+        const out = join(dir, "indexes", side);
+        const { build } = json(join(out, "index.json"));
+        const resources = join(app, "resources");
+        assert.equal(build.resources, resources);
+        assert.equal(build.version, record.official[side].version);
+        command(`index-${side}`, [
+            "scripts/composer-build.mjs",
+            "index",
+            "--platform",
+            "linux",
+            "--arch",
+            "x64",
+            "--resources",
+            resources,
+            "--out",
+            out,
+        ]);
+    }
+    return hosts;
+}
+
+function installedPath(dir, record, work, command) {
+    const {
+        version,
+        installation: { release },
+    } = record.candidate;
+    assert.match(release, /^[a-f0-9]{64}$/);
+    const tool = join(
+        work,
+        record.historical ? "tools" : "product",
+        "scripts/compatibility/install.mjs",
+    );
+    for (const action of ["install", "uninstall"])
+        command(`isolated-${action}`, [tool, action, version, release]);
+    command("installed-detect", ["dist/bin/codex-enhancer.js", "detect"]);
+    const receipt = json(join(dir, "logs/isolated-install.log"));
+    assert.equal(receipt.release, release);
+    assert.equal(receipt.version, version);
+    const detected = json(join(dir, "logs/installed-detect.log"));
+    const home = dirname(dirname(detected.dataDir));
+    assert.equal(detected.dataDir, join(home, ".config/Codex"));
+    assert.equal(dirname(home), work);
+    assert.match(basename(home), /^isolated-install-[a-zA-Z0-9]{6}$/);
+    assert.equal(
+        receipt.installed,
+        join(home, "data/codex-enhancer/official/state/releases", release),
+    );
+    return receipt.installed;
+}
+
+function verifyWindowCase(file, record, name, side, nonces) {
+    const { version, nonce } = json(file);
+    assert.equal(version, record.official[side].version, name);
+    assert.equal(version, record.windows[name].version, name);
+    assert.match(nonce, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert(!nonces.has(nonce), `duplicate window nonce: ${name}`);
+    nonces.add(nonce);
+}
+
+function selectedPath(step, { release }) {
+    assert.match(release, /^[a-f0-9]{64}$/);
+    const path = step.args[2];
+    assert.equal(resolve(path), path);
+    assert(path.endsWith(`/codex-enhancer/official/state/releases/${release}`));
+    return path;
+}
+
+export function verifyWindowInputs(dir, record) {
+    const steps = new Map(record.steps.map((s) => [s.name, s]));
+    const node = steps.get("index-reference").program;
+    assert.equal(basename(node), "node");
+    function command(name, args, program = node) {
+        const step = steps.get(name);
+        assert.equal(step.program, program, name);
+        assert.deepEqual(step.args, args, name);
+    }
+    const work = dirname(steps.get("before-reference").args[2]);
+    assert.equal(dirname(work), dirname(dirname(dir)));
+    assert.match(basename(work), /^\.work-[a-zA-Z0-9]{6}$/);
+    const hosts = indexedHosts(dir, record, work, command);
+    const nonces = new Set();
+    function window(phase, side, runtime) {
+        const name = `${phase}-${side}`;
+        const file = join(dir, `${name}.case.json`);
+        command(
+            name,
+            [
+                "acceptance/live/compatibility/window.sh",
+                hosts[side],
+                runtime,
+                file,
+                join(dir, name),
+            ],
+            "/usr/bin/bash",
+        );
+        verifyWindowCase(file, record, name, side, nonces);
+    }
+    const both = (phase, runtime) => {
+        for (const side of Object.keys(hosts)) window(phase, side, runtime);
+    };
+    both("before", join(work, "product"));
+    if (record.status === "pending") {
+        both("after", join(work, "verification"));
+        both("installed", installedPath(dir, record, work, command));
+    } else if (record.access.installed.status === "admitted") {
+        const path = selectedPath(steps.get("selected-candidate"), record.access.installed);
+        window("selected", "candidate", path);
+    }
+    assert.equal(Object.keys(record.windows).length, nonces.size, "unexpected window evidence");
 }

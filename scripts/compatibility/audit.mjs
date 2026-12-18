@@ -9,7 +9,7 @@ import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
-import { verifyStages } from "./stages.mjs";
+import { verifyStages, verifyWindowInputs } from "./stages.mjs";
 import { checkout, git, head, sha256, status } from "./workspace.mjs";
 
 function originalAgent(dir, record) {
@@ -193,6 +193,7 @@ export function crossCheck(root, dir, record, final = false) {
     );
     requireAdmission(record.official, record.access);
     verifyStages(dir, record, final);
+    verifyWindowInputs(dir, record);
     const analysis = verifyAnalysis(dir, record);
     verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
