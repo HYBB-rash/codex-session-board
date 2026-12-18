@@ -1274,6 +1274,9 @@ const modules = [
     "../navigation/interaction.js",
     "./interactions.js",
     "../sidebar/contract.js",
+    "../extensions/desktop/fedora-profiles.js",
+    "../extensions/desktop/renderer.js",
+    "../extensions/desktop/mode-control.js",
     "./sidebar-tasks.js",
 ];
 const sources = Object.fromEntries(
