@@ -7,7 +7,7 @@ import { verifyStages } from "../../../scripts/compatibility/stages.mjs";
 
 function compatible(dir) {
     const commands = {
-        "baseline-dependencies": ["npm", "ci"],
+        "baseline-dependencies": ["npm", "ci", "--no-fund", "--no-audit", "--prefer-offline"],
         "baseline-build": ["npm", "run", "build"],
         "index-reference": ["node", "scripts/composer-build.mjs", "index"],
         "index-candidate": ["node", "scripts/composer-build.mjs", "index"],
@@ -93,4 +93,20 @@ test("missing stage, command, log, exit, or verification can never be covered by
     );
     rmSync(join(dir, record.steps.find((s) => s.program).log));
     assert.throws(() => verifyStages(dir, record, true));
+});
+
+test("command receipts reject alternate executables, a dry run or an empty execution log", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "receipts-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const original = compatible(dir);
+    for (const mutate of [
+        (step) => (step.program = "/other/npm"),
+        (step) => (step.args[1] = "path/build"),
+        (step) => step.args.push("--dry-run"),
+        (step) => writeFileSync(join(dir, step.log), "\n"),
+    ]) {
+        const changed = structuredClone(original);
+        mutate(changed.steps.find((s) => s.name === "baseline-build"));
+        assert.throws(() => verifyStages(dir, changed, true));
+    }
 });

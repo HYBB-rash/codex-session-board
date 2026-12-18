@@ -1,21 +1,32 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { json } from "./evidence.mjs";
 import { regular } from "./workspace.mjs";
 
 function checkCommand(dir, step, [program, ...prefix], exitCode) {
     const { name, args, log, signal } = step;
-    assert.equal(basename(step.program), program, name);
-    assert.deepEqual(
-        args.slice(0, prefix.length).map((arg) => basename(arg)),
-        prefix,
-        name,
-    );
+    if (program === "npm") {
+        assert.equal(step.program, "npm", name);
+        assert.deepEqual(args, prefix, name);
+    } else {
+        assert.equal(basename(step.program), program, name);
+        assert.deepEqual(
+            args.slice(0, prefix.length).map((arg) => basename(arg)),
+            prefix,
+            name,
+        );
+    }
     assert.equal(signal, null, name);
     assert.equal(step.exitCode, exitCode, name);
     assert.equal(log, `logs/${name}.log`);
-    assert(regular(join(dir, log)).size > 0, `empty execution log: ${name}`);
+    const file = join(dir, log);
+    assert(regular(file).size > 0, `empty execution log: ${name}`);
+    if (name !== "extract-archive")
+        assert(readFileSync(file, "utf8").trim(), `empty execution log: ${name}`);
 }
+
+const dependencies = ["npm", "ci", "--no-fund", "--no-audit", "--prefer-offline"];
 
 export function verifyStages(dir, record, final) {
     let cursor = 0;
@@ -28,7 +39,7 @@ export function verifyStages(dir, record, final) {
         return step;
     }
     function build(phase) {
-        requireStep(`${phase}-dependencies`, ["npm", "ci"]);
+        requireStep(`${phase}-dependencies`, dependencies);
         requireStep(`${phase}-build`, ["npm", "run", "build"]);
     }
     function window(name, exitCode) {
@@ -100,6 +111,49 @@ function verifyDelivery(record, requireStep, window) {
         "install.mjs",
         "uninstall",
         record.candidate.version,
+    ]);
+}
+
+export function verifyPackageCommands(record) {
+    if (record.status !== "pending") return;
+    const steps = new Map(record.steps.map((s) => [s.name, s]));
+    const work = dirname(steps.get("before-reference").args[2]);
+    const tool = join(
+        work,
+        record.historical ? "tools" : "product",
+        "scripts/compatibility/snapshot.py",
+    );
+    const output = join(work, "packages");
+    const { version } = record.candidate;
+    const archive = (platform) =>
+        join(output, version, `session-board-${version}-${platform}.tar.gz`);
+    function command(name, program, args) {
+        const step = steps.get(name);
+        assert.equal(step.program, program, name);
+        assert.deepEqual(step.args, args, name);
+    }
+    command("candidate-gates", "python3", [
+        "-B",
+        tool,
+        record.baseline,
+        record.repair.patchSha256,
+        record.taskId,
+        output,
+    ]);
+    const archives = ["linux-x86_64", "macos-arm64", "windows-x64"].flatMap((p) => [
+        "--archive",
+        `${p}=${archive(p)}`,
+    ]);
+    command("compare-tested-runtime", "python3", [
+        "-B",
+        "acceptance/release_gate.py",
+        "--identify",
+        ...archives,
+    ]);
+    command("extract-archive", "/usr/bin/tar", [
+        "-xzf",
+        archive("linux-x86_64"),
+        "--no-same-owner",
     ]);
 }
 

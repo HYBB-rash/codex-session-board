@@ -11,7 +11,7 @@ import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { selectedFiles } from "./selection.mjs";
-import { verifyStages, verifyWindowInputs } from "./stages.mjs";
+import { verifyPackageCommands, verifyStages, verifyWindowInputs } from "./stages.mjs";
 import { checkout, cleanController, git, head, status } from "./workspace.mjs";
 
 function originalAgent(dir, record) {
@@ -189,6 +189,7 @@ export function crossCheck(root, dir, record, final = false) {
     requireAdmission(record.official, record.access);
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);
+    verifyPackageCommands(record);
     const analysis = verifyAnalysis(dir, record);
     verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
