@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { audit } from "./compatibility/audit.mjs";
 import { diagnose } from "./compatibility/diagnosis.mjs";
 import { maintain } from "./compatibility/run.mjs";
 
@@ -10,6 +11,8 @@ const usage = `Usage:
     [--target-rpm FILE] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
   Target: installed Fedora x86_64 chatgpt RPM. Baseline: clean HEAD or a merged Git commit.
   Exit 0: 无需更新 or 待人工审批 (never release); exit 2: 已阻塞.
+  Verify a recorded qualification, not a new compatibility decision or release:
+  node scripts/compatibility-maintenance.mjs audit --run-dir DIR [--report-sha256 HEX]
   Isolated synthetic Codex diagnostic only (never an approvable candidate):
   node scripts/compatibility-maintenance.mjs repair --probe --state-dir DIR
   Static diagnostics only:
@@ -65,7 +68,15 @@ try {
         });
         process.exitCode = await maintain(options);
     } else if (command === "--help") console.log(usage);
-    else if (command === "check") check(args);
+    else if (command === "audit") {
+        const options = values(args, ["run-dir"], ["report-sha256"]);
+        const receipt = audit(
+            resolve(import.meta.dirname, ".."),
+            resolve(options["run-dir"]),
+            options["report-sha256"],
+        );
+        console.log(JSON.stringify(receipt, null, 2));
+    } else if (command === "check") check(args);
     else if (command === "repair" && args[0] === "--probe") {
         const options = values(args.slice(1), ["state-dir"]);
         const { probe } = await import("../acceptance/live/compatibility/probe.mjs");
@@ -74,6 +85,19 @@ try {
         throw new Error("禁止根据外部任务或已有工作树直接授予候选资格");
     else throw new Error(usage);
 } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    const reason = error instanceof Error ? error.message : String(error);
+    if (["run", "audit"].includes(process.argv[2])) {
+        console.error(
+            JSON.stringify({
+                status: "blocked",
+                conclusion: "已阻塞",
+                reason,
+                releaseReady: false,
+            }),
+        );
+        process.exitCode = 2;
+    } else {
+        console.error(reason);
+        process.exitCode = 1;
+    }
 }

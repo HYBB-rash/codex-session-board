@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { inspectAgent } from "./agent.mjs";
+import { validateWindow } from "./checks.mjs";
+import { validatePackage } from "./delivery.mjs";
+import { diagnose } from "./diagnosis.mjs";
+import { json, verifyEvidence } from "./evidence.mjs";
+import { fileHash, requireAdmission, vendor } from "./official.mjs";
+import { checkout, git, head, sha256, status } from "./workspace.mjs";
+
+function originalAgent(dir, record) {
+    const { repair } = record;
+    const task = json(join(dir, "task.json"));
+    const { taskId, ...body } = task;
+    assert.equal(taskId, sha256(JSON.stringify(body)));
+    assert.equal(taskId, record.taskId);
+    assert.equal(taskId, repair.taskId);
+    assert.equal(task.inputs.baseline, record.baseline);
+    assert.equal(task.inputs.controller, record.controller);
+    assert.deepEqual(repair.files, task.allowedFiles);
+    assert.equal(fileHash(join(dir, "repair.patch")), repair.patchSha256);
+    assert.match(repair.agent, /^agent-[12]$/);
+    let origin = dir;
+    if (repair.reused) {
+        assert.match(repair.reused, /^\d+-[a-zA-Z0-9]+$/);
+        origin = join(dirname(dir), repair.reused);
+        const prior = verifyEvidence(origin);
+        assert.equal(prior.status, "pending");
+        assert.equal(prior.repair.patchSha256, repair.patchSha256);
+        assert.equal(prior.taskId, taskId);
+    }
+    const agent = join(origin, repair.agent);
+    const receipt = json(join(agent, "receipt.json"));
+    const request = join(agent, "request.txt");
+    assert.equal(receipt.requestSha256, fileHash(request));
+    const sent = JSON.parse(readFileSync(request, "utf8").trimEnd().split("\n").at(-1));
+    assert.deepEqual(sent, { nonce: repair.nonce, task });
+    assert.equal(receipt.stderrSha256, fileHash(join(agent, "stderr.log")));
+    assert.equal(receipt.eventsSha256, repair.eventsSha256);
+    const events = readFileSync(join(agent, "events.jsonl"), "utf8");
+    const { thread, answer, usage } = inspectAgent(receipt, events, taskId, repair.nonce);
+    assert.equal(thread, repair.thread);
+    assert.deepEqual(usage, repair.usage);
+    assert.equal(answer.reason, repair.reason);
+}
+
+function sourceFingerprint(root, dir, record) {
+    const temp = mkdtempSync(join(tmpdir(), "compatibility-audit-"));
+    try {
+        const { dir: source } = checkout(root, join(temp, "verified"), record.baseline);
+        git(source, "apply", join(dir, "repair.patch"));
+        assert.deepEqual(
+            status(source),
+            record.repair.files.toSorted().map((path) => ({ path, status: " M" })),
+        );
+        git(source, "add", "--", ...record.repair.files);
+        assert.equal(git(source, "write-tree").toString().trim(), record.repair.tree);
+        const code = [
+            "import sys",
+            "from pathlib import Path",
+            "sys.path.insert(0,sys.argv[1])",
+            "from release_identity import source_files, fingerprint",
+            "print(fingerprint(source_files(Path(sys.argv[2]))))",
+        ].join("\n");
+        return execFileSync("python3", ["-I", "-B", "-c", code, join(root, "acceptance"), source], {
+            encoding: "utf8",
+            timeout: 30000,
+        }).trim();
+    } finally {
+        rmSync(temp, { recursive: true, force: true });
+    }
+}
+
+function stage(record, name) {
+    const matches = record.steps.filter((x) => x.name === name);
+    assert.equal(matches.length, 1, `missing or duplicate stage: ${name}`);
+    const [result] = matches;
+    assert.equal(result.status, "pass", name);
+    if (result.program && name !== "before-candidate") assert.equal(result.exitCode, 0, name);
+    return result;
+}
+
+function windowPair(dir, record, roles, phase) {
+    for (const side of ["reference", "candidate"]) {
+        const key = `${phase}-${side}`;
+        const spec = json(join(dir, `${key}.case.json`));
+        assert.equal(spec.version, record.official[side].version);
+        assert.deepEqual(spec.roles, roles[side]);
+        const exit = stage(record, key);
+        const regression = key === "before-candidate" && record.status === "pending";
+        assert.equal(exit.exitCode, regression ? 3 : 0);
+        const stdout = readFileSync(join(dir, "logs", `${key}.log`), "utf8");
+        const proof = validateWindow({ stdout, status: exit.exitCode }, spec, regression);
+        const { factories, nonce, ...details } = proof;
+        assert.deepEqual(details, record.windows[key]);
+    }
+}
+
+function archives(root, dir, record) {
+    const { candidate } = record;
+    assert.equal(
+        candidate.version,
+        `${record.version}-p1.${record.repair.patchSha256.slice(0, 12)}`,
+    );
+    assert.match(candidate.version, /^\d+\.\d+\.\d+-p1\.[\da-f]{12}$/);
+    const folder = join(dir, "delivery", candidate.version);
+    const { manifest, gate, status } = validatePackage(folder, record);
+    assert.deepEqual(record.gate, { ...status, checksMs: manifest.durationMs });
+    assert.equal(manifest.candidate.sourceSha256, sourceFingerprint(root, dir, record));
+    const independent = json(join(dir, "archive-comparison.json"));
+    assert.deepEqual(independent.archives, gate.archives);
+    assert.deepEqual(independent.candidate, manifest.candidate);
+    for (const [platform, archive] of Object.entries(gate.archives)) {
+        const file = `session-board-${candidate.version}-${platform}.tar.gz`;
+        assert.deepEqual(manifest.archives[platform], { ...archive, file });
+        assert.equal(fileHash(join(folder, file)), archive.archiveSha256);
+        if (platform === "linux-x86_64") {
+            assert.equal(candidate.path, join(folder, file));
+            assert.equal(candidate.sha256, archive.archiveSha256);
+        }
+    }
+    const install = (action) =>
+        JSON.parse(readFileSync(join(dir, "logs", `isolated-${action}.log`), "utf8"));
+    const receipt = install("install");
+    assert.deepEqual(install("uninstall"), { ...receipt, action: "uninstall" });
+    assert.equal(receipt.build, record.host);
+    assert.equal(receipt.release, candidate.installation.release);
+    assert(candidate.installation.launcherRemoved);
+}
+
+function verifyAnalysis(dir, record) {
+    const indexes = ["reference", "candidate"].map((side) =>
+        json(join(dir, "indexes", side, "index.json")),
+    );
+    const analysis = diagnose(...indexes);
+    assert.equal(analysis.decision, "runtime-verification-required");
+    assert.deepEqual(analysis, json(join(dir, "analysis.json")));
+    assert.deepEqual(analysis.counts, record.scan.counts);
+    for (const side of ["reference", "candidate"]) {
+        const { archiveSha256, rendererSha256, version } = record.access[side].expected;
+        assert.equal(analysis.report[side].version, version);
+        assert.deepEqual(analysis.report[side].archives, {
+            "app.asar": archiveSha256,
+            "webview.asar": rendererSha256,
+        });
+    }
+    return analysis;
+}
+
+function completed(record) {
+    for (const name of [
+        "pin",
+        "rpm-verification",
+        "snapshot",
+        "baseline-build",
+        "launcher-admission",
+        "build-digests",
+        "index-reference",
+        "index-candidate",
+        "confirm-inputs",
+    ])
+        stage(record, name);
+    if (record.status === "pending") {
+        for (const name of [
+            "audit-edits",
+            "clean-patch-replay",
+            "verification-build",
+            "typecheck",
+            "candidate-gates",
+            "compare-tested-runtime",
+            "isolated-install",
+            "installed-detect",
+            "isolated-uninstall",
+            "hold-for-review",
+        ])
+            stage(record, name);
+    }
+}
+
+export function audit(root, dir, expectedHash) {
+    const reportSha256 = fileHash(join(dir, "report.json"));
+    if (expectedHash !== undefined)
+        assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
+    const record = verifyEvidence(dir);
+    assert.equal(record.releaseReady, false);
+    assert(["pending", "compatible"].includes(record.status), "not a completed qualification");
+    for (const sha of [record.controller, record.baseline]) assert.match(sha, /^[0-9a-f]{40}$/);
+    git(root, "merge-base", "--is-ancestor", record.baseline, record.controller);
+    assert.deepEqual(
+        vendor(record.referenceFile, record.targetFile),
+        record.official,
+        "official input changed",
+    );
+    requireAdmission(record.official, record.access);
+    completed(record);
+    const analysis = verifyAnalysis(dir, record);
+    windowPair(dir, record, analysis.roles, "before");
+    if (record.status === "pending") {
+        originalAgent(dir, record);
+        windowPair(dir, record, analysis.roles, "after");
+        windowPair(dir, record, analysis.roles, "installed");
+        archives(root, dir, record);
+    } else {
+        assert(!record.candidate && !record.repair && record.agentCalls === 0);
+    }
+    return {
+        scope: record.scope,
+        controller: record.controller,
+        baseline: record.baseline,
+        verifiedRecord: record.status,
+        releaseReady: false,
+        reportSha256,
+        currentHead: head(root),
+    };
+}
