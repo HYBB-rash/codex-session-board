@@ -68,6 +68,7 @@ import {
     sideChatIndex,
 } from "./native-modules.js";
 import { productModeAttribute, readProductMode } from "./product-mode.js";
+import { recognizedEntry } from "./renderer.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
@@ -622,7 +623,10 @@ async function navigate(command: Extract<DesktopCommand, { kind: "open" | "setti
 }
 
 async function loadedModules(): Promise<DesktopModules> {
-    const scripts = document.querySelectorAll<HTMLScriptElement>("script[type=module][src]");
+    const entry = recognizedEntry();
+    const scripts = entry
+        ? [entry]
+        : document.querySelectorAll<HTMLScriptElement>("script[type=module][src]");
     for (const script of scripts) {
         const url = new URL(script.src);
         if (url.origin !== location.origin || !url.pathname.startsWith("/assets/")) continue;

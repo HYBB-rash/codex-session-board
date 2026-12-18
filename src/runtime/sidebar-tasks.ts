@@ -1,51 +1,17 @@
 /// <reference lib="dom" />
 
+import { sidebarBuild } from "../extensions/desktop/renderer.js";
+
 import { labels, oldArchiveSection } from "../extensions/placement.js";
 import { type MountSidebarTaskView, sidebarDetached } from "../sidebar/contract.js";
 import { sidebarInputBoundary } from "./interactions.js";
+
+export { usesWindowRpc } from "../extensions/desktop/renderer.js";
 
 export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
 export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
-const windowsStoreBuild = "26.1212.2500.0";
-const fedoraBuild = "26.1212.21740";
-const windowRpcBuilds = new Map([
-    ["/assets/348410.db75a7f5a0.js", fedoraBuild],
-    ["/assets/348410.05d7693a3f.js", windowsStoreBuild],
-    ["/assets/348410.ea3d945f39.js", "26.1209.41427"],
-    ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
-    ["/assets/348410.4632351aa0.js", "26.1209.22210"],
-    ["/assets/348410.676ed1a9f4.js", "26.1209.32027"],
-]);
-const rendererBuilds = new Map([
-    ...windowRpcBuilds,
-    ["/assets/348410.beb5f48e0d.js", "26.1204.51411"],
-    ["/assets/348410.72fffc68ce.js", "26.1201.41126"],
-    ["/assets/348410.e9ea667b94.js", "26.1123.101703"],
-]);
-
-function rendererBuild() {
-    const matches = [...document.querySelectorAll<HTMLScriptElement>("script[type=module][src]")]
-        .map(({ src }) => new URL(src))
-        .filter(({ origin }) => origin === location.origin)
-        .flatMap(({ pathname }) => rendererBuilds.get(pathname) ?? []);
-    if (matches.length > 1) return "ambiguous-renderer";
-    return matches[0] ?? "legacy";
-}
-
-function sidebarBuild() {
-    const build = rendererBuild();
-    if (build === fedoraBuild && window.__officialPlatform !== "linux") return "legacy";
-    return build === windowsStoreBuild ? "legacy" : build;
-}
-
-export function usesWindowRpc() {
-    const build = rendererBuild();
-    if (build === fedoraBuild) return window.__officialPlatform === "linux";
-    if (build === windowsStoreBuild) return window.__officialPlatform === "win32";
-    return [...windowRpcBuilds.values()].includes(build);
-}
 
 export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
     const build = sidebarBuild();
@@ -208,7 +174,7 @@ export function taskSidebarSurface(
 ) {
     const lifetime = new AbortController();
     let status: string | undefined;
-    let binding: ReturnType<typeof rendererBuild> | undefined;
+    let binding: ReturnType<typeof sidebarBuild> | undefined;
     let view: ReturnType<typeof mountView> | undefined;
 
     function attach(scroll: HTMLElement) {

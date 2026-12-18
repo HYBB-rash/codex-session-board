@@ -1,0 +1,67 @@
+import { fedoraProfiles } from "./fedora-profiles.js";
+
+const windowsStoreBuild = "26.1212.2500.0";
+const fedoraBuild = "26.1212.21740";
+const windowRpcBuilds = new Map([
+    ["/assets/348410.db75a7f5a0.js", fedoraBuild],
+    ["/assets/348410.05d7693a3f.js", windowsStoreBuild],
+    ["/assets/348410.ea3d945f39.js", "26.1209.41427"],
+    ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
+    ["/assets/348410.4632351aa0.js", "26.1209.22210"],
+    ["/assets/348410.676ed1a9f4.js", "26.1209.32027"],
+]);
+const rendererBuilds = new Map([
+    ...windowRpcBuilds,
+    ["/assets/348410.beb5f48e0d.js", "26.1204.51411"],
+    ["/assets/348410.72fffc68ce.js", "26.1201.41126"],
+    ["/assets/348410.e9ea667b94.js", "26.1123.101703"],
+]);
+
+export const fedoraEntries: readonly string[] = fedoraProfiles.map((profile) => profile.renderer);
+
+function match(script: HTMLScriptElement) {
+    const { origin, pathname, hash, search } = new URL(script.src);
+    if (origin !== location.origin) return undefined;
+    const build = rendererBuilds.get(pathname);
+    const profiles = fedoraProfiles.filter((profile) => profile.renderer === pathname);
+    if (!build && !profiles.length) return undefined;
+    if (hash || search || profiles.length > 1 || (build && profiles.length))
+        return { state: "ambiguous" as const };
+    const profile = profiles[0];
+    if (profile && (window !== window.top || location.origin !== "app://-"))
+        return { state: "ambiguous" as const };
+    return { state: "recognized" as const, script, build: profile?.version ?? build, profile };
+}
+
+function currentRenderer() {
+    const matches = [...document.querySelectorAll<HTMLScriptElement>("script[type=module][src]")]
+        .map(match)
+        .filter((x) => x !== undefined);
+    if (matches.length > 1) return { state: "ambiguous" as const };
+    return matches[0];
+}
+
+export function recognizedEntry() {
+    const renderer = currentRenderer();
+    if (renderer?.state === "ambiguous") throw new Error("原生窗口入口有歧义");
+    return renderer?.script;
+}
+
+export function sidebarBuild() {
+    const renderer = currentRenderer();
+    if (renderer?.state === "ambiguous") return "ambiguous-renderer";
+    if (renderer?.profile && window.__officialPlatform !== "linux") return "ambiguous-renderer";
+    const build = renderer?.build;
+    if (build === fedoraBuild && window.__officialPlatform !== "linux") return "legacy";
+    return build === windowsStoreBuild ? "legacy" : (build ?? "legacy");
+}
+
+export function usesWindowRpc() {
+    const renderer = currentRenderer();
+    if (renderer?.state !== "recognized" || !renderer.build) return false;
+    if (renderer.profile) return window.__officialPlatform === "linux";
+    const { build } = renderer;
+    if (build === fedoraBuild) return window.__officialPlatform === "linux";
+    if (build === windowsStoreBuild) return window.__officialPlatform === "win32";
+    return [...windowRpcBuilds.values()].includes(build);
+}

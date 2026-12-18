@@ -29,6 +29,7 @@ import {
     stopMainWatch,
     type WatchMainConversation,
 } from "../extensions/desktop/main-conversation.js";
+import { fedoraEntries } from "../extensions/desktop/renderer.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
@@ -61,18 +62,17 @@ import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
 import { windowArchive } from "./window-archive.js";
-import { type WindowRead, windowRpc } from "./window-rpc.js";
+import { type WindowRead, windowRpc, windowRpcSource } from "./window-rpc.js";
 import { bindWindowStop } from "./window-stop-marker.js";
 
 async function nativeRpc(request?: WindowRead, owner?: string): Promise<unknown> {
-    if (!webFrame) return windowRpc(request, owner, bindWindowStop, windowArchive);
+    if (!webFrame) return windowRpc(request, owner, bindWindowStop, windowArchive, fedoraEntries);
     const archive =
         typeof request === "object" && "kind" in request && request.kind === "archive"
-            ? windowArchive.toString()
-            : "undefined";
-    const bind = request ? "undefined" : bindWindowStop.toString();
+            ? windowArchive
+            : undefined;
     return webFrame.executeJavaScript(
-        `(${windowRpc.toString()})(${JSON.stringify(request)},${JSON.stringify(owner)},${bind},${archive})`,
+        windowRpcSource(request, owner, request ? undefined : bindWindowStop, archive),
     );
 }
 

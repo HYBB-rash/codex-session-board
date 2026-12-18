@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import test from "node:test";
+
+test("the same packaged profile selects one loader, sidebar and RPC; ambiguity and the wrong platform never enable them", (t) => {
+    const load = createRequire(__filename);
+    const sdk = load("./fedora-profiles.js");
+    const saved = sdk.fedoraProfiles;
+    const profile = { renderer: "/assets/new-loader.41fc6398ac.js", version: "26.3.5" };
+    sdk.fedoraProfiles = [profile];
+    t.after(() => {
+        sdk.fedoraProfiles = saved;
+    });
+    const { sidebarBuild, usesWindowRpc, recognizedEntry } = load(
+        "./renderer.js",
+    ) as typeof import("./renderer.js");
+    const { windowRpcSource } = load(
+        "../../runtime/window-rpc.js",
+    ) as typeof import("../../runtime/window-rpc.js");
+    const location = { origin: "app://-" };
+    const window = { __officialPlatform: "linux", top: null as unknown };
+    window.top = window;
+    const entry = { src: location.origin + profile.renderer };
+    const scripts = [entry];
+    const document = { querySelectorAll: () => scripts };
+    function url(src: string) {
+        return { origin: location.origin, pathname: src.slice(location.origin.length) };
+    }
+    for (const [key, value] of Object.entries({ window, document, location, URL: url })) {
+        const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+        Object.defineProperty(globalThis, key, { value, configurable: true });
+        t.after(() => {
+            if (prior) Object.defineProperty(globalThis, key, prior);
+            else Reflect.deleteProperty(globalThis, key);
+        });
+    }
+    assert.equal(recognizedEntry(), entry);
+    assert.equal(sidebarBuild(), profile.version);
+    assert.equal(usesWindowRpc(), true);
+    assert(windowRpcSource().includes(JSON.stringify([profile.renderer])));
+    scripts.push({ ...entry });
+    assert.throws(recognizedEntry);
+    assert.equal(usesWindowRpc(), false);
+    scripts.pop();
+    window.top = null;
+    assert.throws(recognizedEntry);
+    window.top = window;
+    window.__officialPlatform = "win32";
+    assert.equal(sidebarBuild(), "ambiguous-renderer");
+    assert.equal(usesWindowRpc(), false);
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { windowRpc } from "../../../dist/runtime/window-rpc.js";
+import * as rpc from "../../../dist/runtime/window-rpc.js";
 import {
     mark,
     model,
@@ -105,8 +105,13 @@ async function preflight(ui) {
     return { status: "mode-regression", state };
 }
 
+function windowRead(client, request) {
+    if (rpc.windowRpcSource) return client.evaluate(rpc.windowRpcSource(request));
+    return client.call(rpc.windowRpc, request);
+}
+
 async function start({ client, ev, send, wait, click }) {
-    const hosts = await client.call(windowRpc);
+    const hosts = await windowRead(client);
     const local = hosts.filter((h) => h.hostId === "local");
     assert.equal(local.length, 1);
     await ev(`${editor}.focus()`);
@@ -123,7 +128,7 @@ async function start({ client, ev, send, wait, click }) {
         timeoutMs: 8000,
     };
     async function read() {
-        const { thread } = await client.call(windowRpc, request);
+        const { thread } = await windowRead(client, request);
         assert.equal(thread.id, threadId);
         assert.equal(thread.turns.length, 1);
         const [{ id: turnId, status }] = thread.turns;

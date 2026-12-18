@@ -387,3 +387,24 @@ test("the updated Fedora renderer selects the current archive contract with a li
     assert.equal(invoked, 1);
     assert.deepEqual(result, { status: "rejected", message: "retired" });
 });
+
+test("a new renderer requires an exact compiled path, live Fedora platform and an unambiguous top document", async () => {
+    const asset = "/assets/other.a7efc3543b.js";
+    const scripts = [{ src: `app://-${asset}` }];
+    const { registry } = nativeRegistry(asset);
+    const discover = (platform: string, approved: readonly string[]) =>
+        pageRpc(asset, platform, scripts, registry)(
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            approved,
+        );
+    await assert.rejects(discover("linux", []), /无法确认/);
+    await assert.rejects(discover("win32", [asset]), /无法确认/);
+    await assert.rejects(discover("linux", [`${asset}.js`]), /无法确认/);
+    assert.ok(Array.isArray(await discover("linux", [asset])));
+    scripts.push({ src: `app://-${fedora}` });
+    await assert.rejects(discover("linux", [asset]), /无法确认/);
+    await assert.rejects(fixture("/assets/348410.unknown.js", "linux").discover(), /无法确认/);
+});

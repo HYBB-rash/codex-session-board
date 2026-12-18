@@ -2,6 +2,7 @@
 
 import type { ArchiveOperation } from "../extensions/desktop/archive-operation.js";
 import type { WindowRequest } from "../extensions/desktop/connection.js";
+import { fedoraEntries } from "../extensions/desktop/renderer.js";
 import type { WindowStopRead } from "./board/window-stop.js";
 import type { UndoReceipts, windowArchive } from "./window-archive.js";
 import type { bindWindowStop } from "./window-stop-marker.js";
@@ -46,11 +47,28 @@ export type WindowRead =
     | WindowStopRead
     | "release-user-stop"
     | (ArchiveOperation & { kind: "archive"; client: string });
+export function windowRpcSource(
+    request?: WindowRead,
+    owner?: string,
+    bind?: typeof bindWindowStop,
+    archive?: typeof windowArchive,
+) {
+    const args = [
+        JSON.stringify(request),
+        JSON.stringify(owner),
+        bind?.toString(),
+        archive?.toString(),
+        JSON.stringify(fedoraEntries),
+    ];
+    return `(${windowRpc.toString()})(${args.map((x) => x ?? "undefined").join(",")})`;
+}
+
 export async function windowRpc(
     request?: WindowRead,
     stopOwner?: string,
     bind?: typeof bindWindowStop,
     archive?: typeof windowArchive,
+    reviewed: readonly string[] = [],
 ) {
     function release() {
         if (window.__codexEnhancerStopOwner === stopOwner) delete window.__codexEnhancerStopOwner;
@@ -64,7 +82,10 @@ export async function windowRpc(
             ...document.querySelectorAll<HTMLScriptElement>("script[type=module][src]"),
         ].filter((script) => {
             const url = new URL(script.src);
-            return url.origin === location.origin && url.pathname.startsWith("/assets/348410.");
+            return (
+                url.origin === location.origin &&
+                (url.pathname.startsWith("/assets/348410.") || reviewed.includes(url.pathname))
+            );
         });
         const entry = scripts[0];
         if (
@@ -74,11 +95,23 @@ export async function windowRpc(
             location.origin !== "app://-"
         )
             throw new Error("无法确认 Codex 原生窗口");
-        const path = new URL(entry.src).pathname;
+        const { pathname: path, search, hash } = new URL(entry.src);
+        if (search || hash) throw new Error("无法确认 Codex 原生窗口");
         const platform = new Map([
             ["/assets/348410.05d7693a3f.js", "win32"],
             ["/assets/348410.db75a7f5a0.js", "linux"],
+            ...reviewed.map((asset) => [asset, "linux"] as const),
         ]).get(path);
+        if (
+            !platform &&
+            window.__officialPlatform === "linux" &&
+            ![
+                "/assets/348410.f9b642d3b6.js",
+                "/assets/348410.4632351aa0.js",
+                "/assets/348410.676ed1a9f4.js",
+            ].includes(path)
+        )
+            throw new Error("无法确认 Linux 渲染入口");
         if (platform && window.__officialPlatform !== platform)
             throw new Error("无法确认官方窗口平台");
         return { entry, platform };
