@@ -9,7 +9,14 @@ function fixture(renderer) {
     assert.match(renderer, /^webview\/assets\/[\w.-]+\.js$/);
     const origin = "https://fixture.invalid";
     const script = { src: origin + renderer.slice("webview".length) };
-    const control = { checkVisibility: () => true };
+    const control = {
+        id: "mode",
+        isConnected: true,
+        ariaExpanded: "false",
+        textContent: "Codex",
+        ariaLabel: "Current: Codex",
+        checkVisibility: () => true,
+    };
     let menuQueried = false;
     globalThis.location = { origin };
     globalThis.window = { __officialPlatform: "linux" };

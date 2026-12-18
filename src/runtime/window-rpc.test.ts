@@ -13,7 +13,14 @@ test("Fedora enables the native menu only for one matching renderer and platform
     const location = { origin: "https://fixture.invalid" };
     const scripts = [{ src: location.origin + updated }];
     const window = { __officialPlatform: "win32" };
-    const control = { checkVisibility: () => true };
+    const control = {
+        id: "mode",
+        isConnected: true,
+        ariaExpanded: "false",
+        textContent: "Codex",
+        ariaLabel: "Current: Codex",
+        checkVisibility: () => true,
+    };
     const controls = [control];
     let modeQueries = 0;
     const document = {

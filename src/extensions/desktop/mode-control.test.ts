@@ -7,20 +7,23 @@ test("presentation changes cannot reassign the native trigger to a different men
     const window = { __officialPlatform: "linux" };
     const control = {
         ariaExpanded: "false",
-        hasAttribute: () => false,
+        id: "trigger",
+        isConnected: true,
+        disabled: false,
+        ariaDisabled: "false",
+        textContent: "ChatGPT Work",
         ariaLabel: "Current: ChatGPT Work",
-        querySelector: (selector: string) =>
-            selector === ".sr-only" ? { textContent: "ChatGPT Work" } : undefined,
+        getAttribute: () => null,
         checkVisibility: () => true,
     };
     const decoy = { ...control, ariaLabel: "Sidebar settings" };
-    const nodes = [control, decoy];
+    const nodes = [decoy];
     const document = {
         querySelectorAll(query: string) {
             if (query.startsWith("script"))
                 return [{ src: `${location.origin}/assets/348410.db75a7f5a0.js` }];
             assert(query.includes("nav") && query.includes("menu"));
-            return query.includes("data-optically-align") ? [] : nodes;
+            return query.includes("data-optically-align") ? [decoy] : nodes;
         },
     };
     for (const [name, value] of Object.entries({ location, window, document })) {
@@ -31,7 +34,27 @@ test("presentation changes cannot reassign the native trigger to a different men
             else Reflect.deleteProperty(globalThis, name);
         });
     }
+    assert.equal(
+        nativeModeControl(),
+        undefined,
+        "a settings button with the old styling is not a mode",
+    );
+    nodes.push(control);
     assert.equal(nativeModeControl(), control);
+    for (const changes of [
+        { disabled: true },
+        { ariaDisabled: "true" },
+        { isConnected: false },
+        { checkVisibility: () => false },
+        { textContent: "Calendar", ariaLabel: "Current: Calendar" },
+    ]) {
+        nodes[1] = { ...control, ...changes };
+        assert.equal(nativeModeControl(), undefined);
+        assert.equal(nativeModeControl(true), undefined);
+    }
+    nodes[1] = { ...control, textContent: "Codex", ariaLabel: "切换模式，当前：Codex" };
+    assert.equal(nativeModeControl(), nodes[1]);
+    nodes[1] = control;
     nodes.push({ ...control });
     assert.equal(nativeModeControl(), undefined);
     nodes.pop();

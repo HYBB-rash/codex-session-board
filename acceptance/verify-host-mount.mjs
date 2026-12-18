@@ -41,6 +41,33 @@ function verifyReselection(surface, button, toggles, permit) {
     }
 }
 
+function verifyModeDecoy({ nativeModeControl }, { createModeMenu }) {
+    const surface = document.createElement("div");
+    surface.setAttribute("data-sidebar-navigation-root", "true");
+    surface.setAttribute("data-codex-enhancer-product-mode", "work");
+    surface.innerHTML = `<nav>
+        <button id="preferences" aria-haspopup="menu" aria-controls="settings" aria-expanded="true"
+          data-size="lg" data-optically-align="start" aria-label="Sidebar settings">Settings</button>
+        <div id="settings" role="menu" aria-labelledby="preferences">
+          <div role="menuitem"><div><span><span>Theme</span><span>Colors</span></span><svg></svg></div></div>
+          <div role="menuitem">Language</div>
+        </div>
+    </nav>`;
+    document.body.append(surface);
+    const menu = createModeMenu(
+        () => true,
+        () => {
+            throw Error("settings changed the mode");
+        },
+    );
+    const bound = menu.reconcile(surface, nativeModeControl());
+    if (surface.querySelector("[data-codex-enhancer-choice]"))
+        throw Error("Enhancer entered the settings menu");
+    if (bound) throw Error("settings reported as a mode binding");
+    menu.stop();
+    surface.remove();
+}
+
 function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     const surface = document.createElement("div");
     surface.innerHTML = `<button aria-label="Switch mode Work" aria-expanded="true" aria-controls="test-choices"><span class="sr-only">Work</span></button>
@@ -871,14 +898,16 @@ const fixture = `<!doctype html>
       src: "/assets/348410.72fffc68ce.js",
     });
     document.head.append(modeBuild);
+    (${verifyModeDecoy})(requireFrom("./host.js")("./sidebar-tasks.js"), requireFrom("./host.js")("./mode-menu.js"));
     const modeSurface = document.createElement("div");
     modeSurface.setAttribute("data-sidebar-navigation-root", "true");
     modeSurface.innerHTML =
-      '<nav><button id="fixture-mode" data-size="lg" data-optically-align="start" aria-haspopup="menu" aria-controls="fixture-mode-menu">Mode</button>' +
-      '<button id="fixture-section" aria-haspopup="menu">Sections</button></nav>';
+      '<nav><section><button id="fixture-mode" aria-haspopup="menu" aria-expanded="true" aria-controls="fixture-mode-menu" aria-label="切换模式：Codex"><b>Codex</b></button></section>' +
+      '<button id="fixture-section" data-size="lg" data-optically-align="start" aria-haspopup="menu" aria-expanded="false" aria-label="Sidebar settings">Settings</button></nav>';
     const modeMenu = document.createElement("div");
     modeMenu.id = "fixture-mode-menu";
     modeMenu.setAttribute("role", "menu");
+    modeMenu.setAttribute("aria-labelledby", "fixture-mode");
     modeMenu.innerHTML = '<button role="menuitem">Codex</button>';
     document.body.append(modeSurface, modeMenu);
     const modeControl = modeSurface.querySelector("#fixture-mode");
@@ -891,11 +920,23 @@ const fixture = `<!doctype html>
         !modeSurface.querySelector("#fixture-section").dispatchEvent(pointer()))
       throw new Error("mode protection blocks unrelated native input");
     const alternateMode = modeControl.cloneNode(true);
-    alternateMode.removeAttribute("id");
+    alternateMode.id = "other-trigger";
+    alternateMode.ariaExpanded = "false";
+    alternateMode.removeAttribute("aria-controls");
     modeControl.after(alternateMode);
     if (!modeControl.dispatchEvent(pointer()))
       throw new Error("an ambiguous native menu was treated as the mode control");
     alternateMode.remove();
+    for (const disabled of ["disabled", "hidden"]) {
+      modeControl.setAttribute(disabled, "");
+      if (!modeControl.dispatchEvent(pointer())) throw new Error("inactive mode button captured an event");
+      modeControl.removeAttribute(disabled);
+      if (modeControl.dispatchEvent(pointer())) throw new Error("restored mode button was not protected");
+    }
+    modeControl.remove();
+    if (!modeSurface.querySelector("#fixture-section").dispatchEvent(pointer()))
+      throw new Error("sidebar settings replaced an unmounted control");
+    modeSurface.querySelector("section").append(modeControl);
     modeBuild.src = "/assets/348410.e9ea667b94.js";
     if (modeControl.dispatchEvent(pointer()))
       throw new Error("the second native renderer did not lock its mode control");

@@ -11,7 +11,7 @@ import {
 
 function selectionLabel(button: HTMLButtonElement, mode: WindowMode, reselect: () => void) {
     const label = button.ariaLabel;
-    const name = button.querySelector(".sr-only")?.textContent;
+    const name = button.textContent?.trim();
     if (!label || !name || !label.includes(name)) return;
     const enhanced = label.replace(name, "Enhancer");
     button.ariaLabel = enhanced;
