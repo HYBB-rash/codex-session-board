@@ -10,18 +10,32 @@ import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { fileHash, requireAdmission, vendor } from "./official.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
+import { taskInputs } from "./repair.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { verifyPackageCommands, verifyStages, verifyWindowInputs } from "./stages.mjs";
 import { checkout, cleanController, git, head, status } from "./workspace.mjs";
 
-function originalAgent(dir, record) {
+export function verifyTaskEvidence(task, record, roles, before, edits) {
+    assert.deepEqual(task.inputs, taskInputs(record, roles), "wrong repair provenance");
+    assert.deepEqual(task.expected, before.reference.state);
+    assert.deepEqual(task.observed, before.candidate.state);
+    for (const side of ["reference", "candidate"])
+        assert.deepEqual(task.loaded[side], before[side].factories, "wrong repair factory");
+    const sites = Object.keys(task.sites).sort();
+    assert.deepEqual(edits.map((edit) => edit.site).sort(), sites);
+    for (const edit of edits) assert.equal(edit.path, task.sites[edit.site].path);
+    assert.deepEqual(
+        [...new Set(edits.map((edit) => edit.path))].sort(),
+        task.allowedFiles.toSorted(),
+    );
+}
+
+function originalAgent(dir, record, roles, before) {
     const { repair } = record;
     const task = json(join(dir, "task.json"));
     const { taskId } = task;
     assert.equal(taskId, record.taskId);
     assert.equal(taskId, repair.taskId);
-    assert.equal(task.inputs.baseline, record.baseline);
-    assert.equal(task.inputs.controller, record.controller);
     assert.deepEqual(repair.files, task.allowedFiles);
     assert.equal(fileHash(join(dir, "repair.patch")), repair.patchSha256);
     assert.match(repair.agent, /^agent-[12]$/);
@@ -46,6 +60,7 @@ function originalAgent(dir, record) {
     assert.equal(thread, repair.thread);
     assert.deepEqual(usage, repair.usage);
     assert.equal(answer.reason, repair.reason);
+    verifyTaskEvidence(task, record, roles, before, answer.edits);
 }
 
 function sourceFingerprint(root, dir, record) {
@@ -85,6 +100,7 @@ function stage(record, name) {
 }
 
 function verifyWindows(dir, record, roles, phase, sides = ["reference", "candidate"]) {
+    const results = {};
     for (const side of sides) {
         const key = `${phase}-${side}`;
         const spec = json(join(dir, `${key}.case.json`));
@@ -97,7 +113,9 @@ function verifyWindows(dir, record, roles, phase, sides = ["reference", "candida
         const proof = validateWindow({ stdout, status: exit.exitCode }, spec, regression);
         const { factories, nonce, ...details } = proof;
         assert.deepEqual(details, record.windows[key]);
+        results[side] = proof;
     }
+    return results;
 }
 
 function archives(root, dir, record) {
@@ -191,9 +209,9 @@ export function crossCheck(root, dir, record, final = false) {
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
     const analysis = verifyAnalysis(dir, record);
-    verifyWindows(dir, record, analysis.roles, "before");
+    const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
-        originalAgent(dir, record);
+        originalAgent(dir, record, analysis.roles, before);
         verifyWindows(dir, record, analysis.roles, "after");
         verifyWindows(dir, record, analysis.roles, "installed");
         archives(root, dir, record);

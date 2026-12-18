@@ -169,7 +169,7 @@ function independentlyApply(run, context, proposal, task, file, patch) {
     return work.dir;
 }
 
-function inputs({ record }, { roles }) {
+export function taskInputs(record, roles) {
     const side = (key) => {
         const { renderer, ...bindings } = roles[key];
         return {
@@ -195,14 +195,14 @@ function inputs({ record }, { roles }) {
         candidate: side("candidate"),
         installed: record.access.installed.release ?? null,
         counts: record.scan.counts,
-        node: process.version,
+        node: record.node,
     };
 }
 
 export function repair(run, context, windows, retryBlocked) {
     const { compiler, product } = context;
     const task = run.step("diagnose-regression", () =>
-        compiler.prepareTask(product, inputs(run, context), windows),
+        compiler.prepareTask(product, taskInputs(run.record, context.roles), windows),
     );
     const prior = run.step("claim-task", () => claim(run, task, retryBlocked));
     return propose(run, context, task, prior);
