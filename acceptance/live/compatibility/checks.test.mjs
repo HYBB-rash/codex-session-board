@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { validateWindow } from "../../../scripts/compatibility/checks.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
+import { requireTurnBinding } from "./native-turn.mjs";
 import { receiptLog } from "./receipt-log.mjs";
 import { cached } from "./rpc-fixture.mjs";
 
@@ -318,6 +319,17 @@ test("a correct RPC response cannot cover a stale renderer, switched host or mis
                     return rows;
                 }),
             );
+});
+
+test("distinguish an unavailable stop observer from a stale native turn in the first error", () => {
+    const connection = { hostId: "local", client: "native" };
+    const turn = { threadId: "session", turnId: "turn", status: "inProgress" };
+    const active = { ...connection, ...turn, connected: "ready", watching: true, stopped: false };
+    const check = (changes) => requireTurnBinding({ ...active, ...changes }, connection, turn);
+    check({});
+    assert.throws(() => check({ watching: false }), /停止观察器/);
+    assert.throws(() => check({ turnId: "old" }), /读回不一致：turnId/);
+    assert.throws(() => check({ client: "other", stopped: true }), /client、stopped/);
 });
 
 test("a missing menu despite live mode and commands is a distinct regression, never a passing window", () => {

@@ -45,6 +45,17 @@ async function sample({ threadId, renderer, kind }) {
     };
 }
 
+export function requireTurnBinding(observed, connection, turn) {
+    assert.equal(
+        observed.watching,
+        true,
+        "未核实当前连接的原生停止观察器；菜单维修不能授权变更停止策略",
+    );
+    const expected = { ...connection, ...turn, connected: "ready", watching: true, stopped: false };
+    const mismatch = Object.keys(expected).filter((key) => expected[key] !== observed[key]);
+    assert.deepEqual(observed, expected, `原生窗口与 RPC 轮次读回不一致：${mismatch.join("、")}`);
+}
+
 export async function verifyNativeTurn(ui, connection, turn) {
     const { roles, rpc } = JSON.parse(readFileSync("/case.json", "utf8"));
     const observed = await ui.call(sample, {
@@ -53,11 +64,5 @@ export async function verifyNativeTurn(ui, connection, turn) {
         kind: rpc.kind,
     });
     record("native-turn", observed);
-    assert.deepEqual(observed, {
-        ...connection,
-        ...turn,
-        connected: "ready",
-        watching: true,
-        stopped: false,
-    });
+    requireTurnBinding(observed, connection, turn);
 }
