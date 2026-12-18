@@ -160,6 +160,8 @@ node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha25
 
 **已知构建复验**：`7412d34c` 要求旧宿主消失、增强节点实际脱离、唯一新宿主接管同一节点，并分别核对滚动节点销毁或移交。两次产品补丁相同，无 Agent 编辑。`postblind/state/runs/1797595951621-dVX0KX` 通过双版源码与归档回归，仅待审。两处 RPC 工厂变化另以[原生轮次读回](live/compatibility/native-turn.mjs)核对，不实际停止任务。拒绝、旧版退化及安装损坏见 `phase3/faults/all.json`；临时安装恢复与官方原版启动见 `phase3/recovery-after/`。
 
+**门槛变化**：自 `e92750ac` 还须核实原生停止观察器属于当前连接。`final/historical-boundary.log` 与 `final/prior-repair-recheck/` 记录同一历史包的双版差异：1.1.80 在 21740 的本机专用 RPC 路径明确不绑定观察器，菜单恢复仍须阻塞。历史成功不能继承为新资格，禁止为重演而给 Agent 开放停止策略。`final/discover.log` 记录 1.3.1 从签名仓库重新取得 22330 并通过这一门槛，不计入首次盲测。
+
 **待解决**：P1 已签名但未登记的版本仍须人工审核并交付产品，独立更新准入数据需要签名、反回退及撤销机制。未识别的行为、模块或适配位置仍阻塞。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
 
 ## Fedora 双入口
