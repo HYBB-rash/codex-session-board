@@ -84,3 +84,18 @@ export function progress(dir) {
         failures: events.filter((e) => e.status === "failed"),
     };
 }
+
+export function nodeDigest() {
+    return sha256(readFileSync("/proc/self/exe"));
+}
+
+export function verifyExit(exit, report, digest) {
+    assert(report.supervised && exit?.sealed, "unconfirmed controller exit");
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    assert.equal(exit.reportSha256, digest, "exit belongs to a different report");
+    assert.equal(exit.pid, report.execution.pid);
+    assert.equal(exit.observer, report.execution.ppid);
+    assert.deepEqual([exit.signal, exit.forwarded], [null, null], "controller interrupted");
+    assert([0, 2, 3].includes(exit.code));
+    assert.equal(exit.code, report.exitCode);
+}

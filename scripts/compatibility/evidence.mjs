@@ -359,7 +359,7 @@ function complete(dir, record, start, status, blocked) {
     const text = body + reportFooter(sha256(bytes));
     save(join(dir, "summary.md"), text);
     publish(join(dir, "report.json"), bytes);
-    console.log(`${text}\n${dir}/report.json`);
+    if (!record.supervised) console.log(`${text}\n${dir}/report.json`);
     return record.exitCode;
 }
 

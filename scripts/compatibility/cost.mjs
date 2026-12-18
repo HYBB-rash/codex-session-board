@@ -36,6 +36,7 @@ function inputs(record) {
             baseline: record.baseline,
             main: record.mainAtStart,
             node: record.node,
+            nodeSha256: record.nodeSha256,
             reference: rpm(record.official.reference),
             target: rpm(record.official.candidate),
             installed: rpm(record.official.installed),

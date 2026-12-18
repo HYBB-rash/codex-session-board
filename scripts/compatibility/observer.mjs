@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { defaultState, json, privateDirectory, save, verifyEvidence } from "./evidence.mjs";
-import { progress } from "./progress.mjs";
+import { fileHash } from "./official.mjs";
+import { progress, verifyExit } from "./progress.mjs";
 
 export async function observedExit(child) {
     const startedAt = new Date().toISOString();
@@ -52,15 +53,28 @@ export async function supervise(options) {
     const path = join(root, "runs", id, "report.json");
     const sealed = existsSync(path);
     const folder = privateDirectory(join(root, "observations"));
-    save(join(folder, `${id}.json`), { ...result, sealed });
-    const receipt = sealed ? json(path) : undefined;
+    const reportSha256 = sealed ? fileHash(path) : null;
+    const exit = { ...result, sealed, reportSha256 };
+    save(join(folder, `${id}.json`), exit);
+    const dir = join(root, "runs", id);
     assert(
-        receipt?.execution.pid === child.pid &&
-            [0, 2, 3].includes(result.code) &&
-            result.code === receipt.exitCode,
-        `controller did not confirm its report (${result.signal ?? result.code}); inspect ${join(root, "runs", id)}`,
+        sealed,
+        `controller did not confirm its report (${result.signal ?? result.code}); inspect ${dir}`,
     );
+    const receipt = verifyEvidence(dir);
+    verifyExit(exit, receipt, fileHash(path));
+    console.log(`${readFileSync(join(dir, "summary.md"), "utf8")}\n${path}`);
     return result.code;
+}
+
+function confirmedExit(dir, report, observer) {
+    if (!report || !observer) return false;
+    try {
+        verifyExit(observer, report, fileHash(join(dir, "report.json")));
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 export function inspectRun(dir) {
@@ -71,15 +85,17 @@ export function inspectRun(dir) {
     const path = join(dir, "../../observations", `${id}.json`);
     const observer = existsSync(path) ? json(path) : null;
     if (observer) assert.equal(observer.pid, status.execution.pid);
+    const confirmed = confirmedExit(dir, report, observer);
     return {
         inspectionOnly: true,
         releaseReady: false,
         sealed: Boolean(report),
+        confirmed,
         recordedStatus: report?.status ?? null,
         diagnostic: report?.diagnostic ?? null,
         observer,
         progress: status,
-        exitCode: report && report.status !== "blocked" ? 3 : 2,
+        exitCode: confirmed && report.status !== "blocked" ? 3 : 2,
         next: report
             ? "仅供诊断。以独立保存的摘要运行 audit；不能凭观察日志批准。"
             : status.active === false

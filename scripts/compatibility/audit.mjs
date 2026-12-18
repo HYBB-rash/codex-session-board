@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { checkedWindow } from "./checks.mjs";
 import { reproduce } from "./corroboration.mjs";
@@ -19,6 +19,7 @@ import { inLedger } from "./lock.mjs";
 import { verifyVariants } from "./matrix.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { candidateVersion, preparation } from "./origin.mjs";
+import { nodeDigest, verifyExit } from "./progress.mjs";
 import { publishedSides, verifyPublished } from "./publication.mjs";
 import { bindInputs, expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
 import { adapterEdits, requireNotDeclined } from "./refusal.mjs";
@@ -275,6 +276,8 @@ export function crossCheck(root, dir, record, final = false) {
     );
     if (final)
         assert.equal(record.conclusion, conclusion(record.status, record.decision.reviewEligible));
+    assert.equal(record.node, process.version, "Node version changed");
+    assert.equal(record.nodeSha256, nodeDigest(), "Node executable changed");
     assert.equal(record.schemaVersion, 4, "use the pinned controller for earlier evidence");
     assert.equal(record.scope, "fedora-x64-native-modes");
     assert.equal(record.localePolicy, localePolicy);
@@ -378,6 +381,11 @@ export function audit(root, dir, expectedHash) {
 
 function recordedDecision(root, dir, record, reportSha256, expectedHash) {
     crossCheck(root, dir, record, true);
+    verifyExit(
+        json(join(dir, "../../observations", `${basename(dir)}.json`)),
+        record,
+        reportSha256,
+    );
     const currentHead = head(root);
     const sourceMatches = matchesSource(root, record);
     const installed = selectedFiles(record.access.installed);

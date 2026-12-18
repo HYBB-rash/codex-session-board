@@ -18,7 +18,7 @@ import { lock } from "./lock.mjs";
 import { assessVariants, repeatVariants } from "./matrix.mjs";
 import { fileHash, launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
-import { describeError } from "./progress.mjs";
+import { describeError, nodeDigest } from "./progress.mjs";
 import { loadPublished, publication, publishedRuntime } from "./publication.mjs";
 import { bindInputs, experiment } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
@@ -42,6 +42,7 @@ function pin(record, options) {
         historical: baseline !== controller,
         mainAtStart: mainRevision(root),
         node: process.version,
+        nodeSha256: nodeDigest(),
         localePolicy,
     });
     assert(process.versions.node.startsWith("24."), "Node.js 24 required");
@@ -241,6 +242,7 @@ function finish(run, temp, status, failure) {
 
 export async function maintain(options, opened) {
     const run = begin(options["state-dir"]);
+    run.record.supervised = Boolean(opened);
     opened?.(run.dir);
     console.error(`[maintenance] ${run.dir}`);
     let temp, status;
