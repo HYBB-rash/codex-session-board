@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+    accessSync,
+    constants,
     lstatSync,
     mkdirSync,
     mkdtempSync,
@@ -9,6 +11,7 @@ import {
     readFileSync,
     realpathSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -141,6 +144,19 @@ function requireWindowHealth(stdout, stage) {
     throw Error(`${stage.name} ${message} 见 ${stage.log}`);
 }
 
+function invocable(cwd, program, env = process.env) {
+    const dirs = program.includes("/") ? [""] : (env.PATH ?? "/bin:/usr/bin").split(":");
+    return dirs.some((dir) => {
+        const file = resolve(cwd, dir, program);
+        try {
+            accessSync(file, constants.X_OK);
+            return statSync(file).isFile();
+        } catch {
+            return false;
+        }
+    });
+}
+
 function execute(log, stage, cwd, program, args, options) {
     const { seconds = 240, accept = [0], env } = options;
     const processResult = spawnSync(
@@ -150,6 +166,7 @@ function execute(log, stage, cwd, program, args, options) {
             cwd,
             encoding: "utf8",
             env,
+            stdio: ["ignore", "pipe", "pipe"],
             timeout: (seconds + 10) * 1000,
             killSignal: "SIGKILL",
             maxBuffer: 8 * 1024 * 1024,
@@ -172,6 +189,10 @@ function execute(log, stage, cwd, program, args, options) {
     )
         requireWindowHealth(stdout ?? "", stage);
     if (error) throw error;
+    if ([126, 127].includes(status) && !invocable(cwd, program, env))
+        throw Object.assign(Error(`unavailable executable: ${program}; see ${stage.log}`), {
+            code: "ERR_TOOL_UNAVAILABLE",
+        });
     if (signal || !accept.includes(status))
         throw Error(`${stage.name} exited ${signal ?? status}; see ${stage.log}`);
     return { status, stdout };

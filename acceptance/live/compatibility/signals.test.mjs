@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { begin } from "../../../scripts/compatibility/evidence.mjs";
 import { diagnosis } from "../../../scripts/compatibility/signals.mts";
 
 const failure = (name, attrs = {}) =>
@@ -42,4 +46,22 @@ test("classify the observed boundary rather than inventing a root cause or autho
         }).stage,
         null,
     );
+});
+
+test("distinguish an unavailable executable from an available program returning 127", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "missing-tool-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    function report(program, args) {
+        const run = begin(root);
+        assert.throws(() =>
+            run.command("baseline-dependencies", root, program, args, {
+                seconds: 3,
+                env: { PATH: root, HOME: root },
+            }),
+        );
+        assert.equal(run.record.steps[0].exitCode, 127);
+        return diagnosis({ ...run.record, status: "blocked" });
+    }
+    assert.deepEqual(report("npm", []).hypotheses, ["infrastructure"]);
+    assert.equal(report(process.execPath, ["-e", "process.exit(127)"]).certainty, "unresolved");
 });

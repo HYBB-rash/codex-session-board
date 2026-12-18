@@ -58,6 +58,11 @@ function windowFailure(stage: Phase) {
 
 function cause(stage: Phase) {
     const { name, error } = stage;
+    if (error?.code === "ERR_TOOL_UNAVAILABLE")
+        return observed(
+            "infrastructure",
+            "所需工具在执行环境中不可用。核对路径和执行权限，再运行原命令。",
+        );
     if (error?.code === "ERR_ACCEPTANCE_SELF_CHECK")
         return observed(
             "acceptance-tool",
