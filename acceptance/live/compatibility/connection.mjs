@@ -8,7 +8,7 @@ import { connect, mark, seedIdentity, targets, until } from "../composer/native-
 import { watchInput } from "./field.mjs";
 import { configureLocale } from "./language-fixture.mjs";
 import { monitorOwnership, waitForListener } from "./listener.mjs";
-import { committed, confirmDocument } from "./startup-document.mjs";
+import { committed, confirmDocument, pinMainWorld } from "./startup-document.mjs";
 import { record, trial } from "./trial.mjs";
 
 const runtime = createRequire(import.meta.url);
@@ -223,7 +223,8 @@ async function session(roles, { target, initial: host, deadline }, client, start
     const proof = await committed(client, target, deadline);
     assert.deepEqual(listenerIdentity(), host);
     assert(linuxOwnsPort(port, pid));
-    record("committed-document", proof);
+    const context = await pinMainWorld(client, target, proof);
+    record("committed-document", { ...proof, context });
     await configureLocale(client);
     const identity = await seedIdentity(client, false, process.env.APP_LOCALE);
     assert(identity.userId && identity.accountId);
@@ -269,6 +270,10 @@ async function session(roles, { target, initial: host, deadline }, client, start
 
 export async function open(roles) {
     const page = await officialPage();
+    assert.equal(
+        new URL(page.target.webSocketDebuggerUrl).pathname,
+        `/devtools/page/${page.target.id}`,
+    );
     const client = connect(page.target);
     const startup = {};
     return trial(

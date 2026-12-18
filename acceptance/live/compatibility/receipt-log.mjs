@@ -145,6 +145,7 @@ export function receiptLog(result, rpm, rpc) {
         target: "p",
         frame: "f",
         loader: "l",
+        context: "main-world",
         top: true,
         origin: "app://-",
         path: "app://-/index.html",

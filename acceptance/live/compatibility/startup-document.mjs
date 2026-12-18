@@ -82,3 +82,34 @@ export async function confirmDocument(client, target, proof) {
         "official document changed during setup",
     );
 }
+
+export async function pinMainWorld(client, target, proof) {
+    const contexts = new Map();
+    const stop = client.onEvent((name, parameters) => {
+        if (name === "Runtime.executionContextsCleared") contexts.clear();
+        if (name === "Runtime.executionContextDestroyed")
+            contexts.delete(parameters.executionContextId);
+        if (name === "Runtime.executionContextCreated") {
+            const { context } = parameters;
+            if (context.auxData?.isDefault === true && context.auxData.frameId === proof.frame)
+                contexts.set(context.id, context);
+        }
+    });
+    try {
+        await client.send("Runtime.enable");
+        await confirmDocument(client, target, proof);
+        assert.equal(contexts.size, 1, "ambiguous main execution context");
+        const [main] = contexts.values();
+        assert.equal(main.origin, proof.origin);
+        assert(typeof main.uniqueId === "string" && main.uniqueId);
+        client.pinWorld(main.uniqueId);
+        const checked = await read(client);
+        assert(!checked.wait, "uncommitted main world");
+        await confirmDocument(client, target, proof);
+        assert.equal(contexts.get(main.id), main, "main world replaced");
+        assert.equal(contexts.size, 1);
+        return main.uniqueId;
+    } finally {
+        stop();
+    }
+}

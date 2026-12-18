@@ -4,6 +4,7 @@ const change = (phase, update) => [phase, (value) => Object.assign(value, update
 
 const identity = {
     entitlement: change("runtime-rpm", { headerSha256: "" }),
+    mainWorld: change("committed-document", { context: "" }),
     mainDocument: change("committed-document", { top: false }),
     listener: change("verified-listener", { attempts: 0 }),
     locale: change("native-locale", { document: "" }),

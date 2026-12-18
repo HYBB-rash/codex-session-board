@@ -66,3 +66,47 @@ test("no fixture on an arbitrary document, different main world or uncommitted r
     );
     await assert.rejects(committed(fixture([main]), target, performance.now() - 1), /deadline/);
 });
+
+test("fixture setup only receives a unique default world of the verified top frame", async () => {
+    const { pinMainWorld } = await import("./startup-document.mjs");
+    const mainWorld = {
+        origin: surface.origin,
+        id: 3,
+        uniqueId: "one",
+        auxData: { isDefault: true, frameId: main.id },
+    };
+    for (const worlds of [
+        [],
+        [mainWorld, { ...mainWorld, id: 7, uniqueId: "two" }],
+        [{ ...mainWorld, origin: "null" }],
+        [{ ...mainWorld, auxData: { isDefault: true, frameId: "foreign" } }],
+        [{ ...mainWorld, uniqueId: "" }],
+        [mainWorld],
+    ]) {
+        const client = fixture([main]);
+        const proof = await ready(client);
+        const send = client.send;
+        let emit, context;
+        client.onEvent = (callback) => {
+            emit = callback;
+            return () => {
+                emit = null;
+            };
+        };
+        client.pinWorld = (id) => {
+            context = id;
+        };
+        client.send = async (name) => {
+            if (name !== "Runtime.enable") return send(name);
+            for (const context of worlds) emit("Runtime.executionContextCreated", { context });
+        };
+        if (worlds.length === 1 && worlds[0] === mainWorld) {
+            assert.equal(await pinMainWorld(client, target, proof), "one");
+            assert.equal(context, "one");
+        } else {
+            await assert.rejects(pinMainWorld(client, target, proof));
+            assert.equal(context, undefined);
+        }
+        assert.equal(emit, null);
+    }
+});

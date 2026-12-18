@@ -40,6 +40,7 @@ function connect(target) {
         ws.onerror = reject;
     });
     let key = 0;
+    let pinnedWorld;
     const inflight = new Map();
     const eventListeners = new Set();
     ws.onmessage = ({ data }) => {
@@ -55,6 +56,10 @@ function connect(target) {
     };
     async function send(method, params = {}) {
         await ready;
+        if (pinnedWorld && method === "Runtime.evaluate") {
+            assert(params.contextId === undefined && params.uniqueContextId === undefined);
+            params = { ...params, uniqueContextId: pinnedWorld };
+        }
         return new Promise((resolve, reject) => {
             const id = ++key;
             inflight.set(id, { resolve, reject });
@@ -94,6 +99,10 @@ function connect(target) {
         evaluate,
         call,
         button,
+        pinWorld(uniqueId) {
+            assert(typeof uniqueId === "string" && uniqueId && !pinnedWorld);
+            pinnedWorld = uniqueId;
+        },
         onEvent(listener) {
             eventListeners.add(listener);
             return () => eventListeners.delete(listener);

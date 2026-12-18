@@ -14,8 +14,8 @@ function processIdentity(values) {
 
 function verifiedDocument(values, events) {
     const [row] = values("committed-document", 1);
-    const { target, frame, loader, ready, waits, ...surface } = row;
-    for (const id of [target, frame, loader]) assert(typeof id === "string" && id);
+    const { target, frame, loader, context, ready, waits, ...surface } = row;
+    for (const id of [target, frame, loader, context]) assert(typeof id === "string" && id);
     assert(["interactive", "complete"].includes(ready));
     assert(Array.isArray(waits) && waits.length < 450);
     for (const reason of waits)
