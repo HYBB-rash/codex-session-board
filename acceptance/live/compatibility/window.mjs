@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { windowRpc } from "../../../dist/runtime/window-rpc.js";
+import {
+    mark,
+    model,
+    modelSeen,
+    openDrawer,
+    scriptModelResponse,
+    until,
+} from "../composer/native-composer-cdp.mjs";
+import { open } from "./connection.mjs";
+
+const button = `document.querySelector('[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]')`;
+const menu = `document.getElementById(${button}.getAttribute("aria-controls"))`;
+const items = `[...${menu}.querySelectorAll("[role=menuitem]")]`;
+const editor =
+    "[...document.querySelectorAll('.ProseMirror[contenteditable=true]')].find(x=>x.checkVisibility())";
+const active = `document.querySelector('[data-app-shell-active-page="true"] [data-app-shell-main-surface]')`;
+const id = `document.querySelector('[data-app-shell-active-page="true"] [data-app-shell-focus-area="main"] [data-above-composer-conversation-id]')?.getAttribute("data-above-composer-conversation-id")`;
+const tasks = 'document.querySelector("[data-codex-enhancer-tasks]")';
+const expand = `${tasks}?.shadowRoot?.getElementById("board-expand")`;
+const enabled = `${expand}?.checkVisibility({visibilityProperty:true})`;
+const page = `document.querySelector('[data-codex-enhancer-page="session-board"]')`;
+const drawer = `${page}?.checkVisibility({visibilityProperty:true})`;
+const native = `document.querySelector("[data-codex-enhancer-product-mode]")?.getAttribute("data-codex-enhancer-product-mode")`;
+const choices = ["ChatGPT Work", "Codex", "Enhancer"];
+const draft = "unsent test draft";
+const prompt = "Hold this test run through mode selection";
+
+function driver(client) {
+    const { evaluate: ev, send } = client;
+    async function click(element) {
+        const point = await ev(
+            `(()=>{const el=(${element});if(!el?.checkVisibility())throw Error("not clickable");const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+        );
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+            await send("Input.dispatchMouseEvent", {
+                type,
+                ...point,
+                button: "left",
+                clickCount: 1,
+            });
+    }
+    async function key(key) {
+        for (const type of ["keyDown", "keyUp"])
+            await send("Input.dispatchKeyEvent", {
+                type,
+                key,
+                windowsVirtualKeyCode: { Enter: 13, Escape: 27, End: 35, Home: 36, ArrowDown: 40 }[
+                    key
+                ],
+            });
+    }
+    async function screenshot(name) {
+        const { data } = await send("Page.captureScreenshot", { format: "png" });
+        writeFileSync(`/evidence/${name}.png`, Buffer.from(data, "base64"), { flag: "wx" });
+    }
+    const wait = (expr, label = expr) => until(() => ev(expr), label);
+    return { client, ev, send, click, key, screenshot, wait };
+}
+
+async function menuState({ ev, click, wait }) {
+    await click(button);
+    await wait(`${menu}?.role==="menu"`, "native menu");
+    await delay(250);
+    const rows = await ev(`${items}.map(el=>el.innerText.split("\\n")[0])`);
+    assert.deepEqual(rows.slice(0, 2), choices.slice(0, 2));
+    return {
+        rows,
+        mode: (await ev(native)) ?? null,
+        commands: await ev('document.documentElement.hasAttribute("data-codex-enhancer-commands")'),
+    };
+}
+
+async function preflight(ui) {
+    await ui.wait(`!!${editor} && !!${button} && !!${tasks}`, "native surfaces");
+    await delay(850);
+    const state = await menuState(ui);
+    await ui.screenshot("menu");
+    await ui.key("Escape");
+    await ui.wait(`${button}.ariaExpanded==="false"`);
+    if (state.mode === "work" && state.commands && state.rows.length === 3) {
+        assert.deepEqual(state.rows, choices);
+        return { status: "pass", state };
+    }
+    await delay(1200);
+    assert.deepEqual(await menuState(ui), state, "inconsistent mode failure");
+    assert.deepEqual(state.rows, state.mode ? choices : choices.slice(0, 2));
+    assert(state.mode === null || state.mode === "work");
+    return { status: "mode-regression", state };
+}
+
+async function start({ client, ev, send, wait, click }) {
+    const hosts = await client.call(windowRpc);
+    const local = hosts.filter((h) => h.hostId === "local");
+    assert.equal(local.length, 1);
+    await ev(`${editor}.focus()`);
+    await send("Input.insertText", { text: prompt });
+    const submit = `[...document.querySelectorAll('button[aria-label="Send"]')].find(x=>x.checkVisibility()&&!x.disabled)`;
+    await wait(`!!${submit}`, "native send");
+    await click(submit);
+    const threadId = await wait(`/^[a-f0-9-]{36}$/.test(${id})&&${id}`, "thread");
+    await until(() => modelSeen.some((x) => JSON.stringify(x.input).includes(prompt)), "loopback");
+    const request = {
+        ...local[0],
+        method: "thread/read",
+        params: { threadId, includeTurns: true },
+        timeoutMs: 8000,
+    };
+    async function read() {
+        const { thread } = await client.call(windowRpc, request);
+        assert.equal(thread.id, threadId);
+        assert.equal(thread.turns.length, 1);
+        const [{ id: turnId, status }] = thread.turns;
+        assert(turnId);
+        return { threadId, turnId, status };
+    }
+    const before = await read();
+    assert.equal(before.status, "inProgress");
+    mark("turn", before);
+    await delay(1000);
+    await ev(
+        `void(window.fixture={editor:${editor},main:${active},tasks:${tasks},host:window.__officialBridgeHost,route:location.href});fixture.editor.focus()`,
+    );
+    await send("Input.insertText", { text: draft });
+    return { before, read };
+}
+
+async function intact({ ev }, { before, read }, status = "inProgress") {
+    const state = await ev(
+        `({main:!!fixture.main&&fixture.main===${active},tasks:fixture.tasks===${tasks},count:document.querySelectorAll("[data-codex-enhancer-tasks]").length,editor:fixture.editor===${editor},text:fixture.editor.textContent,owner:fixture.host===window.__officialBridgeHost,route:fixture.route===location.href,id:${id}})`,
+    );
+    assert.deepEqual(state, {
+        main: true,
+        tasks: true,
+        count: 1,
+        editor: true,
+        text: draft,
+        owner: true,
+        route: true,
+        id: before.threadId,
+    });
+    assert.deepEqual(await read(), { ...before, status });
+}
+
+async function remount({ ev, wait, click }) {
+    const hide = `[...document.querySelectorAll("button[aria-label]")].find(b=>b.ariaLabel.startsWith("Hide sidebar")&&b.checkVisibility())`;
+    await ev(`void(fixture.parent=${tasks}.parentElement)`);
+    await click(hide);
+    await wait(`!${enabled}`, "hidden");
+    await delay(450);
+    await click(hide.replace("Hide sidebar", "Show sidebar"));
+    await wait(`${enabled} && ${tasks}.parentElement!==fixture.parent`, "sidebar reattached");
+    await delay(400);
+    assert(await ev(`${tasks}===fixture.tasks && !fixture.parent.isConnected`));
+}
+
+async function cycle(ui, i, index) {
+    const { ev, key, click, wait } = ui;
+    const { rows, commands, mode } = await menuState(ui);
+    assert.deepEqual(rows, choices);
+    assert(commands);
+    const target = `${items}[${index}]`;
+    if (i % 2) {
+        await key(index === 2 ? "End" : "Home");
+        if (index === 1) await key("ArrowDown");
+        await wait(`document.activeElement===${target}`, "keyboard focus");
+        await key("Enter");
+    } else await click(target);
+    await wait(
+        `${button}.ariaExpanded==="false"&&${button}.ariaLabel.endsWith(${JSON.stringify(choices[index])})`,
+        "selected mode",
+    );
+    await delay(280);
+    assert.equal(await ev(native), ["work", "codex", mode][index]);
+    assert.equal(Boolean(await ev(enabled)), index === 2);
+    assert(!(await ev(drawer)));
+    if (index === 2) await exerciseDrawer(ui, i);
+}
+
+async function exerciseDrawer(ui, i) {
+    const { client, ev, key, click, wait } = ui;
+    if (i === 1 || i === 4) await remount(ui);
+    await openDrawer(client);
+    await wait(drawer);
+    if (i === 1) await ui.screenshot("drawer");
+    if (i === 4 || i === 9)
+        await ui.send("Emulation.setDeviceMetricsOverride", {
+            width: i === 4 ? 900 : 1400,
+            height: 780,
+            deviceScaleFactor: 1,
+            mobile: false,
+        });
+    await delay(450);
+    assert(await ev(drawer));
+    if (i % 2) await key("Escape");
+    else await click(`${page}.firstElementChild.shadowRoot.getElementById("board-collapse")`);
+    await wait(
+        `!${drawer} && ${tasks}.shadowRoot.activeElement===${expand}`,
+        "closed and refocused",
+    );
+    await delay(300);
+    assert(await ev(`${enabled} && ${tasks}.shadowRoot.activeElement===${expand}`));
+}
+
+function nativeLog(threadId) {
+    const log = readFileSync("/home/tester/app.log", "utf8")
+        .split("\n")
+        .filter(
+            (line) =>
+                line.includes("response_routed") &&
+                (line.includes("method=turn/interrupt ") ||
+                    (line.includes("method=turn/start ") &&
+                        line.includes(`conversationId=${threadId} `))),
+        );
+    mark("native-receipts", log);
+    const count = (method) => log.filter((l) => l.includes(`method=turn/${method} `)).length;
+    assert.equal(count("start"), 1);
+    assert.equal(count("interrupt"), 0);
+    return { starts: count("start"), interrupts: count("interrupt") };
+}
+
+async function scenario(ui) {
+    const { promise, resolve } = Promise.withResolvers();
+    scriptModelResponse(
+        prompt,
+        Array(12).fill(async () => {
+            await promise;
+            return {
+                id: "isolated-mode",
+                type: "message",
+                role: "assistant",
+                content: [{ type: "output_text", text: "verified completion after switching" }],
+            };
+        }),
+    );
+    let turn;
+    const visits = [];
+    try {
+        turn = await start(ui);
+        await intact(ui, turn);
+        for (const [i, index] of [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].entries()) {
+            await cycle(ui, i, index);
+            await intact(ui, turn);
+            visits.push({
+                choice: choices[index],
+                keyboard: !!(i % 2),
+                remounted: i === 1 || i === 4,
+                drawer: index === 2,
+                refocused: index === 2,
+            });
+            mark("intact", visits.at(-1));
+        }
+    } finally {
+        resolve();
+        if (turn)
+            await until(async () => (await turn.read()).status === "completed", "completed turn");
+    }
+    await ui.wait(
+        `${active}.innerText.includes("verified completion after switching")`,
+        "visible reply",
+    );
+    await intact(ui, turn, "completed");
+    return {
+        visits,
+        before: turn.before,
+        after: await turn.read(),
+        ...nativeLog(turn.before.threadId),
+        draft: true,
+    };
+}
+
+const { roles, nonce, version } = JSON.parse(readFileSync("/case.json", "utf8"));
+try {
+    const { client, factories, close } = await open(roles);
+    let result;
+    try {
+        const ui = driver(client);
+        result = await preflight(ui);
+        if (result.status === "pass") result.continuity = await scenario(ui);
+    } finally {
+        await close();
+    }
+    mark("result", { nonce, version, factories, ...result });
+    process.exitCode = result.status === "pass" ? 0 : 3;
+} catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+} finally {
+    model.closeAllConnections();
+    model.close();
+}
+process.exit(process.exitCode);

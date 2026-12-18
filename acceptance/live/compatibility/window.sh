@@ -1,0 +1,48 @@
+#!/usr/bin/bash
+set -euo pipefail
+app=$(realpath "$1")
+runtime=$(realpath "$2")
+live=$(realpath "$(dirname "$0")/..")
+[[ $EUID != 0 && -x $app/ChatGPT && -f $runtime/dist/official/inject.js ]]
+mkdir -m700 "$4"
+exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
+    --setenv PATH /node:/usr/bin:/bin --setenv LANG C.UTF-8 \
+    --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /sys /sys --dev /dev --proc /proc \
+    --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+    --tmpfs /run --tmpfs /dev/shm --tmpfs /var --dir /var/tmp --dir /var/cache --tmpfs /tmp \
+    --tmpfs /home --dir /home/tester --setenv HOME /home/tester --setenv USER tester \
+    --ro-bind "$(realpath "$(command -v node)")" /node/node --ro-bind "$app" /usr/lib/chatgpt \
+    --ro-bind "$runtime/dist" /project/dist --ro-bind "$live" /project/acceptance/live \
+    --ro-bind "$3" /case.json --bind "$4" /evidence --chdir /home/tester bash -seu <<'ISOLATED'
+    [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
+    export CODEX_HOME=$HOME/codex CODEX_ELECTRON_USER_DATA_PATH=$HOME/profile
+    export XDG_RUNTIME_DIR=$HOME/run XDG_SESSION_TYPE=x11 CODEX_LINUX_DISABLE_USAGE_REPORTING=1
+    export XDG_DATA_HOME=$HOME/data XDG_CONFIG_HOME=$HOME/config
+    mkdir -m700 "$CODEX_HOME" "$XDG_RUNTIME_DIR"
+    echo "{\"auth_mode\":\"apikey\",\"OPENAI_API_KEY\":\"offline-test-key-not-secret\"}" > "$CODEX_HOME/auth.json"
+    cat > "$CODEX_HOME/config.toml" <<CONFIG
+model_provider = "fixture"
+[model_providers.fixture]
+name = "Isolated test provider"
+base_url = "http://127.0.0.1:19741/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+CONFIG
+    exec xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" dbus-run-session -- bash -seu <<'START'
+        openbox --sm-disable >openbox.log 2>&1 &
+        setsid /usr/lib/chatgpt/ChatGPT --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
+            --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
+            --user-data-dir="$HOME/profile" >app.log 2>&1 &
+        export APP_PID=$!
+        for i in {1..120}; do
+            [[ -s profile/DevToolsActivePort ]] && break
+            kill -0 "$APP_PID"
+            sleep 0.25
+        done
+        APP_CDP_PORT=$(head -1 profile/DevToolsActivePort)
+        export APP_CDP_PORT
+        cd /project
+        exec node acceptance/live/compatibility/window.mjs
+START
+ISOLATED
