@@ -3,8 +3,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { diagnose } from "./compatibility/diagnosis.mjs";
+import { maintain } from "./compatibility/run.mjs";
 
 const usage = `Usage:
+  node scripts/compatibility-maintenance.mjs run --reference-rpm FILE
+    [--target-rpm FILE] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
+  Target: installed Fedora x86_64 chatgpt RPM. Baseline: clean HEAD or a merged Git commit.
+  Exit 0: 无需更新 or 待人工审批 (never release); exit 2: 已阻塞.
+  Static diagnostics only:
   node scripts/compatibility-maintenance.mjs check --reference-index FILE --candidate-index FILE --out FILE`;
 function values(args, required, optional = []) {
     const { values: parsed } = parseArgs({
@@ -44,7 +50,20 @@ function check(args) {
 }
 try {
     const [command, ...args] = process.argv.slice(2);
-    if (command === "check") check(args);
+    if (command === "run") {
+        const { values: options } = parseArgs({
+            args,
+            options: {
+                "reference-rpm": { type: "string" },
+                "target-rpm": { type: "string" },
+                baseline: { type: "string" },
+                "state-dir": { type: "string" },
+                "retry-blocked": { type: "boolean" },
+            },
+        });
+        process.exitCode = await maintain(options);
+    } else if (command === "--help") console.log(usage);
+    else if (command === "check") check(args);
     else if (command === "repair") throw new Error("禁止根据外部任务或已有工作树直接授予候选资格");
     else throw new Error(usage);
 } catch (error) {
