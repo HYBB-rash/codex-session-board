@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { lstatSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { json, privateDirectory, publish, verifyEvidence } from "./evidence.mjs";
 import { fileHash } from "./official.mjs";
@@ -13,13 +13,27 @@ function key(root, { taskId, repair }) {
     return { path, taskId, patchSha256 };
 }
 
+function refusal(root, report) {
+    const tasks = join(root, "tasks");
+    const name = basename(key(root, report).path);
+    const parent = lstatSync(tasks, { throwIfNoEntry: false });
+    if (!parent) return;
+    assert(parent.isDirectory(), "invalid tasks directory");
+    for (const entry of readdirSync(tasks, { withFileTypes: true })) {
+        if (!/^[a-f0-9]{64}$/.test(entry.name)) continue;
+        assert(entry.isDirectory(), "invalid task directory");
+        const path = join(tasks, entry.name, name);
+        if (lstatSync(path, { throwIfNoEntry: false })) return path;
+    }
+}
+
 export function isDeclined(root, report) {
-    return !!lstatSync(key(root, report).path, { throwIfNoEntry: false });
+    return !!refusal(root, report);
 }
 
 export function requireNotDeclined(root, report) {
-    const { path } = key(root, report);
-    assert(!isDeclined(root, report), `proposal declined: ${path}; review a different repair`);
+    const path = refusal(root, report);
+    assert(!path, `proposal declined: ${path}; review a different repair`);
 }
 
 export function decline(dir, expected) {

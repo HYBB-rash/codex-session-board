@@ -7,9 +7,9 @@ import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.m
 import { decline, requireNotDeclined } from "../../../scripts/compatibility/refusal.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
 
-function pending(root, patch) {
+function pending(root, patch, task = "task") {
     const run = begin(root);
-    const taskId = sha256("task");
+    const taskId = sha256(task);
     run.record.taskId = taskId;
     run.record.repair = { taskId, patchSha256: sha256(patch), files: [] };
     run.record.candidate = { path: "fixture", sha256: sha256("archive") };
@@ -35,7 +35,10 @@ test("refusal is idempotent, blocks an identical proposal and never mutates the 
     assert.throws(() => requireNotDeclined(root, report), /declined/);
     const duplicate = pending(root, "old");
     assert.throws(() => requireNotDeclined(root, duplicate.report), /declined/);
+    const rebuilt = pending(root, "old", "changed controller");
+    assert.throws(() => requireNotDeclined(root, rebuilt.report), /declined/);
     requireNotDeclined(root, pending(root, "new").report);
+    requireNotDeclined(root, pending(root, "new", "changed controller").report);
     writeFileSync(result.path, "{}");
     assert.throws(() => requireNotDeclined(root, report));
 });
