@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
     admission,
+    packageIdentity,
     parseIdentity,
     requireAdmission,
     verifyAssets,
@@ -71,4 +72,32 @@ test("verify actual binaries and archives rather than trusting package names", (
         () => verifyAssets(dir, { version: "26.1.2", binarySha256: "0".repeat(64) }),
         /digest mismatch/,
     );
+});
+
+test("RPM 6 stores the same single pinned signature in OPENPGP, never treat a missing RSAHEADER as trust", () => {
+    const [name, version, signature, header, payload] = line.split("\t");
+    const row = (format, legacy, modern) =>
+        [name, version, format, legacy, modern, header, payload].join("\t");
+    const modern = `${signature}|`;
+    const other = modern.replace("4a3b", "ffff");
+    const original = parseIdentity(line, proof);
+    for (const entry of [row("4", signature, modern), row("6", "(none)", modern)])
+        assert.deepEqual(packageIdentity(entry, proof), original);
+    for (const entry of [
+        row("4", "(none)", modern),
+        row("4", signature, other),
+        row("6", signature, modern),
+        row("5", "(none)", modern),
+        row("6", "(none)", other),
+        row("6", "(none)", ""),
+        row("6", "(none)", modern + modern),
+        row("6", "(none)", signature),
+    ])
+        assert.throws(() => packageIdentity(entry, proof));
+    for (const bad of [
+        "",
+        proof.replace("3bfa", "ffff"),
+        proof.replace("Payload SHA256", "Payload SHA512"),
+    ])
+        assert.throws(() => packageIdentity(row("6", "(none)", modern), bad));
 });

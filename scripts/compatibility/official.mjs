@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { regular } from "./workspace.mjs";
 
 const key = "3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4";
-const query = "%{NEVRA}\\t%{VERSION}\\t%{RSAHEADER:pgpsig}\\t%{SHA256HEADER}\\t%{PAYLOADSHA256}\\n";
+const query =
+    "%{NEVRA}\\t%{VERSION}\\t%{RPMFORMAT}\t%{RSAHEADER:pgpsig}\t[%{OPENPGP:pgpsig}|]\\t%{SHA256HEADER}\\t%{PAYLOADSHA256}\\n";
 const sha = /^[a-f0-9]{64}$/;
 
 function run(file, ...args) {
@@ -53,17 +54,26 @@ export function parseIdentity(line, proof) {
     return { name, version, signature, headerSha256, payloadSha256 };
 }
 
+export function packageIdentity(line, proof) {
+    const [name, version, format, legacy, signatures, ...digests] = line.split("\t");
+    assert(["4", "6"].includes(format), "unsupported RPM format");
+    const [signature, end, ...other] = signatures.split("|");
+    assert(signature && end === "" && !other.length, "expected one OpenPGP signature");
+    assert.equal(legacy, format === "4" ? signature : "(none)", "unexpected RPM header signature");
+    return parseIdentity([name, version, signature, ...digests].join("\t"), proof);
+}
+
 function packageProof(path) {
     const rpmSha256 = fileHash(path);
     const checks = run("rpmkeys", "--checksig", "-v", path);
-    const identity = parseIdentity(run("rpm", "-qp", "--qf", query, path), checks);
+    const identity = packageIdentity(run("rpm", "-qp", "--qf", query, path), checks);
     assert.equal(fileHash(path), rpmSha256);
     return { ...identity, rpmSha256, checks };
 }
 
 function installedProof() {
     assert.equal(run("rpm", "-V", "--noscripts", "chatgpt"), "");
-    return parseIdentity(run("rpm", "-q", "--qf", query, "chatgpt"));
+    return packageIdentity(run("rpm", "-q", "--qf", query, "chatgpt"));
 }
 
 function launcher(dir) {
@@ -187,7 +197,16 @@ export function extractPackage(file, scratch, identity) {
     assert.equal(fileHash(rpm), identity.rpmSha256);
     const output = join(scratch, "rpm");
     mkdirSync(output);
-    run("bsdtar", "--no-same-owner", "-xf", rpm, "-C", output, "./usr/lib/chatgpt");
+    run(
+        "bash",
+        "-o",
+        "pipefail",
+        "-c",
+        '/usr/bin/rpm2cpio "$1" | /usr/bin/bsdtar --no-same-owner -xf - -C "$2" ./usr/lib/chatgpt',
+        "extract-rpm",
+        rpm,
+        output,
+    );
     return join(output, "usr/lib/chatgpt");
 }
 
