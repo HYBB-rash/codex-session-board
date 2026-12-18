@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { isolatedAdmission } from "./rpm-namespace.mjs";
 import { regular } from "./workspace.mjs";
 
 const key = "3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4";
@@ -116,16 +117,16 @@ function selectedLauncher(runtime, candidate) {
     const installation = selection(runtime);
     if (!installation) return { status: "not-installed" };
     const { selected, ...identity } = installation;
-    return { ...identity, ...admission(selected, candidate) };
+    return { ...identity, ...isolatedAdmission(selected, candidate.version) };
 }
 
-export function selectedRuntime(runtime, { access, host }) {
+export function selectedRuntime(runtime, { access, host, lab }) {
     const installation = selection(runtime);
     assert(installation && access.installed.status === "admitted");
     const { selected, version, release } = installation;
     assert.equal(release, access.installed.release, "selected installation changed");
     assert.equal(version, access.installed.version);
-    assert.equal(launcher(selected)("./official/linux-host.js").linuxBuild(), host);
+    if (!lab) assert.equal(launcher(selected)("./official/linux-host.js").linuxBuild(), host);
     return selected;
 }
 

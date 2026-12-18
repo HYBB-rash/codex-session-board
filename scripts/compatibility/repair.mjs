@@ -212,6 +212,7 @@ export function taskInputs(record, roles) {
         reference: side("reference"),
         candidate: side("candidate"),
         installed: record.access.installed.release ?? null,
+        published: record.published?.sha256 ?? null,
         counts: record.scan.counts,
         rpc: record.rpc ?? null,
         trial: record.lab

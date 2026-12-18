@@ -114,3 +114,45 @@ export function verifyLauncher({ official, access, lab }, phase, receipt) {
         },
     });
 }
+
+const admit = `
+const {requireCompatibleBuild}=require("/dist/installer/official-rpm.js");
+const version=process.argv[1];
+let expected;
+try { expected=requireCompatibleBuild(version); }
+catch(error) {
+    if(error.message !== "官方 chatgpt RPM "+version+" 尚未通过兼容性验证，请从原版入口打开。") throw error;
+}
+console.log(JSON.stringify(expected ? {status:"admitted",expected} :
+    {status:"launcher-blocked",reason:"官方 chatgpt RPM "+version+" 尚未通过兼容性验证，请从原版入口打开。"}));
+`;
+
+export function isolatedAdmission(runtime, version) {
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    const output = execFileSync(
+        "/usr/bin/bwrap",
+        [
+            ..."--unshare-all --die-with-parent --new-session --clearenv".split(" "),
+            ..."--ro-bind /usr/lib64 /usr/lib64 --symlink usr/lib64 /lib64 --proc /proc --dev /dev".split(
+                " ",
+            ),
+            "--ro-bind",
+            join(runtime, "dist"),
+            "/dist",
+            "--ro-bind",
+            realpathSync(process.execPath),
+            "/node",
+            "--chdir",
+            "/",
+            "/node",
+            "-e",
+            admit,
+            version,
+        ],
+        { env, encoding: "utf8", timeout: 10000, stdio: "pipe" },
+    );
+    const result = JSON.parse(output);
+    assert(["admitted", "launcher-blocked"].includes(result.status));
+    if (result.status === "admitted") assert.equal(result.expected.version, version);
+    return result;
+}

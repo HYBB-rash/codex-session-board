@@ -11,6 +11,8 @@ import { maintain } from "./compatibility/run.mjs";
 const usage = `Usage:
   node scripts/compatibility-maintenance.mjs run --reference-rpm FILE
     [--target-rpm FILE | --discover] [--target-sha256 HEX] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
+    [--published-archive FILE --published-sha256 HEX]
+  These two flags attest that this exact stable Linux archive was distributed. Pin its independent public digest.
   Target: installed Fedora x86_64 chatgpt RPM. Baseline: clean HEAD or a merged Git commit.
   --discover: verify the signed feed and RPM. New builds use a private RPM root only.
   Exit 0: 无需更新 or 候选待人工审批 (never release); 2: 已阻塞; 3: 限定范围或需行动。
@@ -68,6 +70,8 @@ try {
                 "target-rpm": { type: "string" },
                 "target-sha256": { type: "string" },
                 discover: { type: "boolean" },
+                "published-archive": { type: "string" },
+                "published-sha256": { type: "string" },
                 baseline: { type: "string" },
                 "state-dir": { type: "string" },
                 "retry-blocked": { type: "boolean" },

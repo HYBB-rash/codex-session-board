@@ -12,6 +12,7 @@ import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
+import { loadPublished, publication, publishedRuntime } from "./publication.mjs";
 import { bindInputs, experiment } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { repair } from "./repair.mjs";
@@ -37,6 +38,7 @@ function pin(record, options) {
     assert(process.versions.node.startsWith("24."), "Node.js 24 required");
     assert(options["reference-rpm"], "--reference-rpm FILE is required");
     record.referenceFile = resolve(options["reference-rpm"]);
+    record.publication = publication(options);
     assert(
         !(options.discover && options["target-rpm"]),
         "choose either --discover or --target-rpm",
@@ -64,6 +66,10 @@ function prepare(run, temp, options) {
         verifyFeed(run.dir, record);
         return record.official;
     });
+    if (record.publication)
+        record.published = run.step("published-identity", () =>
+            loadPublished(record.publication, official, temp),
+        );
     const { product, tools } = run.step("snapshot", () => {
         const product = checkout(root, join(temp, "product"), record.baseline).dir;
         const tools = record.historical
@@ -119,6 +125,12 @@ async function evaluate(run, context, options) {
     const { product, tools } = context;
     const reference = exercise(run, context, product, "before", "reference");
     const candidate = exercise(run, context, product, "before", "candidate");
+    if (run.record.published?.status === "admitted") {
+        const released = run.step("published-runtime", () =>
+            publishedRuntime(run.record, context.temp),
+        );
+        exercise(run, context, released, "published", "candidate");
+    }
     if (run.record.access.installed.status === "admitted") {
         const selected = run.step("selected-runtime", () => selectedRuntime(product, run.record));
         exercise(run, context, selected, "selected", "candidate");

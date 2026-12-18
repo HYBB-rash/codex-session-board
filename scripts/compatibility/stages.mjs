@@ -58,7 +58,9 @@ export function verifyStages(dir, record, final) {
     const repair = record.status === "pending";
     assert.equal(record.historical, record.baseline !== record.controller);
     const feed = record.feed ? ["signed-feed", "fetch-package"] : [];
-    for (const name of ["pin", ...feed, "rpm-verification", "snapshot"]) requireStep(name);
+    for (const name of ["pin", ...feed, "rpm-verification"]) requireStep(name);
+    if (record.published) requireStep("published-identity");
+    requireStep("snapshot");
     build("baseline");
     requireStep("launcher-admission");
     if (record.access.installed.status !== "not-installed") requireStep("desktop-handoff");
@@ -71,6 +73,10 @@ export function verifyStages(dir, record, final) {
     requireStep("mode-evidence");
     window("before-reference");
     window("before-candidate", observationExit(record, "before-candidate"));
+    if (record.published?.status === "admitted") {
+        requireStep("published-runtime");
+        window("published-candidate", observationExit(record, "published-candidate"));
+    }
     if (record.access.installed.status === "admitted") {
         const { release } = record.access.installed;
         assert.match(release, /^[a-f0-9]{64}$/);
@@ -283,6 +289,8 @@ export function verifyWindowInputs(dir, record) {
         for (const side of Object.keys(hosts)) window(phase, side, runtime);
     };
     both("before", join(work, "product"));
+    if (record.published?.status === "admitted")
+        window("published", "candidate", join(work, "published"));
     if (record.status === "pending") {
         both("after", join(work, "verification"));
         both("installed", installedPath(dir, record, work, command));

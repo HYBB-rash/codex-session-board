@@ -143,7 +143,7 @@ function execute(log, stage, cwd, program, args, options) {
         log: `logs/${stage.name}.log`,
     });
     save(join(log, `${stage.name}.log`), [stdout, stderr].join("\n"));
-    if (/^(before|after|installed|selected)-(reference|candidate)$/.test(stage.name))
+    if (/^(before|after|installed|selected|published)-(reference|candidate)$/.test(stage.name))
         requireWindowHealth(stdout ?? "", stage);
     if (error) throw error;
     if (signal || !accept.includes(status))
@@ -332,6 +332,10 @@ function explainDecision(record, rows) {
         `源码：${proof.source}；正式发行版 ${record.published?.version ?? ""}：${proof.published}；选中运行时：${proof.selected}；入口转交：${proof.desktop}。`,
         `本机升级：${proof.localUpdate}；是否需发布：${proof.publication}；维护动作：${proof.maintenance}。`,
     );
+    if (record.published)
+        rows.push(
+            `发行基线由维护者显式指认，独立 SHA-256 ${record.published.sha256}；不证明所有用户已安装。`,
+        );
     if (proof.published === "unknown")
         rows.push("缺少已发布基线的独立证据，不能推断已发布产品兼容。");
     if (proof.localUpdate === "required")

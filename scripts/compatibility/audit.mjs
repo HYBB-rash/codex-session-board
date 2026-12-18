@@ -13,6 +13,7 @@ import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { verifyHandoff } from "./handoff.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
+import { verifyPublished } from "./publication.mjs";
 import { bindInputs, expectedBuild, runtimeRpm } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
@@ -262,6 +263,7 @@ export function crossCheck(root, dir, record, final = false) {
     bindInputs(dirname(dirname(dir)), record.official, true);
     verifyTrial(dir, record);
     verifyHandoff(record);
+    verifyPublished(record);
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
@@ -269,6 +271,8 @@ export function crossCheck(root, dir, record, final = false) {
     if (record.lab)
         assert.deepEqual(json(join(dir, "admission.json")), reviewData(record, analysis.roles));
     const before = verifyWindows(dir, record, analysis.roles, "before");
+    if (record.published?.status === "admitted")
+        verifyWindows(dir, record, analysis.roles, "published", ["candidate"]);
     if (record.access.installed.status === "admitted")
         verifyWindows(dir, record, analysis.roles, "selected", ["candidate"]);
     if (record.status === "pending") {
