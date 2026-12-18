@@ -108,7 +108,7 @@ def main():
                  '/usr/share/applications/chatgpt.desktop'):
         need(query('/usr/bin/rpm', '-qf', path) == owner, 'Unexpected package owner')
     query('/usr/bin/rpm', '-V', '--noscripts', 'chatgpt')
-    signature = query('/usr/bin/rpm', '-q', '--qf', '%{RSAHEADER:pgpsig}', 'chatgpt')
+    signature = query('/usr/bin/rpm', '-q', '--qf', '[%{OPENPGP:pgpsig}]', 'chatgpt')
     community = query('/usr/bin/rpm', '-qa', '--qf', '%{NEVRA}\\n', 'codex-desktop').splitlines()
     stock_link = Path('/usr/bin/chatgpt').resolve() == Path('/usr/lib/chatgpt/codex-launcher')
     host = json.loads(query('node', '-e', CHECK))

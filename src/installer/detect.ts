@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { object } from "../object.js";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
 import { bundlePlist, extractPlist } from "./mac/plist.js";
-import { isOfficialRpm, officialApp, officialLauncher } from "./official-rpm.js";
+import { officialApp, officialLauncher, rpmIdentity, rpmIdentityQuery } from "./official-rpm.js";
 import { withFileDescriptor } from "./system-files.js";
 
 const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
@@ -61,6 +61,7 @@ function commandOutput(command: string, args: string[]): string | null {
     try {
         return execFileSync(command, args, {
             encoding: "utf8",
+            env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
             stdio: ["ignore", "pipe", "pipe"],
         }).trim();
     } catch {
@@ -76,14 +77,8 @@ export function matchingMacPids(listing: string, matches: (program: string) => b
 }
 
 function rpmOwner(file: string): string | null {
-    const header = commandOutput("/usr/bin/rpm", [
-        "-qf",
-        "--qf",
-        "%{NEVRA}\\t%{RSAHEADER:pgpsig}",
-        file,
-    ]);
-    const [name, signature] = header?.split("\t") ?? [];
-    return name && signature && isOfficialRpm(name, signature) ? name : null;
+    const header = commandOutput("/usr/bin/rpm", ["-qf", "--qf", rpmIdentityQuery, file]);
+    return header ? (rpmIdentity(header)?.name ?? null) : null;
 }
 
 export function assertLinuxSource(app: string) {

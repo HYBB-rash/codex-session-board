@@ -6,10 +6,25 @@ export function officialPackage(version: string) {
     return `chatgpt-${version}-1.x86_64`;
 }
 
+export const rpmIdentityQuery =
+    "%{NEVRA}\t%{RPMFORMAT}\t%{RSAHEADER:pgpsig}\t[%{OPENPGP:pgpsig}|]\t%{SHA256HEADER}\t%{PAYLOADSHA256}";
+
 export function isOfficialRpm(name: string, signature: string): boolean {
     return (
-        /^chatgpt-\d+\.\d+\.\d+-\d+\.x86_64$/.test(name) && /\b4a3b4a566c4660e4$/i.test(signature)
+        /^chatgpt-\d+\.\d+\.\d+-1\.x86_64$/.test(name) &&
+        /^RSA\/SHA512, (?:[^\r\n|]+, )?Key ID 4a3b4a566c4660e4$/i.test(signature)
     );
+}
+
+export function rpmIdentity(header: string) {
+    const [name, format, legacy, modern, headerSha256, payloadSha256, ...extra] =
+        header.split("\t");
+    if (extra.length || !name || !modern || !headerSha256 || !payloadSha256) return;
+    const [signature, end, ...additional] = modern.split("|");
+    if (!signature || end !== "" || additional.length || !isOfficialRpm(name, signature)) return;
+    if (format === "4" ? legacy !== signature : format !== "6" || legacy !== "(none)") return;
+    if (![headerSha256, payloadSha256].every((value) => /^[a-f0-9]{64}$/.test(value))) return;
+    return { name, signature, headerSha256, payloadSha256 };
 }
 
 const binary261209 = "2791301b7123bc2a787215938aaedc4155074f452776988813326a2485c4e250";

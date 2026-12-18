@@ -5,10 +5,11 @@ import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
 import { type Detection, detect, findStartupArchive } from "../detect.js";
 import { isSha256, sha256File } from "../file-hash.js";
 import {
-    isOfficialRpm,
     officialLauncher,
     officialPackage,
     requireCompatibleBuild,
+    rpmIdentity,
+    rpmIdentityQuery,
 } from "../official-rpm.js";
 import { hasStartupLoader } from "../startup-archive.js";
 
@@ -52,8 +53,7 @@ export function assertSystemPath(item: string, directory: boolean): fs.Stats {
 }
 
 function rpmFile(file: string): RpmFile {
-    const query =
-        "%{NEVRA}\\t%{FILEDIGESTALGO}\\t%{RSAHEADER:pgpsig}\\n[%{FILENAMES}\\t%{FILEDIGESTS}\\t%{FILEMODES}\\t%{FILEUSERNAME}\\t%{FILEGROUPNAME}\\n]";
+    const query = `%{FILEDIGESTALGO}\t${rpmIdentityQuery}\n[%{FILENAMES}\t%{FILEDIGESTS}\t%{FILEMODES}\t%{FILEUSERNAME}\t%{FILEGROUPNAME}\n]`;
     const [header, ...rows] = execFileSync("/usr/bin/rpm", ["-qf", "--qf", query, file], {
         encoding: "utf8",
         env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
@@ -61,13 +61,15 @@ function rpmFile(file: string): RpmFile {
     })
         .trim()
         .split("\n");
-    const [name, digestAlgorithm, signature] = header?.split("\t") ?? [];
-    const [, digest, mode, user, group] =
-        rows.map((row) => row.split("\t")).find(([filename]) => filename === file) ?? [];
+    const [digestAlgorithm, ...fields] = header?.split("\t") ?? [];
+    const identity = rpmIdentity(fields.join("\t"));
+    const entries = rows.map((row) => row.split("\t"));
+    const matches = entries.filter(([filename]) => filename === file);
+    const [, digest, mode, user, group] = matches[0] ?? [];
     if (
-        !name ||
-        !signature ||
-        !isOfficialRpm(name, signature) ||
+        !identity ||
+        matches.length !== 1 ||
+        entries.some((row) => row.length !== 5) ||
         digestAlgorithm !== "8" ||
         !isSha256(digest) ||
         user !== "root" ||
@@ -77,7 +79,7 @@ function rpmFile(file: string): RpmFile {
     ) {
         throw new Error(`RPM 没有可核对的系统文件记录：${file}`);
     }
-    return { package: name, sha256: digest, mode: Number(mode) & 0o7777 };
+    return { package: identity.name, sha256: digest, mode: Number(mode) & 0o7777 };
 }
 
 export function fileProof(file: string) {
