@@ -76,6 +76,7 @@ export function cost(record) {
         totalMs: record.durationMs,
         phasesMs: phases,
         gatesMs: record.gate?.checksMs ?? null,
+        rejectedControls: Object.values(record.negativeChecks ?? {}).flat().length,
         agent: {
             calls: agentCalls,
             automaticRetries: Math.max(0, agentCalls - 1),

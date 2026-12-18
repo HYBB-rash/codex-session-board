@@ -6,6 +6,7 @@ import { json, save, windowErrors } from "./evidence.mjs";
 import { language, localePolicy } from "./languages.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
 import { expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
+import { negativeControls } from "./receipt-controls.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
 import { trialBeforeWindow } from "./trial.mjs";
 import { verifyWindowReceipts } from "./window-receipts.mjs";
@@ -181,6 +182,13 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
     return value;
 }
 
+export function checkedWindow({ status, stdout }, spec, allowFailure) {
+    const check = (log) => validateWindow({ status, stdout: log }, spec, allowFailure);
+    const evidence = check(stdout);
+    const controls = negativeControls(stdout, evidence.status === "pass", check);
+    return { evidence, controls };
+}
+
 export function qualifyWindow(run, context, product, phase, side) {
     assert.equal(run.record.localePolicy, localePolicy);
     const proof = exercise(run, context, product, phase, side);
@@ -218,7 +226,9 @@ export function exercise(run, context, product, phase, side) {
         { seconds: 150, accept: allowFailure ? [0, 3] : [0] },
     );
     return run.step(`${name}-proof`, () => {
-        const evidence = validateWindow(result, spec, allowFailure);
+        const { evidence, controls } = checkedWindow(result, spec, allowFailure);
+        run.record.negativeChecks ??= {};
+        run.record.negativeChecks[name] = controls;
         run.record.windows ??= {};
         run.record.windows[name] = {
             version: spec.version,

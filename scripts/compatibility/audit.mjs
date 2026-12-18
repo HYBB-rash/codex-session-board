@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
-import { validateWindow } from "./checks.mjs";
+import { checkedWindow } from "./checks.mjs";
 import { reproduce } from "./corroboration.mjs";
 import { verifyCoverage } from "./coverage.mjs";
 import { addsSupport, conclusion, decision, developmentOnly, outcomes, plan } from "./decision.mts";
@@ -164,7 +164,16 @@ function verifyWindows(
             const regression = observationExit(record, key) === 3;
             assert.equal(exit.exitCode, regression ? 3 : 0);
             const stdout = readFileSync(join(dir, "logs", `${key}.log`), "utf8");
-            const proof = validateWindow({ stdout, status: exit.exitCode }, spec, regression);
+            const { evidence: proof, controls } = checkedWindow(
+                { stdout, status: exit.exitCode },
+                spec,
+                regression,
+            );
+            assert.deepEqual(
+                record.negativeChecks[key],
+                controls,
+                "missing window verifier self-checks",
+            );
             const { factories, nonce, ...details } = proof;
             assert.deepEqual(details, record.windows[key]);
             if (checked === phase) results[side] = proof;

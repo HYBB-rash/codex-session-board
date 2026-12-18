@@ -642,3 +642,39 @@ test("reordered native items bind the chosen row, not its former position", () =
     });
     assert.equal(result.status, "pass");
 });
+
+test("a weakened validator cannot pass its controls just by accepting the unmodified window", async () => {
+    const { negativeControls } = await import(
+        "../../../scripts/compatibility/receipt-controls.mjs"
+    );
+    const { check } = fixture();
+    let raw;
+    check(0, false, "", (events) => {
+        raw = events;
+        return events;
+    });
+    const text = raw.map((row) => JSON.stringify(row)).join("\n");
+    const guarding = (fn) =>
+        negativeControls(text, true, (log) => {
+            const changed = log.split("\n").map((line) => JSON.parse(line));
+            if (fn?.(changed)) return;
+            check(0, false, "", () => changed);
+        });
+    const rejected = guarding();
+    for (const feature of [
+        "keyboardCodex",
+        "reselect",
+        "shortcut",
+        "draft",
+        "interruption",
+        "missingDetach",
+        "staleMount",
+    ])
+        assert(rejected.includes(feature));
+    for (const accept of [
+        () => true,
+        (rows) => rows.find((e) => e.phase === "result").value.continuity.draft === false,
+    ]) {
+        assert.throws(() => guarding(accept), { code: "ERR_ACCEPTANCE_SELF_CHECK" });
+    }
+});

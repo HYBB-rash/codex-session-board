@@ -58,6 +58,11 @@ function windowFailure(stage: Phase) {
 
 function cause(stage: Phase) {
     const { name, error } = stage;
+    if (error?.code === "ERR_ACCEPTANCE_SELF_CHECK")
+        return observed(
+            "acceptance-tool",
+            "负向对照未被明确拒绝。单独审查验收实现，重放首个失败、正常样本和负例，禁止修改产品来消除诊断。",
+        );
     if (/^(agent-[12]|audit-edits)$/.test(name))
         return observed(
             "repair-agent",

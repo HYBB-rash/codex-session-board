@@ -149,6 +149,7 @@ function route({ actions, labels, focused }, choice, keyboard) {
         return;
     }
     assert.equal(focused, true);
+    assert(actual.length >= 5, "missing required keyboard inputs");
     const home = actual[1][1];
     assert(labels.includes(home) || home === "menu");
     const expected = [
