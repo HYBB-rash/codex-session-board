@@ -110,7 +110,7 @@ export function verifyLauncher({ official, access, lab }, phase, receipt) {
             version: official.candidate.version,
             archive: "resources/app.asar",
             entry: ".vite/build/early-bootstrap.js",
-            sha256: lab.expected.archiveSha256,
+            sha256: (lab?.expected ?? access.candidate.expected).archiveSha256,
         },
     });
 }

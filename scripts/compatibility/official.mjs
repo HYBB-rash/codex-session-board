@@ -120,13 +120,12 @@ function selectedLauncher(runtime, candidate) {
     return { ...identity, ...isolatedAdmission(selected, candidate.version) };
 }
 
-export function selectedRuntime(runtime, { access, host, lab }) {
+export function selectedRuntime(runtime, { access }) {
     const installation = selection(runtime);
     assert(installation && access.installed.status === "admitted");
     const { selected, version, release } = installation;
     assert.equal(release, access.installed.release, "selected installation changed");
     assert.equal(version, access.installed.version);
-    if (!lab) assert.equal(launcher(selected)("./official/linux-host.js").linuxBuild(), host);
     return selected;
 }
 

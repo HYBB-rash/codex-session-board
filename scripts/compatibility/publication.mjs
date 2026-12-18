@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileHash, hostBuild } from "./official.mjs";
+import { fileHash } from "./official.mjs";
 import { expectedBuild } from "./qualification.mjs";
 import { isolatedAdmission } from "./rpm-namespace.mjs";
 import { regular } from "./workspace.mjs";
@@ -75,6 +75,5 @@ export function publishedRuntime(record, temp) {
         expected,
         "published launcher does not match this build",
     );
-    if (!record.lab) assert.equal(hostBuild(runtime, expected.version), record.host);
     return runtime;
 }

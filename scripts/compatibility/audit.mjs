@@ -27,7 +27,7 @@ import {
     verifyStages,
     verifyWindowInputs,
 } from "./stages.mjs";
-import { reviewData, verifyTrialWindow } from "./trial.mjs";
+import { requireRuntimeEvidence, reviewData, verifyTrialWindow } from "./trial.mjs";
 import { checkout, git, head, matchesSource, sha256, status } from "./workspace.mjs";
 
 export function verifyTaskEvidence(task, record, roles, before, edits) {
@@ -262,6 +262,7 @@ export function crossCheck(root, dir, record, final = false) {
     if (record.targetSha256 !== undefined)
         assert.equal(record.targetSha256, record.official.candidate.rpmSha256);
     bindInputs(dirname(dirname(dir)), record.official, true);
+    requireRuntimeEvidence(record);
     verifyTrial(dir, record);
     verifyHandoff(record);
     verifyPublished(record);

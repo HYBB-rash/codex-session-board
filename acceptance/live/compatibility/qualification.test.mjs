@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { requireAdmission, signingFingerprint } from "../../../scripts/compatibility/official.mjs";
 import { bindInputs, experiment } from "../../../scripts/compatibility/qualification.mjs";
+import { requireRuntimeEvidence } from "../../../scripts/compatibility/trial.mjs";
 
 const checks = [
     "verified.rpm:",
@@ -39,7 +40,9 @@ test("only verified upgrades enter a private RPM installation; this never change
     assert.throws(() => requireAdmission(source, access));
     const local = { ...source, candidate: installed };
     const known = { ...access, candidate: supported(installed), installed: supported(installed) };
-    assert.equal(experiment(local, known), undefined);
+    assert.equal(experiment(local, known), "reinstall");
+    const { rpmSha256, checks, ...unpacked } = installed;
+    assert.equal(experiment({ ...local, candidate: unpacked }, known), undefined);
     assert.equal(
         experiment(
             { ...local, reference: installed },
@@ -110,4 +113,16 @@ test("a refused installation does not prevent an exactly pinned same-build sourc
     );
     assert.throws(() => experiment(official, { ...access, candidate: refused }));
     assert.throws(() => requireAdmission(official, access));
+});
+
+test("a selected or published launcher runs only against an independently signed private installation", () => {
+    const admitted = supported(installed);
+    const basic = { official: source, access: { installed: { status: "not-installed" } } };
+    requireRuntimeEvidence(basic);
+    for (const external of [{ published: admitted }, { access: { installed: admitted } }]) {
+        const record = { ...basic, ...external };
+        assert.throws(() => requireRuntimeEvidence(record), /target-rpm/);
+        requireRuntimeEvidence({ ...record, targetFile: "signed" });
+        requireRuntimeEvidence({ ...record, official: { ...source, candidate: reference } });
+    }
 });

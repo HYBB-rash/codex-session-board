@@ -41,6 +41,10 @@ export function experiment(official, access) {
     }
     if (sameBuild(official) || (local && supported)) {
         requireAdmission(official, access);
+        if (!sameBuild(official) && candidate.rpmSha256 !== undefined) {
+            identity(candidate, true);
+            return "reinstall";
+        }
         return;
     }
     identity(candidate, true);
