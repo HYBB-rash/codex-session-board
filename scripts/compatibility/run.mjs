@@ -11,6 +11,7 @@ import { discover, verifyFeed } from "./feed.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { bindInputs, experiment } from "./qualification.mjs";
+import { requireNotDeclined } from "./refusal.mjs";
 import { repair } from "./repair.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { prepareApps, reviewData, verifyHosts } from "./trial.mjs";
@@ -146,26 +147,44 @@ async function evaluate(run, context, options) {
     return "pending";
 }
 
+function finish(run, temp, status, failure) {
+    const errors = status === "blocked" ? [failure] : [];
+    function cleanup(name, path) {
+        try {
+            run.step(name, () => rmSync(path, { recursive: true, force: true, maxRetries: 2 }));
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+    if (temp) cleanup("cleanup-workspace", temp);
+    if (!errors.length && status === "pending") {
+        try {
+            requireNotDeclined(run.root, run.record);
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+    if (!errors.length) return run.finish(status);
+    if (run.record.candidate) cleanup("revoke-delivery", join(run.dir, "delivery"));
+    save(join(run.dir, "failure.log"), inspect(errors, { depth: 6, maxStringLength: 50000 }));
+    return run.finish("blocked", errors.map((e) => e?.message ?? String(e)).join("；另有异常："));
+}
+
 export async function maintain(options) {
     const run = begin(options["state-dir"]);
     console.error(`[maintenance] ${run.dir}`);
-    let temp;
+    let temp, status;
     try {
         temp = mkdtempSync(join(run.root, ".work-"));
         const context = prepare(run, temp, options);
-        const status = await evaluate(run, context, options);
+        status = await evaluate(run, context, options);
         const proof = JSON.parse(JSON.stringify({ ...run.record, status }));
         run.step("audit-evidence", () => crossCheck(root, run.dir, proof));
         assert.equal(head(root), run.record.controller, "controller revision changed");
         assert(cleanController(root), "controller checkout changed during verification");
         assert.deepEqual(selectedFiles(run.record.access.installed), run.record.selection);
-        return run.finish(status);
     } catch (error) {
-        if (run.record.candidate)
-            rmSync(join(run.dir, "delivery"), { recursive: true, force: true });
-        save(join(run.dir, "failure.log"), inspect(error, { depth: 5, maxStringLength: 50000 }));
-        return run.finish("blocked", error.message);
-    } finally {
-        if (temp) rmSync(temp, { recursive: true, force: true, maxRetries: 2 });
+        return finish(run, temp, "blocked", error);
     }
+    return finish(run, temp, status);
 }

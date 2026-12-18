@@ -32,6 +32,7 @@ function compatible(dir) {
         "before-candidate-proof",
         "confirm-inputs",
         "audit-evidence",
+        "cleanup-workspace",
     ];
     mkdirSync(join(dir, "logs"));
     const steps = ordered.map((name) => {
@@ -60,7 +61,7 @@ test("a passing source checkout does not attest to a different installed release
     command.args.push("/usr/lib/chatgpt", join(dir, "releases", release));
     writeFileSync(join(dir, command.log), "fixture");
     const pass = { status: "pass", durationMs: 1 };
-    record.steps.splice(-2, 0, { ...pass, name: "selected-runtime" }, command, {
+    record.steps.splice(-3, 0, { ...pass, name: "selected-runtime" }, command, {
         ...pass,
         name: "selected-candidate-proof",
     });
@@ -109,4 +110,39 @@ test("command receipts reject alternate executables, a dry run or an empty execu
         mutate(changed.steps.find((s) => s.name === "baseline-build"));
         assert.throws(() => verifyStages(dir, changed, true));
     }
+});
+
+test("a teardown error cannot replace an earlier controller failure or follow the terminal receipt", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "maintenance-end-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { syncBuiltinESMExports } = await import("node:module");
+    const { default: fs } = await import("node:fs");
+    const { maintain } = await import("../../../scripts/compatibility/run.mjs");
+    const { verifyEvidence } = await import("../../../scripts/compatibility/evidence.mjs");
+    const remove = fs.rmSync;
+    fs.rmSync = (path, options) => {
+        remove(path, options);
+        if (path.startsWith(join(dir, ".work-"))) throw new Error("simulated cleanup failure");
+    };
+    syncBuiltinESMExports();
+    try {
+        assert.equal(await maintain({ "state-dir": dir }), 2);
+    } finally {
+        fs.rmSync = remove;
+        syncBuiltinESMExports();
+    }
+    const runs = join(dir, "runs");
+    const run = join(runs, fs.readdirSync(runs)[0]);
+    const receipt = verifyEvidence(run);
+    assert.equal(receipt.status, "blocked");
+    assert.deepEqual(
+        receipt.steps.map((s) => [s.name, s.status]),
+        [
+            ["pin", "failed"],
+            ["cleanup-workspace", "failed"],
+        ],
+    );
+    assert.match(receipt.blocked, /.+另有异常：simulated cleanup failure/s);
+    assert.equal(receipt.candidate, undefined);
+    assert.match(fs.readFileSync(join(run, "failure.log"), "utf8"), /simulated cleanup failure/);
 });

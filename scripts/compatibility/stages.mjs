@@ -72,7 +72,10 @@ export function verifyStages(dir, record, final) {
     }
     requireStep("confirm-inputs");
     if (repair) requireStep("hold-for-review");
-    if (final) requireStep("audit-evidence");
+    if (final) {
+        requireStep("audit-evidence");
+        requireStep("cleanup-workspace");
+    }
     assert.equal(cursor, record.steps.length, "unexpected maintenance stages");
 }
 
