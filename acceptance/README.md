@@ -116,19 +116,24 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 核对官方仓库签名、发行身份、文件指纹和升级前后差异。[Fedora 现场记录](official-window-fedora-20261214.zh.md)包含只读命令、受控机器前提和待验项。
 
-### P1.1–P1.4 原生模式与抽屉 · 2026-12-18
+### P1 原生模式与抽屉
 
 从干净的产品提交运行[维护入口](../scripts/compatibility-maintenance.mjs)。保留已准入的升级前签名 RPM；`--baseline a455f0cb` 仅用于重演下述历史故障。
 
 ```sh
-node scripts/compatibility-maintenance.mjs run --reference-rpm "$REFERENCE_RPM" --discover
+node scripts/compatibility-maintenance.mjs run --reference-rpm "$REFERENCE_RPM" --discover \
+  --published-archive "$DISTRIBUTED_LINUX_ARCHIVE" --published-sha256 "$PUBLISHED_SHA256"
 ```
+
+后两个参数由维护者证明该稳定包已实际发行，摘要须来自独立发布记录，不能现场从待验文件计算。无此凭据时同时省略；仍可做工程验证，不能用源码、安装清单、Git 标签或工程候选推定发行。内部文件摘要只能验证内容，不能证明发布者身份。
 
 由普通用户按需触发。需 Fedora x86_64、Node 24、可用的包缓存或网络、RPM、Python SQLite、Bubblewrap、Xvfb、Openbox。候选交互回归需要 Google Chrome 或 `BOARD_TEST_BROWSER` 指定的兼容浏览器；仅委托维修时需要已登录的 Codex CLI。默认检查本机官方安装。`$REFERENCE_RPM` 指向已验收的参考包。升级前加 `--discover` 验签仓库并下载，或用 `--target-rpm FILE` 指定新包，均可用 `--target-sha256 HEX` 固定预期值。已安装未知版本时也须提供签名包。同版本须同包，拒绝回退；签名不承诺仓库新鲜度。
 
 [实验准入](../scripts/compatibility/rpm-lab.mjs)不同于正式启动。只在私有命名空间的 RPM 数据库副本安装、核验，不运行包脚本。历史参考与目标各用自己的安装归属。窗口按普通用户运行，资源和对应数据库只读，使用空白资料、模拟身份和回环模型。隔离通过或生成 `admission.json` 不授权访问正式资料。原安装未准入时继续从官方图标打开。
 
-保留终端输出的目录和报告 SHA-256，独立于待验目录保存。先读 `summary.md`，再用原提交和原输入复核。只有 `engineeringReview=current` 可审查现行补丁；`historical-only` 只看回放，`not-required` 无需更新，`unavailable` 重新核对。退出码 2、缺少终态或校验失败均不能采用。排除原因后原命令加 `--retry-blocked`，不要清理任务归属或挪用旧输出。拒绝按补丁摘要在同一私有状态内生效，变更控制器或任务不解除拒绝；回退演练仅使用历史候选和临时安装，不能替代原机恢复。
+[维护结论](../scripts/compatibility/decision.mts)分别记录源码、发行版、本机运行时。桌面转交在无授权、无官方可执行文件的隔离目录验证，不能替代运行时窗口。退出 0 时仍要区分无需更新与候选待审；退出 3 按范围补证、升级到已有发行版或查看回放；退出 2、无终态、输入变动或校验失败均不可采用。发行版通过时不重复维修；只有发行版失效而源码通过时，直接验证未改动源码的归档。
+
+单独保管终端输出的目录和报告 SHA-256。先读 `summary.md`，用原提交和原输入复核。只有 `engineeringReview=current` 可审查现行候选，不是发布授权。旧版回执只在原控制器复核。排除阻塞原因后原命令加 `--retry-blocked`，不要清理任务归属或挪用旧输出。
 
 ```sh
 node scripts/compatibility-maintenance.mjs audit --run-dir "$R" --report-sha256 "$H"
@@ -145,6 +150,8 @@ node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha25
 - `1797582024432-JUkBQa`：42035 验签通过，启动器拒绝，未启动，行为未知。
 
 本机 `~/.local/state/codex-enhancer-p1-20261218/` 下，`selected-at-risk/` 保留漏报旧安装的反例，`negative-matrix/` 保存越界与故障模拟，`recovery-1fc9704f/` 记录隔离安装损坏后恢复原版本、撤下失效入口并打开官方原版。早期回执索引见 `e79e49fe`。
+
+**范围反例**：`~/.local/state/codex-enhancer-p1-finish-20261218/initial/red-state/` 以旧控制器和未发布的 22330 适配树重新运行真实隔离窗口，本机选中版本明确拒绝，审计仍误判无需审核。相同补丁的复验见 `s1/green-unpublished/`：发行未知、本机需升级。该目录下的发行基线均为独立测试夹具；`bound/fedora-guest/` 另以原始工程归档、旧安装载荷、离线来宾核实两种升级顺序。
 
 **早期静态反例**：12 月 18 日按需验得 `26.1215.22330`。仓库主索引由 gzip 变为 zstd，RPM 6 的 `OPENPGP` 有签名但 `RSAHEADER` 为空，直接解包也不再可靠。维护端可独立验签并静态读取；模式与命令工厂未变，入口换名，受测源码在夹具中未查询菜单。当时未启动该构建。不能据此直接登记摘要或沿用窗口权限。
 
