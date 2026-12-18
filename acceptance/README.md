@@ -164,6 +164,8 @@ node scripts/compatibility-maintenance.mjs decline --run-dir "$R" --report-sha25
 
 **升级顺序**：同一证据目录下 `handoff/fedora-guest/trial-03/serial.log` 与 `handoff/after-upgrade/trial-04/serial.log` 记录离线 Fedora 45 试验。官方先升级时旧启动器也拒绝更新，须从[新版解包目录](../README.md)更新。两台构建机对同一任务生成相同载荷，归档却带各自的用户名，见 `handoff/after-upgrade/archive-difference.json`。维修包固定归档属主；比对仍以实际整包摘要为准，不替代安装归属检查。
 
+**首轮身份反例**：`replicated/series/statistics.json` 的 40 个窗口中有 1 个首次读到空轮次，原记录缺请求身份。`readback/cause.json` 在 22330 复现：标题生成可比当前会话早 100 ms 携带同一段输入。提示词命中不能证明当前任务已开始；只认主会话被挂起的模型请求，首次及后续 RPC 必须是它的唯一轮次。改后 6 个诊断窗口中 4 个辅助请求先到，均通过。
+
 **待解决**：P1 已签名但未登记的版本仍须人工审核并交付产品，独立更新准入数据需要签名、反回退及撤销机制。未识别的行为、模块或适配位置仍阻塞。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
 
 ## Fedora 双入口
