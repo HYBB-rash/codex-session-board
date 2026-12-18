@@ -1,3 +1,5 @@
+import { fedoraProfiles } from "../extensions/desktop/fedora-profiles.js";
+
 export const officialApp = "/usr/lib/chatgpt";
 export const officialLauncher = `${officialApp}/codex-launcher`;
 export const officialBinary = `${officialApp}/ChatGPT`;
@@ -24,6 +26,11 @@ export function rpmIdentity(header: string) {
     if (!signature || end !== "" || additional.length || !isOfficialRpm(name, signature)) return;
     if (format === "4" ? legacy !== signature : format !== "6" || legacy !== "(none)") return;
     if (![headerSha256, payloadSha256].every((value) => /^[a-f0-9]{64}$/.test(value))) return;
+    const approved = fedoraProfiles.filter((entry) => officialPackage(entry.version) === name);
+    if (approved.length > 1) return;
+    const entry = approved[0];
+    if (entry && (headerSha256 !== entry.headerSha256 || payloadSha256 !== entry.payloadSha256))
+        return;
     return { name, signature, headerSha256, payloadSha256 };
 }
 
@@ -62,6 +69,21 @@ const builds = [
 
 export function requireCompatibleBuild(version: string) {
     const build = builds.find((candidate) => candidate.version === version);
+    const profiles = fedoraProfiles.filter((entry) => entry.version === version);
+    if (profiles.length > 1 || (build && profiles.length)) throw new Error("Fedora 构建登记冲突");
+    const profile = profiles[0];
+    if (profile) {
+        const { binarySha256, launcherSha256, backendSha256, archiveSha256, rendererSha256 } =
+            profile;
+        return {
+            version,
+            binarySha256,
+            launcherSha256,
+            backendSha256,
+            archiveSha256,
+            rendererSha256,
+        };
+    }
     if (!build)
         throw new Error(`官方 chatgpt RPM ${version} 尚未通过兼容性验证，请从原版入口打开。`);
     return {

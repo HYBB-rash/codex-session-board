@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { isOfficialRpm, requireCompatibleBuild, rpmIdentity } from "../official-rpm.js";
 
@@ -36,4 +37,35 @@ test("RPM4 and RPM6 ownership require a single unambiguous signature and both SH
         assert.equal(rpmIdentity(bad), undefined);
     assert(!isOfficialRpm(name, "4a3b4a566c4660e4"));
     assert.throws(() => requireCompatibleBuild("26.1.2"));
+});
+
+test("a reviewed profile accepts only its own RPM header, payload and version, not just a key id", (t) => {
+    const profile = {
+        version: "26.1.2",
+        headerSha256,
+        payloadSha256,
+        renderer: "/assets/unique.js",
+        binarySha256: "1".repeat(64),
+        launcherSha256: "2".repeat(64),
+        backendSha256: "3".repeat(64),
+        archiveSha256: "4".repeat(64),
+        rendererSha256: "5".repeat(64),
+    };
+    const sdk = createRequire(__filename)("../../extensions/desktop/fedora-profiles.js");
+    const saved = sdk.fedoraProfiles;
+    t.after(() => {
+        sdk.fedoraProfiles = saved;
+    });
+    const record = rpm("6", "(none)", `${signature}|`);
+    sdk.fedoraProfiles = [profile];
+    assert.equal(requireCompatibleBuild(profile.version).binarySha256, profile.binarySha256);
+    assert.equal(rpmIdentity(record)?.name, name);
+    assert.equal(rpmIdentity(record.replace(headerSha256, "d".repeat(64))), undefined);
+    assert.equal(rpmIdentity(record.replace(payloadSha256, "e".repeat(64))), undefined);
+    assert.throws(() => requireCompatibleBuild("26.1.3"));
+    sdk.fedoraProfiles = [profile, profile];
+    assert.equal(rpmIdentity(record), undefined);
+    assert.throws(() => requireCompatibleBuild(profile.version), /冲突/);
+    sdk.fedoraProfiles = [{ ...profile, version: "26.1212.21740" }];
+    assert.throws(() => requireCompatibleBuild("26.1212.21740"), /冲突/);
 });
