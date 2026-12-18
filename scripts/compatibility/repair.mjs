@@ -196,6 +196,17 @@ export function taskInputs(record, roles) {
         candidate: side("candidate"),
         installed: record.access.installed.release ?? null,
         counts: record.scan.counts,
+        rpc: record.rpc ?? null,
+        trial: record.lab
+            ? {
+                  mode: record.lab.mode,
+                  verified: record.lab.verified,
+                  owner: record.lab.owner,
+                  inventorySha256: record.lab.inventorySha256,
+                  launcherGranted: record.lab.launcherGranted,
+                  needsProfile: record.access.candidate.status === "launcher-blocked",
+              }
+            : null,
         node: record.node,
     };
 }

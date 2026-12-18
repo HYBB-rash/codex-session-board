@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { materialize, prepareTask } from "../../../scripts/compatibility/adapter.mjs";
+import {
+    automatic,
+    profilesFile,
+    reviewedFiles,
+} from "../../../scripts/compatibility/enrollment.mjs";
+
+const hash = "f".repeat(64);
+const inputs = {
+    reference: { renderer: "webview/assets/previous.js" },
+    candidate: {
+        version: "26.1.2",
+        renderer: "webview/assets/other-05.38c.js",
+        rpm: hash,
+        payload: hash,
+        packageSha256: hash,
+        rendererSha256: hash,
+        binarySha256: hash,
+        backendSha256: hash,
+        launcherSha256: hash,
+        archiveSha256: hash,
+    },
+    trial: {
+        mode: "private-rpm-root",
+        verified: true,
+        owner: "chatgpt-26.1.2-1.x86_64",
+        inventorySha256: hash,
+        launcherGranted: false,
+        needsProfile: true,
+    },
+    rpc: { candidate: { kind: "scoped-client" } },
+};
+const windows = {
+    reference: { status: "pass" },
+    candidate: {
+        status: "menu-regression",
+        state: { mode: "work", commands: true, rows: ["ChatGPT Work", "Codex"] },
+    },
+};
+const prepare = (evidence) => prepareTask(process.cwd(), evidence, windows);
+test("a verified new renderer and intact mode contract require no Agent authority", () => {
+    const task = prepare(inputs);
+    assert(automatic(task));
+    assert.deepEqual(task.allowedFiles, []);
+    assert.deepEqual(reviewedFiles(task), [profilesFile]);
+    const files = materialize(process.cwd(), task, []);
+    assert.deepEqual(Object.keys(files), [profilesFile]);
+    const original = readFileSync(profilesFile, "utf8");
+    assert(files[profilesFile].startsWith(original.slice(0, -3)));
+    assert(files[profilesFile].includes('renderer: "/assets/other-05.38c.js"'));
+    assert.throws(() =>
+        materialize(process.cwd(), task, [{ path: profilesFile, site: "profile", code: "false" }]),
+    );
+    assert.throws(() => reviewedFiles({ ...task, allowedFiles: [profilesFile] }));
+});
+test("no admission change from ambiguous behavior, legacy connections, a reused path or untrusted data", () => {
+    for (const change of [
+        (x) => {
+            delete x.trial;
+        },
+        (x) => {
+            x.trial.verified = false;
+        },
+        (x) => {
+            x.rpc.candidate.kind = "host";
+        },
+        (x) => {
+            x.trial.owner = "something";
+        },
+        (x) => {
+            x.candidate.renderer = x.reference.renderer;
+        },
+        (x) => {
+            x.candidate.rpm = null;
+        },
+        (x) => {
+            x.candidate.renderer = "webview/assets/a/../b.js";
+        },
+        (x) => {
+            x.candidate.renderer = 'webview/assets/file.js";x()';
+        },
+        (x) => {
+            x.candidate.renderer = "webview/assets/file.js?other";
+        },
+    ]) {
+        const evidence = structuredClone(inputs);
+        change(evidence);
+        assert.throws(() => prepare(evidence));
+    }
+});

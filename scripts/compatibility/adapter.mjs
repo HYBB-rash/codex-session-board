@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { parseSync } from "oxc-parser";
+import { automatic, profileChange, profileFor, reviewedFiles } from "./enrollment.mjs";
 import { projection, rendererExpression } from "./expressions.mjs";
 import { regular, sha256 } from "./workspace.mjs";
 
@@ -83,8 +84,21 @@ function helper() {
 export function prepareTask(root, inputs, windows) {
     const { reference, candidate } = windows;
     assert.equal(reference.status, "pass");
-    assert.equal(candidate.status, "mode-regression");
-    const sites = allowedSites(root, candidate.state, inputs.candidate);
+    const profile = profileFor(inputs);
+    if (profile) {
+        assert(existsSync(join(root, desktop)), "historical adapter cannot grant admission");
+        profileChange(root, inputs);
+    }
+    const menu = candidate.status === "menu-regression";
+    if (menu) {
+        assert(profile, "a known renderer with changed menu semantics requires review");
+        assert.deepEqual(candidate.state, {
+            mode: "work",
+            commands: true,
+            rows: ["ChatGPT Work", "Codex"],
+        });
+    } else assert.equal(candidate.status, "mode-regression");
+    const sites = menu ? {} : allowedSites(root, candidate.state, inputs.candidate);
     const task = {
         schemaVersion: 2,
         capability: "native-modes",
@@ -93,7 +107,10 @@ export function prepareTask(root, inputs, windows) {
         observed: candidate.state,
         sites,
         allowedFiles: [...new Set(Object.values(sites).map((x) => x.path))],
-        lookupApi: helper(),
+        lookupApi: menu ? null : helper(),
+        controllerOnly: profile
+            ? "Derive one profile from the signed RPM and verified renderer; the Agent has no access to this file."
+            : null,
         loaded: { reference: reference.factories, candidate: candidate.factories },
         validation: [
             "guarded mode menu and command registration",
@@ -150,11 +167,18 @@ function edited(root, path, edits, task) {
 }
 
 export function materialize(root, task, edits) {
-    assert(Array.isArray(edits) && edits.length > 0, "missing adapter changes");
+    assert(
+        Array.isArray(edits) && (edits.length > 0 || automatic(task)),
+        "missing adapter changes",
+    );
     assert.deepEqual(edits.map((x) => x.site).sort(), Object.keys(task.sites).sort());
     assert.deepEqual([...new Set(edits.map((x) => x.path))].sort(), task.allowedFiles.toSorted());
     assert(task.allowedFiles.every((p) => [desktop, legacy, sidebar].includes(p)));
-    return Object.fromEntries(
+    const projection = profileChange(root, task.inputs);
+    const files = Object.fromEntries(
         task.allowedFiles.map((path) => [path, edited(root, path, edits, task)]),
     );
+    const changes = { ...projection, ...files };
+    assert.deepEqual(Object.keys(changes).sort(), reviewedFiles(task).toSorted());
+    return changes;
 }
