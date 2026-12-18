@@ -2,16 +2,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { compareBuildIndexes } from "./composer-build-diff.mjs";
+import { diagnose } from "./compatibility/diagnosis.mjs";
 
 const usage = `Usage:
   node scripts/compatibility-maintenance.mjs check --reference-index FILE --candidate-index FILE --out FILE`;
-function readIndex(file) {
-    const value = JSON.parse(readFileSync(file, "utf8"));
-    if (value?.schemaVersion !== 1 || !value.build || !Array.isArray(value.records))
-        throw new Error(`索引格式不受支持：${file}`);
-    return value;
-}
 function values(args, required, optional = []) {
     const { values: parsed } = parseArgs({
         args,
@@ -29,34 +23,24 @@ function writeJson(file, value) {
 }
 function check(args) {
     const options = values(args, ["reference-index", "candidate-index", "out"]);
-    const reference = readIndex(options["reference-index"]);
-    const candidate = readIndex(options["candidate-index"]);
-    const report = compareBuildIndexes(reference, candidate);
-    const statuses = Object.values(report.capabilities ?? {}).flatMap(({ buildMatching }) =>
-        buildMatching.flatMap(({ comparisons = [] }) => comparisons.map(({ status }) => status)),
-    );
-    const decision = statuses.includes("ambiguous")
-        ? "repair-required-ambiguous"
-        : statuses.includes("missing")
-          ? "repair-required-missing"
-          : statuses.includes("changed")
-            ? "runtime-verification-required"
-            : "no-static-change";
-    writeJson(options.out, {
-        schemaVersion: 1,
-        decision,
-        reference: reference.build,
-        candidate: candidate.build,
-        report,
-        counts: Object.fromEntries(
-            ["unchanged", "changed", "ambiguous", "missing"].map((status) => [
-                status,
-                statuses.filter((item) => item === status).length,
-            ]),
-        ),
-        automaticallyEnablesBindings: false,
-    });
-    process.stdout.write(`${decision}\n`);
+    let report;
+    try {
+        report = diagnose(
+            ...["reference-index", "candidate-index"].map((k) =>
+                JSON.parse(readFileSync(options[k], "utf8")),
+            ),
+        );
+    } catch (error) {
+        report = {
+            schemaVersion: 2,
+            decision: "blocked",
+            reason: error.message,
+            automaticallyEnablesBindings: false,
+        };
+    }
+    writeJson(options.out, report);
+    process.stdout.write(`${report.decision}\n`);
+    if (report.decision === "blocked") process.exitCode = 2;
 }
 try {
     const [command, ...args] = process.argv.slice(2);
