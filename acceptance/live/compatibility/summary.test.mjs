@@ -53,3 +53,26 @@ test("the human-readable summary must be bound to the same report as the candida
     writeFileSync(json, `${readFileSync(json, "utf8")}\n`);
     assert.throws(() => verifyEvidence(dir), /summary/);
 });
+
+test("a pinned package with incomplete language evidence is neither absent nor supported", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "summary-language-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const run = begin(root);
+    Object.assign(run.record, {
+        localePolicy: "english-and-isolated-zh-catalog-v1",
+        published: { version: "1.3.8", sha256: sha256("package"), status: "admitted" },
+        windows: {
+            "published-candidate": {
+                version: "26.1.2",
+                status: "pass",
+                state: { rows: [], mode: "work", commands: true },
+            },
+        },
+    });
+    run.finish("blocked", "controlled locale failure");
+    assert.equal(verifyEvidence(run.dir).decision.published, "unknown");
+    const summary = readFileSync(join(run.dir, "summary.md"), "utf8");
+    assert.match(summary, /行为验证未完成/);
+    assert.match(summary, /使用官方原版入口/);
+    assert.doesNotMatch(summary, /缺少已发布基线/);
+});

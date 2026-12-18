@@ -312,7 +312,7 @@ function summary(record) {
     if (repair) rows.push(...repairSummary(repair));
     if (record.preparation)
         rows.push(
-            `正式发行版未通过；直接打包已验证的源码树 ${record.preparation.tree}，未维修、未修改产品。`,
+            `发行版未覆盖全部请求构建；直接打包已验证的源码树 ${record.preparation.tree}，未维修、未修改产品。`,
         );
     if (candidate)
         rows.push(
@@ -433,7 +433,7 @@ function explainCosts(cost, rows) {
 function explainDecision(record, rows) {
     const proof = record.decision;
     rows.push(
-        `源码：${proof.source}；正式发行版 ${record.published?.version ?? ""}：${proof.published}；选中运行时：${proof.selected}；入口转交：${proof.desktop}。`,
+        `目标构建上的源码：${proof.source}；正式发行版 ${record.published?.version ?? ""}：${proof.published}；选中运行时：${proof.selected}；入口转交：${proof.desktop}。`,
         `本机更新（目标构建）：${proof.localUpdate}；整组是否需发布：${proof.publication}；维护动作：${proof.maintenance}。`,
     );
     if (record.published)
@@ -441,9 +441,17 @@ function explainDecision(record, rows) {
             `发行基线由维护者显式指认，独立 SHA-256 ${record.published.sha256}；不证明所有用户已安装。`,
         );
     if (proof.published === "unknown")
-        rows.push("缺少已发布基线的独立证据，不能推断已发布产品兼容。");
+        rows.push(
+            record.published
+                ? "发行包身份已核对，但行为验证未完成，不能宣告已发行产品兼容。"
+                : "缺少已发布基线的独立证据，不能推断已发布产品兼容。",
+        );
+    if (record.status === "blocked")
+        rows.push("不要切换安装或使用本次产物；若增强入口不可用，请保留并使用官方原版入口。");
     if (proof.localUpdate === "required")
-        rows.push("本机原增强层不可用。先使用官方入口；取得可信发行包后从新版解包目录更新。");
+        rows.push(
+            "本机原增强层在目标构建上不可用。先使用官方入口；取得可信发行包后从新版解包目录更新。",
+        );
     if (record.collection?.excluded?.length)
         rows.push(`已剔除被拒登记：${record.collection.excluded.join("、")}。未继承其审批资格。`);
     if (proof.localUpdate === "required" && proof.published === "supported")
