@@ -39,12 +39,15 @@ export function verifyHosts(context, record) {
 
 export function trialBeforeWindow(run, context, runtime, phase, side) {
     if (side === "reference") return checkTree(context.apps.reference, context.reference);
-    const installation = context.trial ?? identicalRuntime(run.record, context, phase);
+    const extra = run.record.variants?.[side];
+    const installation = extra
+        ? context.installations[side]
+        : (context.trial ?? identicalRuntime(run.record, context, phase));
     if (!installation) return;
     const { root, app, inventory } = installation;
     const receipt = launcherReceipt(root, runtime);
-    save(join(run.dir, `${phase}-launcher.json`), receipt);
-    verifyLauncher(run.record, phase, receipt);
+    save(launcherFile(run.dir, phase, side), receipt);
+    verifyLauncher(launcherScope(run.record, side), phase, receipt);
     return checkTree(app, inventory);
 }
 
@@ -68,10 +71,22 @@ function identicalRuntime({ official }, context, phase) {
     };
 }
 
-export function verifyTrialWindow(dir, record, phase) {
-    if (!record.lab && !external(phase)) return;
-    assert(record.lab || sameBuild(record.official));
-    verifyLauncher(record, phase, json(join(dir, `${phase}-launcher.json`)));
+function launcherFile(dir, phase, side) {
+    const name = side === "candidate" ? phase : `${phase}-${side}`;
+    return join(dir, `${name}-launcher.json`);
+}
+
+function launcherScope(record, side) {
+    if (side === "candidate") return record;
+    const { rpm, lab, access } = record.variants[side];
+    return { official: { candidate: rpm }, access: { candidate: access }, lab };
+}
+
+export function verifyTrialWindow(dir, record, phase, side = "candidate") {
+    const scoped = launcherScope(record, side);
+    if (!scoped.lab && !external(phase)) return;
+    assert(scoped.lab || sameBuild(scoped.official));
+    verifyLauncher(scoped, phase, json(launcherFile(dir, phase, side)));
 }
 
 export function reviewData({ official, lab, baseline, controller }, roles) {

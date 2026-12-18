@@ -68,7 +68,16 @@ export function bindInputs(root, official, readOnly = false) {
     }
 }
 
+export function rpmFor(record, side) {
+    return record.variants?.[side]?.rpm ?? record.official[side];
+}
+
+export function rpcFor(record, side) {
+    return record.variants?.[side]?.rpc ?? record.rpc[side];
+}
+
 export function expectedBuild(record, side) {
+    if (record.variants?.[side]) return record.variants[side].lab.expected;
     if (side === "candidate" && record.lab) return record.lab.expected;
     return record.access[side].expected;
 }

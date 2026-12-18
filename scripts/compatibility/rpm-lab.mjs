@@ -120,16 +120,20 @@ function installRoot(run, temp, action) {
     const key = reference ? "reference" : "candidate";
     const identity = record.official[key];
     const pkg = reference ? record.referenceFile : record.targetFile;
-    const rpm = join(temp, reference ? "reference.rpm" : "trial.rpm");
+    const folder = reference ? "rpm" : "trial";
+    const log = reference ? join(run.dir, "logs/reference-rpm.log") : receiptPath(run.dir);
+    const expected = reference ? record.access.reference.expected : undefined;
+    if (reference) assert.equal(record.access.reference.status, "admitted");
+    return installPackage(temp, record.official, { folder, log, action, pkg, identity, expected });
+}
+
+function installPackage(temp, official, { folder, log, action, pkg, identity, expected }) {
+    const rpm = join(temp, `${folder}.rpm`);
     copyFileSync(pkg, rpm, constants.COPYFILE_EXCL);
     const inventory = signedInventory(rpm, identity);
-    if (reference) {
-        assert.equal(record.access.reference.status, "admitted");
-        assert.deepEqual(inventory.receipt.expected, record.access.reference.expected);
-    }
-    const root = join(temp, reference ? "rpm" : "trial");
-    const log = reference ? join(run.dir, "logs/reference-rpm.log") : receiptPath(run.dir);
-    const output = transaction(root, rpm, record.official, action, log);
+    if (expected) assert.deepEqual(inventory.receipt.expected, expected);
+    const root = join(temp, folder);
+    const output = transaction(root, rpm, official, action, log);
     assert.equal(fileHash(rpm), identity.rpmSha256);
     const app = join(root, "usr/lib/chatgpt");
     checkTree(app, inventory);
@@ -165,4 +169,46 @@ export function verifyTrial(dir, record) {
     const input = signedInventory(record.targetFile, record.official.candidate);
     const receipt = labReceipt(record, input, readFileSync(receiptPath(dir), "utf8"));
     assert.deepEqual(record.lab, receipt, "trial identity changed");
+}
+
+function additionalReceipt({ rpm, access }, inventory, output) {
+    assert(["admitted", "launcher-blocked"].includes(access.status));
+    verifyTransaction(rpm, output);
+    const { expected } = inventory.receipt;
+    assert.equal(expected.version, rpm.version);
+    if (access.status === "admitted") assert.deepEqual(expected, access.expected);
+    return {
+        ...inventory.receipt,
+        action: "reference",
+        mode: "private-rpm-root",
+        launcherGranted: false,
+        owner: rpm.name,
+        verified: true,
+    };
+}
+
+function variantLog(dir, side) {
+    assert.match(side, /^rpm-\d+-\d+-\d+$/);
+    return join(dir, "logs", `${side}.log`);
+}
+
+export function installVariant(run, temp, side) {
+    const row = run.record.variants[side];
+    const { root, app, inventory, output } = installPackage(temp, run.record.official, {
+        folder: side,
+        log: variantLog(run.dir, side),
+        action: "reference",
+        pkg: row.file,
+        identity: row.rpm,
+        expected: row.access.expected,
+    });
+    row.lab = additionalReceipt(row, inventory, output);
+    return { root, app, inventory };
+}
+
+export function verifyVariant(dir, record, side) {
+    const row = record.variants[side];
+    const inventory = signedInventory(row.file, row.rpm);
+    const receipt = additionalReceipt(row, inventory, readFileSync(variantLog(dir, side), "utf8"));
+    assert.deepEqual(row.lab, receipt, "earlier RPM identity changed");
 }

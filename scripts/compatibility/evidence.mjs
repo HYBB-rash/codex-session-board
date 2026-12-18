@@ -150,7 +150,11 @@ function execute(log, stage, cwd, program, args, options) {
         log: `logs/${stage.name}.log`,
     });
     save(join(log, `${stage.name}.log`), [stdout, stderr].join("\n"));
-    if (/^(before|after|installed|selected|published)-(reference|candidate)$/.test(stage.name))
+    if (
+        /^(before|after|installed|selected|published)-(reference|candidate|rpm-\d+-\d+-\d+)$/.test(
+            stage.name,
+        )
+    )
         requireWindowHealth(stdout ?? "", stage);
     if (error) throw error;
     if (signal || !accept.includes(status))

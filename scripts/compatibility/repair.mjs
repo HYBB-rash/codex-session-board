@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
 import { automatic, reviewedFiles } from "./enrollment.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
-import { expectedBuild } from "./qualification.mjs";
+import { expectedBuild, rpmFor } from "./qualification.mjs";
 import { isDeclined, requireNotDeclined } from "./refusal.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
 
@@ -187,15 +187,28 @@ function independentlyApply(run, context, proposal, task, file, patch) {
     return work.dir;
 }
 
+function trialInput(lab, access) {
+    return lab
+        ? {
+              mode: lab.mode,
+              verified: lab.verified,
+              owner: lab.owner,
+              inventorySha256: lab.inventorySha256,
+              launcherGranted: lab.launcherGranted,
+              needsProfile: access.status === "launcher-blocked",
+          }
+        : null;
+}
+
 export function taskInputs(record, roles) {
     const side = (key) => {
         const { renderer, ...bindings } = roles[key];
         return {
             ...expectedBuild(record, key),
             renderer,
-            rpm: record.official[key].headerSha256,
-            payload: record.official[key].payloadSha256,
-            packageSha256: record.official[key].rpmSha256 ?? null,
+            rpm: rpmFor(record, key).headerSha256,
+            payload: rpmFor(record, key).payloadSha256,
+            packageSha256: rpmFor(record, key).rpmSha256 ?? null,
             locators: Object.fromEntries(
                 Object.entries(bindings).map(([name, { id, entry, start, end, sha256 }]) => [
                     name,
@@ -216,16 +229,16 @@ export function taskInputs(record, roles) {
         published: record.published?.sha256 ?? null,
         counts: record.scan.counts,
         rpc: record.rpc ?? null,
-        trial: record.lab
-            ? {
-                  mode: record.lab.mode,
-                  verified: record.lab.verified,
-                  owner: record.lab.owner,
-                  inventorySha256: record.lab.inventorySha256,
-                  launcherGranted: record.lab.launcherGranted,
-                  needsProfile: record.access.candidate.status === "launcher-blocked",
-              }
-            : null,
+        trial: trialInput(record.lab, record.access.candidate),
+        additional: Object.entries(record.variants ?? {}).map(([key, variant]) => ({
+            key,
+            reference: side("reference"),
+            candidate: side(key),
+            trial: trialInput(variant.lab, variant.access),
+            rpc: { reference: record.rpc.reference, candidate: variant.rpc },
+            counts: variant.counts,
+            observed: record.windows[`before-${key}`].status,
+        })),
         node: record.node,
     };
 }

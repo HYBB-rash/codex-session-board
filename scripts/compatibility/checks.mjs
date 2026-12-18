@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
-import { expectedBuild, runtimeRpm } from "./qualification.mjs";
+import { expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
 import { trialBeforeWindow } from "./trial.mjs";
 import { verifyWindowReceipts } from "./window-receipts.mjs";
@@ -20,7 +20,7 @@ export function build(run, folder, phase) {
     run.command(`${phase}-build`, folder, "npm", ["run", "build"]);
 }
 
-function scan(run, context, side, expected = expectedBuild(run.record, side)) {
+export function scan(run, context, side, expected = expectedBuild(run.record, side)) {
     const { tools, apps } = context;
     const out = join(run.dir, "indexes", side);
     run.command(`index-${side}`, tools, process.execPath, [
@@ -184,13 +184,16 @@ export function exercise(run, context, product, phase, side) {
     const { apps, tools, roles } = context;
     const name = `${phase}-${side}`;
     const allowFailure =
-        ["before", "selected", "published"].includes(phase) && side === "candidate";
+        side === "candidate"
+            ? ["before", "selected", "published"].includes(phase)
+            : phase === "before" &&
+              run.record.variants?.[side]?.access.status === "launcher-blocked";
     const expected = expectedBuild(run.record, side);
     const spec = {
         nonce: randomUUID(),
         version: expected.version,
-        rpm: runtimeRpm(run.record.official[side]),
-        rpc: run.record.rpc[side],
+        rpm: runtimeRpm(rpmFor(run.record, side)),
+        rpc: rpcFor(run.record, side),
         roles: roles[side],
     };
     const file = join(run.dir, `${name}.case.json`);

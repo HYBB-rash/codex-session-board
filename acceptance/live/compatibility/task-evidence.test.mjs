@@ -92,3 +92,49 @@ test("a valid CLI envelope cannot stand in for unrelated, repeated or omitted ed
     ])
         assert.throws(() => verifyTaskEvidence(task, record, roles, before, changed));
 });
+
+test("every added RPM binds its own verified inventory, contract, observed failure and factory locators", () => {
+    const key = "rpm-26-1-3";
+    const variant = {
+        rpm: {
+            version: "26.1.3",
+            headerSha256: "third",
+            payloadSha256: "payload",
+            rpmSha256: "pinned",
+        },
+        access: { status: "launcher-blocked" },
+        lab: {
+            mode: "private-rpm-root",
+            owner: "three",
+            verified: true,
+            expected: { version: "26.1.3" },
+            inventorySha256: "inventory",
+            launcherGranted: false,
+        },
+        counts: { changed: 19 },
+        rpc: { kind: "scoped-client" },
+    };
+    const extended = {
+        ...record,
+        variants: { [key]: variant },
+        windows: { [`before-${key}`]: { status: "menu-regression" } },
+        rpc: { reference: { kind: "host" } },
+    };
+    const mapped = { ...roles, [key]: { ...roles.candidate, renderer: "third-entry" } };
+    const proposal = { ...task, inputs: taskInputs(extended, mapped) };
+    const verify = () => verifyTaskEvidence(proposal, extended, mapped, before, edits);
+    verify();
+    const [extra] = proposal.inputs.additional;
+    assert.equal(extra.trial.needsProfile, true);
+    assert.equal(extra.observed, "menu-regression");
+    assert.equal(extra.candidate.packageSha256, "pinned");
+    assert.equal(extra.candidate.renderer, "third-entry");
+    for (const field of Object.keys(extra)) {
+        const old = extra[field];
+        delete extra[field];
+        assert.throws(verify, /provenance/);
+        extra[field] = old;
+    }
+    proposal.inputs.additional = [];
+    assert.throws(verify, /provenance/);
+});
