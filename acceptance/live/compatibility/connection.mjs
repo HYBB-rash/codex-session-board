@@ -149,7 +149,7 @@ async function ownership(client) {
         tasks:document.querySelectorAll("[data-codex-enhancer-tasks]").length,
         boards:document.querySelectorAll('[data-codex-enhancer-page="session-board"]').length,
         host:!!(window.__codexEnhancerHost || window.__officialBridgeHost || window.__officialBridgeStop),
-        commands:document.documentElement.hasAttribute("data-codex-enhancer-commands")
+        commands:document.documentElement.hasAttribute("data-codex-enhancer-commands") || document.documentElement.hasAttribute("data-codex-enhancer-command-release-failed")
     })`);
     return { ...result, owners: await commandOwners(client) };
 }

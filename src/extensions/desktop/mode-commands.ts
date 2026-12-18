@@ -19,6 +19,7 @@ export const commandEvents = {
 export const stopCommands = "codex-enhancer:stop-commands";
 export const reselectNativeMode = "codex-enhancer:reselect-native-mode";
 const registered = "data-codex-enhancer-commands";
+const failedRelease = "data-codex-enhancer-command-release-failed";
 
 interface NativeCommandRegistry {
     aP?(command: Command, context: unknown): boolean;
@@ -37,16 +38,33 @@ function selectedTarget(anchor: Element, command: Command) {
     return matches?.length === 1 ? matches[0] : undefined;
 }
 
+function unregisterAll(anchor: Element, callbacks: (() => void)[]) {
+    const errors: unknown[] = [];
+    for (const remove of callbacks) {
+        try {
+            remove();
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+    if (errors.length) {
+        anchor.setAttribute(failedRelease, "");
+        throw new AggregateError(errors, "原生命令未能全部注销");
+    }
+}
+
 export function protectNativeModeCommands(anchor: Element, registry: NativeCommandRegistry) {
     const { aP: hasCommand, zf: register, Zu: hasDefault } = registry;
     if (typeof hasCommand !== "function" || typeof register !== "function") return;
-    if (anchor.hasAttribute(registered)) return;
+    if (anchor.hasAttribute(registered) || anchor.hasAttribute(failedRelease)) return;
+    let active = false;
     const releases: (() => void)[] = [];
     const release = () => {
+        active = false;
         if (!releases.length) return;
         anchor.removeEventListener(stopCommands, release);
         anchor.removeAttribute(registered);
-        for (const remove of releases.splice(0)) remove();
+        unregisterAll(anchor, releases.splice(0));
     };
     try {
         for (const command of Object.keys(commands) as Command[]) {
@@ -62,13 +80,14 @@ export function protectNativeModeCommands(anchor: Element, registry: NativeComma
                 }
             };
             const isActive = (context: unknown) => {
-                if (checkingNative || !anchor.isConnected) return false;
+                if (!active || checkingNative || !anchor.isConnected) return false;
                 return (!allowed() || !!selectedTarget(anchor, command)) && available(context);
             };
             const unregister = register(
                 command,
                 (_source, _key, context) => {
-                    if (!anchor.isConnected || !anchor.hasAttribute(registered)) return false;
+                    if (!active || !anchor.isConnected || !anchor.hasAttribute(registered))
+                        return false;
                     if (!allowed()) return true;
                     const button = selectedTarget(anchor, command);
                     if (button && available(context))
@@ -82,9 +101,14 @@ export function protectNativeModeCommands(anchor: Element, registry: NativeComma
         }
         anchor.setAttribute(registered, "");
         anchor.addEventListener(stopCommands, release);
+        active = true;
         return release;
     } catch (error) {
-        release();
+        try {
+            release();
+        } catch (rollback) {
+            throw new AggregateError([error, rollback], "原生命令注册和回退失败", { cause: error });
+        }
         throw error;
     }
 }

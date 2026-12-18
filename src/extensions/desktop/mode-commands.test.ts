@@ -151,3 +151,55 @@ test("only execution of an available command reselects the underlying native sid
     release?.();
     assert.equal(commands.size, 0);
 });
+
+test("one broken unregister cannot retain a live handler or prevent releasing the other commands", () => {
+    const anchor = commandAnchor();
+    anchor.addEventListener(commandEvents["switch-mode"], (e) => e.preventDefault());
+    const handles: RegisteredCommand[] = [];
+    const removed: string[] = [];
+    const register = () =>
+        protectNativeModeCommands(anchor as unknown as Element, {
+            aP: () => true,
+            zf(id, run, { isActive }) {
+                handles.push({ isActive, run });
+                return () => {
+                    removed.push(id);
+                    if (id === "switchToMode1") throw Error("failed unsubscribe");
+                };
+            },
+        });
+    const stop = register();
+    const first = handles[0];
+    assert(first && stop);
+    assert(first.isActive({}));
+    assert.throws(stop);
+    assert.equal(removed.length, handles.length);
+    assert(!first.isActive({}));
+    assert.equal(first.run("keyboard_shortcut", undefined, {}), false);
+    assert.equal(register(), undefined);
+    stop();
+    assert.equal(removed.length, handles.length);
+});
+
+test("an old callback stays inert after re-registration on the same document", () => {
+    const anchor = commandAnchor();
+    anchor.addEventListener(commandEvents["native-navigation"], (e) => e.preventDefault());
+    const entries: RegisteredCommand[] = [];
+    const register = () =>
+        protectNativeModeCommands(anchor as unknown as Element, {
+            aP: () => true,
+            zf(id, run, { isActive }) {
+                if (id === "toggleSidebar") entries.push({ isActive, run });
+                return () => {};
+            },
+        });
+    register()?.();
+    const stop = register();
+    const [old, current] = entries;
+    assert(old && current && stop);
+    assert(!old.isActive({}));
+    assert.equal(old.run("keyboard_shortcut", undefined, {}), false);
+    assert(current.isActive({}));
+    assert.equal(current.run("keyboard_shortcut", undefined, {}), true);
+    stop();
+});
