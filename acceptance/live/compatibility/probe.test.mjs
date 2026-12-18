@@ -42,6 +42,8 @@ test("a failed CLI cannot fall back to old answers, even with an apparent succes
         malformed: "echo non-json",
         missing: "exit 0",
         timeout: "exit 124",
+        overload: "echo server_overloaded >&2; exit 1",
+        reconnect: `echo '{"type":"error","message":"Reconnecting... 1/5"}'; exit 0`,
     })) {
         writeFileSync(join(state, "codex"), `#!/bin/sh\ncat >/dev/null\n${script}\n`, {
             mode: 0o700,
@@ -52,7 +54,10 @@ test("a failed CLI cannot fall back to old answers, even with an apparent succes
         assert.equal(record.status, "blocked", fault);
         assert.equal(record.baseline, head(process.cwd()));
         assert(!record.repair);
-        assert.equal(record.agentCalls, fault === "timeout" ? 2 : 1);
+        assert.equal(
+            record.agentCalls,
+            ["timeout", "overload", "reconnect"].includes(fault) ? 2 : 1,
+        );
         assert.equal(record.releaseReady, false);
     }
     assert.equal(readFileSync(stale, "utf8"), '{"outcome":"edited","reason":"stale"}');

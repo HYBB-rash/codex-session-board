@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { review, sha256 } from "./workspace.mjs";
+import { fileHash } from "./official.mjs";
+import { regular, review, sha256 } from "./workspace.mjs";
 
 export const budget = {
     attempts: 2,
@@ -141,9 +142,21 @@ function cli(schemaPath, synthetic) {
     ];
 }
 
-function runCodex(cwd, input, args) {
+export function cliIdentity() {
+    const options = { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "pipe"] };
+    const command = execFileSync("/usr/bin/which", ["codex"], options).trim();
+    const file = realpathSync(command);
+    const { uid, mode } = regular(file);
+    assert([0, process.getuid()].includes(uid) && !(mode & 0o022), "untrusted CLI permissions");
+    const sha256 = fileHash(file);
+    const version = execFileSync(file, ["--version"], options).trim();
+    assert.match(version, /^codex-cli [0-9]+\.[0-9]+\.[0-9]+[\w.-]*$/);
+    return { file, version, sha256 };
+}
+
+function runCodex(cwd, input, args, binary) {
     const { HOME, PATH, USER, CODEX_HOME } = process.env;
-    return spawnSync("/usr/bin/timeout", ["-k", "5s", `${budget.seconds}s`, "codex", ...args], {
+    return spawnSync("/usr/bin/timeout", ["-k", "5s", `${budget.seconds}s`, binary, ...args], {
         cwd,
         encoding: "utf8",
         input,
@@ -154,11 +167,12 @@ function runCodex(cwd, input, args) {
     });
 }
 
-function record(save, result, start, args, task, nonce, input) {
+function record(save, result, start, { args, task, nonce, input, executable }) {
     const stdout = result.stdout ?? "",
         stderr = result.stderr ?? "";
     const receipt = {
         taskId: task.taskId,
+        executable,
         nonce,
         args,
         budget,
@@ -168,7 +182,7 @@ function record(save, result, start, args, task, nonce, input) {
         error: result.error?.code ?? null,
         timedOut: [124, 137].includes(result.status) || result.error?.code === "ETIMEDOUT",
         overloaded:
-            /server_overloaded|service unavailable|too many requests|reconnecting\.\.\./i.test(
+            /(?:server|service)[ _](?:is )?overloaded|service unavailable|too many requests|reconnecting\.\.\./i.test(
                 [
                     stderr,
                     ...stdout.split("\n").filter((line) => line.includes('"type":"error"')),
@@ -208,8 +222,16 @@ export function attempt(work, task, output) {
     const start = performance.now();
     const cwd = synthetic ? join(output, "empty") : work.dir;
     if (synthetic) mkdirSync(cwd, { mode: 0o700 });
-    const result = runCodex(cwd, input, args);
-    const { receipt, stdout } = record(save, result, start, args, task, nonce, input);
+    const executable = synthetic ? { file: "codex" } : cliIdentity();
+    const result = runCodex(cwd, input, args, executable.file);
+    const { receipt, stdout } = record(save, result, start, {
+        args,
+        task,
+        nonce,
+        input,
+        executable,
+    });
+    if (!synthetic) assert.equal(fileHash(executable.file), executable.sha256, "Codex CLI changed");
     review(work, {});
     if (receipt.timedOut || receipt.overloaded) return { retry: true, receipt };
     return { retry: false, receipt, ...inspectAgent(receipt, stdout, task.taskId, nonce) };

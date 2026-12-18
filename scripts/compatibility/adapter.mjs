@@ -143,6 +143,7 @@ function edited(root, path, edits, task) {
         assert.equal(helper(), task.lookupApi);
         output = `${output.slice(0, start)}${task.lookupApi}\n\n${output.slice(start)}`;
     }
+    assert.equal(format(path, text), text, "formatting would change unrelated source");
     const result = format(path, output);
     assert.notEqual(result, text);
     return result;
