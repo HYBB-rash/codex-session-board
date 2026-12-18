@@ -124,3 +124,23 @@ test("missing main never implies current and contradictory results cannot recomm
     same.windows["before-reference"] = { status: "pass" };
     assert.throws(() => plan(same), /inconsistent same-build/);
 });
+
+test("adding earlier support is not permission to regress the current reference or an approved build", () => {
+    const row = observation("pass", null, "pass");
+    row.official = { reference: { version: "26.3.7" }, candidate: { version: "26.3.7" } };
+    const access = { status: "launcher-blocked" };
+    row.windows["before-reference"] = { status: "pass" };
+    row.variants = { "rpm-26-3-6": { access } };
+    assert.throws(() => plan(row), /supplemental/);
+    const status = { status: "menu-regression" };
+    row.windows["before-rpm-26-3-6"] = status;
+    assert.equal(plan(row), "repair");
+    status.status = "mode-regression";
+    assert.throws(() => plan(row), /supplemental/);
+    access.status = "admitted";
+    assert.throws(() => plan(row), /approved baseline/);
+    status.status = "pass";
+    assert.equal(plan(row), "limited");
+    row.windows["before-candidate"].status = "menu-regression";
+    assert.throws(() => plan(row), /same-build/);
+});

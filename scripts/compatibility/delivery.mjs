@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { exercise } from "./checks.mjs";
 import { json, save } from "./evidence.mjs";
 import { verifyGateScope } from "./gate-scope.mjs";
+import { repeatVariants } from "./matrix.mjs";
 import { fileHash } from "./official.mjs";
 import { candidateVersion, snapshotArgument } from "./origin.mjs";
 import { git, regular } from "./workspace.mjs";
@@ -186,6 +187,7 @@ function testInstallation(run, context, unpacked, version) {
             );
             exercise(run, context, receipt.installed, "installed", "candidate");
             exercise(run, context, receipt.installed, "installed", "reference");
+            repeatVariants(run, context, receipt.installed, "installed");
         },
         () => assert.deepEqual(launcher("uninstall"), { ...receipt, action: "uninstall" }),
     );

@@ -3,10 +3,15 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { json } from "./evidence.mjs";
 import { snapshotArgument } from "./origin.mjs";
+import { rpmFor } from "./qualification.mjs";
 import { regular } from "./workspace.mjs";
 
 export function observationExit(record, name) {
     const status = record.windows?.[name]?.status;
+    if (name.startsWith("before-rpm-") && status === "menu-regression") {
+        assert.equal(record.variants[name.slice(7)].access.status, "launcher-blocked");
+        return 3;
+    }
     if (!["before-candidate", "selected-candidate", "published-candidate"].includes(name)) return 0;
     return ["mode-regression", "menu-regression", "menu-commands-regression"].includes(status)
         ? 3
@@ -89,6 +94,7 @@ export function verifyStages(dir, record, final) {
         );
         requireStep("selected-candidate-proof");
     }
+    if (record.collection) variantStages(record, requireStep, window);
     if (record.preparation) {
         requireStep("prepare-source");
         requireStep("typecheck", ["npm", "run", "typecheck"]);
@@ -101,6 +107,18 @@ export function verifyStages(dir, record, final) {
         requireStep("cleanup-workspace");
     }
     assert.equal(cursor, record.steps.length, "unexpected maintenance stages");
+}
+
+function variantStages(record, requireStep, window) {
+    requireStep("signed-set");
+    const sides = Object.keys(record.variants);
+    for (const side of sides) {
+        requireStep(`install-${side}`);
+        requireStep(`index-${side}`, ["node", "composer-build.mjs", "index"]);
+        requireStep(`evidence-${side}`);
+        window(`before-${side}`, observationExit(record, `before-${side}`));
+    }
+    if (sides.length) requireStep("review-set");
 }
 
 function verifyRepair(record, { requireStep, build, window }) {
@@ -116,6 +134,7 @@ function verifyRepair(record, { requireStep, build, window }) {
     build("verification");
     window("after-candidate");
     window("after-reference");
+    for (const side of Object.keys(record.variants ?? {})) window(`after-${side}`);
     requireStep("typecheck", ["npm", "run", "typecheck"]);
     verifyDelivery(record, requireStep, window);
 }
@@ -136,6 +155,7 @@ function verifyDelivery(record, requireStep, window) {
     requireStep("installed-detect", ["node", "codex-enhancer.js", "detect"]);
     window("installed-candidate");
     window("installed-reference");
+    for (const side of Object.keys(record.variants ?? {})) window(`installed-${side}`);
     requireStep("isolated-uninstall", [
         "node",
         "install.mjs",
@@ -192,12 +212,16 @@ function indexedHosts(dir, record, work, command) {
         reference: join(work, "rpm/usr/lib/chatgpt"),
         candidate: record.lab ? join(work, "trial/usr/lib/chatgpt") : "/usr/lib/chatgpt",
     };
+    for (const side of Object.keys(record.variants ?? {})) {
+        assert.match(side, /^rpm-\d+-\d+-\d+$/);
+        hosts[side] = join(work, side, "usr/lib/chatgpt");
+    }
     for (const [side, app] of Object.entries(hosts)) {
         const out = join(dir, "indexes", side);
         const { build } = json(join(out, "index.json"));
         const resources = join(app, "resources");
         assert.equal(build.resources, resources);
-        assert.equal(build.version, record.official[side].version);
+        assert.equal(build.version, rpmFor(record, side).version);
         command(`index-${side}`, [
             "scripts/composer-build.mjs",
             "index",
@@ -245,7 +269,7 @@ function installedPath(dir, record, work, command) {
 
 function verifyWindowCase(file, record, name, side, nonces) {
     const { version, nonce } = json(file);
-    assert.equal(version, record.official[side].version, name);
+    assert.equal(version, rpmFor(record, side).version, name);
     assert.equal(version, record.windows[name].version, name);
     assert.match(nonce, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
     assert(!nonces.has(nonce), `duplicate window nonce: ${name}`);

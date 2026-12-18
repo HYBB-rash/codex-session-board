@@ -5,17 +5,18 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
-import { conclusion, decision, developmentOnly, outcomes, plan } from "./decision.mts";
+import { addsSupport, conclusion, decision, developmentOnly, outcomes, plan } from "./decision.mts";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
 import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { verifyHandoff } from "./handoff.mjs";
+import { verifyVariants } from "./matrix.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { candidateVersion, preparation } from "./origin.mjs";
 import { verifyPublished } from "./publication.mjs";
-import { bindInputs, expectedBuild, runtimeRpm } from "./qualification.mjs";
+import { bindInputs, expectedBuild, rpcFor, rpmFor, runtimeRpm } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
 import { rpcContract } from "./rpc-contract.mjs";
@@ -133,15 +134,21 @@ function stage(record, name) {
     return result;
 }
 
-function verifyWindows(dir, record, roles, phase, sides = ["reference", "candidate"]) {
+function verifyWindows(
+    dir,
+    record,
+    roles,
+    phase,
+    sides = ["reference", "candidate", ...Object.keys(record.variants ?? {})],
+) {
     const results = {};
     for (const side of sides) {
-        if (side === "candidate") verifyTrialWindow(dir, record, phase);
+        if (side !== "reference") verifyTrialWindow(dir, record, phase, side);
         const key = `${phase}-${side}`;
         const spec = json(join(dir, `${key}.case.json`));
-        assert.equal(spec.version, record.official[side].version);
-        assert.deepEqual(spec.rpm, runtimeRpm(record.official[side]));
-        assert.deepEqual(spec.rpc, record.rpc[side]);
+        assert.equal(spec.version, rpmFor(record, side).version);
+        assert.deepEqual(spec.rpm, runtimeRpm(rpmFor(record, side)));
+        assert.deepEqual(spec.rpc, rpcFor(record, side));
         assert.deepEqual(spec.roles, roles[side]);
         const exit = stage(record, key);
         const regression = observationExit(record, key) === 3;
@@ -269,9 +276,15 @@ export function crossCheck(root, dir, record, final = false) {
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
+    verifyResults(root, dir, record, expected);
+}
+
+function verifyResults(root, dir, record, expected) {
     const analysis = verifyAnalysis(dir, record);
     if (record.lab)
         assert.deepEqual(json(join(dir, "admission.json")), reviewData(record, analysis.roles));
+    if (record.collection) verifyVariants(dir, record, analysis.roles);
+    else assert(!record.variants && record.status !== "pending", "missing signed regression set");
     const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.published?.status === "admitted")
         verifyWindows(dir, record, analysis.roles, "published", ["candidate"]);
@@ -283,7 +296,7 @@ export function crossCheck(root, dir, record, final = false) {
             assert.equal(record.taskId, record.preparation.taskId);
         } else {
             assert.equal(record.preparation, undefined);
-            assert(!sameBuild(record.official), "same build is health-only");
+            assert(!sameBuild(record.official) || addsSupport(record), "same build is health-only");
             verifyProposal(dir, record, analysis.roles, before);
             verifyWindows(dir, record, analysis.roles, "after");
         }

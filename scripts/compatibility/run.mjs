@@ -5,12 +5,13 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
 import { build, exercise, indexBoth } from "./checks.mjs";
-import { decision, plan } from "./decision.mts";
+import { addsSupport, decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
 import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
+import { assessVariants, repeatVariants } from "./matrix.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
 import { loadPublished, publication, publishedRuntime } from "./publication.mjs";
@@ -124,7 +125,7 @@ function unchanged(run, context) {
 }
 
 async function evaluate(run, context, options) {
-    const { product, tools } = context;
+    const { product } = context;
     const reference = exercise(run, context, product, "before", "reference");
     const candidate = exercise(run, context, product, "before", "candidate");
     if (run.record.published?.status === "admitted") {
@@ -138,6 +139,22 @@ async function evaluate(run, context, options) {
         exercise(run, context, selected, "selected", "candidate");
     }
     assert(matchesSource(root, run.record), "controller checkout or main changed");
+    return resolveSet(run, context, options, { reference, candidate });
+}
+
+async function resolveSet(run, context, options, windows) {
+    const { tools, product } = context;
+    const initial = plan(run.record);
+    let compiler;
+    if (
+        ["repair", "prepare"].includes(initial) ||
+        options["include-rpm"] ||
+        options["from-proposal"]
+    ) {
+        compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
+        assessVariants(run, context, options, windows.reference, compiler);
+        assert(matchesSource(root, run.record), "controller checkout or main changed");
+    }
     const next = plan(run.record);
     if (next === "prepare") {
         run.step("prepare-source", () => {
@@ -151,17 +168,12 @@ async function evaluate(run, context, options) {
         run.step("confirm-inputs", () => unchanged(run, context));
         return next;
     }
-    assert(!sameBuild(run.record.official), "inconsistent same-build windows; repair refused");
-    const compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
-    const fixed = repair(
-        run,
-        { ...context, compiler },
-        { reference, candidate },
-        options["retry-blocked"],
-    );
+    assert(!sameBuild(run.record.official) || addsSupport(run.record), "same build is health-only");
+    const fixed = repair(run, { ...context, compiler }, windows, options["retry-blocked"]);
     build(run, fixed, "verification");
     exercise(run, context, fixed, "after", "candidate");
     exercise(run, context, fixed, "after", "reference");
+    repeatVariants(run, context, fixed, "after");
     return qualifyDelivery(run, context, fixed);
 }
 

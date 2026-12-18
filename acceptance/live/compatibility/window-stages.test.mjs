@@ -192,3 +192,43 @@ test("a private target must be the same private installation for indexing, regre
     step("installed-candidate").args[1] = "/usr/lib/chatgpt";
     assert.throws(check);
 });
+
+test("missing, rerouted or cross-installed supplemental windows invalidate the whole delivery", (t) => {
+    const { record, save, dir, step, check } = fixture(t);
+    const version = "26.3.1";
+    const side = "rpm-26-3-1";
+    record.variants = { [side]: { rpm: { version } } };
+    assert.throws(check);
+    const work = join(step("before-reference").args[2], "..");
+    const app = join(work, side, "usr/lib/chatgpt");
+    const resources = join(app, "resources");
+    const path = join(dir, "indexes", side);
+    mkdirSync(path);
+    save(`indexes/${side}/index.json`, { build: { resources, version } });
+    const index = structuredClone(step("index-reference"));
+    index.name = `index-${side}`;
+    index.args[7] = resources;
+    index.args[9] = path;
+    record.steps.push(index);
+    for (const phase of ["before", "after", "installed"]) {
+        assert.throws(check);
+        const trial = structuredClone(step(`${phase}-reference`));
+        const name = `${phase}-${side}`;
+        const file = `${name}.case.json`;
+        record.windows[name] = { version };
+        save(file, { version, nonce: randomUUID() });
+        trial.name = name;
+        trial.args[1] = app;
+        trial.args[3] = join(dir, file);
+        trial.args[4] = join(dir, name);
+        record.steps.push(trial);
+    }
+    check();
+    const archived = step(`installed-${side}`);
+    archived.args[2] = step(`after-${side}`).args[2];
+    assert.throws(check);
+    archived.args[2] = step("installed-reference").args[2];
+    check();
+    index.args[7] = step("index-reference").args[7];
+    assert.throws(check);
+});

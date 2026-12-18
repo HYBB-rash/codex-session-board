@@ -19,6 +19,7 @@ interface Evidence {
     mainAtStart?: string | null;
     access?: { candidate: Admission; installed: Admission };
     published?: Admission;
+    variants?: Record<string, { access: Admission }>;
     windows?: Record<string, { status: string }>;
     selection?: { entry?: string };
     steps: { name: string; status: string }[];
@@ -98,6 +99,30 @@ function verifyConsistentWindows({ official, published, access, windows }: Evide
     }
 }
 
+export function addsSupport(record: Evidence) {
+    const variants = Object.entries(record.variants ?? {});
+    return variants.some(([, entry]) => entry.access.status === "launcher-blocked");
+}
+
+function variantPolicy(record: Evidence, published: Support) {
+    for (const [side, row] of Object.entries(record.variants ?? {})) {
+        const result = record.windows?.[`before-${side}`]?.status;
+        if (row.access.status === "launcher-blocked") {
+            assert(
+                result === "pass" || result === "menu-regression",
+                "unsupported supplemental regression",
+            );
+            assert(
+                published !== "supported",
+                "verify supplemental publication coverage separately",
+            );
+        } else {
+            assert.equal(row.access.status, "admitted");
+            assert.equal(result, "pass", "regression on an approved baseline");
+        }
+    }
+}
+
 export function plan(record: Evidence) {
     verifyConsistentWindows(record);
     const facts = evidence(record);
@@ -106,7 +131,8 @@ export function plan(record: Evidence) {
     assert.notEqual(facts.source, "unknown");
     assert.notEqual(facts.selected, "unknown");
     if (record.published) assert.notEqual(facts.published, "unknown");
-    if (record.historical && failure(facts.source)) return "repair";
+    variantPolicy(record, facts.published);
+    if (addsSupport(record) || (record.historical && failure(facts.source))) return "repair";
     const next = action(facts, record.historical);
     if (next === "repair" || next === "upgrade" || next === "prepare") return next;
     return next === "complete" && !developmentOnly(record) ? "compatible" : "limited";
