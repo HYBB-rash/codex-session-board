@@ -42,8 +42,35 @@ function compatible(dir) {
         writeFileSync(join(dir, log), "fixture");
         return { ...step, program, args, log, exitCode: 0, signal: null };
     });
-    return { historical: false, controller: "same", baseline: "same", status: "compatible", steps };
+    const access = { installed: { status: "not-installed" } };
+    const source = { historical: false, controller: "same", baseline: "same" };
+    return { ...source, status: "compatible", steps, access };
 }
+
+test("a passing source checkout does not attest to a different installed release", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "selected-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const record = compatible(dir);
+    const release = "a".repeat(64);
+    record.access.installed = { status: "admitted", release };
+    assert.throws(() => verifyStages(dir, record, true), /selected-runtime/);
+    const command = structuredClone(record.steps.find((s) => s.name === "before-candidate"));
+    command.name = "selected-candidate";
+    command.log = "logs/selected-candidate.log";
+    command.args.push("/usr/lib/chatgpt", join(dir, "releases", release));
+    writeFileSync(join(dir, command.log), "fixture");
+    const pass = { status: "pass", durationMs: 1 };
+    record.steps.splice(-2, 0, { ...pass, name: "selected-runtime" }, command, {
+        ...pass,
+        name: "selected-candidate-proof",
+    });
+    verifyStages(dir, record, true);
+    command.exitCode = 3;
+    assert.throws(() => verifyStages(dir, record, true));
+    command.exitCode = 0;
+    command.args[2] = join(dir, "product");
+    assert.throws(() => verifyStages(dir, record, true));
+});
 
 test("missing stage, command, log, exit, or verification can never be covered by other passing steps", (t) => {
     const dir = mkdtempSync(join(tmpdir(), "stages-"));

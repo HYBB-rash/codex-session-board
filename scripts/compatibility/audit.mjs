@@ -90,8 +90,8 @@ function stage(record, name) {
     return result;
 }
 
-function windowPair(dir, record, roles, phase) {
-    for (const side of ["reference", "candidate"]) {
+function verifyWindows(dir, record, roles, phase, sides = ["reference", "candidate"]) {
+    for (const side of sides) {
         const key = `${phase}-${side}`;
         const spec = json(join(dir, `${key}.case.json`));
         assert.equal(spec.version, record.official[side].version);
@@ -194,14 +194,16 @@ export function crossCheck(root, dir, record, final = false) {
     requireAdmission(record.official, record.access);
     verifyStages(dir, record, final);
     const analysis = verifyAnalysis(dir, record);
-    windowPair(dir, record, analysis.roles, "before");
+    verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
         originalAgent(dir, record);
-        windowPair(dir, record, analysis.roles, "after");
-        windowPair(dir, record, analysis.roles, "installed");
+        verifyWindows(dir, record, analysis.roles, "after");
+        verifyWindows(dir, record, analysis.roles, "installed");
         archives(root, dir, record);
     } else {
         assert(!record.candidate && !record.repair && record.agentCalls === 0);
+        if (record.access.installed.status === "admitted")
+            verifyWindows(dir, record, analysis.roles, "selected", ["candidate"]);
     }
 }
 

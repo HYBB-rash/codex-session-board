@@ -7,7 +7,14 @@ import { build, exercise, indexBoth } from "./checks.mjs";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
-import { extract, launchers, requireAdmission, vendor, verifyBuilds } from "./official.mjs";
+import {
+    extract,
+    launchers,
+    requireAdmission,
+    selectedRuntime,
+    vendor,
+    verifyBuilds,
+} from "./official.mjs";
 import { repair } from "./repair.mjs";
 import { checkout, git, head } from "./workspace.mjs";
 
@@ -92,6 +99,12 @@ async function evaluate(run, context, options) {
     const reference = exercise(run, context, product, "before", "reference");
     const candidate = exercise(run, context, product, "before", "candidate");
     if (candidate.status === "pass") {
+        if (run.record.access.installed.status === "admitted") {
+            const selected = run.step("selected-runtime", () =>
+                selectedRuntime(product, run.record),
+            );
+            exercise(run, context, selected, "selected", "candidate");
+        }
         run.step("confirm-inputs", () => unchanged(run, context));
         return "compatible";
     }

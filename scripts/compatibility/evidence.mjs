@@ -115,6 +115,8 @@ function execute(log, stage, cwd, program, args, options) {
 }
 
 function inspectionSummary(record, rows) {
+    if (record.status === "compatible" && record.access?.installed.status === "not-installed")
+        rows.push("未发现已选中的安装版本。本结论仅适用于受测源码。");
     if (record.inspection) {
         const { drift } = record.inspection;
         rows.push("未准入构建仅作静态检查，没有启动、绑定或维修。观察到的摘要不构成信任凭据。");
@@ -142,7 +144,8 @@ function observations(windows) {
         const details = continuity
             ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留`
             : symptom(state);
-        rows.push(`${phase} (${version})：${status} ${details}`);
+        const label = phase === "selected-candidate" ? "当前安装版（只读挂载）" : phase;
+        rows.push(`${label} (${version})：${status} ${details}`);
     }
     return rows;
 }

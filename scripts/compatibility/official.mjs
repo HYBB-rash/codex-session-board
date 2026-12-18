@@ -80,19 +80,36 @@ export function admission(runtime, candidate) {
     }
 }
 
-function selectedLauncher(runtime, candidate) {
+function selection(runtime) {
     const load = launcher(runtime);
     const { linuxOfficialRoot } = load("./official/linux-install.js");
     const releases = join(linuxOfficialRoot, "state", "releases");
     const pointer = load("./release/store.js").releasePointer(releases);
-    if (!pointer) return { status: "not-installed" };
+    if (!pointer) return;
     const selected = join(releases, pointer.current);
     const { version } = load("./release/manifest.js").verifyRelease(
         selected,
         "linux-official",
         pointer.current,
     );
-    return { version, release: pointer.current, ...admission(selected, candidate) };
+    return { selected, version, release: pointer.current };
+}
+
+function selectedLauncher(runtime, candidate) {
+    const installation = selection(runtime);
+    if (!installation) return { status: "not-installed" };
+    const { selected, ...identity } = installation;
+    return { ...identity, ...admission(selected, candidate) };
+}
+
+export function selectedRuntime(runtime, { access, host }) {
+    const installation = selection(runtime);
+    assert(installation && access.installed.status === "admitted");
+    const { selected, version, release } = installation;
+    assert.equal(release, access.installed.release, "selected installation changed");
+    assert.equal(version, access.installed.version);
+    assert.equal(launcher(selected)("./official/linux-host.js").linuxBuild(), host);
+    return selected;
 }
 
 function inspectAssets(app, requested, expected) {

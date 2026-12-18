@@ -48,6 +48,13 @@ export function verifyStages(dir, record, final) {
     window("before-reference");
     window("before-candidate", repair ? 3 : 0);
     if (repair) verifyRepair(record, { requireStep, build, window });
+    else if (record.access.installed.status === "admitted") {
+        const { release } = record.access.installed;
+        assert.match(release, /^[a-f0-9]{64}$/);
+        requireStep("selected-runtime");
+        requireStep("selected-candidate", ["bash", "window.sh", "chatgpt", release]);
+        requireStep("selected-candidate-proof");
+    }
     requireStep("confirm-inputs");
     if (repair) requireStep("hold-for-review");
     if (final) requireStep("audit-evidence");

@@ -131,7 +131,7 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
 export function exercise(run, context, product, phase, side) {
     const { apps, tools, roles } = context;
     const name = `${phase}-${side}`;
-    const allowFailure = phase === "before" && side === "candidate";
+    const allowFailure = (phase === "before" || phase === "selected") && side === "candidate";
     const expected = run.record.access[side].expected;
     const spec = { nonce: randomUUID(), version: expected.version, roles: roles[side] };
     const file = join(run.dir, `${name}.case.json`);
@@ -154,6 +154,12 @@ export function exercise(run, context, product, phase, side) {
             lifecycle: evidence.lifecycle,
             continuity: evidence.continuity,
         };
+        if (phase === "selected")
+            assert.equal(
+                evidence.status,
+                "pass",
+                "受测源码已兼容，当前安装的增强版本仍然失效。请核对已部署版本并人工审批升级。",
+            );
         return evidence;
     });
 }
