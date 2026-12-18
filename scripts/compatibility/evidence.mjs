@@ -216,6 +216,17 @@ function observations(windows) {
     return rows;
 }
 
+function repairSummary(repair) {
+    return [
+        `任务 ${repair.taskId} · ${repair.reused ? "复用已审查编辑，重跑验证" : "本次生成"}`,
+        repair.method === "verified-profile"
+            ? "确定性适配：由控制器绑定受信 RPM 和唯一入口，Agent 无编辑权限。"
+            : "受限维修：仅采纳经适配器复核的结构化提案。",
+        `编辑范围：${repair.files?.join("、") ?? "未核实"}`,
+        `补丁：repair.patch · SHA-256 ${repair.patchSha256}`,
+    ];
+}
+
 function summary(record) {
     const { status, baseline, version, official, repair, candidate, blocked, steps } = record;
     const installed = record.access?.installed;
@@ -232,12 +243,7 @@ function summary(record) {
     rows.push(...observations(record.windows));
     if (blocked)
         rows.push(`阻塞：${inline(blocked.split("\n")[0].slice(0, 1000))}，详见 failure.log。`);
-    if (repair)
-        rows.push(
-            `任务 ${repair.taskId} · ${repair.reused ? "复用已审查编辑，重跑验证" : "本次生成"}`,
-            `编辑范围：${repair.files?.join("、") ?? "未核实"}`,
-            `补丁：repair.patch · SHA-256 ${repair.patchSha256}`,
-        );
+    if (repair) rows.push(...repairSummary(repair));
     if (candidate)
         rows.push(
             `候选：${inline(candidate.path)} · SHA-256 ${candidate.sha256}`,

@@ -21,10 +21,13 @@ def snapshot(baseline, patch_digest, task_id):
     if not diff or sha256(diff).hexdigest() != patch_digest:
         raise ValueError("Staged snapshot differs from the independently reviewed patch")
     files = git("diff", "--name-status", "-z", "--no-renames", baseline, tree, "--").decode().split("\0")[:-1]
-    adapters = {"src/extensions/desktop/native-modules.ts", "src/extensions/desktop/world.ts"}
+    native = "src/extensions/desktop/native-modules.ts"
+    legacy = "src/extensions/desktop/world.ts"
+    profiles = "src/extensions/desktop/fedora-profiles.ts"
     paths = set(files[1::2])
-    if (len(paths & adapters) != 1 or paths - adapters - {"src/runtime/sidebar-tasks.ts"}
-            or any(code != "M" for code in files[::2])):
+    scopes = ({native}, {legacy}, {legacy, "src/runtime/sidebar-tasks.ts"},
+              {profiles}, {native, profiles})
+    if paths not in scopes or any(code != "M" for code in files[::2]):
         raise ValueError("Out-of-scope maintenance tree")
     stamp = int(git("show", "-s", "--format=%ct", baseline))
     return tree, {"baseline": baseline, "tree": tree, "patchSha256": patch_digest,

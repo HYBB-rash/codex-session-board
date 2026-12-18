@@ -7,6 +7,7 @@ import { verifyInvocation } from "./agent.mjs";
 import { validateWindow } from "./checks.mjs";
 import { validatePackage } from "./delivery.mjs";
 import { diagnose } from "./diagnosis.mjs";
+import { automatic, profileChange, reviewedFiles } from "./enrollment.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
@@ -18,7 +19,7 @@ import { verifyTrial } from "./rpm-lab.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { verifyPackageCommands, verifyStages, verifyWindowInputs } from "./stages.mjs";
 import { reviewData, verifyTrialWindow } from "./trial.mjs";
-import { checkout, cleanController, git, head, status } from "./workspace.mjs";
+import { checkout, cleanController, git, head, sha256, status } from "./workspace.mjs";
 
 export function verifyTaskEvidence(task, record, roles, before, edits) {
     assert.deepEqual(task.inputs, taskInputs(record, roles), "wrong repair provenance");
@@ -35,15 +36,15 @@ export function verifyTaskEvidence(task, record, roles, before, edits) {
     );
 }
 
-function originalAgent(dir, record, roles, before) {
+function verifyProposal(dir, record, roles, before) {
     const { repair } = record;
     const task = json(join(dir, "task.json"));
-    const { taskId } = task;
+    const { taskId, ...body } = task;
+    assert.equal(taskId, sha256(JSON.stringify(body)));
     assert.equal(taskId, record.taskId);
     assert.equal(taskId, repair.taskId);
-    assert.deepEqual(repair.files, task.allowedFiles);
+    assert.deepEqual(repair.files, reviewedFiles(task));
     assert.equal(fileHash(join(dir, "repair.patch")), repair.patchSha256);
-    assert.match(repair.agent, /^agent-[12]$/);
     let origin = dir;
     if (repair.reused) {
         assert.match(repair.reused, /^\d+-[a-zA-Z0-9]+$/);
@@ -53,6 +54,16 @@ function originalAgent(dir, record, roles, before) {
         assert.equal(prior.repair.patchSha256, repair.patchSha256);
         assert.equal(prior.taskId, taskId);
     }
+    if (automatic(task)) {
+        assert.equal(repair.method, "verified-profile");
+        assert.equal(before.candidate.status, "menu-regression");
+        assert.equal(record.agentCalls, 0);
+        for (const key of ["agent", "nonce", "thread", "usage", "eventsSha256"])
+            assert(!Object.hasOwn(repair, key));
+        return verifyTaskEvidence(task, record, roles, before, []);
+    }
+    assert.equal(repair.method, "codex");
+    assert.match(repair.agent, /^agent-[12]$/);
     const agent = join(origin, repair.agent);
     const { receipt, thread, answer, usage } = verifyInvocation(agent, task, repair.nonce);
     assert.equal(receipt.eventsSha256, repair.eventsSha256);
@@ -72,7 +83,14 @@ function sourceFingerprint(root, dir, record) {
     const temp = mkdtempSync(join(tmpdir(), "compatibility-audit-"));
     try {
         const { dir: source } = checkout(root, join(temp, "verified"), record.baseline);
+        const generated = profileChange(source, json(join(dir, "task.json")).inputs);
         git(source, "apply", join(dir, "repair.patch"));
+        for (const [path, text] of Object.entries(generated))
+            assert.equal(
+                readFileSync(join(source, path), "utf8"),
+                text,
+                "non-deterministic admission patch",
+            );
         assert.deepEqual(
             status(source),
             record.repair.files.toSorted().map((path) => ({ path, status: " M" })),
@@ -230,7 +248,7 @@ export function crossCheck(root, dir, record, final = false) {
     const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.status === "pending") {
         assert(!sameBuild(record.official), "same build is health-only");
-        originalAgent(dir, record, analysis.roles, before);
+        verifyProposal(dir, record, analysis.roles, before);
         verifyWindows(dir, record, analysis.roles, "after");
         verifyWindows(dir, record, analysis.roles, "installed");
         archives(root, dir, record);

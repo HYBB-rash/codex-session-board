@@ -124,10 +124,6 @@ async function evaluate(run, context, options) {
         return "compatible";
     }
     assert(!sameBuild(run.record.official), "inconsistent same-build windows; repair refused");
-    assert(
-        !run.record.lab || run.record.access.candidate.status === "admitted",
-        "实验已检测回归；未登记的构建需要独立的准入提案。",
-    );
     const compiler = await import(pathToFileURL(join(tools, "scripts/compatibility/adapter.mjs")));
     const fixed = repair(
         run,

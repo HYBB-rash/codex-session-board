@@ -84,3 +84,22 @@ test("a refusal never triggers automatic repair or reuse; ask explicitly for a d
     assert.equal(claim(retry, task, true), undefined);
     retry.finish("blocked", "test");
 });
+
+test("a deterministic profile carries no Agent capability and reuses only the patch identity", (t) => {
+    const root = state(t);
+    const first = begin(root);
+    const details = { inputs: { trial: { needsProfile: true } }, sites: {}, allowedFiles: [] };
+    const taskId = sha256(JSON.stringify(details));
+    const task = { ...details, taskId };
+    claim(first, task, false);
+    const patchSha256 = sha256("data");
+    first.record.repair = { taskId, patchSha256, method: "verified-profile" };
+    first.record.candidate = { path: "fixture", sha256: sha256("fixture") };
+    first.step("fixture", () => {});
+    first.finish("pending");
+    const replay = claim(begin(root), task, false);
+    assert.deepEqual(Object.keys(replay).sort(), ["expectedPatch", "reused"]);
+    assert.equal(replay.expectedPatch, patchSha256);
+    decline(first.dir, sha256(readFileSync(join(first.dir, "report.json"))));
+    assert.throws(() => claim(begin(root), task, false), /declined proposal/);
+});

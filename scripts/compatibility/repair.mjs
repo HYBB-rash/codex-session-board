@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
+import { automatic, reviewedFiles } from "./enrollment.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
 import { expectedBuild } from "./qualification.mjs";
 import { isDeclined, requireNotDeclined } from "./refusal.mjs";
@@ -96,6 +97,11 @@ function reuse(prior, report, task, id) {
     const { repair } = report;
     assert.equal(repair.taskId, task.taskId);
     assert.deepEqual(json(join(prior, "task.json")), task);
+    if (automatic(task)) {
+        assert.equal(report.agentCalls, 0);
+        assert.equal(repair.method, "verified-profile");
+        return { reused: id, expectedPatch: repair.patchSha256 };
+    }
     assert.match(repair.agent, /^agent-[12]$/);
     const folder = join(prior, repair.agent);
     const inspected = verifyInvocation(folder, task, repair.nonce);
@@ -109,6 +115,14 @@ function reuse(prior, report, task, id) {
 }
 
 function invoke(run, context, task, prior) {
+    if (automatic(task)) {
+        const work = checkout(context.root, join(context.temp, "profile"), run.record.baseline);
+        return {
+            work,
+            ...prior,
+            answer: { edits: [], reason: "Verified RPM and renderer profile only" },
+        };
+    }
     for (let index = 1; index <= budget.attempts; index++) {
         const agent = prior?.agent ?? `agent-${index}`;
         const work = checkout(context.root, join(context.temp, agent), run.record.baseline);
@@ -150,21 +164,24 @@ function independentlyApply(run, context, proposal, task, file, patch) {
     const actual = review(work, files);
     assert(actual.equals(patch), "independent replay mismatch");
     git(work.dir, "diff", "--check");
-    git(work.dir, "add", "--", ...task.allowedFiles);
+    const paths = reviewedFiles(task);
+    assert.deepEqual(Object.keys(files).sort(), paths.toSorted());
+    git(work.dir, "add", "--", ...paths);
     const tree = git(work.dir, "write-tree").toString().trim();
     const { agent, receipt, thread, usage, answer, reused } = proposal;
     run.record.repair = {
         taskId: task.taskId,
         agent,
-        nonce: receipt.nonce,
+        nonce: receipt?.nonce,
         thread,
         usage,
         reused,
-        eventsSha256: receipt.eventsSha256,
+        eventsSha256: receipt?.eventsSha256,
         reason: answer.reason,
         tree,
         patchSha256: sha256(patch),
-        files: task.allowedFiles,
+        files: paths,
+        method: automatic(task) ? "verified-profile" : "codex",
     };
     requireNotDeclined(run.root, run.record);
     return work.dir;
