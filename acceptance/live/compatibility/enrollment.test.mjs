@@ -91,3 +91,15 @@ test("no admission change from ambiguous behavior, legacy connections, a reused 
         assert.throws(() => prepare(evidence));
     }
 });
+
+test("a missing registry cannot claim a data-only repair or menu edits on a known release", () => {
+    const both = structuredClone(windows);
+    both.candidate.status = "menu-commands-regression";
+    both.candidate.state.commands = false;
+    assert.throws(
+        () => prepareTask(process.cwd(), { ...inputs, trial: null }, both),
+        /known renderer/,
+    );
+    both.candidate.status = "menu-regression";
+    assert.throws(() => prepareTask(process.cwd(), inputs, both));
+});

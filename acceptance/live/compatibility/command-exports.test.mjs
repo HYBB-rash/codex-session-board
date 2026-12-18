@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { prepareTask } from "../../../scripts/compatibility/adapter.mjs";
 import { projection } from "../../../scripts/compatibility/expressions.mjs";
 
 const shapes = { shortcut: 3, dispatch: 3, active: 2, backup: 1, register: 3 };
@@ -59,4 +60,25 @@ test("a second object export is not evidence of a unique selection atom", () => 
     };
     const input = 'modeExports(modules,"mode",["productMode","getRole","codex"],{lP:"atom"},true)';
     assert.throws(() => projection(input, "mode", sample, { id: "prior" }));
+});
+
+test("a missing command binding requires matching registration semantics before invoking Codex", () => {
+    const inputs = { rpc: {}, candidate: {} };
+    const task = (overrides) =>
+        prepareTask(process.cwd(), inputs, {
+            reference: { status: "pass", factories: [{}, sample(true)] },
+            candidate: {
+                status: "mode-regression",
+                state: {
+                    mode: "work",
+                    commands: false,
+                    rows: ["ChatGPT Work", "Codex", "Enhancer"],
+                },
+                factories: [{}, sample(false, overrides)],
+            },
+        });
+    assert.deepEqual(Object.keys(task().sites), ["commands"]);
+    assert.throws(() => task({ second: functions.register }));
+    assert.throws(() => task({ backup: functions.backup.replace(".has", ".delete") }));
+    assert.throws(() => task({ active: functions.active.replace("===!0", "===!1") }));
 });

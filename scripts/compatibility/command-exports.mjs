@@ -65,11 +65,12 @@ const roles = {
     zf: "get push set get lastIndexOf splice delete",
 };
 
-export function checkCommands(names, sample, previous) {
+export function registryBindings(sample, previous) {
     const original = functions(previous);
     const target = functions(sample);
     const before = [],
         after = [];
+    const names = {};
     for (const [role, calls] of Object.entries(roles)) {
         const identify = (table) => {
             const candidates = table.filter(({ value }) => operations(value) === calls);
@@ -77,7 +78,7 @@ export function checkCommands(names, sample, previous) {
             return candidates[0];
         };
         const active = identify(target);
-        assert.equal(names[role], active.name, `wrong registry operation: ${role}`);
+        names[role] = active.name;
         before.push(identify(original).value);
         after.push(active.value);
     }
@@ -86,4 +87,9 @@ export function checkCommands(names, sample, previous) {
         structure(before),
         "changed registry operations or shared bindings",
     );
+    return names;
+}
+
+export function checkCommands(names, sample, previous) {
+    assert.deepEqual(names, registryBindings(sample, previous), "wrong registry operation");
 }

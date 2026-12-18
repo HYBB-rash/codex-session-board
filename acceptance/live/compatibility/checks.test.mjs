@@ -307,4 +307,10 @@ test("a missing menu despite live mode and commands is a distinct regression, ne
     result.state.commands = false;
     result.lifecycle.active = 0;
     assert.throws(() => check(3, true));
+    result.status = "menu-commands-regression";
+    assert.equal(check(3, true).status, result.status);
+    assert.throws(() => check(0, true));
+    assert.throws(() => check(3, false));
+    result.state.rows = choices;
+    assert.throws(() => check(3, true));
 });

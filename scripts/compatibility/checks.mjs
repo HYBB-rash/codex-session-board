@@ -84,6 +84,23 @@ function checkFactories(samples, roles) {
 
 const choices = ["ChatGPT Work", "Codex", "Enhancer"];
 
+function verifyRegression({ status, state, continuity }) {
+    assert(!continuity);
+    if (status === "menu-regression" || status === "menu-commands-regression") {
+        assert.deepEqual(state, {
+            rows: choices.slice(0, 2),
+            mode: "work",
+            commands: status === "menu-regression",
+        });
+        return;
+    }
+    assert.equal(status, "mode-regression");
+    const { rows, mode, commands } = state;
+    assert.equal(typeof commands, "boolean");
+    assert(mode === null || (mode === "work" && !commands));
+    assert.deepEqual(rows, mode ? choices : choices.slice(0, 2));
+}
+
 function verifyOwnership(checkpoints) {
     assert(Array.isArray(checkpoints) && checkpoints.length === 3, "missing shortcut ownership");
     let last = 0;
@@ -140,17 +157,8 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
         { initial: released, active: value.state.commands ? 1 : 0, final: released },
         "unverified registration or cleanup",
     );
-    if (status === 3 && allowFailure && value.status === "menu-regression") {
-        assert.deepEqual(value.state, { rows: choices.slice(0, 2), mode: "work", commands: true });
-        assert(!value.continuity);
-    } else if (status === 3 && allowFailure) {
-        assert.equal(value.status, "mode-regression");
-        const { rows, mode, commands } = value.state;
-        assert.equal(typeof commands, "boolean");
-        assert(mode === null || (mode === "work" && !commands));
-        assert.deepEqual(rows, mode ? choices : choices.slice(0, 2));
-        assert(!value.continuity);
-    } else {
+    if (status === 3 && allowFailure) verifyRegression(value);
+    else {
         assert.equal(status, 0);
         assert.equal(value.status, "pass");
         assert.deepEqual(value.state, { rows: choices, mode: "work", commands: true });

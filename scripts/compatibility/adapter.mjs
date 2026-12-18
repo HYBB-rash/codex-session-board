@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { parseSync } from "oxc-parser";
+import { registryBindings } from "./command-exports.mjs";
 import { automatic, profileChange, profileFor, reviewedFiles } from "./enrollment.mjs";
 import { projection, rendererExpression } from "./expressions.mjs";
 import { checkSelection } from "./mode-exports.mjs";
@@ -91,16 +92,18 @@ export function prepareTask(root, inputs, windows) {
         profileChange(root, inputs);
     }
     const menu = candidate.status === "menu-regression";
-    if (menu) {
+    if (menu || candidate.status === "menu-commands-regression") {
         assert(profile, "a known renderer with changed menu semantics requires review");
         assert.deepEqual(candidate.state, {
             mode: "work",
-            commands: true,
+            commands: menu,
             rows: ["ChatGPT Work", "Codex"],
         });
     } else assert.equal(candidate.status, "mode-regression");
     const sites = menu ? {} : allowedSites(root, candidate.state, inputs.candidate);
     if (inputs.rpc && sites.mode) checkSelection(candidate.factories);
+    if (inputs.rpc && sites.commands)
+        registryBindings(candidate.factories[1], reference.factories[1]);
     const task = {
         schemaVersion: 2,
         capability: "native-modes",

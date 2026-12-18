@@ -100,9 +100,9 @@ async function preflight(ui) {
     }
     await delay(1200);
     assert.deepEqual(await menuState(ui), state, "inconsistent mode failure");
-    if (state.mode === "work" && state.commands && state.rows.length === 2) {
+    if (state.mode === "work" && state.rows.length === 2) {
         assert.deepEqual(state.rows, choices.slice(0, 2));
-        return { status: "menu-regression", state };
+        return { status: state.commands ? "menu-regression" : "menu-commands-regression", state };
     }
     assert.deepEqual(state.rows, state.mode ? choices : choices.slice(0, 2));
     assert(state.mode === null || state.mode === "work");
