@@ -17,6 +17,7 @@ import { lock } from "./lock.mjs";
 import { assessVariants, repeatVariants } from "./matrix.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
+import { describeError } from "./progress.mjs";
 import { loadPublished, publication, publishedRuntime } from "./publication.mjs";
 import { bindInputs, experiment } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
@@ -241,6 +242,10 @@ export async function maintain(options, opened) {
         );
         assert.deepEqual(selectedFiles(run.record.access.installed), run.record.selection);
     } catch (error) {
+        const last = run.record.steps.at(-1);
+        const step =
+            run.record.steps.find((s) => s.status === "failed") ?? (last?.transient ? last : null);
+        run.record.primaryFailure = { step: step?.name ?? null, ...describeError(error) };
         return finish(run, temp, "blocked", error);
     }
     return finish(run, temp, status);

@@ -17,6 +17,7 @@ import { coverage, describeCoverage } from "./coverage.mjs";
 import { conclusion, decision, exitCode, outcomes, plan } from "./decision.mts";
 import { interactions } from "./languages.mjs";
 import { beginProgress, describeError, verifyProgress } from "./progress.mjs";
+import { diagnosis } from "./signals.mts";
 import { regular, sha256 } from "./workspace.mjs";
 
 export { outcomes };
@@ -89,6 +90,12 @@ export function verifyEvidence(dir) {
     assert([3, 4].includes(report.schemaVersion), "unsupported evidence schema");
     if (report.schemaVersion === 4) {
         if (report.execution) verifyProgress(dir, report);
+        if (Object.hasOwn(report, "diagnostic"))
+            assert.deepEqual(
+                report.diagnostic,
+                diagnosis(report),
+                "inconsistent incident assessment",
+            );
         assert(Object.hasOwn(outcomes, report.status));
         const proof = decision(report, report.status);
         assert.deepEqual(report.decision, proof, "decision mismatch");
@@ -248,6 +255,15 @@ function repairSummary(repair) {
     ];
 }
 
+function explainDiagnosis(record, rows) {
+    if (record.diagnostic) {
+        const { certainty, hypotheses, next } = record.diagnostic;
+        rows.push(
+            `${certainty === "unresolved" ? "可能原因（未定）" : "已观察到的环节"}：${hypotheses.join("、")}。${next}`,
+        );
+    }
+}
+
 function summary(record) {
     const { baseline, version, official, repair, candidate, blocked, steps } = record;
     const installed = record.access?.installed;
@@ -266,6 +282,7 @@ function summary(record) {
     rows.push(...observations(record.windows));
     if (blocked)
         rows.push(`阻塞：${inline(blocked.split("\n")[0].slice(0, 1000))}，详见 failure.log。`);
+    explainDiagnosis(record, rows);
     if (repair) rows.push(...repairSummary(repair));
     if (record.preparation)
         rows.push(
@@ -306,6 +323,7 @@ function complete(dir, record, start, status, blocked) {
         durationMs: Math.round(performance.now() - start),
         finishedAt: new Date().toISOString(),
     });
+    record.diagnostic = diagnosis(record);
     record.coverage = coverage(record);
     record.artifacts = artifacts(dir);
     const body = summary(record);

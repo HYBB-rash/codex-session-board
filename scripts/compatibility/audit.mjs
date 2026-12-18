@@ -386,6 +386,7 @@ function recordedDecision(root, dir, record, reportSha256, expectedHash) {
         conclusion: bound ? record.conclusion : "已阻塞：审核摘要缺失或输入已变化",
         decision: bound ? record.decision : undefined,
         coverage: bound ? record.coverage : undefined,
+        diagnostic: bound ? record.diagnostic : undefined,
         published: record.published,
         installed: record.access.installed,
         desktop: record.selection,

@@ -76,6 +76,7 @@ export function inspectRun(dir) {
         releaseReady: false,
         sealed: Boolean(report),
         recordedStatus: report?.status ?? null,
+        diagnostic: report?.diagnostic ?? null,
         observer,
         progress: status,
         exitCode: report && report.status !== "blocked" ? 3 : 2,
