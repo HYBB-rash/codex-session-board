@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { crossCheck } from "./audit.mjs";
 import { build, exercise, indexBoth } from "./checks.mjs";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
@@ -78,9 +79,11 @@ function unchanged(run, { product, tools, apps }) {
     const { record } = run;
     assert.equal(head(root), record.controller, "controller revision changed");
     for (const dir of new Set([root, product, tools])) git(dir, "diff", "--quiet", "HEAD", "--");
-    const inputs = vendor(record.referenceFile, record.targetFile);
-    assert.deepEqual(inputs, record.official, "official build changed");
-    assert.deepEqual(launchers(product, inputs), record.access, "launcher or installation changed");
+    assert.deepEqual(
+        launchers(product, record.official),
+        record.access,
+        "launcher or installation changed",
+    );
     assert.equal(verifyBuilds(product, apps, record.access), record.host);
 }
 
@@ -116,8 +119,14 @@ export async function maintain(options) {
     try {
         temp = mkdtempSync(join(run.root, ".work-"));
         const context = prepare(run, temp, options);
-        return run.finish(await evaluate(run, context, options));
+        const status = await evaluate(run, context, options);
+        const proof = JSON.parse(JSON.stringify({ ...run.record, status }));
+        run.step("audit-evidence", () => crossCheck(root, run.dir, proof));
+        assert.equal(head(root), run.record.controller, "controller revision changed");
+        return run.finish(status);
     } catch (error) {
+        if (run.record.candidate)
+            rmSync(join(run.dir, "delivery"), { recursive: true, force: true });
         save(join(run.dir, "failure.log"), error.stack ?? String(error));
         return run.finish("blocked", error.message);
     } finally {

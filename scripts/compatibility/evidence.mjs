@@ -110,33 +110,41 @@ function inspectionSummary(record, rows) {
     }
 }
 
-function summary(record) {
-    const { status, baseline, version, official, repair, candidate, blocked, steps } = record;
-    const rows = [
-        `# ${outcomes[status]} · Fedora 原生模式与抽屉`,
-        `产品 ${version ?? "未知"} · ${baseline ?? "未核实"}`,
-        `官方 RPM：${official?.reference.version ?? "?"} → ${official?.candidate.version ?? "?"}；当前安装启动器：${record.access?.installed.status ?? "未核实"}`,
-        `耗时 ${(record.durationMs / 1000).toFixed(1)} 秒 · 维修 Agent ${record.agentCalls} 次`,
-        "仅隔离官方窗口、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
-    ];
-    for (const [phase, { version, status, continuity }] of Object.entries(record.windows ?? {})) {
+function observations(windows) {
+    const rows = [];
+    for (const [phase, { version, status, continuity }] of Object.entries(windows ?? {})) {
         const details = continuity
-            ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，中断 ${continuity.interrupts} 次`
+            ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留`
             : "";
         rows.push(`${phase} (${version})：${status} ${details}`);
     }
+    return rows;
+}
+
+function summary(record) {
+    const { status, baseline, version, official, repair, candidate, blocked, steps } = record;
+    const installed = record.access?.installed;
+    const rows = [
+        `# ${outcomes[status]} · Fedora 原生模式与抽屉`,
+        `受测源码 ${version ?? "未知"} · ${baseline ?? "未核实"}${record.historical ? "（历史回放，不替换现行产品）" : ""}`,
+        `官方 RPM：${official?.reference.version ?? "?"} → ${official?.candidate.version ?? "?"}；安装启动器 ${installed?.version ?? ""}：${installed?.status ?? "未核实"}`,
+        `耗时 ${(record.durationMs / 1000).toFixed(1)} 秒 · 维修 Agent ${record.agentCalls} 次`,
+        "仅隔离官方窗口、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
+    ];
     inspectionSummary(record, rows);
-    if (blocked) rows.push(`阻塞：${blocked}`);
+    rows.push(...observations(record.windows));
+    if (blocked) rows.push(`阻塞：${blocked.split("\n")[0]}`);
     if (repair)
         rows.push(
             `任务 ${repair.taskId} · ${repair.reused ? "复用已审查编辑，重跑验证" : "本次生成"}`,
-            repair.reason,
+            `编辑范围：${repair.files?.join("、") ?? "未核实"}`,
+            `Agent 自述（不作为门禁依据）：${repair.reason.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 1200)}`,
             `补丁：repair.patch · SHA-256 ${repair.patchSha256}`,
         );
     if (candidate)
         rows.push(
             `候选：${candidate.path} · SHA-256 ${candidate.sha256}`,
-            "releaseReady=false。现场和正式发布门槛仍未通过。",
+            `独立验收：${record.gate?.automated ?? 0} 项自动断言通过。releaseReady=false，现场和正式发布门槛仍未通过。`,
         );
     rows.push(
         "## 检查",
@@ -160,9 +168,10 @@ function complete(dir, record, start, status, blocked) {
         finishedAt: new Date().toISOString(),
     });
     record.artifacts = artifacts(dir);
-    save(join(dir, "report.json"), record);
-    const text = summary(record);
+    const bytes = `${JSON.stringify(record, null, 2)}\n`;
+    const text = `${summary(record)}\n报告 SHA-256：${sha256(bytes)}\n`;
     save(join(dir, "summary.md"), text);
+    save(join(dir, "report.json"), bytes);
     console.log(`${text}\n${dir}/report.json`);
     return status === "blocked" ? 2 : 0;
 }

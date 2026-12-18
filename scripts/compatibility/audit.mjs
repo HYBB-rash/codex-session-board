@@ -40,6 +40,12 @@ function originalAgent(dir, record) {
     assert.deepEqual(sent, { nonce: repair.nonce, task });
     assert.equal(receipt.stderrSha256, fileHash(join(agent, "stderr.log")));
     assert.equal(receipt.eventsSha256, repair.eventsSha256);
+    assert.equal(receipt.exitCode, 0);
+    if (repair.reused) assert.equal(record.agentCalls, 0);
+    else {
+        assert.equal(repair.agent, `agent-${record.agentCalls}`);
+        assert.equal(stage(record, repair.agent).exitCode, 0);
+    }
     const events = readFileSync(join(agent, "events.jsonl"), "utf8");
     const { thread, answer, usage } = inspectAgent(receipt, events, taskId, repair.nonce);
     assert.equal(thread, repair.thread);
@@ -128,6 +134,8 @@ function archives(root, dir, record) {
     assert.deepEqual(install("uninstall"), { ...receipt, action: "uninstall" });
     assert.equal(receipt.build, record.host);
     assert.equal(receipt.release, candidate.installation.release);
+    assert.equal(receipt.desktopSha256, candidate.installation.desktopSha256);
+    assert.equal(receipt.files, candidate.installation.files);
     assert(candidate.installation.launcherRemoved);
 }
 
@@ -180,13 +188,11 @@ function completed(record) {
     }
 }
 
-export function audit(root, dir, expectedHash) {
-    const reportSha256 = fileHash(join(dir, "report.json"));
-    if (expectedHash !== undefined)
-        assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
-    const record = verifyEvidence(dir);
+export function crossCheck(root, dir, record) {
     assert.equal(record.releaseReady, false);
     assert(["pending", "compatible"].includes(record.status), "not a completed qualification");
+    assert.equal(record.scope, "fedora-x64-native-modes");
+    assert(record.steps.every((s) => s.status === "pass"));
     for (const sha of [record.controller, record.baseline]) assert.match(sha, /^[0-9a-f]{40}$/);
     git(root, "merge-base", "--is-ancestor", record.baseline, record.controller);
     assert.deepEqual(
@@ -206,6 +212,14 @@ export function audit(root, dir, expectedHash) {
     } else {
         assert(!record.candidate && !record.repair && record.agentCalls === 0);
     }
+}
+
+export function audit(root, dir, expectedHash) {
+    const reportSha256 = fileHash(join(dir, "report.json"));
+    if (expectedHash !== undefined)
+        assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
+    const record = verifyEvidence(dir);
+    crossCheck(root, dir, record);
     return {
         scope: record.scope,
         controller: record.controller,
