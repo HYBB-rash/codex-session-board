@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from time import monotonic
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,12 +35,16 @@ def automated_report(process):
 
 
 def build(ref, version, output, offline):
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9_.-]+)?", version, re.ASCII):
-        raise ValueError("版本格式无效")
     commit = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
         cwd=ROOT, text=True,
     ).strip()
+    build_snapshot(ROOT, commit, version, output, offline, {"commit": commit})
+
+
+def build_snapshot(repo, revision, version, output, offline, provenance):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9_.-]+)?", version, re.ASCII):
+        raise ValueError("版本格式无效")
     output.mkdir(parents=True, exist_ok=True)
     destination = output / version
     if destination.exists() or destination.is_symlink():
@@ -50,16 +55,18 @@ def build(ref, version, output, offline):
         source.mkdir()
         delivery.mkdir()
         checkout = stage / "source.tar"
-        subprocess.run(["git", "archive", "-o", str(checkout), commit], cwd=ROOT, check=True)
+        subprocess.run(["git", "archive", "-o", str(checkout), revision], cwd=repo, check=True)
         subprocess.run(["tar", "-xf", str(checkout), "-C", str(source)], check=True)
-        checks = {}
+        checks, durations = {}, {}
         log_path = delivery / "build.log"
         try:
             with log_path.open("w", encoding="utf-8") as log:
                 def checked(name, *command):
                     print(f"board-candidate: {name}", file=sys.stderr, flush=True)
                     print(f"\n[{name}]", file=log, flush=True)
+                    start = monotonic()
                     subprocess.run(command, cwd=source, stdout=log, stderr=subprocess.STDOUT, check=True)
+                    durations[name] = round((monotonic() - start) * 1000)
                     checks[name] = "pass"
 
                 checked("dependencies", "npm", "ci", "--no-audit", "--no-fund",
@@ -79,8 +86,10 @@ def build(ref, version, output, offline):
             command = [sys.executable, "-B", "acceptance/release_gate.py"]
             for platform, archive in archives.items():
                 command.extend(["--archive", f"{platform}={archive}"])
+            start = monotonic()
             process = subprocess.run(command, cwd=source, capture_output=True, text=True, check=False)
             identity = automated_report(process)
+            durations["automated-gate"] = round((monotonic() - start) * 1000)
             gate = delivery / "release-gate.json"
             gate.write_text(process.stdout, encoding="utf-8")
             checks["automated-gate"] = "pass"
@@ -93,7 +102,7 @@ def build(ref, version, output, offline):
         with gate.open("rb") as stream:
             gate_digest = file_digest(stream, "sha256").hexdigest()
         manifest = {
-            "schemaVersion": 1, "commit": commit, "version": version,
+            "schemaVersion": 1, **provenance, "version": version, "durationMs": durations,
             "builtAt": datetime.now(timezone.utc).isoformat(),
             "candidate": identity["candidate"],
             "archives": {platform: {**identity["archives"][platform], "file": archive.name}
