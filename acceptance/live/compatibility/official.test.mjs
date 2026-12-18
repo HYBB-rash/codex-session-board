@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+    admission,
+    parseIdentity,
+    requireAdmission,
+    verifyAssets,
+} from "../../../scripts/compatibility/official.mjs";
+
+const proof =
+    "file.rpm:\nHeader OpenPGP V4 RSA/SHA512 signature, key fingerprint: 3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4: OK\nHeader SHA256 digest: OK\nPayload SHA256 digest: OK";
+const line = [
+    "chatgpt-26.1.2-1.x86_64",
+    "26.1.2",
+    "RSA/SHA512, date, Key ID 4a3b4a566c4660e4",
+    "a".repeat(64),
+    "b".repeat(64),
+].join("\t");
+
+test("vendor proof requires package identity, pinned signature, header and payload evidence", () => {
+    assert.equal(parseIdentity(line, proof).version, "26.1.2");
+    for (const bad of [
+        "",
+        "other",
+        proof.replace("3bfa", "ffff"),
+        proof.replace("Payload", "Missing"),
+    ])
+        assert.throws(() => parseIdentity(line, bad));
+    for (const bad of [
+        line.replace("chatgpt", "community"),
+        line.replace("x86_64", "i686"),
+        line.slice(0, -1),
+        line.replace("4a3b", "ffff"),
+    ])
+        assert.throws(() => parseIdentity(bad, proof));
+});
+
+test("a vendor-signed target alone cannot authorize a renderer, a different payload, or a downgrade", () => {
+    const candidate = parseIdentity(line, proof);
+    const vendor = { reference: { version: "26.1.1" }, candidate, installed: candidate };
+    const allowed = { status: "admitted", expected: { version: candidate.version } };
+    const access = { candidate: allowed, reference: allowed, installed: allowed };
+    requireAdmission(vendor, access);
+    assert.throws(() => requireAdmission({ ...vendor, reference: candidate }, access));
+    assert.throws(() =>
+        requireAdmission(
+            { ...vendor, installed: { ...candidate, payloadSha256: "changed" } },
+            access,
+        ),
+    );
+    for (const role of Object.keys(access))
+        assert.throws(
+            () => requireAdmission(vendor, { ...access, [role]: { status: "launcher-blocked" } }),
+            /launcher-blocked/,
+        );
+    const unknown = admission(process.cwd(), { version: "99.9999.99999" });
+    assert.equal(unknown.status, "launcher-blocked");
+    assert.match(unknown.reason, /尚未通过兼容性验证/);
+});
+
+test("verify actual binaries and archives rather than trusting package names", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "digest-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(join(dir, "resources"));
+    writeFileSync(join(dir, "resources/linux-package-metadata.json"), '{"version":"26.1.2"}');
+    writeFileSync(join(dir, "ChatGPT"), "changed");
+    assert.throws(
+        () => verifyAssets(dir, { version: "26.1.2", binarySha256: "0".repeat(64) }),
+        /digest mismatch/,
+    );
+});

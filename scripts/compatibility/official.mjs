@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { regular } from "./workspace.mjs";
+
+const key = "3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4";
+const query = "%{NEVRA}\\t%{VERSION}\\t%{RSAHEADER:pgpsig}\\t%{SHA256HEADER}\\t%{PAYLOADSHA256}\\n";
+const sha = /^[a-f0-9]{64}$/;
+
+function run(file, ...args) {
+    return execFileSync(`/usr/bin/${file}`, args, {
+        env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+        encoding: "utf8",
+        timeout: 120_000,
+        stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+}
+
+export function fileHash(path) {
+    regular(path);
+    const hash = run("sha256sum", "--", path).slice(0, 64);
+    assert.match(hash, sha);
+    return hash;
+}
+
+export function parseIdentity(line, proof) {
+    const [name, version, signature, headerSha256, payloadSha256, ...unexpected] = line.split("\t");
+    assert.equal(unexpected.length, 0);
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    assert.equal(name, `chatgpt-${version}-1.x86_64`);
+    assert.match(signature, /^RSA\/SHA512, [^\n]+Key ID 4a3b4a566c4660e4$/i);
+    assert.match(headerSha256, sha);
+    assert.match(payloadSha256, sha);
+    if (proof !== undefined) {
+        const lines = proof
+            .split("\n")
+            .slice(1)
+            .map((x) => x.trim().toLowerCase());
+        assert(
+            lines.some(
+                (x) => x.startsWith("header openpgp ") && x.endsWith(`key fingerprint: ${key}: ok`),
+            ),
+            "unverified RPM signing key",
+        );
+        assert(
+            lines.includes("header sha256 digest: ok") &&
+                lines.includes("payload sha256 digest: ok"),
+            "RPM digest verification failed",
+        );
+    }
+    return { name, version, signature, headerSha256, payloadSha256 };
+}
+
+function packageProof(path) {
+    const rpmSha256 = fileHash(path);
+    const checks = run("rpmkeys", "--checksig", "-v", path);
+    const identity = parseIdentity(run("rpm", "-qp", "--qf", query, path), checks);
+    assert.equal(fileHash(path), rpmSha256);
+    return { ...identity, rpmSha256, checks };
+}
+
+function installedProof() {
+    assert.equal(run("rpm", "-V", "--noscripts", "chatgpt"), "");
+    return parseIdentity(run("rpm", "-q", "--qf", query, "chatgpt"));
+}
+
+function launcher(dir) {
+    return createRequire(join(dir, "dist", "installer", "official-rpm.js"));
+}
+
+export function admission(runtime, candidate) {
+    const load = launcher(runtime);
+    try {
+        const expected = load("./official-rpm.js").requireCompatibleBuild(candidate.version);
+        return { status: "admitted", expected };
+    } catch (error) {
+        return { status: "launcher-blocked", reason: error.message };
+    }
+}
+
+function selectedLauncher(runtime, candidate) {
+    const load = launcher(runtime);
+    const { linuxOfficialRoot } = load("./official/linux-install.js");
+    const releases = join(linuxOfficialRoot, "state", "releases");
+    const pointer = load("./release/store.js").releasePointer(releases);
+    if (!pointer) return { status: "not-installed" };
+    const selected = join(releases, pointer.current);
+    const { version } = load("./release/manifest.js").verifyRelease(
+        selected,
+        "linux-official",
+        pointer.current,
+    );
+    return { version, release: pointer.current, ...admission(selected, candidate) };
+}
+
+export function verifyAssets(app, expected) {
+    const { version } = JSON.parse(
+        readFileSync(join(app, "resources/linux-package-metadata.json")),
+    );
+    assert.equal(version, expected.version);
+    const files = {
+        binarySha256: "ChatGPT",
+        launcherSha256: "codex-launcher",
+        backendSha256: "resources/codex",
+        archiveSha256: "resources/app.asar",
+        rendererSha256: "resources/webview.asar",
+    };
+    for (const [field, name] of Object.entries(files)) {
+        assert.match(expected[field], sha);
+        assert.equal(
+            fileHash(join(app, name)),
+            expected[field],
+            `official digest mismatch: ${name}`,
+        );
+    }
+}
+
+export function vendor(referenceFile, targetFile) {
+    assert(process.platform === "linux" && process.arch === "x64" && process.getuid() > 0);
+    assert(/^ID=fedora$/m.test(readFileSync("/etc/os-release", "utf8")));
+    const installed = installedProof();
+    const reference = packageProof(referenceFile);
+    const candidate = targetFile ? packageProof(targetFile) : installed;
+    return { reference, candidate, installed };
+}
+
+export function launchers(runtime, { reference, candidate }) {
+    return {
+        reference: admission(runtime, reference),
+        candidate: admission(runtime, candidate),
+        installed: selectedLauncher(runtime, candidate),
+    };
+}
+
+export function requireAdmission(vendor, launchers) {
+    for (const kind of ["reference", "candidate", "installed"]) {
+        const { status, reason } = launchers[kind];
+        if (kind === "installed" && status === "not-installed") continue;
+        assert.equal(status, "admitted", `${kind}: launcher-blocked: ${reason}`);
+    }
+    if (launchers.installed.status === "admitted")
+        assert.deepEqual(launchers.installed.expected, launchers.candidate.expected);
+    for (const field of ["name", "headerSha256", "payloadSha256"])
+        assert.equal(
+            vendor.candidate[field],
+            vendor.installed[field],
+            "target is not the installed official RPM",
+        );
+    assert(
+        vendor.candidate.version.localeCompare(vendor.reference.version, "en", { numeric: true }) >
+            0,
+        "expected a newer official build",
+    );
+}
+
+export function extract(referenceFile, scratch, reference) {
+    const rpm = join(scratch, "reference.rpm");
+    copyFileSync(referenceFile, rpm);
+    assert.equal(fileHash(rpm), reference.rpmSha256);
+    const output = join(scratch, "rpm");
+    mkdirSync(output);
+    run("bsdtar", "--no-same-owner", "-xf", rpm, "-C", output, "./usr/lib/chatgpt");
+    return { reference: join(output, "usr/lib/chatgpt"), candidate: "/usr/lib/chatgpt" };
+}
+
+export function verifyBuilds(runtime, apps, access) {
+    for (const side of ["reference", "candidate"]) verifyAssets(apps[side], access[side].expected);
+    const identity = launcher(runtime)("./official/linux-host.js").linuxBuild();
+    assert.equal(identity.split(":")[0], `chatgpt-${access.candidate.expected.version}-1.x86_64`);
+    return identity;
+}
