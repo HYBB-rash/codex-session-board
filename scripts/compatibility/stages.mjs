@@ -82,6 +82,24 @@ export function verifyStages(dir, record, final) {
     requireStep("mode-evidence");
     window("before-reference");
     window("before-candidate", observationExit(record, "before-candidate"));
+    observedRuntimes(record, requireStep, window);
+    if (record.collection) variantStages(record, requireStep, window);
+    if (record.preparation) {
+        requireStep("prepare-source");
+        requireStep("typecheck", ["npm", "run", "typecheck"]);
+        verifyDelivery(record, requireStep, window);
+    } else if (repair) verifyRepair(record, { requireStep, build, window });
+    requireStep("confirm-inputs");
+    if (repair) requireStep("hold-for-review");
+    if (final) {
+        requireStep("audit-evidence");
+        requireStep("cleanup-workspace");
+        if (repair) requireStep("seal-qualification");
+    }
+    assert.equal(cursor, record.steps.length, "unexpected maintenance stages");
+}
+
+function observedRuntimes(record, requireStep, window) {
     if (record.published?.status === "admitted") {
         requireStep("published-runtime");
         window("published-candidate", observationExit(record, "published-candidate"));
@@ -97,19 +115,6 @@ export function verifyStages(dir, record, final) {
             release,
         ]);
     }
-    if (record.collection) variantStages(record, requireStep, window);
-    if (record.preparation) {
-        requireStep("prepare-source");
-        requireStep("typecheck", ["npm", "run", "typecheck"]);
-        verifyDelivery(record, requireStep, window);
-    } else if (repair) verifyRepair(record, { requireStep, build, window });
-    requireStep("confirm-inputs");
-    if (repair) requireStep("hold-for-review");
-    if (final) {
-        requireStep("audit-evidence");
-        requireStep("cleanup-workspace");
-    }
-    assert.equal(cursor, record.steps.length, "unexpected maintenance stages");
 }
 
 function variantStages(record, requireStep, window) {

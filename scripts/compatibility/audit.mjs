@@ -14,6 +14,7 @@ import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { verifyHandoff } from "./handoff.mjs";
 import { localePolicy, requiredCases } from "./languages.mjs";
+import { inLedger } from "./lock.mjs";
 import { verifyVariants } from "./matrix.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
 import { candidateVersion, preparation } from "./origin.mjs";
@@ -349,6 +350,11 @@ export function audit(root, dir, expectedHash) {
     if (expectedHash !== undefined)
         assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
     const record = verifyEvidence(dir);
+    const check = () => recordedDecision(root, dir, record, reportSha256, expectedHash);
+    return record.status === "pending" ? inLedger(dirname(dirname(dir)), check) : check();
+}
+
+function recordedDecision(root, dir, record, reportSha256, expectedHash) {
     crossCheck(root, dir, record, true);
     const currentHead = head(root);
     const sourceMatches = matchesSource(root, record);

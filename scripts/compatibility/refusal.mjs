@@ -3,6 +3,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { profilesFile } from "./enrollment.mjs";
 import { json, privateDirectory, publish, verifyEvidence } from "./evidence.mjs";
+import { inLedger } from "./lock.mjs";
 import { fileHash } from "./official.mjs";
 
 import { sha256 } from "./workspace.mjs";
@@ -72,6 +73,20 @@ function readRefusal(root, path) {
     return { versions, edits };
 }
 
+function decisions(dir) {
+    const files = new Set(readdirSync(dir).filter((name) => name.startsWith("declined-")));
+    for (const name of files) {
+        const pending = /^(declined-[a-f0-9]{64}\.json)\.[0-9a-f-]{36}\.tmp$/.exec(name);
+        if (!pending) continue;
+        assert(
+            files.has(pending[1]),
+            `incomplete refusal: ${join(dir, name)}; repeat decline with the pinned report`,
+        );
+        files.delete(name);
+    }
+    return files;
+}
+
 export function refusals(root) {
     const tasks = join(root, "tasks");
     const artifacts = new Map();
@@ -84,8 +99,7 @@ export function refusals(root) {
         if (!/^[a-f0-9]{64}$/.test(task.name)) continue;
         assert(task.isDirectory(), "invalid task directory");
         const dir = join(tasks, task.name);
-        for (const name of readdirSync(dir)) {
-            if (!name.startsWith("declined-")) continue;
+        for (const name of decisions(dir)) {
             const path = join(dir, name);
             artifacts.set(name, path);
             const components = readRefusal(root, path);
@@ -122,6 +136,10 @@ export function decline(dir, expected) {
     assert.equal(basename(dirname(dir)), "runs");
     assert.match(basename(dir), /^\d+-[a-zA-Z0-9]+$/);
     const root = dirname(dirname(dir));
+    return inLedger(root, () => declineLocked(root, dir, expected));
+}
+
+function declineLocked(root, dir, expected) {
     const file = join(dir, "report.json");
     assert.equal(fileHash(file), expected, "unexpected report SHA-256");
     const report = verifyEvidence(dir);

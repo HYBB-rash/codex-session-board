@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
+import { verifyCatalog } from "./catalog.mjs";
 import { build, indexBoth, qualifyWindow } from "./checks.mjs";
 import { addsSupport, decision, plan } from "./decision.mts";
 import { packageCandidate } from "./delivery.mjs";
@@ -12,6 +13,7 @@ import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { localePolicy } from "./languages.mjs";
+import { lock } from "./lock.mjs";
 import { assessVariants, repeatVariants } from "./matrix.mjs";
 import { launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
@@ -202,10 +204,22 @@ function finish(run, temp, status, failure) {
     }
     if (temp) cleanup("cleanup-workspace", temp);
     if (!errors.length && status === "pending") {
+        let unlock;
         try {
-            requireNotDeclined(run.root, run.record);
+            run.step("seal-qualification", () => {
+                unlock = lock(run.root, 45);
+                verifyCatalog(run.root, { ...run.record, status });
+                requireNotDeclined(run.root, run.record);
+                assert(matchesSource(root, run.record), "source changed before sealing");
+                assert.deepEqual(selectedFiles(run.record.access.installed), run.record.selection);
+            });
         } catch (error) {
             errors.push(error);
+        }
+        try {
+            if (!errors.length) return run.finish(status);
+        } finally {
+            unlock?.();
         }
     }
     if (!errors.length) return run.finish(status);

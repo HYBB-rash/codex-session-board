@@ -103,3 +103,23 @@ test("a deterministic profile carries no Agent capability and reuses only the pa
     decline(first.dir, sha256(readFileSync(join(first.dir, "report.json"))));
     assert.throws(() => claim(begin(root), task, false), /declined proposal/);
 });
+
+test("the ledger fence excludes overlapping seals and refusals, including another task", async (t) => {
+    const { lock, inLedger } = await import("../../../scripts/compatibility/lock.mjs");
+    const root = state(t);
+    const held = () => assert.throws(() => lock(root), /running or incomplete/);
+    const other = state(t);
+    inLedger(root, () => {
+        held();
+        lock(other)();
+    });
+    assert.throws(
+        () =>
+            inLedger(root, () => {
+                held();
+                throw Error("during sealing");
+            }),
+        /during sealing/,
+    );
+    lock(root)();
+});

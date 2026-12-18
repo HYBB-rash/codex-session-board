@@ -1,30 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, openSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { attempt, budget, verifyInvocation } from "./agent.mjs";
 import { automatic, reviewedFiles } from "./enrollment.mjs";
 import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
+import { lock } from "./lock.mjs";
 import { expectedBuild, rpmFor } from "./qualification.mjs";
 import { adapterEdits, isDeclined, requireNotDeclined } from "./refusal.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
-
-function lock(location) {
-    const fd = openSync(
-        location,
-        constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW,
-    );
-    try {
-        execFileSync("/usr/bin/flock", ["--nonblock", "3"], {
-            stdio: ["ignore", "ignore", "pipe", fd],
-            timeout: 5000,
-        });
-    } catch (error) {
-        closeSync(fd);
-        throw new Error(`repair running or incomplete: ${location}`, { cause: error });
-    }
-    return () => closeSync(fd);
-}
 
 export function claim(run, task, retryBlocked) {
     assert(!run.release);

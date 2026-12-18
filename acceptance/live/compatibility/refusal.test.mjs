@@ -134,3 +134,21 @@ test("another Git abbreviation, moved hunk or additional RPM cannot resurrect re
     assert.notDeepEqual(adapterEdits(change("aa", 9, "other")), edits);
     assert.notDeepEqual(adapterEdits(change("aa").replaceAll("adapter", "different")), edits);
 });
+
+test("an interrupted decline requires explicit recovery; verified re-decline supersedes but preserves its staging bytes", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "interrupted-veto-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const { run, hash, report } = pending(root, "rejected");
+    const { path } = decline(run.dir, hash);
+    const temp = `${path}.00000000-1111-4000-a000-123456789abc.tmp`;
+    writeFileSync(temp, "{");
+    rmSync(path);
+    assert.throws(
+        () => requireNotDeclined(root, pending(root, "other").report),
+        /incomplete refusal/,
+    );
+    decline(run.dir, hash);
+    assert.equal(readFileSync(temp, "utf8"), "{");
+    assert.throws(() => requireNotDeclined(root, report), /declined/);
+    requireNotDeclined(root, pending(root, "other").report);
+});
