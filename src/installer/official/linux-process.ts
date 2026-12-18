@@ -81,17 +81,21 @@ export function ownsLinuxLaunch(launch: OfficialLaunch): boolean {
     }
 }
 
+function listenerAddress(listing: string, port: number) {
+    const rows = listing.trim().split("\n");
+    if (rows.length !== 1) return false;
+    const fields = rows[0]?.trim().split(/\s+/);
+    return fields?.[0] === "LISTEN" && fields[3] === `127.0.0.1:${port}`;
+}
+
 export function linuxLoopbackOwner(
     listing: string,
     port: number,
     pid: number,
     isDirectChild: (owner: number) => boolean = () => false,
 ): boolean {
-    const rows = listing.trim().split("\n");
-    if (rows.length !== 1) return false;
-    const fields = rows[0]?.trim().split(/\s+/);
-    if (fields?.[0] !== "LISTEN" || fields[3] !== `127.0.0.1:${port}`) return false;
-    const owners = [...(rows[0] ?? "").matchAll(/\bpid=(\d+),fd=(\d+)\b/g)];
+    if (!listenerAddress(listing, port)) return false;
+    const owners = [...listing.matchAll(/\bpid=(\d+),fd=(\d+)\b/g)];
     const desktopFds = new Set(
         owners.filter(([, owner]) => Number(owner) === pid).map(([, , fd]) => fd),
     );
@@ -117,28 +121,62 @@ function socketInode(row: string) {
     return /\bino:(\d+)\b/.exec(row)?.[1];
 }
 
-function verifiedSocket(row: string, pid: number, inode = socketInode(row)) {
-    if (!inode || inode === "0") return false;
-    let owned = false;
-    for (const [, owner, fd] of row.matchAll(/\bpid=(\d+),fd=(\d+)\b/g)) {
-        if (readlinkSync(`/proc/${owner}/fd/${fd}`) !== `socket:[${inode}]`) return false;
-        if (Number(owner) === pid) owned = true;
-        else if (linuxProcess(Number(owner))?.parent !== pid) return false;
+function sharedDescriptor(owner: number, pid: number, link: string | undefined, inode: string) {
+    if (link !== undefined && link !== `socket:[${inode}]`) return;
+    const running = linuxProcess(owner);
+    if (!running)
+        return allowErrno(() => statSync(`/proc/${owner}`), "ENOENT", "ESRCH")
+            ? undefined
+            : "expired";
+    return running.parent === pid ? (link ? "valid" : "expired") : undefined;
+}
+
+function descriptor(owner: string, fd: string) {
+    return allowErrno(() => readlinkSync(`/proc/${owner}/fd/${fd}`), "ENOENT", "ESRCH")?.value;
+}
+
+function checkHolder(match: RegExpMatchArray, pid: number, inode: string, original: string) {
+    const [, owner, fd] = match;
+    if (!owner || !fd) return;
+    const link = descriptor(owner, fd);
+    if (Number(owner) === pid) return link === `socket:[${inode}]` ? "principal" : undefined;
+    if (fd !== original) return;
+    return sharedDescriptor(Number(owner), pid, link, inode);
+}
+
+function socketSample(row: string, pid: number, inode = socketInode(row)) {
+    if (!inode || inode === "0") return;
+    const holders = [...row.matchAll(/\bpid=(\d+),fd=(\d+)\b/g)];
+    const original = holders.find(([, owner]) => Number(owner) === pid)?.[2];
+    if (!original) return;
+    let torn = false;
+    const children = new Set<number>();
+    for (const holder of holders) {
+        const state = checkHolder(holder, pid, inode, original);
+        if (!state) return;
+        if (state === "expired") torn = true;
+        if (state === "valid") children.add(Number(holder[1]));
     }
-    return owned;
+    return { identity: `${inode}:${original}`, torn, children };
+}
+
+function listenerSample(port: number, pid: number) {
+    const listing = kernelSockets("-Hnltpe", `sport = :${port}`);
+    if (!listenerAddress(listing, port)) return;
+    const socket = socketSample(listing, pid);
+    if (!socket || socket.torn) return socket;
+    return linuxLoopbackOwner(listing, port, pid, (owner) => socket.children.has(owner))
+        ? socket
+        : undefined;
 }
 
 export function linuxOwnsPort(port: number, pid: number): boolean {
     try {
-        const listing = kernelSockets("-Hnltpe", `sport = :${port}`);
-        return (
-            linuxLoopbackOwner(
-                listing,
-                port,
-                pid,
-                (owner) => linuxProcess(owner)?.parent === pid,
-            ) && verifiedSocket(listing, pid)
-        );
+        const first = listenerSample(port, pid);
+        if (!first) return false;
+        if (!first.torn) return true;
+        const current = listenerSample(port, pid);
+        return !!current && !current.torn && current.identity === first.identity;
     } catch {
         return false;
     }
@@ -161,42 +199,69 @@ function* establishedSockets(pid: number, port: number, recheck?: ReadonlySet<nu
     }
 }
 
+function discoveryOnly(row: string, peer: LoopbackPeer, port: number, clientPort?: number) {
+    return (
+        clientPort &&
+        peer.local === port &&
+        peer.remote !== clientPort &&
+        [...row.matchAll(/\bpid=(\d+)/g)].every(([, holder]) => Number(holder) === peer.pid)
+    );
+}
+
+type SocketPeer = LoopbackPeer & { inode: string; identity: string; torn: boolean };
+
+function paired(peers: SocketPeer[], pid: number, port: number, clientPort?: number) {
+    if (!ownsLoopbackConnection(peers, pid, port, clientPort)) return;
+    const clients = peers.filter(({ local }) => local === clientPort);
+    if (clients.length > 1) return;
+    const server = peers.find(({ remote }) => remote === clientPort);
+    return { client: clients[0]?.identity, server: server?.identity };
+}
+
+function sampledPeer(
+    { row, ...peer }: LoopbackPeer & { row: string },
+    port: number,
+    clientPort?: number,
+) {
+    const inode = socketInode(row);
+    if (!inode) return;
+    const socket = socketSample(row, peer.pid, inode);
+    if (socket) {
+        const { identity, torn } = socket;
+        if (torn && (peer.local !== port || !clientPort)) return;
+        return { verified: { ...peer, inode, identity, torn } };
+    }
+    if (!discoveryOnly(row, peer, port, clientPort)) return;
+    return { uncertain: row.includes("pid=") ? null : inode };
+}
+
 function connectionSample(
     pid: number,
     port: number,
     clientPort?: number,
     recheck?: ReadonlySet<number>,
 ) {
-    const peers: (LoopbackPeer & { inode: string })[] = [];
+    const peers: SocketPeer[] = [];
     const uncertain = new Map<number, string | null>();
-    for (const { row, ...peer } of establishedSockets(pid, port, recheck)) {
-        const inode = socketInode(row);
-        if (!inode) return;
-        if (allowErrno(() => verifiedSocket(row, peer.pid, inode), "ENOENT")?.value) {
-            peers.push({ ...peer, inode });
-            continue;
-        }
-        if (
-            !clientPort ||
-            peer.local !== port ||
-            peer.remote === clientPort ||
-            [...row.matchAll(/\bpid=(\d+)/g)].some(([, holder]) => Number(holder) !== pid)
-        )
-            return;
-        uncertain.set(peer.remote, row.includes("pid=") ? null : inode);
+    for (const item of establishedSockets(pid, port, recheck)) {
+        const proof = sampledPeer(item, port, clientPort);
+        if (!proof) return;
+        if (proof.verified) {
+            if (recheck && proof.verified.torn) return;
+            peers.push(proof.verified);
+        } else uncertain.set(item.remote, proof.uncertain);
     }
-    if (!ownsLoopbackConnection(peers, pid, port, clientPort)) return;
-    const clients = peers.filter(({ local }) => local === clientPort);
-    if (clients.length > 1) return;
-    const server = peers.find(({ remote }) => remote === clientPort);
-    return { peers, uncertain, client: clients[0]?.inode, server: server?.inode };
+    const identity = paired(peers, pid, port, clientPort);
+    if (identity) return { peers, uncertain, ...identity };
+    return undefined;
 }
 
 export function linuxConnectionOwner(pid: number, port: number, clientPort?: number): boolean {
     try {
         const first = connectionSample(pid, port, clientPort);
         if (!first) return false;
-        if (!first.uncertain.size) return true;
+        const torn = first.peers.filter((peer) => peer.torn);
+        if (!first.uncertain.size && !torn.length) return true;
         if (!first.client || !first.server) return false;
         const observed = new Set(first.uncertain.keys());
         for (const { local, remote } of first.peers) observed.add(local === port ? remote : local);
@@ -206,6 +271,14 @@ export function linuxConnectionOwner(pid: number, port: number, clientPort?: num
                 !current.uncertain.size &&
                 current.client === first.client &&
                 current.server === first.server &&
+                torn.every((peer) =>
+                    current.peers.some(
+                        (item) =>
+                            item.local === port &&
+                            item.remote === peer.remote &&
+                            item.identity === peer.identity,
+                    ),
+                ) &&
                 current.peers.every(({ local, remote, inode }) => {
                     const expected = first.uncertain.get(remote);
                     return local !== port || expected === undefined || expected === inode;
