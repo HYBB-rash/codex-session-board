@@ -146,6 +146,11 @@ export function repair(run, context, windows, retryBlocked) {
         compiler.prepareTask(product, inputs(run, context), windows),
     );
     const prior = run.step("claim-task", () => claim(run, task, retryBlocked));
+    return propose(run, context, task, prior);
+}
+
+export function propose(run, context, task, prior) {
+    const { compiler } = context;
     const proposal = invoke(run, context, task, prior);
     const file = join(run.dir, "repair.patch");
     const patch = run.step("audit-edits", () => apply(compiler, task, proposal));

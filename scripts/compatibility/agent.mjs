@@ -124,6 +124,7 @@ function cli(schemaPath) {
         "exec",
         "--ephemeral",
         "--ignore-user-config",
+        "--skip-git-repo-check",
         "--sandbox",
         "read-only",
         ...disabled.flatMap((name) => ["--disable", name]),
@@ -140,10 +141,10 @@ function cli(schemaPath) {
     ];
 }
 
-function runCodex(work, input, args) {
+function runCodex(cwd, input, args) {
     const { HOME, PATH, USER, CODEX_HOME } = process.env;
     return spawnSync("/usr/bin/timeout", ["-k", "5s", `${budget.seconds}s`, "codex", ...args], {
-        cwd: work.dir,
+        cwd,
         encoding: "utf8",
         input,
         env: { HOME, PATH, USER, CODEX_HOME, LANG: "C.UTF-8" },
@@ -204,7 +205,9 @@ export function attempt(work, task, output) {
     );
     const args = cli(join(output, "schema.json"));
     const start = performance.now();
-    const result = runCodex(work, input, args);
+    const cwd = join(output, "empty");
+    mkdirSync(cwd, { mode: 0o700 });
+    const result = runCodex(cwd, input, args);
     const { receipt, stdout } = record(save, result, start, args, task, nonce, input);
     review(work, {});
     if (receipt.timedOut || receipt.overloaded) return { retry: true, receipt };

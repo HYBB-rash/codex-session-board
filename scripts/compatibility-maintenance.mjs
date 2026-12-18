@@ -10,6 +10,8 @@ const usage = `Usage:
     [--target-rpm FILE] [--baseline COMMIT] [--state-dir DIR] [--retry-blocked]
   Target: installed Fedora x86_64 chatgpt RPM. Baseline: clean HEAD or a merged Git commit.
   Exit 0: 无需更新 or 待人工审批 (never release); exit 2: 已阻塞.
+  Isolated synthetic Codex diagnostic only (never an approvable candidate):
+  node scripts/compatibility-maintenance.mjs repair --probe --state-dir DIR
   Static diagnostics only:
   node scripts/compatibility-maintenance.mjs check --reference-index FILE --candidate-index FILE --out FILE`;
 function values(args, required, optional = []) {
@@ -64,7 +66,12 @@ try {
         process.exitCode = await maintain(options);
     } else if (command === "--help") console.log(usage);
     else if (command === "check") check(args);
-    else if (command === "repair") throw new Error("禁止根据外部任务或已有工作树直接授予候选资格");
+    else if (command === "repair" && args[0] === "--probe") {
+        const options = values(args.slice(1), ["state-dir"]);
+        const { probe } = await import("../acceptance/live/compatibility/probe.mjs");
+        await probe(options["state-dir"]);
+    } else if (command === "repair")
+        throw new Error("禁止根据外部任务或已有工作树直接授予候选资格");
     else throw new Error(usage);
 } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
