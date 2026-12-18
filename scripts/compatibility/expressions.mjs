@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { parseSync } from "oxc-parser";
+import { checkCommands } from "./command-exports.mjs";
 
 function expression(code) {
     assert(typeof code === "string" && code.length < 1500);
@@ -60,6 +61,13 @@ export function projection(code, site, sample, previous) {
         "indistinguishable from old factory",
     );
     const names = mappings(properties, site, sample.shape);
+    if (site === "commands") checkCommands(names, sample, previous);
+    if (site === "mode")
+        assert.equal(
+            Object.values(sample.shape).filter((s) => s === "object").length,
+            1,
+            "ambiguous selection atom",
+        );
     const json = JSON.stringify;
     return `mappedExports(modules, ${json(sample.id)}, ${json(markers)}, ${json(names)}, true)`;
 }
