@@ -13,6 +13,7 @@ type Admission = { release?: string; status: "admitted" | "launcher-blocked" | "
 type Support = "supported" | "launcher-blocked" | "regression" | "not-installed" | "unknown";
 interface Evidence {
     historical?: boolean;
+    localePolicy?: string;
     official?: {
         reference: { version: string };
         candidate: { version: string };
@@ -44,12 +45,19 @@ function support(admission?: Admission, window?: { status: string }): Support {
         : "unknown";
 }
 
+function observation(record: Evidence, name: string) {
+    const window = record.windows?.[name];
+    if (!record.localePolicy || window?.status !== "pass") return window;
+    const control = record.windows?.[name.replace("-", "-zh-")];
+    return control?.status === "pass" ? window : undefined;
+}
+
 function evidence(record: Evidence) {
     const passed = (name: string) =>
         record.steps.some((s) => s.name === name && s.status === "pass");
-    const source = support(record.access?.candidate, record.windows?.["before-candidate"]);
-    const published = support(record.published, record.windows?.["published-candidate"]);
-    const selected = support(record.access?.installed, record.windows?.["selected-candidate"]);
+    const source = support(record.access?.candidate, observation(record, "before-candidate"));
+    const published = support(record.published, observation(record, "published-candidate"));
+    const selected = support(record.access?.installed, observation(record, "selected-candidate"));
     const desktop = record.selection?.entry && passed("desktop-handoff") ? "verified" : "unknown";
     return {
         official: passed("rpm-verification") ? "verified" : "unknown",
@@ -83,9 +91,10 @@ function action(facts: ReturnType<typeof evidence>, historical?: boolean) {
     return "verify-publication";
 }
 
-function verifyConsistentWindows({ official, published, access, windows }: Evidence) {
+function verifyConsistentWindows(record: Evidence) {
+    const { official, published, access, windows } = record;
     if (official && official.reference.version === official.candidate.version) {
-        assert.equal(windows?.["before-reference"]?.status, "pass");
+        assert.equal(observation(record, "before-reference")?.status, "pass");
         assert.equal(
             windows?.["before-candidate"]?.status,
             "pass",
@@ -126,7 +135,7 @@ export function supplemental(record: Evidence) {
 function jointEvidence(record: Evidence, facts: ReturnType<typeof evidence>) {
     const source: Support = addsSupport(record) ? "launcher-blocked" : facts.source;
     const distribution = supplemental(record).map((side) =>
-        support(record.distribution?.[side], record.windows?.[`published-${side}`]),
+        support(record.distribution?.[side], observation(record, `published-${side}`)),
     );
     const published = distribution.find(failure) ?? facts.published;
     return { ...facts, source, published };
@@ -141,7 +150,7 @@ function requireDistribution(record: Evidence) {
     );
     for (const side of expected) {
         const admission = record.distribution?.[side];
-        const window = record.windows?.[`published-${side}`];
+        const window = observation(record, `published-${side}`);
         const result = support(admission, window);
         assert(
             result === "supported" || failure(result),
@@ -164,7 +173,7 @@ function requireCurrentRegression(record: Evidence) {
 
 function variantPolicy(record: Evidence) {
     for (const [side, row] of Object.entries(record.variants ?? {})) {
-        const result = record.windows?.[`before-${side}`]?.status;
+        const result = observation(record, `before-${side}`)?.status;
         if (row.access.status === "launcher-blocked") {
             assert(
                 result === "pass" || result === "menu-regression",

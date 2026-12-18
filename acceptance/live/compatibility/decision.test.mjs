@@ -206,3 +206,26 @@ test("a delivery must include the installed intermediate build, not just verify 
     row.windows["before-intermediate"] = { status: "pass" };
     assert.equal(plan(row), "prepare");
 });
+
+test("an English pass with a missing or failed Chinese catalog run is not proof of support", () => {
+    const record = portfolio("pass", "pass");
+    record.localePolicy = "english-and-isolated-zh-catalog-v1";
+    for (const [name, window] of Object.entries(record.windows))
+        record.windows[name.replace("-", "-zh-")] = structuredClone(window);
+    assert.equal(plan(record), "compatible");
+    for (const [name, key] of [
+        ["before-zh-candidate", "source"],
+        ["selected-zh-candidate", "selected"],
+        ["published-zh-candidate", "published"],
+        ["before-zh-earlier"],
+        ["published-zh-earlier"],
+    ]) {
+        for (const missing of [true, false]) {
+            const copy = structuredClone(record);
+            if (missing) delete copy.windows[name];
+            else copy.windows[name].status = "menu-regression";
+            assert.throws(() => plan(copy));
+            if (key) assert.equal(decision(copy, "blocked")[key], "unknown");
+        }
+    }
+});
