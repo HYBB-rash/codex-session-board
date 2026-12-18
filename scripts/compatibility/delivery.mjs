@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import { exercise } from "./checks.mjs";
 import { json, save } from "./evidence.mjs";
+import { verifyGateScope } from "./gate-scope.mjs";
 import { fileHash } from "./official.mjs";
 import { git } from "./workspace.mjs";
 
@@ -85,6 +86,7 @@ export function validatePackage(directory, record) {
     ];
     for (const name of checks) assert.equal(manifest.checks[name], "pass");
     const status = validateGate(gate);
+    verifyGateScope(gate);
     return { manifest, gate, status };
 }
 
