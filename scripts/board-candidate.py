@@ -47,7 +47,8 @@ def package_environment(provenance):
     if "archiveMtime" not in provenance:
         return None
     timestamp = int(provenance["archiveMtime"])
-    return {**os.environ, "TAR_OPTIONS": f"--sort=name --mtime=@{timestamp}"}
+    options = f"--sort=name --mtime=@{timestamp} --numeric-owner --owner=0 --group=0"
+    return {**os.environ, "TAR_OPTIONS": options}
 
 
 def build_snapshot(repo, revision, version, output, offline, provenance):
