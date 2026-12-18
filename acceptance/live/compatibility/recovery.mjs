@@ -20,8 +20,11 @@ assert.match(sha256, /^[a-f0-9]{64}$/);
 function prepare(run, temp) {
     const receipt = audit(root, resolve(dir), sha256);
     assert.equal(receipt.verifiedRecord, "pending");
+    assert.equal(receipt.engineeringReview, "historical-only", "use the pinned controller");
     const input = json(join(resolve(dir), "report.json"));
     assert(input.historical, "recovery uses a historical regression, not a delivery baseline");
+    assert(!input.lab, "recovery requires the current installed official host");
+    assert.equal(input.access.installed.status, "admitted");
     const tools = checkout(root, join(temp, "tools"), head(root)).dir;
     const broken = checkout(root, join(temp, "broken"), input.baseline).dir;
     build(run, tools, "controller");
@@ -40,6 +43,7 @@ function prepare(run, temp) {
         receipt,
         access: input.access,
         official: input.official,
+        rpc: input.rpc,
     });
     return {
         tools,
