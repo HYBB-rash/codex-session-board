@@ -35,7 +35,7 @@ function mappings(node, site, shape) {
         }),
     );
     assert.deepEqual(Object.keys(names).sort(), Object.keys(contract).sort());
-    return names;
+    return Object.fromEntries(Object.keys(contract).map((key) => [key, names[key]]));
 }
 
 export function projection(code, site, sample, previous) {
@@ -69,7 +69,7 @@ export function projection(code, site, sample, previous) {
             "ambiguous selection atom",
         );
     const json = JSON.stringify;
-    return `modeExports(modules, ${json(sample.id)}, ${json(markers)}, ${json(names)}, true)`;
+    return `modeExports(modules, ${json(sample.id)}, ${json(markers.toSorted())}, ${json(names)}, true)`;
 }
 
 function operand(node) {
