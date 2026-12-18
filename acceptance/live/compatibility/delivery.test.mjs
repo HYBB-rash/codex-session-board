@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validateGate } from "../../../scripts/compatibility/delivery.mjs";
+import { validateGate, withCleanup } from "../../../scripts/compatibility/delivery.mjs";
 
 function report() {
     const platforms = ["linux-x86_64", "windows-x64", "macos-arm64"];
@@ -57,3 +57,24 @@ for (const [name, change] of Object.entries({
         change(gate);
         assert.throws(() => validateGate(gate));
     });
+
+test("a failed installed window is not replaced by an uninstall exception", () => {
+    const first = new Error("installed window failed");
+    const second = new Error("uninstall failed");
+    const fail = (e) => () => {
+        throw e;
+    };
+    assert.throws(
+        () => withCleanup(fail(first), fail(second)),
+        (err) => {
+            assert.deepEqual(err.errors, [first, second]);
+            assert.equal(err.cause, first);
+            assert.match(err.message, /installed window failed.*uninstall failed/);
+            return true;
+        },
+    );
+    assert.throws(
+        () => withCleanup(() => true, fail(second)),
+        (err) => err === second,
+    );
+});

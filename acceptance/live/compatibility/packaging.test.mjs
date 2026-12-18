@@ -43,3 +43,31 @@ test("same maintenance snapshot, same tar digest across filesystem times and cre
     writeFileSync(join(b, "a"), "altered");
     assert.notEqual(pack(a), pack(b));
 });
+
+test("maintenance packaging preserves the first failed assertion beyond the terminal tail", (t) => {
+    const folder = mkdtempSync(join(tmpdir(), "candidate-failure-"));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const mock = `
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+import runpy,subprocess,sys
+output=Path(sys.argv[1])
+def fail(cmd, **kwargs):
+    if cmd[0] in ('git','tar'):
+        return
+    print("FIRST-ASSERTION",file=kwargs["stdout"])
+    print("later output\\n"*80,file=kwargs["stdout"])
+    raise subprocess.CalledProcessError(1,cmd)
+builder=runpy.run_path("scripts/board-candidate.py")
+with patch.object(subprocess,"run",fail), redirect_stderr(StringIO()):
+    try:
+        builder["build_snapshot"](Path.cwd(),"revision","1.2.3",output,True,{"taskId":"task"})
+    except subprocess.CalledProcessError:
+        pass
+assert "FIRST-ASSERTION" in (output/"build.log").read_text()
+assert not (output/"1.2.3").exists()
+`;
+    execFileSync("python3", ["-IB", "-c", mock, folder]);
+});

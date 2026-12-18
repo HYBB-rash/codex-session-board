@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import { crossCheck } from "./audit.mjs";
 import { build, exercise, indexBoth } from "./checks.mjs";
 import { packageCandidate } from "./delivery.mjs";
@@ -162,7 +163,7 @@ export async function maintain(options) {
     } catch (error) {
         if (run.record.candidate)
             rmSync(join(run.dir, "delivery"), { recursive: true, force: true });
-        save(join(run.dir, "failure.log"), error.stack ?? String(error));
+        save(join(run.dir, "failure.log"), inspect(error, { depth: 5, maxStringLength: 50000 }));
         return run.finish("blocked", error.message);
     } finally {
         if (temp) rmSync(temp, { recursive: true, force: true, maxRetries: 2 });

@@ -66,9 +66,9 @@ def build_snapshot(repo, revision, version, output, offline, provenance):
         subprocess.run(["git", "archive", "-o", str(checkout), revision], cwd=repo, check=True)
         subprocess.run(["tar", "-xf", str(checkout), "-C", str(source)], check=True)
         checks, durations = {}, {}
-        log_path = delivery / "build.log"
+        log_path = (output if "taskId" in provenance else delivery) / "build.log"
         try:
-            with log_path.open("w", encoding="utf-8") as log:
+            with log_path.open("x", encoding="utf-8") as log:
                 def checked(name, *command, env=None):
                     print(f"board-candidate: {name}", file=sys.stderr, flush=True)
                     print(f"\n[{name}]", file=log, flush=True)
@@ -105,6 +105,8 @@ def build_snapshot(repo, revision, version, output, offline, provenance):
             if log_path.is_file():
                 print("\n".join(log_path.read_text(encoding="utf-8").splitlines()[-65:]), file=sys.stderr)
             raise error
+        if log_path.parent != delivery:
+            log_path = log_path.rename(delivery / "build.log")
         with log_path.open("rb") as log:
             log_digest = file_digest(log, "sha256").hexdigest()
         with gate.open("rb") as stream:

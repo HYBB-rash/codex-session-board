@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import { exercise } from "./checks.mjs";
 import { json, save } from "./evidence.mjs";
 import { verifyGateScope } from "./gate-scope.mjs";
 import { fileHash } from "./official.mjs";
-import { git } from "./workspace.mjs";
+import { git, regular } from "./workspace.mjs";
 
 const platforms = ["linux-x86_64", "macos-arm64", "windows-x64"];
 
@@ -146,22 +146,47 @@ function installationCommands(run, context, unpacked, version) {
     return { launcher, env, release };
 }
 
+function preservePrimary(error, cleanup) {
+    try {
+        cleanup();
+    } catch (secondary) {
+        throw new AggregateError(
+            [error, secondary],
+            `${error.message}；另有清理失败：${secondary.message}`,
+            { cause: error },
+        );
+    }
+    throw error;
+}
+
+export function withCleanup(action, cleanup) {
+    let result;
+    try {
+        result = action();
+    } catch (error) {
+        return preservePrimary(error, cleanup);
+    }
+    cleanup();
+    return result;
+}
+
 function testInstallation(run, context, unpacked, version) {
     const { launcher, env, release } = installationCommands(run, context, unpacked, version);
     const receipt = launcher("install");
-    try {
-        run.command(
-            "installed-detect",
-            receipt.installed,
-            process.execPath,
-            ["dist/bin/codex-enhancer.js", "detect"],
-            { env },
-        );
-        exercise(run, context, receipt.installed, "installed", "candidate");
-        exercise(run, context, receipt.installed, "installed", "reference");
-    } finally {
-        assert.deepEqual(launcher("uninstall"), { ...receipt, action: "uninstall" });
-    }
+    withCleanup(
+        () => {
+            run.command(
+                "installed-detect",
+                receipt.installed,
+                process.execPath,
+                ["dist/bin/codex-enhancer.js", "detect"],
+                { env },
+            );
+            exercise(run, context, receipt.installed, "installed", "candidate");
+            exercise(run, context, receipt.installed, "installed", "reference");
+        },
+        () => assert.deepEqual(launcher("uninstall"), { ...receipt, action: "uninstall" }),
+    );
     return {
         release,
         files: receipt.files,
@@ -170,7 +195,7 @@ function testInstallation(run, context, unpacked, version) {
     };
 }
 
-export function packageCandidate(run, context, source) {
+function prepareCandidate(run, context, source) {
     const { version, directory, linux } = packageTree(run, context, source);
     const archive = join(directory, linux.file);
     const stage = mkdtempSync(join(context.temp, "unpack-"));
@@ -192,4 +217,25 @@ export function packageCandidate(run, context, source) {
             installation,
         };
     };
+}
+
+export function retainBuildLog(run, temp) {
+    const { version, repair } = run.record;
+    const id = `${version}-p1.${repair.patchSha256.slice(0, 12)}`;
+    assert.match(id, /^\d+\.\d+\.\d+-p1\.[a-f0-9]{12}$/);
+    const packages = join(temp, "packages");
+    for (const name of ["build.log", "release-gate.json"]) {
+        const file = [join(packages, name), join(packages, id, name)].find(existsSync);
+        if (!file) continue;
+        regular(file);
+        save(join(run.dir, "logs", `failed-${name}`), readFileSync(file));
+    }
+}
+
+export function packageCandidate(run, context, source) {
+    try {
+        return prepareCandidate(run, context, source);
+    } catch (error) {
+        return preservePrimary(error, () => retainBuildLog(run, context.temp));
+    }
 }
