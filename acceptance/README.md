@@ -124,11 +124,13 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 node scripts/compatibility-maintenance.mjs run --reference-rpm state/event-20261215/chatgpt-26.1209.21633-1.x86_64.rpm
 ```
 
-[首轮](p1-compatibility-20261216.zh.md)的静态歧义不等于运行故障。第二轮使用 21633 → 21740 的真实隔离窗口、临时身份与回环模型。原始回执在本机 `~/.local/state/codex-enhancer-p1-20261218/maintenance/runs/`：
+[首轮](p1-compatibility-20261216.zh.md)的静态歧义不等于运行故障。第二轮在 `1fc9704f` 固定控制器、桌面入口和选中安装，使用 21633 → 21740 的真实隔离窗口、临时身份与回环模型。原始回执在本机 `~/.local/state/codex-enhancer/compatibility/runs/`：
 
-- `1797579580950-ZDzOZP`：`309230d9` 双版通过，目标窗口另验选中安装的 1.2.23-local，无需更新。只验源码会漏报已部署的旧适配，反例见证据根目录的 `selected-at-risk/`。
-- `1797579026527-669VWF`：控制器 `a3cae6d3` 在生产基线 1.1.80 上复现菜单只剩两项。一次 Codex 维修后，独立源码和隔离安装的 Linux 归档均通过双版回归。历史候选不替换现行产品。审阅时用 `audit --run-dir <目录> --report-sha256 353742a7f03d00d0c91386219c1510f4272c8838aefcd04331766f720f52ba7d` 核对该次记录，不能据此放行其他输入或正式发布。
-- `1797579026926-O8t0jv`：42035 验签通过，启动器拒绝，未启动，行为未知。篡改、越界与进程故障实验见证据根目录的 `negative-matrix/`，不是新增的真实客户端故障。
+- `1797582023929-cpo8F3`：双版通过，无需更新。桌面入口 1.2.14-local 转交给 1.2.23-local，目标窗口须另验实际选中版本，不能用源码结果替代。
+- `1797582023409-7jTKdT`：在生产基线 1.1.80 复现菜单只剩两项。一次 Codex 维修后，独立源码和隔离安装的 Linux 归档均通过双版回归。在上述干净提交用 `audit --run-dir <目录> --report-sha256 103081c07e3a3ae930640d14cbcbc92b3e994c3425b7f3e032ee2914e56a23fe` 核对，仅供历史工程审阅。该回执早于 Ctrl+K 实机断言，不能代替新版控制器复验。
+- `1797582024432-JUkBQa`：42035 验签通过，启动器拒绝，未启动，行为未知。
+
+本机 `~/.local/state/codex-enhancer-p1-20261218/` 下，`selected-at-risk/` 保留漏报旧安装的反例，`negative-matrix/` 保存越界与故障模拟，`recovery-1fc9704f/` 记录隔离安装损坏后恢复原版本、撤下失效入口并打开官方原版。早期回执索引见 `e79e49fe`。
 
 **待解决**：P1 未准入构建仍须独立审核精确身份与摘要并更新启动器；未识别的能力或适配位置交人工，不能把观察值变成准入规则。P2 其他能力与平台另验。真实登录、正式安装及[发布门槛](release-gate.md)不由本实验替代。
 
