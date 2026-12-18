@@ -14,7 +14,7 @@ import { discover, verifyFeed } from "./feed.mjs";
 import { observeHandoff } from "./handoff.mjs";
 import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { localePolicy } from "./languages.mjs";
-import { lock } from "./lock.mjs";
+import { lockLedgers } from "./lock.mjs";
 import { assessVariants, repeatVariants } from "./matrix.mjs";
 import { fileHash, launchers, sameBuild, selectedRuntime, vendor } from "./official.mjs";
 import { preparation } from "./origin.mjs";
@@ -205,11 +205,11 @@ function finish(run, temp, status, failure) {
     if (temp) cleanup("cleanup-workspace", temp);
     if (run.record.execution.ppid !== process.ppid) errors.push(Error("controller parent changed"));
     if (!errors.length) {
-        let unlock;
+        let ledger;
         try {
             run.step("seal-qualification", () => {
-                unlock = lock(run.root, 45);
-                verifyCatalog(run.root, { ...run.record, status });
+                ledger = lockLedgers(run.root);
+                verifyCatalog(run.root, { ...run.record, status }, ledger.protect);
                 if (status === "pending") requireNotDeclined(run.root, run.record);
                 const { referenceFile, targetFile, official, published } = run.record;
                 assert.deepEqual(
@@ -232,7 +232,7 @@ function finish(run, temp, status, failure) {
         try {
             if (!errors.length) return run.finish(status);
         } finally {
-            unlock?.();
+            ledger?.release();
         }
     }
     if (run.record.candidate) cleanup("revoke-delivery", join(run.dir, "delivery"));

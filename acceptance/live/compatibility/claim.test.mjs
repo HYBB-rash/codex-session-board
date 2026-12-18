@@ -123,3 +123,23 @@ test("the ledger fence excludes overlapping seals and refusals, including anothe
     );
     lock(root)();
 });
+
+test("linked readers may overlap but a write conflict stops without waiting on the other ledger", async (t) => {
+    const { lock, inLedger } = await import("../../../scripts/compatibility/lock.mjs");
+    const a = state(t),
+        b = state(t),
+        c = state(t);
+    inLedger(a, (protect) => {
+        protect(a);
+        protect(b);
+        protect(b);
+        inLedger(c, (second) => {
+            second(b);
+            assert.throws(() => second(a), /ledger busy/);
+        });
+        assert.throws(() => lock(b)(), /running or incomplete/);
+    });
+    lock(a)();
+    lock(b)();
+    lock(c)();
+});

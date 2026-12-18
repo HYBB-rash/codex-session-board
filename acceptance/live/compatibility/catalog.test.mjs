@@ -11,6 +11,7 @@ import {
     verifyCatalog,
 } from "../../../scripts/compatibility/catalog.mjs";
 import { begin } from "../../../scripts/compatibility/evidence.mjs";
+import { inLedger, lock } from "../../../scripts/compatibility/lock.mjs";
 import { fileHash } from "../../../scripts/compatibility/official.mjs";
 import { adapterEdits, decline } from "../../../scripts/compatibility/refusal.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
@@ -284,6 +285,25 @@ test("an imported mapping veto survives retention, regrouping, and becoming the 
                 anchors: {},
                 variants: {},
             }),
+        /declined/,
+    );
+});
+
+test("a final review protects linked vetoes until the decision has been recorded", (t) => {
+    const source = setup(t);
+    const { root, record } = setup(t);
+    const b = previous(source.root, bVersion);
+    mixed(root, b);
+    record.official.candidate = rpm(bVersion);
+    record.collection = requested({});
+    Object.assign(record, { anchors: {}, variants: {} });
+    inLedger(root, (protect) => {
+        verifyCatalog(root, record, protect);
+        assert.throws(() => lock(source.root)(), /running or incomplete/);
+    });
+    decline(b.dir, b.sha256);
+    assert.throws(
+        () => inLedger(root, (protect) => verifyCatalog(root, record, protect)),
         /declined/,
     );
 });

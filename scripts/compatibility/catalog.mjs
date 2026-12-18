@@ -47,7 +47,7 @@ function obligations(report) {
     }));
 }
 
-function linkedReports() {
+function linkedReports(protect) {
     const records = new Map();
     return function load({ dir, sha256, kind, versions }, root) {
         assert.match(sha256, /^[a-f0-9]{64}$/);
@@ -60,6 +60,7 @@ function linkedReports() {
             assert.equal(kind, "explicit");
             assert.equal(versions, undefined);
         }
+        protect?.(state);
         const key = `${dir}:${sha256}`;
         if (!records.has(key)) {
             const file = join(dir, "report.json");
@@ -76,8 +77,8 @@ function linkedReports() {
         return report;
     };
 }
-function lineage(record) {
-    const load = linkedReports();
+function lineage(record, protect) {
+    const load = linkedReports(protect);
     const decisions = new Map(),
         confirmed = new Map();
     function allowed(link, root, rpm, seen = new Set()) {
@@ -149,12 +150,11 @@ function sameIdentity(prior, rpm) {
         assert.equal(prior.rpmSha256, rpm.rpmSha256, "conflicting RPM intentions");
 }
 
-function retained(root, record) {
+function retained(root, record, graph = lineage(record)) {
     const target = record.official.candidate.version;
     const known = new Map(),
         links = new Map(),
         excluded = new Set();
-    const graph = lineage(record);
     for (const { rpm, imported, dir, file } of priorObligations(root, target)) {
         const { version } = rpm;
         if (excluded.has(version)) continue;
@@ -193,10 +193,9 @@ export function collect(root, record, options) {
     return selected;
 }
 
-function inputs(root, record) {
+function inputs(root, record, graph) {
     const { files, proposals } = record.collection;
     const list = files.map((file) => ({ file, origin: { kind: "signed-input" } }));
-    const graph = lineage(record);
     for (const link of proposals) {
         const previous = graph.load(link, root);
         if (link.kind === "explicit") requireNotDeclined(dirname(dirname(link.dir)), previous);
@@ -244,35 +243,39 @@ export function groupPackages(target, items) {
     return [...grouped.values()].sort((a, b) => byVersion(a.rpm.version, b.rpm.version));
 }
 
-function packages(root, record, readOnly) {
+function packages(root, record, readOnly, graph) {
     const { official } = record;
     const verified = new Map();
-    const observations = inputs(root, record).map(({ file, version, pin, origin, prior }) => {
-        if (!file) {
-            const reference = official.reference.version === version ? record.referenceFile : null;
-            file =
-                reference ?? Array.from(verified).find(([, item]) => item.version === version)?.[0];
-            assert(file, `missing regression input: supply --include-rpm for ${version}`);
-        }
-        assert.equal(file, resolve(file));
-        if (!verified.has(file)) verified.set(file, packageProof(file));
-        const rpm = verified.get(file);
-        if (origin.kind !== "signed-input") {
-            assert.equal(rpm.version, version);
-            if (pin) assert.equal(rpm.rpmSha256, pin, "prior RPM input changed");
-            else {
-                assert.equal(rpm.headerSha256, prior.headerSha256);
-                assert.equal(rpm.payloadSha256, prior.payloadSha256);
+    const observations = inputs(root, record, graph).map(
+        ({ file, version, pin, origin, prior }) => {
+            if (!file) {
+                const reference =
+                    official.reference.version === version ? record.referenceFile : null;
+                file =
+                    reference ??
+                    Array.from(verified).find(([, item]) => item.version === version)?.[0];
+                assert(file, `missing regression input: supply --include-rpm for ${version}`);
             }
-        }
-        return { file, rpm, origin };
-    });
+            assert.equal(file, resolve(file));
+            if (!verified.has(file)) verified.set(file, packageProof(file));
+            const rpm = verified.get(file);
+            if (origin.kind !== "signed-input") {
+                assert.equal(rpm.version, version);
+                if (pin) assert.equal(rpm.rpmSha256, pin, "prior RPM input changed");
+                else {
+                    assert.equal(rpm.headerSha256, prior.headerSha256);
+                    assert.equal(rpm.payloadSha256, prior.payloadSha256);
+                }
+            }
+            return { file, rpm, origin };
+        },
+    );
     const rows = groupPackages(official.candidate.version, observations);
     for (const row of rows) bindInputs(root, { ...official, candidate: row.rpm }, readOnly);
     return rows;
 }
 
-export function catalog(root, record, readOnly = false) {
+export function catalog(root, record, readOnly = false, graph = lineage(record)) {
     const { reference, candidate } = record.official;
     const versions = new Set([
         ...refusals(root).versions.keys(),
@@ -282,7 +285,7 @@ export function catalog(root, record, readOnly = false) {
         assert(!versions.has(candidate.version), "target registration declined");
     const variants = {};
     const anchors = {};
-    for (const row of packages(root, record, readOnly)) {
+    for (const row of packages(root, record, readOnly, graph)) {
         const { version } = row.rpm;
         assert(!versions.has(version), `registration declined: ${version}`);
         if ([candidate.version, reference.version].includes(version)) anchors[version] = row;
@@ -291,8 +294,9 @@ export function catalog(root, record, readOnly = false) {
     return { anchors, variants };
 }
 
-export function verifyCatalog(root, record) {
-    const { anchors, variants } = catalog(root, record, true);
+export function verifyCatalog(root, record, protect) {
+    const graph = lineage(record, protect);
+    const { anchors, variants } = catalog(root, record, true, graph);
     assert.deepEqual(record.anchors, anchors);
     assert.deepEqual(Object.keys(record.variants), Object.keys(variants));
     for (const [side, expected] of Object.entries(variants)) {
@@ -300,7 +304,7 @@ export function verifyCatalog(root, record) {
         assert.deepEqual({ file, rpm, origins }, expected);
     }
     if (record.historical) return;
-    const latest = collect(root, record, {});
+    const latest = { files: [], ...retained(root, record, graph) };
     const included = new Map(
         [...Object.values(variants), ...Object.values(anchors)].map((row) => [
             row.rpm.version,
@@ -312,7 +316,7 @@ export function verifyCatalog(root, record) {
             !included.has(version) && record.official.candidate.version !== version,
             "registration declined after collection",
         );
-    for (const { version, prior } of inputs(root, { ...record, collection: latest })) {
+    for (const { version, prior } of inputs(root, { ...record, collection: latest }, graph)) {
         const measured = included.get(version);
         assert(measured, `new pending registration: ${version}; rerun on the current set`);
         sameIdentity(measured, prior);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { catalog, collect, verifyCatalog } from "./catalog.mjs";
+import { catalog, collect } from "./catalog.mjs";
 import { qualifyWindow, scan } from "./checks.mjs";
 import { plan, supplemental } from "./decision.mts";
 import { diagnose } from "./diagnosis.mjs";
@@ -67,8 +67,6 @@ export function assessVariants(run, context, options, reference, compiler) {
 }
 
 export function verifyVariants(dir, record, roles) {
-    const state = join(dir, "../..");
-    verifyCatalog(state, record);
     for (const [side, entry] of Object.entries(record.variants)) {
         verifyVariant(dir, record, side);
         const index = json(join(dir, "indexes", side, "index.json"));

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { verifyInvocation } from "./agent.mjs";
+import { verifyCatalog } from "./catalog.mjs";
 import { checkedWindow } from "./checks.mjs";
 import { reproduce } from "./corroboration.mjs";
 import { verifyCoverage } from "./coverage.mjs";
@@ -257,7 +258,7 @@ function verifyAnalysis(dir, record) {
     return analysis;
 }
 
-export function crossCheck(root, dir, record, final = false) {
+export function crossCheck(root, dir, record, final = false, protect) {
     assert.equal(record.releaseReady, false);
     assert(
         Object.hasOwn(outcomes, record.status) && record.status !== "blocked",
@@ -300,6 +301,8 @@ export function crossCheck(root, dir, record, final = false) {
     verifyStages(dir, record, final);
     verifyWindowInputs(dir, record);
     verifyPackageCommands(record);
+    assert(record.collection, "missing signed regression set");
+    verifyCatalog(dirname(dirname(dir)), record, protect);
     verifyResults(root, dir, record, expected);
     if (final) {
         assert(record.execution, "missing progress journal");
@@ -315,7 +318,6 @@ function verifyResults(root, dir, record, expected) {
     const analysis = verifyAnalysis(dir, record);
     if (record.lab)
         assert.deepEqual(json(join(dir, "admission.json")), reviewData(record, analysis.roles));
-    assert(record.collection, "missing signed regression set");
     verifyVariants(dir, record, analysis.roles);
     const before = verifyWindows(dir, record, analysis.roles, "before");
     if (record.published?.status === "admitted")
@@ -375,12 +377,13 @@ export function audit(root, dir, expectedHash) {
     if (expectedHash !== undefined)
         assert.equal(reportSha256, expectedHash, "unexpected report SHA-256");
     const record = verifyEvidence(dir);
-    const check = () => recordedDecision(root, dir, record, reportSha256, expectedHash);
+    const check = (protect) =>
+        recordedDecision(root, dir, record, reportSha256, expectedHash, protect);
     return inLedger(dirname(dirname(dir)), check);
 }
 
-function recordedDecision(root, dir, record, reportSha256, expectedHash) {
-    crossCheck(root, dir, record, true);
+function recordedDecision(root, dir, record, reportSha256, expectedHash, protect) {
+    crossCheck(root, dir, record, true, protect);
     verifyExit(
         json(join(dir, "../../observations", `${basename(dir)}.json`)),
         record,
