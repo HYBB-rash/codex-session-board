@@ -44,14 +44,16 @@ function sectionVisibilityStyle() {
     const headings = labelsToHide.map(
         (label) => `[data-app-action-sidebar-section-heading="${CSS.escape(label)}"]`,
     );
+    const wordmark = ':is(svg[data-no-autosize="true"], .sr-only + svg)';
     const style = document.createElement("style");
     style.setAttribute("data-codex-enhancer-task-style", "");
     style.textContent = `
-        [data-codex-enhancer-mode] > span > span > span > svg,
+        [data-codex-enhancer-mode] :has(+ ${wordmark}),
+        [data-codex-enhancer-mode] ${wordmark},
         [data-codex-enhancer-selected] svg {
             display: none !important;
         }
-        [data-codex-enhancer-mode] > span > span > span::after { content: "Enhancer"; }
+        [data-codex-enhancer-mode] :has(> ${wordmark})::after { content: "Enhancer"; }
         [data-codex-enhancer-choice]:focus { outline: none; }
         [${taskContainer}]:not([${taskView}]):not(:has(> *)) { display: none; }
         ${sidebarScroll}:has(> [${taskContainer}][${taskView}])

@@ -250,11 +250,25 @@ function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }, lifetim
     root.remove();
 }
 
-async function verifyModeObserver(receiver, tasks) {
+function verifyModeCaption(button, popup) {
+    const [name, logo, arrow] = button.querySelectorAll("i,svg");
+    const visible = (node) => getComputedStyle(node).display !== "none";
+    const enhanced = () =>
+        getComputedStyle(logo.parentElement, "::after").content.includes("Enhancer");
+    popup.querySelector("[data-codex-enhancer-choice]").click();
+    if (!button.ariaLabel.includes("Enhancer") || !enhanced() || visible(logo) || !visible(arrow))
+        throw Error("Enhancer label did not follow the native wordmark");
+    if (visible(name)) throw Error("a second mode title remained visible");
+    popup.firstElementChild.click();
+    if (button.ariaLabel !== "Mode: Codex" || enhanced() || !visible(logo) || !visible(name))
+        throw Error("native reselection did not restore the trigger");
+}
+
+async function verifyModeObserver(receiver, tasks, caption) {
     const panel = document.createElement("div");
     panel.setAttribute("data-sidebar-navigation-root", "true");
     panel.innerHTML = `<div role="navigation">
-        <button id="observed-mode" aria-haspopup="menu" aria-expanded="true" aria-label="Mode: Codex" aria-controls="modes">Codex</button>
+        <button id="observed-mode" aria-haspopup="menu" aria-expanded="true" aria-label="Mode: Codex" aria-controls="modes"><section><b><i>Codex</i><svg data-no-autosize="true" aria-hidden="true"></svg></b><svg aria-hidden="true"></svg></section></button>
         <div id="modes" role="menu" aria-labelledby="observed-mode">
           <div role="menuitem" tabindex="-1" aria-checked="true">Codex</div>
           <div role="menuitem" tabindex="-1">ChatGPT Work</div>
@@ -269,6 +283,7 @@ async function verifyModeObserver(receiver, tasks) {
             throw Error("stale mode observer: " + reason);
     };
     await verify(1, "first mount");
+    caption(button, popup);
     button.disabled = true;
     await verify(0, "disabled");
     button.disabled = false;
@@ -1430,7 +1445,7 @@ const fixture = `<!doctype html>
       },
     });
     const taskNode = document.querySelector(taskSelector);
-    await (${verifyModeObserver})(receiver, taskNode);
+    await (${verifyModeObserver})(receiver, taskNode, ${verifyModeCaption});
     const toggle = taskNode.querySelector("button");
     const nativeSection = receiver.querySelector("[data-app-action-sidebar-section]");
     toggle.click();
