@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { build as bundle } from "esbuild";
 import { build } from "vite";
 
-const execute = promisify(execFile);
-const browser =
-    process.env.BOARD_TEST_BROWSER ??
-    (process.platform === "darwin"
-        ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-        : "google-chrome");
+import { browserFixture } from "./board-browser.mjs";
+
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
 const projectTools = Object.fromEntries(
     JSON.parse(
@@ -1341,6 +1333,7 @@ async function fixture(scope) {
 }
 
 async function check(context, scope) {
+    const browser = browserFixture(context);
     const source = [
         initialCard,
         projectManagementFixture,
@@ -1379,7 +1372,7 @@ async function check(context, scope) {
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
-<output>waiting</output><iframe style="width:100%;height:720px;border:0"></iframe>
+${browser.waiting}<iframe style="width:100%;height:720px;border:0"></iframe>
 <script>const projectTools = ${JSON.stringify(projectTools)};\n${source}\nfixture(${JSON.stringify(scope)})</script>`;
     const server = createServer((request, response) => {
         if (request.url === "/")
@@ -1388,27 +1381,7 @@ async function check(context, scope) {
             return response.setHeader("Content-Type", "text/html; charset=utf-8").end(asset);
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server);
-}
-
-async function runBrowserFixture(context, server, budget = 8000) {
-    await new Promise((ready, fail) => server.once("error", fail).listen(0, "127.0.0.1", ready));
-    context.after(() => new Promise((done) => server.close(done)));
-    const profile = await mkdtemp(join(tmpdir(), "board-interaction-"));
-    context.after(() => rm(profile, { recursive: true, force: true }));
-    const { stdout } = await execute(
-        browser,
-        [
-            "--headless",
-            "--dump-dom",
-            "--no-proxy-server",
-            `--virtual-time-budget=${budget}`,
-            `--user-data-dir=${profile}`,
-            `http://127.0.0.1:${server.address().port}/`,
-        ],
-        { timeout: 20_000 },
-    );
-    assert.equal(stdout.match(/<output>([^<]*)<\/output>/u)?.[1], "passed");
+    await browser.run(server);
 }
 
 async function earlyCloudTurnFixture(observeCloudTurn) {
@@ -1470,6 +1443,7 @@ async function earlyCloudTurnFixture(observeCloudTurn) {
 }
 
 test("a cloud turn can be read when the overlay closes before generation starts", async (context) => {
+    const browser = browserFixture(context);
     const { outputFiles } = await bundle({
         entryPoints: [
             fileURLToPath(
@@ -1480,7 +1454,7 @@ test("a cloud turn can be read when the overlay closes before generation starts"
         write: false,
         format: "esm",
     });
-    const html = `<!doctype html><meta charset="utf-8"><output>waiting</output>
+    const html = `<!doctype html><meta charset="utf-8">${browser.waiting}
 <main><div data-thread-find-target="conversation"></div></main>
 <script type="module">
 ${requireInBrowser}
@@ -1498,7 +1472,7 @@ earlyCloudTurnFixture(observeCloudTurn).then(
             return response.setHeader("Content-Type", "text/javascript").end(outputFiles[0].text);
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server);
+    await browser.run(server);
 });
 
 function visibilitySnapshot(stage) {
@@ -1712,7 +1686,7 @@ async function visibilityFixture() {
     }
 }
 
-function visibilityFixturePage() {
+function visibilityFixturePage(browser) {
     const source = [
         requireInBrowser,
         sleep,
@@ -1728,11 +1702,12 @@ function visibilityFixturePage() {
         checkScopedBoardStyles,
         visibilityFixture,
     ].join("\n");
-    return `<!doctype html><meta charset="utf-8"><output>waiting</output>
+    return `<!doctype html><meta charset="utf-8">${browser.waiting}
 <iframe style="width:1200px;height:720px;border:0"></iframe><script>${source}\nvisibilityFixture()</script>`;
 }
 
 test("standalone board hides the running column while session snapshots and local preference keep updating", async (context) => {
+    const browser = browserFixture(context);
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script] = await Promise.all([
         readFile(new URL("index.html", assets), "utf8"),
@@ -1745,7 +1720,7 @@ test("standalone board hides the running column while session snapshots and loca
     let stage = 0;
     const writes = [];
     const files = {
-        "/": ["text/html; charset=utf-8", visibilityFixturePage()],
+        "/": ["text/html; charset=utf-8", visibilityFixturePage(browser)],
         "/board": ["text/html; charset=utf-8", board],
         "/blocked-storage": ["text/html; charset=utf-8", blockedStorage],
         "/board.js": ["text/javascript", script],
@@ -1766,11 +1741,12 @@ test("standalone board hides the running column while session snapshots and loca
         }
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server, 16_000);
+    await browser.run(server, 16_000);
     assert.deepEqual(writes, []);
 });
 
 test("an offline snapshot retires the open editor and preserves its account-bound draft", async (context) => {
+    const browser = browserFixture(context);
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script] = await Promise.all([
         readFile(new URL("index.html", assets), "utf8"),
@@ -1803,7 +1779,7 @@ test("an offline snapshot retires the open editor and preserves its account-boun
         }
     }
     const source = [requireInBrowser, sleep, until, pageControls, offlineFixture].join("\n");
-    const home = `<!doctype html><meta charset="utf-8"><output>waiting</output><iframe></iframe>
+    const home = `<!doctype html><meta charset="utf-8">${browser.waiting}<iframe></iframe>
 <script>${source}\nofflineFixture()</script>`;
     const accountScope = "test-account";
     const online = {
@@ -1841,11 +1817,12 @@ test("an offline snapshot retires the open editor and preserves its account-boun
         }
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server, 14_000);
+    await browser.run(server, 14_000);
     assert.deepEqual(writes, []);
 });
 
 test("a browser board clears sessions when its HTTP listener stops and reopens on the same port", async (context) => {
+    const browser = browserFixture(context);
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script] = await Promise.all([
         readFile(new URL("index.html", assets), "utf8"),
@@ -1897,7 +1874,7 @@ test("a browser board clears sessions when its HTTP listener stops and reopens o
         const files = {
             "/": [
                 "text/html",
-                `<!doctype html><meta charset="utf-8"><output>waiting</output><iframe></iframe>
+                `<!doctype html><meta charset="utf-8">${browser.waiting}<iframe></iframe>
                 <script>${source}\nverifyListener("http://127.0.0.1:${control.address().port}")</script>`,
             ],
             "/board": ["text/html", board],
@@ -1922,7 +1899,7 @@ test("a browser board clears sessions when its HTTP listener stops and reopens o
     });
     await new Promise((ready, fail) => control.once("error", fail).listen(0, "127.0.0.1", ready));
     context.after(() => new Promise((done) => control.close(done)));
-    await runBrowserFixture(context, server, 14_000);
+    await browser.run(server, 14_000);
 });
 
 test("MCP preview respects private and public reply priority and rejects tool errors and empty results", (context) =>
@@ -2547,6 +2524,7 @@ async function cardBindings(host) {
 }
 
 async function isolatedWebCheck(context, scenario, ...args) {
+    const browser = browserFixture(context);
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script, worker] = await Promise.all([
         readFile(new URL("index.html", assets), "utf8"),
@@ -2561,10 +2539,7 @@ async function isolatedWebCheck(context, scenario, ...args) {
             (cause) => document.querySelector("output").textContent = cause.message,
         ));
     `;
-    const fixture = board.replace(
-        "<body>",
-        `<body><output>waiting</output><script>${setup}</script>`,
-    );
+    const fixture = board.replace("<body>", `<body>${browser.waiting}<script>${setup}</script>`);
     const server = createServer((request, response) => {
         if (request.url === "/")
             return response.setHeader("Content-Type", "text/html; charset=utf-8").end(fixture);
@@ -2574,7 +2549,7 @@ async function isolatedWebCheck(context, scenario, ...args) {
             return response.setHeader("Content-Type", "text/javascript").end(worker);
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server, 12000);
+    await browser.run(server, 12000);
 }
 
 function priorityFixtureCards(host) {
@@ -2773,6 +2748,7 @@ async function desktopPriorityFixture(mount) {
 }
 
 async function desktopBoardCheck(context, fixture, helpers, budget) {
+    const browser = browserFixture(context);
     const built = await build({
         configFile: fileURLToPath(
             new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
@@ -2798,7 +2774,7 @@ async function desktopBoardCheck(context, fixture, helpers, budget) {
         ...helpers,
         fixture,
     ].join("\n");
-    const html = `<!doctype html><meta charset="utf-8"><output>waiting</output><main></main>
+    const html = `<!doctype html><meta charset="utf-8">${browser.waiting}<main></main>
 <script type="module">
 ${source}
 import("/desktop-board.js").then((board) => ${fixture.name}(board.mountEnhancerBoard, board.connectRecentResults)).then(
@@ -2813,7 +2789,7 @@ import("/desktop-board.js").then((board) => ${fixture.name}(board.mountEnhancerB
             return response.setHeader("Content-Type", "text/javascript").end(script);
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server, budget);
+    await browser.run(server, budget);
 }
 
 test("Codex and ChatGPT Work session priority controls support focus, failure and retry", (context) =>
@@ -4970,6 +4946,7 @@ async function publicationCheck(
     budget,
     entry = "acceptance/board-interaction-publishing.mjs",
 ) {
+    const browser = browserFixture(context);
     const built = await build({
         configFile: fileURLToPath(
             new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
@@ -4984,7 +4961,7 @@ async function publicationCheck(
         .flat()
         .at(-1)
         .output.find((entry) => entry.type === "chunk");
-    const html = `<!doctype html><meta charset="utf-8"><output>waiting</output>
+    const html = `<!doctype html><meta charset="utf-8">${browser.waiting}
 <script type="module">
 const result = document.querySelector("output");
 import("/publication.js").then((board) => board.${scenario}(${JSON.stringify(issues)})).then(
@@ -4999,7 +4976,7 @@ import("/publication.js").then((board) => board.${scenario}(${JSON.stringify(iss
             return response.setHeader("Content-Type", "text/javascript").end(chunk.code);
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server, budget);
+    await browser.run(server, budget);
 }
 
 for (const [count, issues] of [
