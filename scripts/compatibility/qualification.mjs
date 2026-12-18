@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { json, privateDirectory, publish } from "./evidence.mjs";
-import { parseIdentity, requireAdmission, sameBuild } from "./official.mjs";
+import { parseIdentity, requireAdmission, requireIdentical, sameBuild } from "./official.mjs";
 
 function identity(rpm, signed) {
     const { name, version, signature, headerSha256, payloadSha256 } = rpm;
@@ -34,6 +34,11 @@ export function experiment(official, access) {
     if (local) assert.deepEqual(current, wanted, "same version but different RPM");
     const supported =
         access.candidate.status === "admitted" && access.installed.status !== "launcher-blocked";
+    if (sameBuild(official) && !supported) {
+        requireIdentical(official);
+        assert.deepEqual(access.reference, access.candidate);
+        return;
+    }
     if (sameBuild(official) || (local && supported)) {
         requireAdmission(official, access);
         return;

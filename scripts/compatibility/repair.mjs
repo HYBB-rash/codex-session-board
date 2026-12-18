@@ -207,6 +207,7 @@ export function taskInputs(record, roles) {
     return {
         baseline: record.baseline,
         controller: record.controller,
+        mainAtStart: record.mainAtStart ?? null,
         version: record.version,
         budget,
         reference: side("reference"),

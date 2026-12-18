@@ -27,7 +27,7 @@ import {
     verifyWindowInputs,
 } from "./stages.mjs";
 import { reviewData, verifyTrialWindow } from "./trial.mjs";
-import { checkout, cleanController, git, head, sha256, status } from "./workspace.mjs";
+import { checkout, git, head, matchesSource, sha256, status } from "./workspace.mjs";
 
 export function verifyTaskEvidence(task, record, roles, before, edits) {
     assert.deepEqual(task.inputs, taskInputs(record, roles), "wrong repair provenance");
@@ -289,7 +289,10 @@ export function crossCheck(root, dir, record, final = false) {
 
 export function applicability(record, { pinned, sourceMatches, installationMatches }) {
     const proven = pinned && sourceMatches && installationMatches;
-    const appliesToCurrentSource = proven && !record.historical;
+    const appliesToCurrentSource =
+        proven &&
+        !record.historical &&
+        (!record.mainAtStart || record.mainAtStart === record.controller);
     const appliesToCurrentProduct =
         appliesToCurrentSource &&
         record.status === "compatible" &&
@@ -297,7 +300,11 @@ export function applicability(record, { pinned, sourceMatches, installationMatch
         plan(record) === "compatible";
     let engineeringReview = "unavailable";
     if (proven && record.status === "pending")
-        engineeringReview = record.historical ? "historical-only" : "current";
+        engineeringReview = record.historical
+            ? "historical-only"
+            : appliesToCurrentSource
+              ? "current"
+              : "development-only";
     if (appliesToCurrentProduct && record.status === "compatible")
         engineeringReview = "not-required";
     return {
@@ -317,7 +324,7 @@ export function audit(root, dir, expectedHash) {
     const record = verifyEvidence(dir);
     crossCheck(root, dir, record, true);
     const currentHead = head(root);
-    const sourceMatches = record.controller === currentHead && cleanController(root);
+    const sourceMatches = matchesSource(root, record);
     const installed = selectedFiles(record.access.installed);
     if (record.selection)
         assert.deepEqual(record.selection, installed, "installation changed since qualification");

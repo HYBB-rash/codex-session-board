@@ -161,3 +161,14 @@ export function review({ dir, commit, initial }, expected) {
     assert(patch.length <= 32 * 1024, "patch budget exceeded");
     return patch;
 }
+
+export function mainRevision(dir) {
+    const ref = line(dir, "for-each-ref", "--format=%(objectname)", "refs/heads/main");
+    if (!ref) return null;
+    assert.match(ref, /^[a-f0-9]{40}$/);
+    return ref;
+}
+
+export function matchesSource(dir, { controller, mainAtStart }) {
+    return head(dir) === controller && mainRevision(dir) === mainAtStart && cleanController(dir);
+}

@@ -9,6 +9,8 @@ import {
     cleanController,
     git,
     head,
+    mainRevision,
+    matchesSource,
     parseStatus,
     review,
     status,
@@ -162,4 +164,24 @@ test("controller eligibility refuses untracked, dirty and hidden source", (t) =>
     assert(!cleanController(dir));
     git(dir, "add", "adapter.ts");
     assert(!cleanController(dir));
+});
+
+test("even detached controller evidence expires when the local maintenance baseline moves", (t) => {
+    const { dir, commit } = repository(t);
+    git(dir, "branch", "main", commit);
+    const record = { controller: head(dir), mainAtStart: mainRevision(dir) };
+    assert(matchesSource(dir, record));
+    git(dir, "switch", "-c", "codex/fixture");
+    writeFileSync(join(dir, "new"), "new input");
+    git(dir, "add", "new");
+    commitFixture(dir);
+    const changed = head(dir);
+    assert(!matchesSource(dir, record));
+    git(dir, "switch", "--detach", commit);
+    git(dir, "branch", "-f", "main", changed);
+    assert.equal(head(dir), commit);
+    assert(!matchesSource(dir, record));
+    git(dir, "branch", "-D", "main");
+    assert.equal(mainRevision(dir), null);
+    assert(!matchesSource(dir, record));
 });

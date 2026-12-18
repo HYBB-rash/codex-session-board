@@ -14,6 +14,8 @@ type Admission = { status: "admitted" | "launcher-blocked" | "not-installed" };
 type Support = "supported" | "launcher-blocked" | "regression" | "not-installed" | "unknown";
 interface Evidence {
     historical?: boolean;
+    controller?: string;
+    mainAtStart?: string | null;
     access?: { candidate: Admission; installed: Admission };
     published?: Admission;
     windows?: Record<string, { status: string }>;
@@ -54,6 +56,10 @@ function failure(value: Support) {
     return value === "launcher-blocked" || value === "regression";
 }
 
+function developmentOnly(record: Evidence) {
+    return Boolean(record.mainAtStart && record.mainAtStart !== record.controller);
+}
+
 function action(facts: ReturnType<typeof evidence>, historical?: boolean) {
     const { source, published, selected, desktop } = facts;
     if (historical) return "replay";
@@ -78,7 +84,7 @@ export function plan(record: Evidence) {
     if (record.historical && failure(facts.source)) return "repair";
     const next = action(facts, record.historical);
     if (next === "repair" || next === "upgrade" || next === "prepare") return next;
-    return next === "complete" ? "compatible" : "limited";
+    return next === "complete" && !developmentOnly(record) ? "compatible" : "limited";
 }
 
 function update({ selected, desktop }: ReturnType<typeof evidence>) {
@@ -93,14 +99,19 @@ export function decision(record: Evidence, status: Outcome) {
     const access = status === "blocked" ? "unknown" : update(facts);
     const release = facts.published === "supported" ? "not-required" : "unknown";
     const publish = failure(facts.published) ? "required" : release;
-    const active = status === "blocked" ? "diagnose" : action(facts, record.historical);
+    const development = developmentOnly(record);
+    const active =
+        status === "blocked" ? "diagnose" : action(facts, record.historical || development);
     return {
         ...facts,
-        scope: record.historical ? "historical" : "checked-source",
-        maintenance: status === "pending" && !record.historical ? "review-candidate" : active,
+        scope: record.historical ? "historical" : development ? "development" : "checked-source",
+        maintenance:
+            status === "pending" && !record.historical && !development
+                ? "review-candidate"
+                : active,
         localUpdate: access,
         publication: status === "blocked" || record.historical ? "unknown" : publish,
-        reviewEligible: status === "pending" && record.historical === false,
+        reviewEligible: status === "pending" && record.historical === false && !development,
     };
 }
 

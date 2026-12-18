@@ -95,3 +95,19 @@ test("a second signed package for the same version cannot inherit a previous obs
     );
     bindInputs(state, source);
 });
+
+test("a refused installation does not prevent an exactly pinned same-build source check", () => {
+    const official = { reference: installed, installed, candidate: installed };
+    const access = {
+        reference: supported(installed),
+        candidate: supported(installed),
+        installed: refused,
+    };
+    assert.throws(() => requireAdmission(official, access));
+    assert.equal(experiment(official, access), undefined);
+    assert.throws(() =>
+        experiment({ ...official, candidate: { ...installed, rpmSha256: "f".repeat(64) } }, access),
+    );
+    assert.throws(() => experiment(official, { ...access, candidate: refused }));
+    assert.throws(() => requireAdmission(official, access));
+});

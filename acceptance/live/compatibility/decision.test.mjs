@@ -83,3 +83,15 @@ test("historical, incomplete and stale observations never imply universal compat
     assert.equal(decision(record, "blocked").reviewEligible, false);
     assert.equal(exitCode("blocked"), 2);
 });
+
+test("development-only work never grants a current approval or release verdict", () => {
+    const record = {
+        ...observation("pass", "pass", "pass"),
+        controller: "1".repeat(40),
+        mainAtStart: "2".repeat(40),
+    };
+    assert.equal(plan(record), "limited");
+    const pending = { ...record, status: "pending" };
+    assert.equal(applicability(pending, current).engineeringReview, "development-only");
+    assert.equal(decision(record, "pending").reviewEligible, false);
+});

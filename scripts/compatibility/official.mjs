@@ -182,7 +182,7 @@ export function sameBuild({ reference, candidate }) {
     return reference.version === candidate.version;
 }
 
-function requireIdentical({ reference, candidate, installed }) {
+export function requireIdentical({ reference, candidate, installed }) {
     assert.match(reference.rpmSha256, sha);
     requireSignedReference(reference);
     for (const field of ["name", "version", "headerSha256", "payloadSha256", "signature"])

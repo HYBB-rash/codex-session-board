@@ -18,7 +18,7 @@ import { requireNotDeclined } from "./refusal.mjs";
 import { repair } from "./repair.mjs";
 import { selectedFiles } from "./selection.mjs";
 import { prepareApps, reviewData, verifyHosts } from "./trial.mjs";
-import { checkout, cleanController, git, head } from "./workspace.mjs";
+import { checkout, cleanController, git, head, mainRevision, matchesSource } from "./workspace.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 
@@ -33,6 +33,7 @@ function pin(record, options) {
         controller,
         baseline,
         historical: baseline !== controller,
+        mainAtStart: mainRevision(root),
         node: process.version,
     });
     assert(process.versions.node.startsWith("24."), "Node.js 24 required");
@@ -111,7 +112,7 @@ function prepare(run, temp, options) {
 function unchanged(run, context) {
     const { product, tools } = context;
     const { record } = run;
-    assert.equal(head(root), record.controller, "controller revision changed");
+    assert(matchesSource(root, record), "controller checkout or main changed");
     for (const dir of new Set([root, product, tools])) git(dir, "diff", "--quiet", "HEAD", "--");
     assert.deepEqual(
         launchers(product, record.official),
@@ -135,6 +136,7 @@ async function evaluate(run, context, options) {
         const selected = run.step("selected-runtime", () => selectedRuntime(product, run.record));
         exercise(run, context, selected, "selected", "candidate");
     }
+    assert(matchesSource(root, run.record), "controller checkout or main changed");
     const next = plan(run.record);
     if (next !== "repair") {
         run.step("confirm-inputs", () => unchanged(run, context));
@@ -197,8 +199,10 @@ export async function maintain(options) {
             JSON.stringify({ ...run.record, status, decision: decision(run.record, status) }),
         );
         run.step("audit-evidence", () => crossCheck(root, run.dir, proof));
-        assert.equal(head(root), run.record.controller, "controller revision changed");
-        assert(cleanController(root), "controller checkout changed during verification");
+        assert(
+            matchesSource(root, run.record),
+            "controller checkout or main changed during verification",
+        );
         assert.deepEqual(selectedFiles(run.record.access.installed), run.record.selection);
     } catch (error) {
         return finish(run, temp, "blocked", error);
