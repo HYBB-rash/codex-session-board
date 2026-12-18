@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync, statSync } from "node:fs";
 import { createRequire, Module } from "node:module";
+import { isDeepStrictEqual } from "node:util";
 import { connect, mark, seedIdentity, targets, until } from "../composer/native-composer-cdp.mjs";
 import { monitorOwnership, waitForListener } from "./listener.mjs";
 import { record, trial } from "./trial.mjs";
@@ -74,7 +75,7 @@ async function cache(client, { renderer, mode, commands, preference }) {
     return samples;
 }
 
-async function inject(connection, current, identity) {
+async function inject(connection, current, identity, startup) {
     const board = injection();
     assert(
         await evaluate(
@@ -92,6 +93,8 @@ async function inject(connection, current, identity) {
     };
     const controller = new AbortController();
     const lease = board.monitorBridge(page, controller.signal, current, identity, trace);
+    startup.abort = () => controller.abort();
+    startup.drained = () => lease.done;
     await board.inject(page, channels, undefined, lease.ended, trace);
     assert(current());
     channels.pages.add(page);
@@ -119,16 +122,18 @@ async function commandOwners(client) {
     });
     const { objectId } = result;
     assert(objectId);
-    try {
-        const { listeners } = await client.send("DOMDebugger.getEventListeners", {
-            objectId,
-            depth: 1,
-        });
-        return listeners.filter((listener) => listener.type === "codex-enhancer:stop-commands")
-            .length;
-    } finally {
-        await client.send("Runtime.releaseObject", { objectId });
-    }
+    return trial(
+        "command-listeners",
+        async () => {
+            const { listeners } = await client.send("DOMDebugger.getEventListeners", {
+                objectId,
+                depth: 1,
+            });
+            return listeners.filter((listener) => listener.type === "codex-enhancer:stop-commands")
+                .length;
+        },
+        { releaseObject: () => client.send("Runtime.releaseObject", { objectId }) },
+    );
 }
 
 async function ownership(client) {
@@ -145,9 +150,35 @@ function listenerIdentity() {
     assert.equal(readlinkSync(`/proc/${pid}/exe`), "/usr/lib/chatgpt/ChatGPT");
     const owner = linuxProcess(pid);
     assert.equal(owner?.group, pid);
+    const binary = "/usr/lib/chatgpt/ChatGPT";
+    const installed = statSync(binary, { bigint: true });
+    const running = statSync(`/proc/${pid}/exe`, { bigint: true });
+    assert.equal(running.dev, installed.dev);
+    assert.equal(running.ino, installed.ino);
+    assert.equal(owner.binary, binary);
+    for (const arg of [
+        "--user-data-dir=/home/tester/profile",
+        "--remote-debugging-address=127.0.0.1",
+        "--remote-debugging-port=0",
+    ]) {
+        const flag = arg.split("=")[0];
+        assert.deepEqual(
+            owner.args.filter((x) => x.split("=")[0] === flag),
+            [arg],
+        );
+    }
+    assert(!owner.args.some((arg) => /^--(type|no-sandbox|disable-.*sandbox)(=|$)/.test(arg)));
     const file = readFileSync("/home/tester/profile/DevToolsActivePort", "utf8");
     assert.equal(file.split("\n")[0], String(port));
-    return { created: owner.created, file };
+    return {
+        created: owner.created,
+        binary,
+        pid,
+        port,
+        inode: String(running.ino),
+        device: String(running.dev),
+        portFile: createHash("sha256").update(file).digest("hex"),
+    };
 }
 
 function uncontested() {
@@ -171,18 +202,17 @@ async function officialPage() {
     }, "one official window");
     assert.deepEqual(listenerIdentity(), initial);
     assert(linuxOwnsPort(port, pid));
-    return target;
+    record("official-host", initial);
+    return { target, initial };
 }
 
-export async function open(roles) {
-    const target = await officialPage();
-    const client = connect(target);
+async function session(roles, { target, initial: host }, client, startup) {
     const identity = await seedIdentity(client);
     assert(identity.userId && identity.accountId);
     const factories = await cache(client, roles);
     let peer;
     const { check: current, next } = monitorOwnership(
-        () => linuxOwnsPort(port, pid),
+        () => isDeepStrictEqual(listenerIdentity(), host) && linuxOwnsPort(port, pid),
         () => linuxConnectionOwner(pid, port, peer),
         (event, info) => record(event, { ...info, pid, port, peer }),
     );
@@ -190,9 +220,11 @@ export async function open(roles) {
         peer = local;
         return current();
     });
+    startup.socket = () => socket.close();
     const connection = await bindDocument(socket, target.id);
+    startup.document = () => connection.close();
     const initial = await ownership(client);
-    const stop = await inject(connection, current, identity);
+    const stop = await inject(connection, current, identity, startup);
     return {
         client,
         factories,
@@ -213,4 +245,22 @@ export async function open(roles) {
                 { document: () => connection.close(), client: () => client.close() },
             ),
     };
+}
+
+export async function open(roles) {
+    const page = await officialPage();
+    const client = connect(page.target);
+    const startup = {};
+    return trial(
+        "startup",
+        () => session(roles, page, client, startup),
+        {},
+        () =>
+            trial("startup-cleanup", async () => {}, {
+                abort: () => startup.abort?.(),
+                drained: () => startup.drained?.(),
+                connection: () => (startup.document ?? startup.socket)?.(),
+                client: () => client.close(),
+            }),
+    );
 }

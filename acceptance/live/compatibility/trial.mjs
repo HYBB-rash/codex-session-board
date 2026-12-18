@@ -1,4 +1,4 @@
-import { writeSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 
 function details(error, depth = 0) {
     const message = String(error?.stack ?? error).slice(0, 4096);
@@ -40,7 +40,7 @@ export function journal(emit) {
 }
 
 export function record(phase, value) {
-    writeSync(1, `${JSON.stringify({ phase, time: Date.now(), value })}\n`);
+    writeFileSync(1, `${JSON.stringify({ phase, time: Date.now(), value })}\n`);
 }
 
 export const trial = journal(record);

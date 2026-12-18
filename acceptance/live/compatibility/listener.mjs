@@ -20,7 +20,14 @@ export function monitorOwnership(listener, connection, report) {
         failure;
     function check() {
         if (failure) return false;
-        const reason = !listener() ? "listener" : !connection() ? "connection" : null;
+        let reason;
+        try {
+            reason = !listener() ? "listener" : !connection() ? "connection" : null;
+        } catch (error) {
+            failure = new Error("lost official process identity", { cause: error });
+            report("ownership-lost", { reason: "identity", sequence, message: String(error) });
+            return false;
+        }
         if (reason) {
             failure = new Error(`lost official ${reason} ownership`);
             report("ownership-lost", { reason, sequence });

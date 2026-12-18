@@ -87,3 +87,29 @@ for (const reason of ["listener", "connection"])
         );
         assert.deepEqual(events, [["ownership-lost", { reason, sequence: 1 }]]);
     });
+
+test("the first process identity read failure is captured and permanently revokes this connection", async () => {
+    let reads = 0;
+    const events = [];
+    const monitor = monitorOwnership(
+        () => {
+            if (++reads === 2) throw Error("executable replaced");
+            return true;
+        },
+        () => true,
+        (phase, data) => events.push({ phase, ...data }),
+    );
+    assert(monitor.check());
+    assert(!monitor.check());
+    assert(!monitor.check());
+    assert.equal(reads, 2);
+    await assert.rejects(monitor.next(), /lost official process identity/);
+    assert.deepEqual(events, [
+        {
+            phase: "ownership-lost",
+            sequence: 1,
+            reason: "identity",
+            message: "Error: executable replaced",
+        },
+    ]);
+});
