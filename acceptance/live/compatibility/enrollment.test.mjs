@@ -184,3 +184,33 @@ test("rebuild a deterministic union rather than stacking conflicting patches or 
     writeFileSync(file, result.replace("version:", "unknown:"));
     assert.throws(() => union(c), /profile|deep-equal/);
 });
+
+test("a host-style binding is metadata-only exclusively on an exact, known host webview with unchanged live semantics", async () => {
+    const { fedoraBase } = await import("../../../src/extensions/desktop/fedora-renderers.ts");
+    const previous = fedoraBase["26.1209.21633"];
+    const entry = structuredClone(inputs);
+    entry.candidate.renderer = "webview" + previous.renderer;
+    entry.candidate.rendererSha256 = previous.rendererSha256;
+    entry.rpc.candidate.kind = "host";
+    const observed = structuredClone(windows);
+    const state = { rows: ["ChatGPT Work", "Codex", "Enhancer"], mode: "work", commands: true };
+    observed.reference.state = state;
+    Object.assign(observed.candidate, { status: "pass", state, continuity: { draft: true } });
+    const oldSelector =
+        'function(e,t,n){var p=n("ref");let m=register(a,({get:g})=>{if(blocked)return"work";return g(p.a)===p.b?"work":"codex"});n.d(t,{},{lP:m})}';
+    const mode = observed.candidate.factories[0];
+    Object.assign(mode, { source: oldSelector, shape: { lP: "object" } });
+    const generate = () => prepareTask(process.cwd(), entry, observed);
+    const task = generate();
+    assert(automatic(task));
+    assert.deepEqual(reviewedFiles(task), [profilesFile]);
+    assert.throws(() => prepare(entry));
+    mode.source = oldSelector.replace("===p.b", "!==p.b");
+    assert.throws(generate, /predicate/);
+    mode.source = oldSelector;
+    entry.candidate.rendererSha256 = "a".repeat(64);
+    assert.throws(generate);
+    entry.candidate.rendererSha256 = previous.rendererSha256;
+    entry.rpc.candidate.kind = "scoped-client";
+    assert.throws(generate);
+});

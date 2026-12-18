@@ -91,7 +91,8 @@ function helper() {
 
 function verifySemantics(inputs, sites, { candidate, reference }) {
     const enrolling = inputs.trial?.needsProfile;
-    if (enrolling || (inputs.rpc && sites.mode)) checkSelection(candidate);
+    if (enrolling || (inputs.rpc && sites.mode))
+        checkSelection(candidate, enrolling ? inputs.rpc.candidate.kind : undefined);
     if (enrolling || (inputs.rpc && sites.commands)) registryBindings(candidate[1], reference[1]);
 }
 
@@ -106,6 +107,8 @@ export function prepareTask(root, inputs, windows) {
     }
     const menu = candidate.status === "menu-regression";
     const admittedBehavior = candidate.status === "pass";
+    if (profile && inputs.rpc.candidate.kind === "host")
+        assert(admittedBehavior, "known host renderer requires passing behavior");
     if (admittedBehavior) {
         assert(
             adding && candidate.continuity && candidate.state.commands,

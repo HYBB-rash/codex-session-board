@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { regular } from "./workspace.mjs";
 
-const { consistentRenderer } = createRequire(import.meta.url)(
+const { consistentRenderer, fedoraBase } = createRequire(import.meta.url)(
     "../../src/extensions/desktop/fedora-renderers.ts",
 );
 export const profilesFile = "src/extensions/desktop/fedora-profiles.ts";
@@ -22,8 +22,12 @@ export function profileFor({ reference, candidate, trial, rpc }) {
         "renderer path/digest conflict",
     );
     if (reused) assert.deepEqual(rpc.candidate, rpc.reference, "same renderer, different RPC");
-    if (!reused || rpc.candidate.kind !== "host")
-        assert.equal(rpc.candidate.kind, "scoped-client", "unknown RPC profile");
+    const known = Object.values(fedoraBase).find(
+        (row) =>
+            candidate.renderer === `webview${row.renderer}` &&
+            row.rendererSha256 === candidate.rendererSha256,
+    );
+    assert.equal(rpc.candidate.kind, known?.rpc ?? "scoped-client", "unknown RPC profile");
     const { version } = candidate;
     assert.match(version, /^\d+\.\d+\.\d+$/);
     assert.equal(trial.owner, `chatgpt-${version}-1.x86_64`);

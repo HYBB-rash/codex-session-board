@@ -42,20 +42,27 @@ function exportedAtom(factory, sample) {
     return variable(statements, identifier(matches[0].value));
 }
 
-function modePredicate(definition) {
-    assert.equal(definition.type, "CallExpression");
-    const [, select] = definition.arguments;
-    assert.equal(select.type, "ArrowFunctionExpression");
-    const [scope, methods] = select.params;
-    assert.equal(methods.type, "ObjectPattern");
-    const getters = methods.properties.filter((p) => p.key?.name === "get" && !p.computed);
-    assert.equal(getters.length, 1);
+function scopedPredicate(scope, select) {
     const body = select.body;
     assert.equal(body.type, "CallExpression");
     assert.equal(property(body.callee, identifier(scope)), "derived$");
     const [, read] = body.arguments;
     assert.equal(read.type, "ArrowFunctionExpression");
-    const branch = read.body;
+    return read.body;
+}
+
+function modePredicate(definition, kind) {
+    assert.equal(definition.type, "CallExpression");
+    const [, select] = definition.arguments;
+    assert.equal(select.type, "ArrowFunctionExpression");
+    const [scope, methods] = select.params;
+    const host = kind === "host";
+    assert.equal(select.params.length, host ? 1 : 2);
+    const receiver = host ? scope : methods;
+    assert.equal(receiver.type, "ObjectPattern");
+    const getters = receiver.properties.filter((p) => p.key?.name === "get" && !p.computed);
+    assert.equal(getters.length, 1);
+    const branch = host ? hostPreference(select) : scopedPredicate(scope, select);
     assert.equal(branch.type, "ConditionalExpression");
     assert.equal(branch.consequent.value, "work");
     assert.equal(branch.alternate.value, "codex");
@@ -68,13 +75,20 @@ function modePredicate(definition) {
     return [test.left.arguments[0], test.right];
 }
 
-export function checkSelection([sample, , preference]) {
+function hostPreference(select) {
+    assert.equal(select.body.type, "BlockStatement");
+    const last = select.body.body.at(-1);
+    assert.equal(last?.type, "ReturnStatement");
+    return last.argument;
+}
+
+export function checkSelection([sample, , preference], kind = "scoped-client") {
     const { program, errors } = parseSync("mode.js", `(${sample.source})`);
     assert.equal(errors.length, 0);
     assert.equal(program.body.length, 1);
     const factory = program.body[0].expression.expression;
     assert(["FunctionExpression", "ArrowFunctionExpression"].includes(factory.type));
-    const [selected, work] = modePredicate(exportedAtom(factory, sample));
+    const [selected, work] = modePredicate(exportedAtom(factory, sample), kind);
     const dep = identifier(selected.object);
     const binding = variable(factory.body.body, dep);
     assert.equal(binding.type, "CallExpression");
