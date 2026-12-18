@@ -16,7 +16,7 @@ export function build(run, folder, phase) {
     run.command(`${phase}-build`, folder, "npm", ["run", "build"]);
 }
 
-function scan(run, context, side) {
+function scan(run, context, side, expected = run.record.access[side].expected) {
     const { tools, apps } = context;
     const out = join(run.dir, "indexes", side);
     run.command(`index-${side}`, tools, process.execPath, [
@@ -32,7 +32,7 @@ function scan(run, context, side) {
         out,
     ]);
     const index = json(join(out, "index.json"));
-    const { version, archiveSha256, rendererSha256 } = run.record.access[side].expected;
+    const { version, archiveSha256, rendererSha256 } = expected;
     assert.equal(index.build.version, version);
     assert.deepEqual(index.build.archives, {
         "app.asar": archiveSha256,
@@ -41,9 +41,9 @@ function scan(run, context, side) {
     return index;
 }
 
-export function indexBoth(run, context) {
+export function indexBoth(run, context, inspection) {
     const reference = scan(run, context, "reference"),
-        candidate = scan(run, context, "candidate");
+        candidate = scan(run, context, "candidate", inspection);
     return run.step("mode-evidence", () => {
         const analysis = diagnose(reference, candidate);
         save(join(run.dir, "analysis.json"), analysis);

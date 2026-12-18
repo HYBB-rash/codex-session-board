@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { build, exercise, indexBoth } from "./checks.mjs";
 import { packageCandidate } from "./delivery.mjs";
 import { begin, json, save } from "./evidence.mjs";
+import { canInspect, inspectBlockedUpdate } from "./inspection.mjs";
 import { extract, launchers, requireAdmission, vendor, verifyBuilds } from "./official.mjs";
 import { repair } from "./repair.mjs";
 import { checkout, git, head } from "./workspace.mjs";
@@ -46,11 +47,24 @@ function prepare(run, temp, options) {
         return { product, tools };
     });
     build(run, product, "baseline");
-    const access = run.step("launcher-admission", () => {
-        record.access = launchers(product, official);
-        requireAdmission(official, record.access);
-        return record.access;
-    });
+    try {
+        run.step("launcher-admission", () => {
+            record.access = launchers(product, official);
+            requireAdmission(official, record.access);
+        });
+    } catch (error) {
+        if (canInspect(official, record.access)) {
+            try {
+                inspectBlockedUpdate(run, temp, tools);
+            } catch (diagnostic) {
+                throw new Error(`${error.message}; static inspection: ${diagnostic.message}`, {
+                    cause: diagnostic,
+                });
+            }
+        }
+        throw error;
+    }
+    const { access } = record;
     const apps = run.step("extract-reference", () =>
         extract(record.referenceFile, temp, official.reference),
     );

@@ -95,11 +95,12 @@ function selectedLauncher(runtime, candidate) {
     return { version, release: pointer.current, ...admission(selected, candidate) };
 }
 
-export function verifyAssets(app, expected) {
+function inspectAssets(app, requested, expected) {
     const { version } = JSON.parse(
         readFileSync(join(app, "resources/linux-package-metadata.json")),
     );
-    assert.equal(version, expected.version);
+    assert.equal(version, requested);
+    const observed = { version };
     const files = {
         binarySha256: "ChatGPT",
         launcherSha256: "codex-launcher",
@@ -108,13 +109,21 @@ export function verifyAssets(app, expected) {
         rendererSha256: "resources/webview.asar",
     };
     for (const [field, name] of Object.entries(files)) {
-        assert.match(expected[field], sha);
-        assert.equal(
-            fileHash(join(app, name)),
-            expected[field],
-            `official digest mismatch: ${name}`,
-        );
+        observed[field] = fileHash(join(app, name));
+        if (expected) {
+            assert.match(expected[field], sha);
+            assert.equal(observed[field], expected[field], `official digest mismatch: ${name}`);
+        }
     }
+    return observed;
+}
+
+export function observedAssets(app, version) {
+    return inspectAssets(app, version);
+}
+
+export function verifyAssets(app, expected) {
+    inspectAssets(app, expected.version, expected);
 }
 
 export function vendor(referenceFile, targetFile) {
@@ -155,14 +164,21 @@ export function requireAdmission(vendor, launchers) {
     );
 }
 
-export function extract(referenceFile, scratch, reference) {
+export function extractPackage(file, scratch, identity) {
     const rpm = join(scratch, "reference.rpm");
-    copyFileSync(referenceFile, rpm);
-    assert.equal(fileHash(rpm), reference.rpmSha256);
+    copyFileSync(file, rpm);
+    assert.equal(fileHash(rpm), identity.rpmSha256);
     const output = join(scratch, "rpm");
     mkdirSync(output);
     run("bsdtar", "--no-same-owner", "-xf", rpm, "-C", output, "./usr/lib/chatgpt");
-    return { reference: join(output, "usr/lib/chatgpt"), candidate: "/usr/lib/chatgpt" };
+    return join(output, "usr/lib/chatgpt");
+}
+
+export function extract(referenceFile, scratch, reference) {
+    return {
+        reference: extractPackage(referenceFile, scratch, reference),
+        candidate: "/usr/lib/chatgpt",
+    };
 }
 
 export function verifyBuilds(runtime, apps, access) {

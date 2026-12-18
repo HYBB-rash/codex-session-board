@@ -97,6 +97,19 @@ function execute(log, stage, cwd, program, args, options) {
     return { status, stdout };
 }
 
+function inspectionSummary(record, rows) {
+    if (record.inspection) {
+        const { drift } = record.inspection;
+        rows.push("未准入构建仅作静态检查，没有启动、绑定或维修。观察到的摘要不构成信任凭据。");
+        if (drift)
+            rows.push(
+                `静态变化（详见 analysis.json）：${Object.entries(drift)
+                    .map(([role, keys]) => `${role}: ${keys.join(", ") || "未见变化"}`)
+                    .join("；")}`,
+            );
+    }
+}
+
 function summary(record) {
     const { status, baseline, version, official, repair, candidate, blocked, steps } = record;
     const rows = [
@@ -112,6 +125,7 @@ function summary(record) {
             : "";
         rows.push(`${phase} (${version})：${status} ${details}`);
     }
+    inspectionSummary(record, rows);
     if (blocked) rows.push(`阻塞：${blocked}`);
     if (repair)
         rows.push(
