@@ -5,7 +5,13 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { parseSync } from "oxc-parser";
 import { registryBindings } from "./command-exports.mjs";
-import { automatic, profileChange, profileFor, reviewedFiles } from "./enrollment.mjs";
+import {
+    automatic,
+    profileChange,
+    profileFor,
+    registrations,
+    reviewedFiles,
+} from "./enrollment.mjs";
 import { projection, rendererExpression } from "./expressions.mjs";
 import { checkSelection } from "./mode-exports.mjs";
 import { regular, sha256 } from "./workspace.mjs";
@@ -93,20 +99,36 @@ export function prepareTask(root, inputs, windows) {
     const { reference, candidate } = windows;
     assert.equal(reference.status, "pass");
     const profile = profileFor(inputs);
-    if (profile) {
+    const adding = registrations(inputs).length > 0;
+    if (adding) {
         assert(existsSync(join(root, desktop)), "historical adapter cannot grant admission");
         profileChange(root, inputs);
     }
     const menu = candidate.status === "menu-regression";
-    if (menu || candidate.status === "menu-commands-regression") {
-        assert(profile, "a known renderer with changed menu semantics requires review");
+    const admittedBehavior = candidate.status === "pass";
+    if (admittedBehavior) {
+        assert(
+            adding && candidate.continuity && candidate.state.commands,
+            "passing behavior needs no repair",
+        );
+        assert.deepEqual(
+            candidate.state,
+            reference.state,
+            "unconfirmed behavior on reused renderer",
+        );
+    } else if (menu || candidate.status === "menu-commands-regression") {
+        assert(
+            profile && inputs.candidate.renderer !== inputs.reference.renderer,
+            "a known renderer with changed menu semantics requires review",
+        );
         assert.deepEqual(candidate.state, {
             mode: "work",
             commands: menu,
             rows: ["ChatGPT Work", "Codex"],
         });
     } else assert.equal(candidate.status, "mode-regression");
-    const sites = menu ? {} : allowedSites(root, candidate.state, inputs.candidate);
+    const sites =
+        menu || admittedBehavior ? {} : allowedSites(root, candidate.state, inputs.candidate);
     const loaded = { reference: reference.factories, candidate: candidate.factories };
     verifySemantics(inputs, sites, loaded);
     const task = {
@@ -117,9 +139,9 @@ export function prepareTask(root, inputs, windows) {
         observed: candidate.state,
         sites,
         allowedFiles: [...new Set(Object.values(sites).map((x) => x.path))],
-        lookupApi: menu ? null : helper(),
-        controllerOnly: profile
-            ? "Derive one profile from the signed RPM and verified renderer; the Agent has no access to this file."
+        lookupApi: menu || admittedBehavior ? null : helper(),
+        controllerOnly: adding
+            ? "Only the controller registers verified RPM and renderer identities. No Agent edits to these files."
             : null,
         loaded,
         validation: [

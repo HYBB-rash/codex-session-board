@@ -65,7 +65,7 @@ function verifyProposal(dir, record, roles, before) {
     }
     if (automatic(task)) {
         assert.equal(repair.method, "verified-profile");
-        assert.equal(before.candidate.status, "menu-regression");
+        assert(["menu-regression", "pass"].includes(before.candidate.status));
         assert.equal(record.agentCalls, 0);
         for (const key of ["agent", "nonce", "thread", "usage", "eventsSha256"])
             assert(!Object.hasOwn(repair, key));

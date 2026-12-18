@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { materialize, prepareTask } from "../../../scripts/compatibility/adapter.mjs";
 import {
     automatic,
+    profileChange,
     profilesFile,
     reviewedFiles,
 } from "../../../scripts/compatibility/enrollment.mjs";
@@ -123,4 +126,61 @@ test("observed menu loss cannot authorize a changed mode predicate or a conflict
     const task = prepare(inputs);
     task.loaded.candidate = conflict.candidate.factories;
     assert.throws(() => materialize(process.cwd(), task, []), /changed registry/);
+});
+
+test("the same verified renderer can gain an RPM identity only after independent successful behavior", () => {
+    const backendOnly = structuredClone(inputs);
+    backendOnly.reference.renderer = inputs.candidate.renderer;
+    backendOnly.reference.rendererSha256 = hash;
+    backendOnly.rpc.reference = structuredClone(backendOnly.rpc.candidate);
+    assert.throws(() => prepare(backendOnly), /known renderer/);
+    const observed = structuredClone(windows);
+    const state = { rows: ["ChatGPT Work", "Codex", "Enhancer"], mode: "work", commands: true };
+    observed.reference.state = state;
+    Object.assign(observed.candidate, { status: "pass", state, continuity: { draft: true } });
+    const task = prepareTask(process.cwd(), backendOnly, observed);
+    assert(automatic(task));
+    assert.deepEqual(task.sites, {});
+    const delta = materialize(process.cwd(), task, []);
+    assert.deepEqual(Object.keys(delta), [profilesFile]);
+    assert(delta[profilesFile].includes(`version: "${inputs.candidate.version}"`));
+    const drift = structuredClone(backendOnly);
+    drift.rpc.candidate.kind = "host";
+    assert.throws(() => prepareTask(process.cwd(), drift, observed), /different RPC/);
+    drift.rpc.candidate.kind = "scoped-client";
+    drift.candidate.rendererSha256 = "b".repeat(64);
+    assert.throws(() => prepareTask(process.cwd(), drift, observed), /path\/digest/);
+});
+
+test("rebuild a deterministic union rather than stacking conflicting patches or replacing approved rows", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "profile-union-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const file = join(root, profilesFile);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "export const fedoraProfiles: readonly FedoraProfile[] = [];\n");
+    const b = structuredClone(inputs);
+    const c = structuredClone(inputs);
+    c.candidate.version = "26.1.10";
+    c.candidate.rpm = "c".repeat(64);
+    c.candidate.backendSha256 = "1".repeat(64);
+    c.trial.owner = "chatgpt-26.1.10-1.x86_64";
+    const union = (first, ...rest) => profileChange(root, { ...first, additional: rest });
+    const both = union(c, b, b);
+    assert.deepEqual(both, union(b, c));
+    const result = both[profilesFile];
+    assert.equal(result.match(/version:/g).length, 2);
+    assert(result.indexOf("26.1.2") < result.indexOf("26.1.10"));
+    const alias = structuredClone(c);
+    alias.candidate.rendererSha256 = "d".repeat(64);
+    assert.throws(() => union(b, alias), /conflicting renderer/);
+    writeFileSync(file, union(b)[profilesFile]);
+    assert.deepEqual(union(c), both);
+    assert.deepEqual(union(b), {});
+    const swapped = structuredClone(b);
+    swapped.candidate.backendSha256 = "3".repeat(64);
+    assert.throws(() => union(swapped), /conflicting version/);
+    writeFileSync(file, union(c)[profilesFile]);
+    assert.deepEqual(union(c, b), {});
+    writeFileSync(file, result.replace("version:", "unknown:"));
+    assert.throws(() => union(c), /profile|deep-equal/);
 });
