@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { diagnose } from "./diagnosis.mjs";
 import { json, save, windowErrors } from "./evidence.mjs";
 import { sameBuild, verifyAssets } from "./official.mjs";
-import { expectedBuild } from "./qualification.mjs";
+import { expectedBuild, runtimeRpm } from "./qualification.mjs";
 import { trialBeforeWindow } from "./trial.mjs";
 import { verifyWindowReceipts } from "./window-receipts.mjs";
 import { sha256 } from "./workspace.mjs";
@@ -151,7 +151,7 @@ export function validateWindow({ status, stdout }, spec, allowFailure) {
         assert.deepEqual(value.state, { rows: choices, mode: "work", commands: true });
         continuity(value.continuity);
     }
-    verifyWindowReceipts(stdout, value);
+    verifyWindowReceipts(stdout, value, spec.rpm);
     return value;
 }
 
@@ -160,7 +160,12 @@ export function exercise(run, context, product, phase, side) {
     const name = `${phase}-${side}`;
     const allowFailure = (phase === "before" || phase === "selected") && side === "candidate";
     const expected = expectedBuild(run.record, side);
-    const spec = { nonce: randomUUID(), version: expected.version, roles: roles[side] };
+    const spec = {
+        nonce: randomUUID(),
+        version: expected.version,
+        rpm: runtimeRpm(run.record.official[side]),
+        roles: roles[side],
+    };
     const file = join(run.dir, `${name}.case.json`);
     save(file, spec);
     trialBeforeWindow(run, context, product, phase, side);

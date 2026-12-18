@@ -39,6 +39,11 @@ function successfulTurn() {
 function fixture() {
     const nonce = randomUUID(),
         version = "26.1.2";
+    const rpm = {
+        name: `chatgpt-${version}-1.x86_64`,
+        headerSha256: "a".repeat(64),
+        payloadSha256: "b".repeat(64),
+    };
     const factories = [
         { id: "atom", source: "selection", shape: { active: "object" } },
         { id: "command", source: "registry", shape: { available: 2, defaults: 1, register: 3 } },
@@ -64,10 +69,10 @@ function fixture() {
     function check(status = 0, allow = false, prefix = "", filter = (x) => x) {
         const stdout =
             prefix +
-            filter(receiptLog(result))
+            filter(receiptLog(result, structuredClone(rpm)))
                 .map((x) => JSON.stringify(x))
                 .join("\n");
-        return validateWindow({ status, stdout }, { nonce, version, roles }, allow);
+        return validateWindow({ status, stdout }, { nonce, version, rpm, roles }, allow);
     }
     return { result, check };
 }
@@ -246,6 +251,7 @@ test("the first error survives a contradictory exit and later errors in the comm
 test("a passing summary cannot replace the process, bridge, trusted click and native turn receipts", () => {
     const { check } = fixture();
     for (const phase of [
+        "runtime-rpm",
         "official-host",
         "cleanup",
         "intact",
@@ -276,6 +282,9 @@ test("a passing summary cannot replace the process, bridge, trusted click and na
     });
     breakProof("after-drawer", (x) => {
         x.platform = "darwin";
+    });
+    breakProof("runtime-rpm", (x) => {
+        x.headerSha256 = "c".repeat(64);
     });
     breakProof("official-host", (x) => {
         x.portFile = "bad";

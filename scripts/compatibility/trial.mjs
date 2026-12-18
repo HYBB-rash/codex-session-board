@@ -1,27 +1,24 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { json, save } from "./evidence.mjs";
-import { checkTree, signedInventory } from "./inventory.mjs";
-import { admission, extract, hostBuild, verifyAssets } from "./official.mjs";
+import { checkTree } from "./inventory.mjs";
+import { admission, hostBuild, verifyAssets } from "./official.mjs";
 import { expectedBuild, experiment } from "./qualification.mjs";
-import { installTrial } from "./rpm-lab.mjs";
+import { installReference, installTrial } from "./rpm-lab.mjs";
 import { launcherReceipt, verifyLauncher } from "./rpm-namespace.mjs";
 
 export function prepareApps(run, temp) {
     const { record } = run;
-    const { referenceFile, official, access } = record;
-    const base = run.step("extract-reference", () => {
-        const reference = signedInventory(referenceFile, official.reference);
-        assert.deepEqual(reference.receipt.expected, access.reference.expected);
-        const apps = extract(referenceFile, temp, official.reference);
-        checkTree(apps.reference, reference);
-        return { apps, reference };
-    });
+    const { official, access } = record;
+    const base = run.step("extract-reference", () => installReference(run, temp));
     const trial = experiment(official, access)
         ? run.step("private-rpm", () => installTrial(run, temp))
         : undefined;
-    if (trial) base.apps.candidate = trial.app;
-    return { ...base, trial };
+    return {
+        apps: { reference: base.app, candidate: trial?.app ?? "/usr/lib/chatgpt" },
+        reference: base.inventory,
+        trial,
+    };
 }
 
 export function verifyHosts(context, record) {

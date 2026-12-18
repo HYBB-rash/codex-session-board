@@ -1,6 +1,8 @@
 #!/usr/bin/bash
 set -euo pipefail
 app=$(realpath "$1")
+db=$(realpath "$app/../sysimage/rpm")
+[[ -f $db/rpmdb.sqlite && $db == "${app%/*}/sysimage/rpm" ]]
 runtime=$(realpath "$2")
 live=$(realpath "$(dirname "$0")/..")
 [[ $EUID != 0 && -x $app/ChatGPT && -f $runtime/dist/official/inject.js ]]
@@ -12,9 +14,11 @@ exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
     --tmpfs /run --tmpfs /dev/shm --tmpfs /var --dir /var/tmp --dir /var/cache --tmpfs /tmp \
     --tmpfs /home --dir /home/tester --setenv HOME /home/tester --setenv USER tester \
     --ro-bind "$(realpath "$(command -v node)")" /node/node --ro-bind "$app" /usr/lib/chatgpt \
+    --ro-bind "$db" /usr/lib/sysimage/rpm \
     --ro-bind "$runtime/dist" /project/dist --ro-bind "$live" /project/acceptance/live \
     --ro-bind "$3" /case.json --bind "$4" /evidence --chdir /home/tester bash -seu <<'ISOLATED'
     [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
+    node /project/acceptance/live/compatibility/owner.mjs
     export CODEX_HOME=$HOME/codex CODEX_ELECTRON_USER_DATA_PATH=$HOME/profile
     export XDG_RUNTIME_DIR=$HOME/run XDG_SESSION_TYPE=x11 CODEX_LINUX_DISABLE_USAGE_REPORTING=1
     export XDG_DATA_HOME=$HOME/data XDG_CONFIG_HOME=$HOME/config

@@ -57,7 +57,7 @@ function nativeReceipts(values, { before, visits, searchShortcut, shortcutOwners
     assert(line.includes("method=turn/start ") && !line.includes("method=turn/interrupt"));
 }
 
-export function verifyWindowReceipts(stdout, result) {
+export function verifyWindowReceipts(stdout, result, rpm) {
     const events = stdout
         .split("\n")
         .filter((x) => x.startsWith('{"phase":"'))
@@ -67,6 +67,10 @@ export function verifyWindowReceipts(stdout, result) {
         assert.equal(matches.length, count, `expected ${count} ${key} receipt(s)`);
         return matches.map((x) => x.value);
     };
+    assert.equal(rpm.name, `chatgpt-${result.version}-1.x86_64`);
+    assert.match(rpm.headerSha256, /^[0-9a-f]{64}$/);
+    assert.match(rpm.payloadSha256, /^[0-9a-f]{64}$/);
+    assert.deepEqual(values("runtime-rpm", 1), [rpm]);
     processIdentity(values);
     const cleanup = ["releaseObject"];
     if (result.continuity) {

@@ -63,3 +63,7 @@ export function expectedBuild(record, side) {
     if (side === "candidate" && record.lab) return record.lab.expected;
     return record.access[side].expected;
 }
+
+export function runtimeRpm({ name, headerSha256, payloadSha256 }) {
+    return { name, headerSha256, payloadSha256 };
+}

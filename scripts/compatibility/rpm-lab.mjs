@@ -6,7 +6,6 @@ import { save } from "./evidence.mjs";
 import { checkTree, signedInventory } from "./inventory.mjs";
 import { fileHash, packageIdentity, rpmQuery } from "./official.mjs";
 import { experiment } from "./qualification.mjs";
-
 import { env, transactionArgs } from "./rpm-namespace.mjs";
 
 const database = "usr/lib/sysimage/rpm/rpmdb.sqlite";
@@ -24,7 +23,13 @@ test "$UID" = 0
 [[ $(stat -c %u /usr) != 0 && $(stat -c %u /trial) == 0 ]]
 [[ $(rpm --root /trial -q chatgpt) == "$2" ]]
 rpmkeys --root /trial --checksig -v /input.rpm
-rpm --root /trial --noscripts --notriggers "$3" /input.rpm
+if [[ $3 == --reference ]]; then
+    [[ -f /trial/usr/lib/sysimage/rpm/rpmdb.sqlite && -w /trial/usr/lib/sysimage/rpm/rpmdb.sqlite ]]
+    rpm --root /trial --noscripts --notriggers --justdb -e chatgpt
+    rpm --root /trial --noscripts --notriggers --install /input.rpm
+else
+    rpm --root /trial --noscripts --notriggers "$3" /input.rpm
+fi
 verified=$(rpm --root /trial -V --noscripts chatgpt)
 test -z "$verified"
 printf 'verified-rpm\\n'
@@ -36,7 +41,7 @@ done
 
 function transaction(root, file, official, action, log) {
     const uid = process.getuid();
-    assert(uid > 0 && ["upgrade", "reinstall"].includes(action));
+    assert(uid > 0 && ["reference", "upgrade", "reinstall"].includes(action));
     mkdirSync(root, { mode: 0o700 });
     assert.equal(realpathSync(root), root);
     mkdirSync(join(root, "usr/lib/sysimage/rpm"), { recursive: true });
@@ -73,10 +78,7 @@ function transaction(root, file, official, action, log) {
     return stdout;
 }
 
-export function labReceipt(record, inventory, output) {
-    const { candidate } = record.official;
-    const action = experiment(record.official, record.access);
-    assert(action && record.targetFile);
+function verifyTransaction(candidate, output) {
     const [proof, rest, ...extra] = output.trimEnd().split("\nverified-rpm\n");
     assert.equal(extra.length, 0);
     const [line, ...owners] = rest.split("\n");
@@ -84,6 +86,13 @@ export function labReceipt(record, inventory, output) {
     assert(checks && rpmSha256);
     assert.deepEqual(packageIdentity(line, proof), identity, "unexpected trial RPM");
     assert.deepEqual(owners, Array(8).fill(candidate.name), "wrong installed file owner");
+}
+
+export function labReceipt(record, inventory, output) {
+    const { candidate } = record.official;
+    const action = experiment(record.official, record.access);
+    assert(action && record.targetFile);
+    verifyTransaction(candidate, output);
     const { expected } = inventory.receipt;
     assert.equal(expected.version, candidate.version);
     for (const key of ["candidate", "installed"]) {
@@ -105,23 +114,52 @@ function receiptPath(dir) {
     return join(dir, "logs/private-rpm.log");
 }
 
+function installRoot(run, temp, action) {
+    const { record } = run;
+    const reference = action === "reference";
+    const key = reference ? "reference" : "candidate";
+    const identity = record.official[key];
+    const pkg = reference ? record.referenceFile : record.targetFile;
+    const rpm = join(temp, reference ? "reference.rpm" : "trial.rpm");
+    copyFileSync(pkg, rpm, constants.COPYFILE_EXCL);
+    const inventory = signedInventory(rpm, identity);
+    if (reference) {
+        assert.equal(record.access.reference.status, "admitted");
+        assert.deepEqual(inventory.receipt.expected, record.access.reference.expected);
+    }
+    const root = join(temp, reference ? "rpm" : "trial");
+    const log = reference ? join(run.dir, "logs/reference-rpm.log") : receiptPath(run.dir);
+    const output = transaction(root, rpm, record.official, action, log);
+    assert.equal(fileHash(rpm), identity.rpmSha256);
+    const app = join(root, "usr/lib/chatgpt");
+    checkTree(app, inventory);
+    return { root, app, inventory, output };
+}
+
+export function installReference(run, temp) {
+    const { root, app, inventory, output } = installRoot(run, temp, "reference");
+    verifyTransaction(run.record.official.reference, output);
+    run.record.referenceInstallation = inventory.receipt;
+    return { root, app, inventory };
+}
+
 export function installTrial(run, temp) {
     const { record } = run;
     const action = experiment(record.official, record.access);
     assert(action);
-    const rpm = join(temp, "trial.rpm");
-    copyFileSync(record.targetFile, rpm, constants.COPYFILE_EXCL);
-    const inventory = signedInventory(rpm, record.official.candidate);
-    const root = join(temp, "trial");
-    const output = transaction(root, rpm, record.official, action, receiptPath(run.dir));
-    assert.equal(fileHash(rpm), record.official.candidate.rpmSha256);
-    const app = join(root, "usr/lib/chatgpt");
-    checkTree(app, inventory);
+    const { root, app, inventory, output } = installRoot(run, temp, action);
     record.lab = labReceipt(record, inventory, output);
     return { root, app, inventory };
 }
 
 export function verifyTrial(dir, record) {
+    const reference = signedInventory(record.referenceFile, record.official.reference);
+    assert.deepEqual(record.referenceInstallation, reference.receipt);
+    assert.deepEqual(reference.receipt.expected, record.access.reference.expected);
+    verifyTransaction(
+        record.official.reference,
+        readFileSync(join(dir, "logs/reference-rpm.log"), "utf8"),
+    );
     const action = experiment(record.official, record.access);
     if (!action) return assert.equal(record.lab, undefined);
     const input = signedInventory(record.targetFile, record.official.candidate);

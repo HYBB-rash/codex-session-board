@@ -10,7 +10,7 @@ import { diagnose } from "./diagnosis.mjs";
 import { json, verifyEvidence } from "./evidence.mjs";
 import { verifyFeed } from "./feed.mjs";
 import { fileHash, sameBuild, vendor } from "./official.mjs";
-import { bindInputs, expectedBuild } from "./qualification.mjs";
+import { bindInputs, expectedBuild, runtimeRpm } from "./qualification.mjs";
 import { requireNotDeclined } from "./refusal.mjs";
 import { taskInputs } from "./repair.mjs";
 import { verifyTrial } from "./rpm-lab.mjs";
@@ -110,6 +110,7 @@ function verifyWindows(dir, record, roles, phase, sides = ["reference", "candida
         const key = `${phase}-${side}`;
         const spec = json(join(dir, `${key}.case.json`));
         assert.equal(spec.version, record.official[side].version);
+        assert.deepEqual(spec.rpm, runtimeRpm(record.official[side]));
         assert.deepEqual(spec.roles, roles[side]);
         const exit = stage(record, key);
         const regression = key === "before-candidate" && record.status === "pending";

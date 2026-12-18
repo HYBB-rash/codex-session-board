@@ -21,7 +21,7 @@ function cycles(visits, lines, mark) {
     }
 }
 
-export function receiptLog(result) {
+export function receiptLog(result, rpm) {
     const lines = [];
     function mark(phase, value) {
         lines.push({ phase, value, time: lines.length });
@@ -29,6 +29,7 @@ export function receiptLog(result) {
     function clean(...names) {
         for (const name of names) mark("cleanup", { name, success: true });
     }
+    mark("runtime-rpm", rpm);
     mark("verified-listener", { attempts: 1 });
     mark("official-host", {
         binary: "/usr/lib/chatgpt/ChatGPT",
