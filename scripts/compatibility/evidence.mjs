@@ -62,7 +62,24 @@ function artifacts(root, folder = "") {
 }
 
 export function verifyEvidence(dir) {
-    const report = json(join(dir, "report.json"));
+    const file = join(dir, "report.json");
+    regular(file);
+    const bytes = readFileSync(file);
+    const report = JSON.parse(bytes.toString("utf8"));
+    if (report.schemaVersion === 3) {
+        const path = join(dir, "summary.md");
+        regular(path);
+        const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+            readFileSync(path),
+        );
+        const suffix = reportFooter(sha256(bytes));
+        assert(text.endsWith(suffix), "summary refers to another report");
+        assert.equal(
+            sha256(text.slice(0, -suffix.length)),
+            report.summarySha256,
+            "summary changed",
+        );
+    }
     assert.deepEqual(report.artifacts, artifacts(dir), "evidence or artifact changed");
     return report;
 }
@@ -110,12 +127,21 @@ function inspectionSummary(record, rows) {
     }
 }
 
+function inline(text) {
+    const plain = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replaceAll("`", "ʼ");
+    return `\`${plain}\``;
+}
+
+function symptom({ rows, mode, commands }) {
+    return `菜单项：${rows.join("、")}；原生模式${mode === null ? "不可读" : "可读"}，命令${commands ? "可用" : "不可用"}`;
+}
+
 function observations(windows) {
     const rows = [];
-    for (const [phase, { version, status, continuity }] of Object.entries(windows ?? {})) {
+    for (const [phase, { version, status, continuity, state }] of Object.entries(windows ?? {})) {
         const details = continuity
             ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留`
-            : "";
+            : symptom(state);
         rows.push(`${phase} (${version})：${status} ${details}`);
     }
     return rows;
@@ -133,17 +159,18 @@ function summary(record) {
     ];
     inspectionSummary(record, rows);
     rows.push(...observations(record.windows));
-    if (blocked) rows.push(`阻塞：${blocked.split("\n")[0]}`);
+    if (blocked)
+        rows.push(`阻塞：${inline(blocked.split("\n")[0].slice(0, 1000))}，详见 failure.log。`);
     if (repair)
         rows.push(
             `任务 ${repair.taskId} · ${repair.reused ? "复用已审查编辑，重跑验证" : "本次生成"}`,
             `编辑范围：${repair.files?.join("、") ?? "未核实"}`,
-            `Agent 自述（不作为门禁依据）：${repair.reason.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 1200)}`,
             `补丁：repair.patch · SHA-256 ${repair.patchSha256}`,
         );
     if (candidate)
         rows.push(
-            `候选：${candidate.path} · SHA-256 ${candidate.sha256}`,
+            `候选：${inline(candidate.path)} · SHA-256 ${candidate.sha256}`,
+            "仅待人工审查。拒绝时无需回写或卸载，正式安装未切换。如原增强入口不再兼容，使用官方原版入口。",
             `独立验收：${record.gate?.automated ?? 0} 项自动断言通过。releaseReady=false，现场和正式发布门槛仍未通过。`,
         );
     rows.push(
@@ -151,6 +178,10 @@ function summary(record) {
         steps.map((s) => `- ${s.name}: ${s.status} (${s.durationMs} ms)`).join("\n"),
     );
     return `${rows.join("\n\n")}\n`;
+}
+
+function reportFooter(digest) {
+    return `\n报告 SHA-256：${digest}\n`;
 }
 
 function complete(dir, record, start, status, blocked) {
@@ -168,8 +199,10 @@ function complete(dir, record, start, status, blocked) {
         finishedAt: new Date().toISOString(),
     });
     record.artifacts = artifacts(dir);
+    const body = summary(record);
+    record.summarySha256 = sha256(body);
     const bytes = `${JSON.stringify(record, null, 2)}\n`;
-    const text = `${summary(record)}\n报告 SHA-256：${sha256(bytes)}\n`;
+    const text = body + reportFooter(sha256(bytes));
     save(join(dir, "summary.md"), text);
     save(join(dir, "report.json"), bytes);
     console.log(`${text}\n${dir}/report.json`);
@@ -182,7 +215,7 @@ export function begin(state = defaultState) {
     const log = privateDirectory(join(dir, "logs"));
     const start = performance.now();
     const record = {
-        schemaVersion: 2,
+        schemaVersion: 3,
         scope: "fedora-x64-native-modes",
         startedAt: new Date().toISOString(),
         agentCalls: 0,
