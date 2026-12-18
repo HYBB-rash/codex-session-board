@@ -1,14 +1,49 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { attempt, budget, inspectAgent } from "./agent.mjs";
-import { json, privateDirectory, save, verifyEvidence } from "./evidence.mjs";
+import { json, privateDirectory, publish, save, verifyEvidence } from "./evidence.mjs";
 import { checkout, git, regular, review, sha256 } from "./workspace.mjs";
 
+function lock(location) {
+    const fd = openSync(
+        location,
+        constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW,
+    );
+    try {
+        execFileSync("/usr/bin/flock", ["--nonblock", "3"], {
+            stdio: ["ignore", "ignore", "pipe", fd],
+            timeout: 5000,
+        });
+    } catch (error) {
+        closeSync(fd);
+        throw new Error(`repair running or incomplete: ${location}`, { cause: error });
+    }
+    return () => closeSync(fd);
+}
+
 export function claim(run, task, retryBlocked) {
+    assert(!run.release);
+    assert.match(task.taskId, /^[a-f0-9]{64}$/);
     const location = privateDirectory(join(run.root, "tasks", task.taskId));
+    const release = lock(location);
+    try {
+        const prior = inspectPrior(location, run, task, retryBlocked);
+        if (!prior)
+            run.release = () => {
+                delete run.release;
+                release();
+            };
+        return prior;
+    } finally {
+        if (!run.release) release();
+    }
+}
+
+function inspectPrior(location, run, task, retryBlocked) {
     const file = join(location, "task.json");
-    if (!existsSync(file)) save(file, task);
+    if (!existsSync(file)) publish(file, task);
     assert.deepEqual(json(file), task, "task identity changed");
     run.record.taskId = task.taskId;
     save(join(run.dir, "task.json"), task);
@@ -20,37 +55,53 @@ export function claim(run, task, retryBlocked) {
                 !lastBlocked || retryBlocked,
                 `prior repair blocked: ${lastBlocked}; use --retry-blocked after resolving the cause`,
             );
-            save(owner, { run: basename(run.dir) });
+            publish(owner, { run: basename(run.dir), lock: "flock-v1" });
             return;
         }
-        const id = json(owner).run;
+        const { run: id, lock } = json(owner);
         assert.match(id, /^\d+-[a-zA-Z0-9]+$/);
         const prior = join(run.root, "runs", id);
-        assert(existsSync(join(prior, "report.json")), `repair running or incomplete: ${prior}`);
+        if (!existsSync(join(prior, "report.json"))) {
+            assert.equal(
+                lock,
+                "flock-v1",
+                `repair running or incomplete: ${prior}; verify owner and use a fresh --state-dir`,
+            );
+            assert.deepEqual(json(join(prior, "task.json")), task);
+            run.record.interrupted ??= [];
+            run.record.interrupted.push(id);
+            lastBlocked = prior;
+            continue;
+        }
         const report = verifyEvidence(prior);
+        assert.equal(report.schemaVersion, 3, "unknown owner proof schema");
         assert.equal(report.taskId, task.taskId);
         if (report.status === "blocked") {
             lastBlocked = prior;
             continue;
         }
-        assert.equal(report.status, "pending");
-        const { repair } = report;
-        assert.equal(repair.taskId, task.taskId);
-        assert.deepEqual(json(join(prior, "task.json")), task);
-        assert.match(repair.agent, /^agent-[12]$/);
-        const folder = join(prior, repair.agent);
-        const receipt = json(join(folder, "receipt.json"));
-        const events = readFileSync(join(folder, "events.jsonl"), "utf8");
-        const inspected = inspectAgent(receipt, events, task.taskId, repair.nonce);
-        return {
-            ...inspected,
-            receipt,
-            agent: repair.agent,
-            reused: id,
-            expectedPatch: repair.patchSha256,
-        };
+        return reuse(prior, report, task, id);
     }
     throw Error("retry limit reached");
+}
+
+function reuse(prior, report, task, id) {
+    assert.equal(report.status, "pending");
+    const { repair } = report;
+    assert.equal(repair.taskId, task.taskId);
+    assert.deepEqual(json(join(prior, "task.json")), task);
+    assert.match(repair.agent, /^agent-[12]$/);
+    const folder = join(prior, repair.agent);
+    const receipt = json(join(folder, "receipt.json"));
+    const events = readFileSync(join(folder, "events.jsonl"), "utf8");
+    const inspected = inspectAgent(receipt, events, task.taskId, repair.nonce);
+    return {
+        ...inspected,
+        receipt,
+        agent: repair.agent,
+        reused: id,
+        expectedPatch: repair.patchSha256,
+    };
 }
 
 function invoke(run, context, task, prior) {

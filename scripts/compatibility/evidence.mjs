@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
     lstatSync,
     mkdirSync,
@@ -7,6 +8,7 @@ import {
     readdirSync,
     readFileSync,
     realpathSync,
+    rmSync,
     writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -37,8 +39,21 @@ export function save(file, value) {
         typeof value === "string" || Buffer.isBuffer(value)
             ? value
             : `${JSON.stringify(value, null, 2)}\n`,
-        { flag: "wx", mode: 0o600 },
+        { flag: "wx", mode: 0o600, flush: true },
     );
+}
+
+export function publish(file, value) {
+    const staged = `${file}.${randomUUID()}.tmp`;
+    save(staged, value);
+    try {
+        execFileSync("/usr/bin/mv", ["--no-copy", "--update=none-fail", "-T", "--", staged, file], {
+            timeout: 10000,
+            stdio: "pipe",
+        });
+    } finally {
+        rmSync(staged, { force: true });
+    }
 }
 
 export function json(path) {
@@ -161,6 +176,8 @@ function summary(record) {
         "仅隔离官方窗口、临时身份和回环模型。没有批准发布、替换日常安装或合并产品补丁。",
     ];
     inspectionSummary(record, rows);
+    if (record.interrupted?.length)
+        rows.push(`已隔离无终态的运行：${record.interrupted.join("、")}。未采信遗留结果。`);
     rows.push(...observations(record.windows));
     if (blocked)
         rows.push(`阻塞：${inline(blocked.split("\n")[0].slice(0, 1000))}，详见 failure.log。`);
@@ -207,7 +224,7 @@ function complete(dir, record, start, status, blocked) {
     const bytes = `${JSON.stringify(record, null, 2)}\n`;
     const text = body + reportFooter(sha256(bytes));
     save(join(dir, "summary.md"), text);
-    save(join(dir, "report.json"), bytes);
+    publish(join(dir, "report.json"), bytes);
     console.log(`${text}\n${dir}/report.json`);
     return status === "blocked" ? 2 : 0;
 }
@@ -241,6 +258,13 @@ export function begin(state = defaultState) {
     }
     const command = (name, cwd, program, args, options = {}) =>
         step(name, (stage) => execute(log, stage, cwd, program, args, options));
-    const finish = (status, blocked) => complete(dir, record, start, status, blocked);
-    return { root, dir, record, step, command, finish };
+    const run = { root, dir, record, step, command, finish };
+    function finish(status, blocked) {
+        try {
+            return complete(dir, record, start, status, blocked);
+        } finally {
+            run.release?.();
+        }
+    }
+    return run;
 }
