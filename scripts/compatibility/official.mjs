@@ -7,7 +7,7 @@ import { regular } from "./workspace.mjs";
 
 const key = "3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4";
 export const signingFingerprint = key.toUpperCase();
-const query =
+export const rpmQuery =
     "%{NEVRA}\t%{VERSION}\t%{RPMFORMAT}\t%{RSAHEADER:pgpsig}\t[%{OPENPGP:pgpsig}|]\t%{SHA256HEADER}\t%{PAYLOADSHA256}\n";
 const sha = /^[a-f0-9]{64}$/;
 
@@ -67,14 +67,14 @@ export function packageIdentity(line, proof) {
 function packageProof(path) {
     const rpmSha256 = fileHash(path);
     const checks = run("rpmkeys", "--checksig", "-v", path);
-    const identity = packageIdentity(run("rpm", "-qp", "--qf", query, path), checks);
+    const identity = packageIdentity(run("rpm", "-qp", "--qf", rpmQuery, path), checks);
     assert.equal(fileHash(path), rpmSha256);
     return { ...identity, rpmSha256, checks };
 }
 
 function installedProof() {
     assert.equal(run("rpm", "-V", "--noscripts", "chatgpt"), "");
-    return packageIdentity(run("rpm", "-q", "--qf", query, "chatgpt"));
+    return packageIdentity(run("rpm", "-q", "--qf", rpmQuery, "chatgpt"));
 }
 
 function launcher(dir) {

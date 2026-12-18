@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { constants, copyFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { save } from "./evidence.mjs";
+import { checkTree, signedInventory } from "./inventory.mjs";
+import { fileHash, packageIdentity, rpmQuery } from "./official.mjs";
+import { experiment } from "./qualification.mjs";
+
+import { env, transactionArgs } from "./rpm-namespace.mjs";
+
+const database = "usr/lib/sysimage/rpm/rpmdb.sqlite";
+const snapshot = `
+import sqlite3, sys
+with sqlite3.connect("file:/${database}?mode=ro",uri=True) as origin, sqlite3.connect(sys.argv[1]) as target:
+    origin.backup(target)
+`;
+
+const shell = `
+set -euo pipefail
+test "$UID" = 0
+[[ $(xargs </proc/self/uid_map) == "0 $1 1" ]]
+[[ $(awk '/^CapEff:/{print $2}' /proc/self/status) == 0000000000040000 ]]
+[[ $(stat -c %u /usr) != 0 && $(stat -c %u /trial) == 0 ]]
+[[ $(rpm --root /trial -q chatgpt) == "$2" ]]
+rpmkeys --root /trial --checksig -v /input.rpm
+rpm --root /trial --noscripts --notriggers "$3" /input.rpm
+verified=$(rpm --root /trial -V --noscripts chatgpt)
+test -z "$verified"
+printf 'verified-rpm\\n'
+rpm --root /trial -q --qf "$4" chatgpt
+for path in ChatGPT codex-launcher resources/{codex,app.asar,webview.asar,linux-package-metadata.json,owl-electron-app.json} version; do
+    rpm --root /trial -qf --qf '%{NEVRA}\\n' "/usr/lib/chatgpt/$path"
+done
+`;
+
+function transaction(root, file, official, action, log) {
+    const uid = process.getuid();
+    assert(uid > 0 && ["upgrade", "reinstall"].includes(action));
+    mkdirSync(root, { mode: 0o700 });
+    assert.equal(realpathSync(root), root);
+    mkdirSync(join(root, "usr/lib/sysimage/rpm"), { recursive: true });
+    execFileSync("/usr/bin/python3", ["-IB", "-c", snapshot, join(root, database)], {
+        env,
+        timeout: 30000,
+        stdio: "pipe",
+    });
+    const args = [
+        ...transactionArgs(root, file),
+        "/usr/bin/bash",
+        "-c",
+        shell,
+        "rpm-lab",
+        String(uid),
+        official.installed.name,
+        `--${action}`,
+        rpmQuery,
+    ];
+    const { status, signal, stdout, stderr, error } = spawnSync("/usr/bin/bwrap", args, {
+        env,
+        encoding: "utf8",
+        timeout: 180000,
+        stdio: "pipe",
+        maxBuffer: 4 * 1024 * 1024,
+    });
+    save(log, stdout ?? "");
+    if (stderr) save(`${log}.stderr`, stderr);
+    if (error) throw error;
+    assert(
+        !signal && status === 0,
+        `private RPM transaction failed: ${signal ?? status}; see ${log}`,
+    );
+    return stdout;
+}
+
+export function labReceipt(record, inventory, output) {
+    const { candidate } = record.official;
+    const action = experiment(record.official, record.access);
+    assert(action && record.targetFile);
+    const [proof, rest, ...extra] = output.trimEnd().split("\nverified-rpm\n");
+    assert.equal(extra.length, 0);
+    const [line, ...owners] = rest.split("\n");
+    const { checks, rpmSha256, ...identity } = candidate;
+    assert(checks && rpmSha256);
+    assert.deepEqual(packageIdentity(line, proof), identity, "unexpected trial RPM");
+    assert.deepEqual(owners, Array(8).fill(candidate.name), "wrong installed file owner");
+    const { expected } = inventory.receipt;
+    assert.equal(expected.version, candidate.version);
+    for (const key of ["candidate", "installed"]) {
+        const entry = record.access[key];
+        if (entry.status === "admitted")
+            assert.deepEqual(expected, entry.expected, "registered build changed");
+    }
+    return {
+        ...inventory.receipt,
+        action,
+        mode: "private-rpm-root",
+        launcherGranted: false,
+        owner: candidate.name,
+        verified: true,
+    };
+}
+
+function receiptPath(dir) {
+    return join(dir, "logs/private-rpm.log");
+}
+
+export function installTrial(run, temp) {
+    const { record } = run;
+    const action = experiment(record.official, record.access);
+    assert(action);
+    const rpm = join(temp, "trial.rpm");
+    copyFileSync(record.targetFile, rpm, constants.COPYFILE_EXCL);
+    const inventory = signedInventory(rpm, record.official.candidate);
+    const root = join(temp, "trial");
+    const output = transaction(root, rpm, record.official, action, receiptPath(run.dir));
+    assert.equal(fileHash(rpm), record.official.candidate.rpmSha256);
+    const app = join(root, "usr/lib/chatgpt");
+    checkTree(app, inventory);
+    record.lab = labReceipt(record, inventory, output);
+    return { root, app, inventory };
+}
+
+export function verifyTrial(dir, record) {
+    const action = experiment(record.official, record.access);
+    if (!action) return assert.equal(record.lab, undefined);
+    const input = signedInventory(record.targetFile, record.official.candidate);
+    const receipt = labReceipt(record, input, readFileSync(receiptPath(dir), "utf8"));
+    assert.deepEqual(record.lab, receipt, "trial identity changed");
+}
