@@ -156,7 +156,7 @@ function observations(windows) {
     const rows = [];
     for (const [phase, { version, status, continuity, state }] of Object.entries(windows ?? {})) {
         const details = continuity
-            ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留`
+            ? `切换 ${continuity.visits.length} 次，抽屉 ${continuity.visits.filter((x) => x.drawer).length} 次，重挂 ${continuity.visits.filter((x) => x.remounted).length} 次，中断 ${continuity.interrupts} 次，草稿保留，Ctrl+K 打开／拦截／恢复通过`
             : symptom(state);
         const label = phase === "selected-candidate" ? "当前安装版（只读挂载）" : phase;
         rows.push(`${label} (${version})：${status} ${details}`);

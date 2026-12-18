@@ -36,6 +36,7 @@ function fixture() {
         before,
         after: { ...before, status: "completed" },
         draft: true,
+        searchShortcut: [true, false, true],
         starts: 1,
         interrupts: 0,
     };
@@ -70,6 +71,15 @@ test("a failed original case or old-version regression after repair never qualif
 });
 
 for (const [name, mutate] of Object.entries({
+    missingShortcut: (r) => {
+        delete r.continuity.searchShortcut;
+    },
+    shortcutLeak: (r) => {
+        r.continuity.searchShortcut[1] = true;
+    },
+    shortcutNotRestored: (r) => {
+        r.continuity.searchShortcut[2] = false;
+    },
     partialRelease: (r) => {
         delete r.lifecycle;
     },

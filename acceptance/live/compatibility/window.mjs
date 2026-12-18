@@ -58,7 +58,7 @@ function driver(client) {
         writeFileSync(`/evidence/${name}.png`, Buffer.from(data, "base64"), { flag: "wx" });
     }
     const wait = (expr, label = expr) => until(() => ev(expr), label);
-    return { client, ev, send, click, key, screenshot, wait };
+    return { client, ev, send, click, key, screenshot, wait, searchShortcut: [] };
 }
 
 async function menuState({ ev, click, wait }) {
@@ -180,9 +180,38 @@ async function cycle(ui, i, index) {
     if (index === 2) await exerciseDrawer(ui, i);
 }
 
+async function searchShortcut(ui, expected) {
+    const { send, ev, key, wait } = ui;
+    const search = 'document.activeElement?.placeholder==="Search ChatGPT"';
+    assert(!(await ev(search)));
+    for (const type of ["rawKeyDown", "keyUp"])
+        await send("Input.dispatchKeyEvent", {
+            type,
+            key: "k",
+            code: "KeyK",
+            modifiers: 2,
+            windowsVirtualKeyCode: 75,
+        });
+    if (expected) await wait(search, "native Ctrl+K");
+    await delay(500);
+    const visible = await ev(search);
+    mark("shortcut", { expected, visible });
+    assert.equal(visible, expected, "Ctrl+K command ownership");
+    if (visible) {
+        await key("Escape");
+        await wait(`!(${search})`, "search dismissed");
+        await delay(300);
+    }
+    assert(
+        await ev(`!!window.__officialBridgeHost && fixture.route===location.href && !!${tasks}`),
+    );
+    ui.searchShortcut.push(visible);
+}
+
 async function exerciseDrawer(ui, i) {
     const { client, ev, key, click, wait } = ui;
     if (i === 1 || i === 4) await remount(ui);
+    if (i === 1) await searchShortcut(ui, true);
     await openDrawer(client);
     await wait(drawer);
     if (i === 1) await ui.screenshot("drawer");
@@ -194,6 +223,7 @@ async function exerciseDrawer(ui, i) {
             mobile: false,
         });
     await delay(450);
+    if (i === 1) await searchShortcut(ui, false);
     assert(await ev(drawer));
     if (i % 2) await key("Escape");
     else await click(`${page}.firstElementChild.shadowRoot.getElementById("board-collapse")`);
@@ -203,6 +233,7 @@ async function exerciseDrawer(ui, i) {
     );
     await delay(300);
     assert(await ev(`${enabled} && ${tasks}.shadowRoot.activeElement===${expand}`));
+    if (i === 1) await searchShortcut(ui, true);
 }
 
 function nativeLog(threadId) {
@@ -269,6 +300,7 @@ async function scenario(ui) {
         after: await turn.read(),
         ...nativeLog(turn.before.threadId),
         draft: true,
+        searchShortcut: ui.searchShortcut,
     };
 }
 
@@ -280,6 +312,9 @@ try {
         const ui = driver(client);
         result = await preflight(ui);
         if (result.status === "pass") result.continuity = await scenario(ui);
+    } catch (error) {
+        console.error(error);
+        throw error;
     } finally {
         lifecycle = await close();
     }

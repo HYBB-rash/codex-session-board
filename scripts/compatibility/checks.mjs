@@ -84,6 +84,11 @@ function continuity(proof) {
     assert(before.threadId && before.turnId && before.status === "inProgress");
     assert.deepEqual(after, { ...before, status: "completed" });
     assert.deepEqual([starts, interrupts, draft], [1, 0, true]);
+    assert.deepEqual(
+        proof.searchShortcut,
+        [true, false, true],
+        "missing or invalid Ctrl+K behavior",
+    );
     const order = [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0];
     assert.deepEqual(
         visits,
