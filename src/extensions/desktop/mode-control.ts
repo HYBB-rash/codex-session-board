@@ -12,7 +12,9 @@ const inactive = '[hidden], [aria-hidden="true"], [data-app-shell-active-page="f
 
 function triggerMode(button: HTMLButtonElement) {
     const title = button.textContent?.trim();
-    const mode = title && titles.get(title);
+    const mode =
+        (title && titles.get(title)) ??
+        (title && [...titles].find(([name]) => title === `${name}${name}`)?.[1]);
     if (!mode || !button.id || !["true", "false"].includes(button.ariaExpanded ?? "")) return;
     const label = button.ariaLabel;
     if (!label) return;
