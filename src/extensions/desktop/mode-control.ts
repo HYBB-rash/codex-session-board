@@ -129,7 +129,7 @@ export function currentModeBinding(covered = false) {
             button.isConnected &&
             !button.disabled &&
             button.ariaDisabled !== "true" &&
-            triggerMode(button) &&
+            (triggerMode(button) || (button.textContent?.trim() === "ChatGPTChatGPT" && "work")) &&
             !button.closest(inactive) &&
             (covered || !button.closest("[inert]")),
     );
