@@ -124,7 +124,7 @@ export function modeBinding(button: HTMLButtonElement, native: ProductMode | und
               (row) => !row.hasAttribute("data-codex-enhancer-choice"),
           )
         : [];
-    const selected = rows.find(selectedRow);
+    const selected = rows.find(selectedRow) ?? rows[0];
     if (!menu || !selected || rows.length !== 2) return;
     return { button, native, popup: { menu, rows, selected } };
 }
