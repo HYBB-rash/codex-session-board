@@ -155,5 +155,17 @@ export function currentModeBinding(covered = false) {
 }
 
 export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
-    return currentModeBinding(covered)?.button;
+    const binding = currentModeBinding(covered);
+    if (binding) return binding.button;
+    const knownModernRenderer =
+        window.__officialPlatform === "linux" &&
+        [...document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')].some(
+            (script) => new URL(script.src).pathname === "/assets/348410.7f40cae9d5.js",
+        );
+    if (!knownModernRenderer) return;
+    return [
+        ...document.querySelectorAll<HTMLButtonElement>(
+            '[data-sidebar-navigation-root="true"] button[aria-haspopup="menu"]',
+        ),
+    ].find((button) => button.textContent?.trim() === "ChatGPTChatGPT");
 }
