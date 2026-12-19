@@ -19,8 +19,8 @@
 
 | 范围 | 实际状态 | 可引用的事实 | 不能据此宣称 |
 |---|---|---|---|
-| `main` | `4d921933bae63fe9ceab19154820cd98186ab692`，产品版本 `1.3.61` | 当前主线；P0 门禁和历史兼容维护入口以此为准 | P1.5/P1.6 的 Agent 实证完成 |
-| P1.5 | `codex/p1.5-agent-20261219`，`ffafa6cb` | `--force-agent` 路径和负向控制已落在实验分支 | 真实 Agent 已被调用 |
+| `main` | `ffafa6cb`，产品版本 `1.3.62` | 当前主线；P0 门禁和历史兼容维护入口以此为准；P1.5 代码已合入 | P1.5/P1.6 的 Agent 实证完成 |
+| P1.5 | `codex/p1.5-agent-20261219`，`ffafa6cb` | `--force-agent` 路径和负向控制已合入主线 | 真实 Agent 已被调用 |
 | P1.6 | `codex/p1.6-compatibility-20261219`，`4ae58718` | listener 重复 IPv4 行处理和 ownership 拒绝归因改动在实验分支 | 已解决官方窗口 ownership，或已生成候选 |
 | P1.4 现场 | `/home/herman/.local/state/codex-enhancer-p1-finish-20261218/` | 真实签名 RPM、隔离窗口、候选打包和诊断型回归的历史证据 | 真实 Agent 维修完成或正式发布资格 |
 | P1.5 现场 | `/home/herman/.local/state/codex-enhancer-p1.5-agent-repair-20261219/` | 目标 RPM 和三次 fresh run 的阻塞证据 | Agent、patch、候选或发布门禁通过 |
