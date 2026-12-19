@@ -93,7 +93,10 @@ function modePopup(button: HTMLButtonElement, native: ProductMode): ModePopup | 
         rows.some((row) => row.parentElement !== selected.parentElement)
     )
         return;
-    const names = rows.map((row) => rowLabels(row)[0]?.textContent?.trim() ?? "");
+    const names = rows.map(
+        (row) =>
+            rowLabels(row)[0]?.textContent?.trim() ?? row.innerText?.split("\n")[0]?.trim() ?? "",
+    );
     if (names.includes("Enhancer")) return;
     const modes = names.map((name) => titles.get(name));
     if (
