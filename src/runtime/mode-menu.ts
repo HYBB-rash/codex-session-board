@@ -230,6 +230,8 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
         item.querySelector("svg")?.remove();
         item.addEventListener("click", () => {
             if (!allowed()) return;
+            item.remove();
+            update({ native: "work", enhancer: true }, button);
             changed(true);
         });
         row.parentElement?.append(item);
