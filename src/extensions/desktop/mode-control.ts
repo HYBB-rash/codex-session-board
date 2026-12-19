@@ -47,7 +47,7 @@ export function rowLabels(row: HTMLElement) {
 }
 
 function selectedRow(row: HTMLElement) {
-    if (row.ariaChecked !== null) return row.ariaChecked === "true";
+    if (row.ariaChecked != null) return row.ariaChecked === "true";
     return !!row.querySelector("svg");
 }
 
