@@ -33,12 +33,17 @@ function triggerMode(button: HTMLButtonElement) {
 }
 
 export function rowLabels(row: HTMLElement) {
-    const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     const labels: Node[] = [];
-    for (let node = text.nextNode(); node; node = text.nextNode()) {
-        if (node.textContent?.trim() && !node.parentElement?.closest("svg")) labels.push(node);
-    }
-    return labels;
+    try {
+        const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        for (let node = text.nextNode(); node; node = text.nextNode()) {
+            if (node.textContent?.trim() && !node.parentElement?.closest("svg")) labels.push(node);
+        }
+    } catch {}
+    if (labels.length) return labels;
+    return [...row.querySelectorAll<HTMLElement>("span")].filter(
+        (node) => node.textContent?.trim() && !node.closest("svg"),
+    );
 }
 
 function selectedRow(row: HTMLElement) {
