@@ -215,12 +215,33 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
         if (!!previous?.enhancer !== !!mode?.enhancer) changed(!!mode?.enhancer);
     }
 
+    function modernChoice(button: HTMLButtonElement | undefined) {
+        if (!button || button.textContent?.trim() !== "ChatGPTChatGPT" || !allowed()) return;
+        const menu = document.querySelector<HTMLElement>(
+            `[role="menu"][aria-labelledby="${CSS.escape(button.id)}"]`,
+        );
+        const row = menu?.querySelector<HTMLElement>('[role="menuitem"]');
+        if (!menu || !row || menu.querySelector("[data-codex-enhancer-choice]")) return;
+        const item = row.cloneNode(true) as HTMLElement;
+        item.setAttribute("data-codex-enhancer-choice", "");
+        const labels = item.querySelectorAll("span");
+        if (labels[0]) labels[0].textContent = "Enhancer";
+        if (labels[1]) labels[1].textContent = "按状态浏览会话，打开看板";
+        item.querySelector("svg")?.remove();
+        item.addEventListener("click", () => {
+            if (!allowed()) return;
+            changed(true);
+        });
+        row.parentElement?.append(item);
+    }
+
     return {
         reconcile(container: HTMLElement | undefined, button: HTMLButtonElement | undefined) {
             surface = container;
             const native = readProductMode(container?.getAttribute(productModeAttribute));
             const canLeave = !mode?.enhancer || mode.native === native || allowed();
             update(native && observeProductMode(mode, native, canLeave), button);
+            modernChoice(button);
             return !!mode && !!trigger;
         },
         stop: () => update(),
