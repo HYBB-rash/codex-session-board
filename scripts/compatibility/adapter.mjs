@@ -96,15 +96,7 @@ function verifySemantics(inputs, sites, { candidate, reference }) {
     if (enrolling || (inputs.rpc && sites.commands)) registryBindings(candidate[1], reference[1]);
 }
 
-export function prepareTask(root, inputs, windows) {
-    const { reference, candidate } = windows;
-    assert.equal(reference.status, "pass");
-    const profile = profileFor(inputs);
-    const adding = registrations(inputs).length > 0;
-    if (adding) {
-        assert(existsSync(join(root, desktop)), "historical adapter cannot grant admission");
-        profileChange(root, inputs);
-    }
+function candidateState(inputs, reference, candidate, profile, adding) {
     const menu = candidate.status === "menu-regression";
     const admittedBehavior = candidate.status === "pass";
     if (profile && inputs.rpc.candidate.kind === "host")
@@ -130,6 +122,25 @@ export function prepareTask(root, inputs, windows) {
             rows: ["ChatGPT Work", "Codex"],
         });
     } else assert.equal(candidate.status, "mode-regression");
+    return { menu, admittedBehavior };
+}
+
+export function prepareTask(root, inputs, windows) {
+    const { reference, candidate } = windows;
+    assert.equal(reference.status, "pass");
+    const profile = profileFor(inputs);
+    const adding = registrations(inputs).length > 0;
+    if (adding) {
+        assert(existsSync(join(root, desktop)), "historical adapter cannot grant admission");
+        profileChange(root, inputs);
+    }
+    const { menu, admittedBehavior } = candidateState(
+        inputs,
+        reference,
+        candidate,
+        profile,
+        adding,
+    );
     const sites =
         (menu || admittedBehavior) && !inputs.forceAgent
             ? {}

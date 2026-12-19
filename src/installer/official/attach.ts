@@ -80,9 +80,9 @@ async function openSocket(
     verify?: VerifyPeer,
     trace?: PageTrace,
 ) {
-    const socket = new WebSocket(endpoint);
     const upgrades = verify ? trackLocalUpgrades(endpoint) : undefined;
     const openings = channel("undici:websocket:open");
+    let socket: WebSocket;
     let transport: Socket | undefined;
     let clientPort: number | undefined;
     function observe(value: unknown) {
@@ -101,6 +101,7 @@ async function openSocket(
         }
     }
     if (verify) openings.subscribe(observe);
+    socket = new WebSocket(endpoint);
     const handshake = new AbortController();
     const options = { signal: handshake.signal };
     const opened = new Promise<WebSocket>((resolve, reject) => {
