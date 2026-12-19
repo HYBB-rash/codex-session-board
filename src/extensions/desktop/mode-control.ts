@@ -115,7 +115,18 @@ export function modeBinding(button: HTMLButtonElement, native: ProductMode | und
     if (button.ariaExpanded !== "true") return { button, native, popup: undefined };
     const popup = modePopup(button, native);
     if (popup) return { button, native, popup };
-    return undefined;
+    if (button.textContent?.trim() !== "ChatGPTChatGPT") return;
+    const menu = document.querySelector<HTMLElement>(
+        `[role="menu"][aria-labelledby="${CSS.escape(button.id)}"]`,
+    );
+    const rows = menu
+        ? [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+              (row) => !row.hasAttribute("data-codex-enhancer-choice"),
+          )
+        : [];
+    const selected = rows.find(selectedRow);
+    if (!menu || !selected || rows.length !== 2) return;
+    return { button, native, popup: { menu, rows, selected } };
 }
 
 export function currentModeBinding(covered = false) {
