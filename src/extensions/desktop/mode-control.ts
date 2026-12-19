@@ -2,6 +2,7 @@ import type { ProductMode } from "./product-mode.js";
 import { sidebarBuild } from "./renderer.js";
 
 const titles = new Map<string, ProductMode>([
+    ["ChatGPT", "work"],
     ["ChatGPT Work", "work"],
     ["ChatGPT 工作", "work"],
     ["Codex", "codex"],
@@ -15,7 +16,11 @@ function triggerMode(button: HTMLButtonElement) {
     if (!mode || !button.id || !["true", "false"].includes(button.ariaExpanded ?? "")) return;
     const label = button.ariaLabel;
     if (!label) return;
-    const [value, other] = labels.filter((name) => label.includes(name));
+    const matches = labels.filter((name) => label.includes(name));
+    const distinct = matches.filter(
+        (name) => !matches.some((other) => other.length > name.length && other.startsWith(name)),
+    );
+    const [value, other] = distinct;
     if (!value || other) return;
     const description = label.replace(value, "").trim();
     if (!/(?:\bmode\b|模式|^current[:：]$|^当前[:：]$)/iu.test(description)) return;
