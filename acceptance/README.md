@@ -1,5 +1,7 @@
 # 候选验收记录
 
+兼容性维护的当前上下文、P0 持续保护项和 P1/P2/P3 待办见[维护上下文与待办](p1-compatibility-maintenance-backlog-20261219.zh.md)。该页只索引现有证据，不替代运行报告或发布门槛。
+
 ## 2026 年 12 月 16 日 Windows 核心流程验收
 
 **GO，仅限下述 Windows 来宾、已登录的专用账号、本机 Codex 会话和单窗口试用。** 主工作区 `state/acceptance/windows-trial-20261216/` 提供双包、`README.zh.md`、`REPORT.zh.md` 和逐步证据。北京时间 03:38:24 开始，11:38:24 硬截止。原时钟和第一阶段材料保留在 `state/acceptance/windows-closeout-20261216/`。
