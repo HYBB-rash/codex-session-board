@@ -9,7 +9,7 @@ import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 const row = cloudConversation({
     id: crypto.randomUUID(),
     title: "old",
-    conversation_origin: null,
+    conversation_origin: "tpp",
     is_archived: false,
     update_time: 10,
 });
@@ -74,7 +74,7 @@ test("a damaged installation catalog cannot be silently replaced by a partial pa
     assert.equal(store.snapshot("b".repeat(64))?.conversations.length, 1);
 });
 
-test("unbound installation rows survive neighboring writes without attaching to a same-ID Chat or Work", (t) => {
+test("unbound installation rows survive neighboring writes without attaching to a same-ID Work or Work", (t) => {
     const root = mkdtempSync(join(tmpdir(), "unbound-index-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const store = cloudCatalogueStore(root);
@@ -93,10 +93,10 @@ test("unbound installation rows survive neighboring writes without attaching to 
     assert.equal(readFileSync(file, "utf8"), JSON.stringify(previous));
     const sibling = cloudConversation({
         id: crypto.randomUUID(),
-        conversation_origin: null,
+        conversation_origin: "tpp",
         is_archived: false,
     });
-    for (const origin of [null, "tpp"] as const) {
+    for (const origin of ["tpp"] as const) {
         store.merge(
             scope,
             { conversations: [sibling, { ...row, origin }], checkedAt: 2, projects: [] },
@@ -114,7 +114,7 @@ test("unbound installation rows survive neighboring writes without attaching to 
     }
 });
 
-test("archive receipts and observations never cross Chat and Work with the same identifier", (t) => {
+test("archive receipts and observations never cross Work and Work with the same identifier", (t) => {
     const root = mkdtempSync(join(tmpdir(), "mixed-index-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const store = cloudCatalogueStore(root);

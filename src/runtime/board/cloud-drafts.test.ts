@@ -33,14 +33,12 @@ test("interrupted cloud saves offer the exact unconfirmed choice only for the sa
         if (original) Object.defineProperty(globalThis, "sessionStorage", original);
         else Reflect.deleteProperty(globalThis, "sessionStorage");
     });
-    const chat = { ...work, cloudSource: "chat" as const };
     writeDraft(work, "unsaved");
-    assert.equal(readDraft(chat), null);
+    assert.equal(readDraft({ ...work, sectionVersion: "other" }), null);
     const old = retainCloudPlacement(work, "deferred", "verify");
     const reopened = { ...work, sectionVersion: "new visit" };
     assert.equal(failedEdit(reopened)?.state, "deferred");
     assert.equal(failedEdit(reopened)?.deferReason, "verify");
-    assert.equal(failedEdit(chat), undefined);
     assert.equal(failedEdit({ ...work, accountScope: "another" }), undefined);
     assert.equal(failedEdit({ ...work, version: 2 }), undefined);
     assert.equal(failedEdit({ ...work, inputVersion: 2 }), undefined);

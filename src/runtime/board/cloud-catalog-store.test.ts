@@ -93,7 +93,7 @@ test("the catalogue storage worker preserves confirmations without in-process SQ
     assert.equal(saved?.conversations[0]?.id, id);
     assert.equal(saved?.conversations[0]?.origin, "tpp");
     assert.equal(
-        store.confirm(scope, id, { ...work, title: "Chat", origin: null }, change),
+        store.confirm(scope, id, { ...work, title: "Work", origin: "tpp" }, change),
         undefined,
     );
     assert.deepEqual(store.snapshot(scope), saved);

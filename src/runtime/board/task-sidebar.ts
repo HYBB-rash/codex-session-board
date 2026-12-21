@@ -68,7 +68,7 @@ export function createTaskSidebarBoard(
             !sameJsonValue(turn, card.cloudArchiveTurn) ||
             !card.canArchive ||
             sectionVersion !== card.sectionVersion ||
-            (card.cloudSource !== "chat" && card.cloudSource !== "work")
+            card.cloudSource !== "work"
         )
             throw new Error("侧栏归档资格已失效，请重新核对");
         const write: SidebarArchiveWrite = {
@@ -76,7 +76,7 @@ export function createTaskSidebarBoard(
             id,
             sidebarArchive: attemptId,
             generation,
-            expectedOrigin: card.cloudSource === "chat" ? null : "tpp",
+            expectedOrigin: "tpp",
             change: { kind: "archive", archived: true, updatedAt: card.updatedAt, turn },
         };
         return withSidebarArchive(

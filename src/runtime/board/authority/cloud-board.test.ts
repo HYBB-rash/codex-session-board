@@ -55,7 +55,7 @@ function deferredCatalog(beforeLoad?: () => Promise<void> | undefined) {
         async save() {},
     });
     const conversations = [
-        { is_archived: false, conversation_origin: null },
+        { is_archived: false, conversation_origin: "tpp" },
         {
             is_archived: false,
             conversation_origin: "tpp",
@@ -97,7 +97,7 @@ test("native cards render during the initial cloud read and manual refresh joins
         const settled = await refresh;
         assert.deepEqual(
             settled.sessions.map(({ source, cloudSource }) => cloudSource ?? source),
-            ["codex", "chat", "work"],
+            ["codex", "work", "work"],
         );
         assert("cloudLoading" in settled && !settled.cloudLoading);
         assert.equal(reads(), 1);
@@ -246,7 +246,7 @@ test("the visible task sidebar merges a completed cloud scan into its latest nat
         assert.deepEqual(rendered.at(-1), ["Updated native"]);
         resolve();
         await new Promise<void>((done) => setImmediate(done));
-        assert.deepEqual(rendered.at(-1), ["Updated native", "chat", "work"]);
+        assert.deepEqual(rendered.at(-1), ["Updated native", "work", "work"]);
     } finally {
         stop();
         resolve();
@@ -257,9 +257,9 @@ test("active cloud cards copy the same private destination as the App", async ()
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const project = { id: "g-p-fixture", title: "Fixture project" };
     const conversations = [
-        { origin: null, projectId: project.id, archived: false },
+        { origin: "tpp", projectId: project.id, archived: false },
         { origin: "tpp", projectId: null, archived: false },
-        { origin: null, projectId: null, archived: true },
+        { origin: "tpp", projectId: null, archived: true },
     ].map((row, index) => {
         const id = `00000000-0000-4000-8000-00000000000${index + 1}`;
         assert(isThreadId(id));
@@ -297,7 +297,7 @@ test("active cloud cards copy the same private destination as the App", async ()
     assert.deepEqual(
         snapshot.sessions.map(({ cloudSource, sessionLink }) => [cloudSource, sessionLink]),
         [
-            ["chat", { url: "https://chatgpt.com/c/00000000-0000-4000-8000-000000000001" }],
+            ["work", { url: "https://chatgpt.com/c/00000000-0000-4000-8000-000000000001" }],
             ["work", { url: "https://chatgpt.com/c/00000000-0000-4000-8000-000000000002" }],
         ],
     );
@@ -336,7 +336,7 @@ test("external archive changes move cards while keeping their board records", as
             JSON.stringify(["chatgpt", owner.accountScope, row.id]),
             {
                 cloudOrigin: row.origin,
-                note: row.archived ? "Work note" : "Chat note",
+                note: row.archived ? "Work note" : "Work note",
                 legacyPlacement: "review",
                 version: 2,
                 inputVersion: 0,
@@ -357,7 +357,7 @@ test("external archive changes move cards while keeping their board records", as
         archivedSessions: [] as BoardSession[],
     };
     const initial = await board.snapshot(base, true, true);
-    assert.equal(initial.sessions[0]?.cloudSource, "chat");
+    assert.equal(initial.sessions[0]?.cloudSource, "work");
     await new Promise<void>((resolve) => setImmediate(resolve));
     clock += 8000;
     await board.observeInBackground();
@@ -369,7 +369,7 @@ test("external archive changes move cards while keeping their board records", as
     );
     assert.deepEqual(
         current.archivedSessions.map(({ cloudSource, note }) => [cloudSource, note]),
-        [["chat", "Chat note"]],
+        [["work", "Work note"]],
     );
 });
 
@@ -485,7 +485,7 @@ for (const { change, archived } of lostWriteCases) {
             owner: () => owner,
             load: async () => ({
                 [JSON.stringify(["chatgpt", owner.accountScope, before.id])]: {
-                    cloudOrigin: archived ? "tpp" : null,
+                    cloudOrigin: "tpp",
                     note: "",
                     version: 1,
                     inputVersion: 1,
@@ -644,7 +644,7 @@ test("a native publication while hidden preserves only the same verified cloud v
     );
     try {
         await turn();
-        assert.deepEqual(renders.at(-1), ["native", "ssh", "chat", "work"]);
+        assert.deepEqual(renders.at(-1), ["native", "ssh", "work", "work"]);
         visible = false;
         const count = reads.mock.callCount();
         hold.show(hold.current);
@@ -652,13 +652,13 @@ test("a native publication while hidden preserves only the same verified cloud v
         hold.board.recordsChanged();
         await turn();
         assert.equal(reads.mock.callCount(), count + 1);
-        assert.deepEqual(renders.at(-1), ["native", "chat", "work"]);
+        assert.deepEqual(renders.at(-1), ["native", "work", "work"]);
         const last = renders.length;
         visible = true;
         const blocked = hold.pause();
         hold.show(hold.current);
         await blocked;
-        assert.deepEqual(renders.slice(last), [["native", "chat", "work"]]);
+        assert.deepEqual(renders.slice(last), [["native", "work", "work"]]);
         visible = false;
         hold.board.clientDisconnected();
         assert.deepEqual(renders.at(-1), ["native"]);
@@ -688,7 +688,7 @@ test("entering Enhancer projects an unchanged directory without waiting for an u
         visible = true;
         await sidebar.activate();
         await turn();
-        assert.deepEqual(renders.at(-1), ["native", "ssh", "chat", "work"]);
+        assert.deepEqual(renders.at(-1), ["native", "ssh", "work", "work"]);
         visible = false;
         hold.show(hold.offline);
         assert.deepEqual(renders.at(-1), []);
@@ -697,7 +697,7 @@ test("entering Enhancer projects an unchanged directory without waiting for an u
         visible = true;
         await sidebar.activate();
         await turn();
-        assert.deepEqual(renders.at(-1), ["native", "chat", "work"]);
+        assert.deepEqual(renders.at(-1), ["native", "work", "work"]);
     } finally {
         stop();
     }
@@ -717,11 +717,11 @@ test("sidebar withdrawal is independent of a blocked cloud ledger and retains ot
     );
     try {
         await turn();
-        assert.deepEqual(renders.at(-1), ["native", "ssh", "chat", "work"]);
+        assert.deepEqual(renders.at(-1), ["native", "ssh", "work", "work"]);
         const pending = hold.pause();
         hold.show(hold.current);
         await pending;
-        assert.deepEqual(renders.at(-1), ["native", "chat", "work"]);
+        assert.deepEqual(renders.at(-1), ["native", "work", "work"]);
         hold.show(hold.offline);
         assert.deepEqual(renders.at(-1), []);
         hold.release();
@@ -767,7 +767,7 @@ for (const action of ["desktop", "sidebar"] as const) {
             );
             assert.deepEqual(
                 result.sessions.flatMap((card) => (card.cloudSource ? [card.cloudSource] : [])),
-                reason === "account" ? [] : ["chat", "work"],
+                reason === "account" ? [] : ["work", "work"],
             );
             assert.deepEqual(result.archivedSessions, []);
             assert.deepEqual(result.recoveringSessions, []);

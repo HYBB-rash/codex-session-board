@@ -25,7 +25,7 @@ const one = cloudConversation({
     title: "Work",
     conversation_origin: "tpp",
 });
-const two = cloudConversation({ id: crypto.randomUUID(), is_archived: false, title: "Chat" });
+const two = cloudConversation({ id: crypto.randomUUID(), is_archived: false, title: "Work" });
 const empty: HistoryBatch = { rows: [], projects: [], next: null, conflicts: [], skipped: 0 };
 test("sync checkpoints survive throttling, overlap and restart across history, archive and project pages", async (t) => {
     const { scope, reopen, catalogue } = fixture(t);

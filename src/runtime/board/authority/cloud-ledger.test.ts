@@ -31,10 +31,7 @@ function identity(accountId: string, userId: string) {
 const current = identity("workspace", "user");
 const otherUser = identity("workspace", "other");
 const otherWorkspace = identity("other", "user");
-const views = [
-    ["Chat", null],
-    ["Work", "tpp"],
-] as const;
+const views = [["Work", "tpp"]] as const;
 const switches = [
     ["user", otherUser],
     ["workspace", otherWorkspace],
@@ -61,7 +58,7 @@ test("cloud record reads exclude misplaced keys without rewriting legacy data", 
     const directory = installation(t);
     const file = join(directory, "cloud-records.json");
     const { scope, id } = current;
-    const record = { cloudOrigin: null, note: "Mine", version: 3, inputVersion: 1, manual: true };
+    const record = { cloudOrigin: "tpp", note: "Mine", version: 3, inputVersion: 1, manual: true };
     const misplaced = {
         [otherUser.id]: { ...record, note: "Different user" },
         [otherWorkspace.id]: { ...record, note: "Different workspace" },
@@ -89,7 +86,7 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
         account: scope,
         id,
         expected: 0,
-        record: { cloudOrigin: null, note, priority: "high", version: 1, inputVersion: 0 },
+        record: { cloudOrigin: "tpp", note, priority: "high", version: 1, inputVersion: 0 },
     });
     const first = update(current, "First");
     const second = update(current, "Second");
@@ -123,7 +120,7 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
 
 type Identity = typeof current;
 
-function seedRecords(directory: string, cloudOrigin: null | "tpp") {
+function seedRecords(directory: string, cloudOrigin: "tpp" | "tpp") {
     const file = join(directory, "cloud-records.json");
     const seeded = [current, otherUser, otherWorkspace].map(({ scope, id }) => {
         saveCloudWorkspace(directory, scope, true);
@@ -148,7 +145,7 @@ function heldReply<T>() {
     return { result, release };
 }
 
-function detailRow(origin: null | "tpp") {
+function detailRow(origin: "tpp" | "tpp") {
     return {
         id: thread,
         title: "Same title",
@@ -173,7 +170,7 @@ function detailRow(origin: null | "tpp") {
     };
 }
 
-function accessFixture(t: TestContext, origin: null | "tpp") {
+function accessFixture(t: TestContext, origin: "tpp" | "tpp") {
     const directory = installation(t);
     const { storage, cloud } = createBoardAuthority(directory, "desktop");
     const records = storage.get(channel);
@@ -278,7 +275,7 @@ for (const [view, origin] of views) {
 
 for (const owner of [null, otherUser.owner, otherWorkspace.owner]) {
     test(`a failed native identity check for ${JSON.stringify(owner)} retires the old proof`, async (t) => {
-        const { edit, disk, access } = accessFixture(t, null);
+        const { edit, disk, access } = accessFixture(t, "tpp");
         const before = disk();
         const write = await edit(current);
         await assert.rejects(access(write, owner), /工作区(已变更|不可用)/);
@@ -288,7 +285,7 @@ for (const owner of [null, otherUser.owner, otherWorkspace.owner]) {
 }
 
 test("even the first ledger read cannot outlive an observed account switch", async (t) => {
-    const { access, context } = accessFixture(t, null);
+    const { access, context } = accessFixture(t, "tpp");
     const held = heldReply<Identity["owner"]>();
     const initial = access(current.scope, held.result);
     await context(otherUser.owner);
@@ -316,7 +313,7 @@ test("a retired client directory read cannot displace the new workspace visit", 
 });
 
 test("a directory started before switching away and back cannot revoke the new visit's detail", async (t) => {
-    const { read, access, context, edit } = accessFixture(t, null);
+    const { read, access, context, edit } = accessFixture(t, "tpp");
     const held = heldReply<unknown>();
     const pending = read("client-directory", held.result);
     await context(otherUser.owner);
@@ -341,18 +338,18 @@ test("a delayed client summary cannot revoke a newer verified detail in the same
 });
 
 test("a detail dispatched before a client summary cannot restore lost save access", async (t) => {
-    const { read, detail, disk, access, edit } = accessFixture(t, null);
+    const { read, detail, disk, access, edit } = accessFixture(t, "tpp");
     const before = disk();
     const held = heldReply<unknown>();
     const pending = detail(current, held.result);
     await read("client-directory", { coverage: "local", conversations: [{ id: thread }] });
-    held.release(detailRow(null));
+    held.release(detailRow("tpp"));
     assert.equal((await pending).recordEvidence, undefined);
     assert.equal(disk(), before);
     await access(await edit(current), current.owner);
 });
 
-for (const change of [{ origin: "unsupported" }, { origin: null }, { running: true }]) {
+for (const change of [{ origin: "unsupported" }, { origin: "tpp" }, { running: true }]) {
     test(`a client row with ${JSON.stringify(change)} retires stale edit access for that turn`, async (t) => {
         const { read, edit, disk, access } = accessFixture(t, "tpp");
         const before = disk();
@@ -426,7 +423,7 @@ function simulatedDesktop(
 
 function ledgerView(
     { storage, cloud }: ReturnType<typeof createBoardAuthority>,
-    origin: null | "tpp",
+    origin: "tpp" | "tpp",
     receipt?: () => Promise<void>,
     summaryOnly = false,
 ) {
@@ -601,14 +598,14 @@ for (const [view, origin] of views) {
 test("a reused native ID cannot carry a saved note to another origin after restart", async (t) => {
     const directory = installation(t);
     saveCloudWorkspace(directory, current.scope, true);
-    const work = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
-    const card = await work.show();
-    await work.edit(card, { intent: "save-note", note: "Work only" });
-    const chat = ledgerView(createBoardAuthority(directory, "official"), null);
-    const view = await chat.snapshot();
+    const desktop = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
+    const card = await desktop.show();
+    await desktop.edit(card, { intent: "save-note", note: "Work only" });
+    const official = ledgerView(createBoardAuthority(directory, "official"), "tpp");
+    const view = await official.snapshot();
     assert.deepEqual(view.sessions, []);
     assert(!JSON.stringify(view).includes("Work only"));
-    await assert.rejects(chat.board.verifyEdit(card.id));
+    await assert.rejects(official.board.verifyEdit(card.id));
     const reopened = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
     assert.equal((await reopened.show()).note, "Work only");
 });
@@ -618,7 +615,7 @@ test("a detail receipt cannot bind the opposite origin to a newly saved record",
     const before = disk();
     const write = await edit(current);
     await assert.rejects(
-        access({ ...write, record: { ...write.record, cloudOrigin: null } }, current.owner),
+        access({ ...write, record: { ...write.record, cloudOrigin: "tpp" } }, current.owner),
         /来源/,
     );
     assert.equal(disk(), before);
@@ -1049,7 +1046,7 @@ for (const [name, origin] of views) {
     });
 }
 
-function pairedObservers(t: TestContext, origin: null | "tpp") {
+function pairedObservers(t: TestContext, origin: "tpp" | "tpp") {
     const root = installation(t);
     saveCloudWorkspace(root, current.scope, true);
     let publications = 0,

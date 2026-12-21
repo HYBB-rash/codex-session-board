@@ -210,20 +210,6 @@ test("client summaries are manageable before loading and after losing detail", a
     assert.equal(records[card.id]?.execution?.state, "review");
 });
 
-function completeChat() {
-    return {
-        ...complete,
-        id: cloudConversation({
-            id: crypto.randomUUID(),
-            title: "Chat",
-            update_time: 20,
-            is_archived: false,
-        }).id,
-        title: "Chat",
-        origin: null,
-    };
-}
-
 function nextClientTurn() {
     return cloudConversation(
         {
@@ -255,13 +241,12 @@ for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
             failures++;
             throw new Error("one record unavailable");
         });
-        const chat = completeChat();
-        rows(complete, chat);
+        rows(complete);
         for (let poll = 0; poll < 8; poll++) await board.observeInBackground();
         const waiting = await board.snapshot(base, false, true);
         assert.deepEqual(
             waiting.sessions.map((card) => card.cloudSource),
-            ["chat"],
+            [],
         );
         assert.equal(waiting.recoveringSessions[0]?.id, id);
         assert.equal(failures, 2);
@@ -272,13 +257,13 @@ for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
             await board.observeInBackground();
         }
         if (resume === "new turn") {
-            rows(nextClientTurn(), chat);
+            rows(nextClientTurn());
             await board.observeInBackground();
         }
         if (resume === "reconnect") {
             offline();
             await board.observeInBackground();
-            rows(complete, chat);
+            rows(complete);
             await board.observeInBackground();
         }
         const ready =
@@ -293,12 +278,10 @@ for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
 
 test("after client reconnect both sessions return and client summaries permit archive", async () => {
     const { snapshot, board, records, rows, offline } = fixture();
-    const chat = completeChat();
-    rows(complete, chat);
+    rows(complete);
     const before = await snapshot();
     const work = before.sessions.find((item) => item.cloudSource === "work");
-    const ready = before.sessions.find((item) => item.cloudSource === "chat");
-    assert.ok(work?.canArchive && ready?.canArchive);
+    assert.ok(work);
     const saved = structuredClone(records);
     offline();
     const disconnected = await snapshot();
@@ -308,55 +291,53 @@ test("after client reconnect both sessions return and client summaries permit ar
     assert.ok("cloudIssues" in disconnected);
     assert.deepEqual(disconnected.cloudIssues, ["客户端已离线"]);
     await assert.rejects(board.verifyEdit(work.id));
-    rows(chat, summary);
+    rows(summary);
     const partial = await snapshot();
     assert.deepEqual(
         partial.sessions.map((item) => item.id),
-        [ready.id, work.id],
+        [work.id],
     );
     assert.deepEqual(partial.recoveringSessions, []);
     assert.equal(partial.sessions[1]?.canArchive, true);
     await board.verifyEdit(work.id);
-    rows(complete, chat);
+    rows(complete);
     const current = await snapshot();
     assert.deepEqual(current.recoveringSessions, []);
-    assert.deepEqual(current.sessions.map((item) => item.id).sort(), [work.id, ready.id].sort());
+    assert.deepEqual(current.sessions.map((item) => item.id).sort(), [work.id].sort());
     assert.deepEqual(records, saved);
 });
 
-for (const source of ["chat", "work"] as const) {
-    test(`${source} reconnect invalidates the old form even when the session and version match`, async () => {
-        const { board, rows, snapshot, offline, records } = fixture();
-        const row = { ...complete, origin: source === "work" ? "tpp" : null };
-        rows(row);
-        const [old] = (await snapshot()).sessions;
-        assert.ok(old?.priorityRevision && old.sectionVersion);
-        const { id, version, inputVersion, sectionVersion } = old;
-        const saved = structuredClone(records);
-        const write = (versionKey: string) =>
-            board.edit(base, {
-                id,
-                version,
-                inputVersion,
-                sectionVersion: versionKey,
-                intent: "save-note",
-                note: "new note",
-            });
-        offline();
-        assert.deepEqual((await snapshot()).sessions, []);
-        await assert.rejects(write(sectionVersion));
-        rows(row);
-        const [fresh] = (await snapshot()).sessions;
-        assert.ok(fresh?.priorityRevision && fresh.sectionVersion);
-        assert.equal(fresh.id, id);
-        assert.equal(fresh.version, version);
-        await assert.rejects(write(sectionVersion), /云端会话已更新/);
-        assert.deepEqual(records, saved);
-        assert.notEqual(fresh.priorityRevision.editScope, old.priorityRevision.editScope);
-        await write(fresh.sectionVersion);
-        assert.equal(records[id]?.note, "new note");
-    });
-}
+test("Work reconnect invalidates the old form even when the session and version match", async () => {
+    const { board, rows, snapshot, offline, records } = fixture();
+    const row = { ...complete, origin: "tpp" as const };
+    rows(row);
+    const [old] = (await snapshot()).sessions;
+    assert.ok(old?.priorityRevision && old.sectionVersion);
+    const { id, version, inputVersion, sectionVersion } = old;
+    const saved = structuredClone(records);
+    const write = (versionKey: string) =>
+        board.edit(base, {
+            id,
+            version,
+            inputVersion,
+            sectionVersion: versionKey,
+            intent: "save-note",
+            note: "new note",
+        });
+    offline();
+    assert.deepEqual((await snapshot()).sessions, []);
+    await assert.rejects(write(sectionVersion));
+    rows(row);
+    const [fresh] = (await snapshot()).sessions;
+    assert.ok(fresh?.priorityRevision && fresh.sectionVersion);
+    assert.equal(fresh.id, id);
+    assert.equal(fresh.version, version);
+    await assert.rejects(write(sectionVersion), /云端会话已更新/);
+    assert.deepEqual(records, saved);
+    assert.notEqual(fresh.priorityRevision.editScope, old.priorityRevision.editScope);
+    await write(fresh.sectionVersion);
+    assert.equal(records[id]?.note, "new note");
+});
 
 test("a retired visit cannot publish a delayed client directory", async () => {
     const { snapshot, disable } = fixture();
@@ -480,27 +461,29 @@ test("an archive receipt survives a missing client page without permitting unver
     assert.equal(restored.sessions[0]?.id, receipt.id);
 });
 
-for (const mode of ["chat", "work"] as const) {
-    test(`${mode} rejects an old first-send callback after reconnecting the same account`, async () => {
-        const { board, rows, snapshot, offline } = fixture();
-        rows();
-        await snapshot();
-        const old = board.generation();
-        assert.ok(old);
-        offline();
-        await board.observeInBackground();
-        assert.equal(board.generation(), undefined);
-        rows();
-        await board.observeInBackground();
-        const draft = { mode, projectId: null, draftId: `local-chatgpt:${crypto.randomUUID()}` };
-        assert.equal(board.followSubmission(old, summary.id, draft), false);
-        assert.deepEqual((await snapshot()).recoveringSessions, []);
-        const current = board.generation();
-        assert.ok(current && current !== old);
-        assert.equal(board.followSubmission(current, summary.id, draft), true);
-        assert.equal((await board.snapshot(base, false)).recoveringSessions.length, 1);
-    });
-}
+test("Work rejects an old first-send callback after reconnecting the same account", async () => {
+    const { board, rows, snapshot, offline } = fixture();
+    rows();
+    await snapshot();
+    const old = board.generation();
+    assert.ok(old);
+    offline();
+    await board.observeInBackground();
+    assert.equal(board.generation(), undefined);
+    rows();
+    await board.observeInBackground();
+    const draft = {
+        mode: "work" as const,
+        projectId: null,
+        draftId: `local-work:${crypto.randomUUID()}`,
+    };
+    assert.equal(board.followSubmission(old, summary.id, draft), false);
+    assert.deepEqual((await snapshot()).recoveringSessions, []);
+    const current = board.generation();
+    assert.ok(current && current !== old);
+    assert.equal(board.followSubmission(current, summary.id, draft), true);
+    assert.equal((await board.snapshot(base, false)).recoveringSessions.length, 1);
+});
 
 test("a delayed peer confirmation cannot rename a reconnected client's card", async () => {
     let resolve!: (value: CloudConfirmation) => void;
@@ -555,8 +538,8 @@ test("idle timer skips full directory reads, but native events and bounded recon
     assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, true);
 });
 
-test("old management records without source evidence cannot attach to a matching Chat or Work id", async () => {
-    for (const origin of [null, "tpp"] as const) {
+test("old management records without source evidence cannot attach to a matching Work or Work id", async () => {
+    for (const origin of ["tpp"] as const) {
         const { snapshot, records, rows, board } = fixture();
         const key = encodeCloudCardId(owner.accountScope, thread);
         const old = { note: "unverified private note", version: 7, inputVersion: 1 };
@@ -616,8 +599,8 @@ test("ordinary board reads and archive openings reuse the current directory unti
     assert.notEqual(fresh?.accessId, initial.accessId);
 });
 
-for (const origin of [null, "tpp"])
-    test(`${origin ?? "chat"} checks a bound turn after 120 seconds and coalesces duplicate wakeups`, async (t) => {
+for (const origin of ["tpp"] as const)
+    test("Work checks a bound turn after 120 seconds and coalesces duplicate wakeups", async (t) => {
         t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
         const { board, scans, rows, records } = fixture();
         const turnId = complete.activity?.turnId;
@@ -754,7 +737,7 @@ for (const order of [
         const draft = {
             mode: "work" as const,
             projectId: null,
-            draftId: `local-chatgpt:${crypto.randomUUID()}`,
+            draftId: `local-work:${crypto.randomUUID()}`,
         };
         const hint = () =>
             board.followTurn(
@@ -795,7 +778,7 @@ for (const order of [
         await assert.rejects(board.verifyEdit(card.id), /确认首发/);
         await assert.rejects(board.open(card.id), /确认首发/);
         assert.equal(live.recoveringSessions.length, 0);
-        rows({ ...summary, origin: null });
+        rows({ ...summary, origin: "tpp" });
         const conflict = await snapshot();
         assert.equal(conflict.sessions.length, 0);
         assert.equal(conflict.recoveringSessions.length, 1);
@@ -810,5 +793,5 @@ for (const order of [
         rows(complete);
         assert.equal((await snapshot()).sessions[0]?.state, "review");
         offline();
-        assert.equal((await snapshot()).sessions.length, 0);
+        assert.equal((await snapshot()).sessions.length, 1);
     });

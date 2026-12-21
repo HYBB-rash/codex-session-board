@@ -166,8 +166,7 @@ function forgetListedDrafts(active: Visit, rows: readonly CloudConversation[]) {
 }
 
 function cloudSource(origin: CloudConversation["origin"]): keyof typeof cloudSourceLabels {
-    if (origin === "tpp") return "work";
-    return origin === null ? "chat" : "unknown";
+    return origin === "tpp" ? "work" : "unknown";
 }
 
 function projectTitle(row: CloudConversation, change?: CloudChange) {
@@ -1540,7 +1539,7 @@ export function createCloudBoard(
             id,
             title: "新会话",
             projectId: draft.projectId,
-            origin: draft.mode === "work" ? "tpp" : null,
+            origin: "tpp",
             archived: false,
             createdAt: at,
             updatedAt: at,

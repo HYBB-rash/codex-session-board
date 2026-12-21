@@ -175,7 +175,7 @@ test("cloud storage derives execution at the current revision and rejects a raw 
     } as const;
     const record = observeCloudRecord(undefined, activity, 0);
     assert(record);
-    record.cloudOrigin = null;
+    record.cloudOrigin = "tpp";
     const write = { account, id, expected: 0, record };
     assert.throws(() => records(write), /生命周期/);
     assert.throws(() => records({ ...write, lifecycle: { kind: "observe" } }), /生命周期/);
