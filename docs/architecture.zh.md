@@ -50,12 +50,12 @@ flowchart TD
 
 ## 看板状态的边界
 
-[会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Chat / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
+[会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Work / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
 
 [原生操作资格](product-principles.zh.md)与管理状态分开。归档依赖客户端掌握的当前会话、定时任务、导航和撤销上下文。只发宿主写请求会跳过这些处理。由[窗口](../src/runtime/window-archive.ts)或[会话来源](../src/extensions/desktop/cloud-archive.ts)执行，管理层按结果核对投影。
 
 Codex 核对把宿主账本、当前连接和执行实例分开。未加载实例可能把执行中的同一轮返回为中断。中断和系统错误下的失败须有同轮持久终止边界，确认本人停止还要求当前窗口的原生操作回执。[阶段判断](../src/extensions/activity.ts)和[恢复](subsystems/recovery.zh.md)分别约束归列和写入。
 
-[看板](../src/runtime/board/authority/cloud-board.ts)根据客户端会话记录的来源标记区分 Chat 和 Work。这里的 `cloud` 指 ChatGPT 工作区的数据通道，不说明执行地点。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，依赖执行事实的操作须在当前访问重验资格。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
+[看板](../src/runtime/board/authority/cloud-board.ts)根据客户端会话记录的来源标记区分 Work。这里的 `cloud` 指 ChatGPT 工作区的数据通道，不说明执行地点。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，依赖执行事实的操作须在当前访问重验资格。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
 
 [窗口事件](../src/runtime/board/observation.ts)唤醒对应会话的核对。事件可重复或缺失，持有账本的实例也可能没有执行本轮。后台暂存本次读取，复用同一访问内的稳定视图，当前授权始终重新核对。连接换代立即撤销原访问。[保全工具](../scripts/session-retirement.md)独立处理旧待办材料，运行时只使用会话优先级和迁移冲突清单。

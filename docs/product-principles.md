@@ -6,7 +6,7 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 ## 1. Product boundaries
 
-- Codex is an independent product and development environment. ChatGPT is a separate product offering Chat, Work and other experiences.
+- Codex is an independent product and development environment. ChatGPT Work is a separate product and work experience.
 - Enhancer adds optional session management across sources to official Codex Desktop. It preserves the official client and provides neither a team platform nor a separate task system.
 - Only the enhanced launcher loads Enhancer. Do not introduce a separate server. Maintaining real-time status alone does not authorize keeping observers running after exit.
 - The client owns execution. Modes change presentation without creating separate session spaces or state systems. Mode changes and board visibility preserve execution, session identity and both execution and management ownership.
@@ -18,10 +18,10 @@ This bilingual contract alone defines target behavior for architecture, developm
 ## 2. Session identity and management ownership
 
 - Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Keep retired to-dos solely for [preservation, verification and migration](../scripts/session-retirement.md).
-- Verify Chat, Work, and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
+- Verify Work, and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
 - The owning host is authoritative for each Codex session’s single lifecycle record. The local host can operate independently. Verify whether local, SSH, and Remote Control routes reach that record. Disable relevant management writes wherever ownership is unproven.
-- Chat and Work use one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
+- Work use one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
 - Include every eligible accessible unarchived session per operation regardless of origin, project, age or prior viewing. Filters affect presentation only.
 - Discover every in-scope Codex session. Automatically manage eligible history, including sessions predating installation. Prefer official capabilities without requiring users to choose a range, open sessions or send messages. Apply the same rules to existing, native and Enhancer-created sessions. Never duplicate cards or state.
 
@@ -46,7 +46,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 - Deferral preserves execution facts. Duplicate or late events cannot undo a manual decision. A new execution phase can take over.
 - When active automatic management is restored, immediately verify the latest execution facts before clearing a manual decision.
 
-### Chat and Work
+### Work
 
 - Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes, priority and available tags. Moving a card preserves execution and its evidence.
 - Automatic placement follows known facts in the table. Missing detail, eviction and restart preserve placement. Only a new turn or a subsequent phase of the same turn proven later than the decision can supersede it. Distinguish occurrence, observation and decision times. Rereads, syncs, catalog timestamps and read markers cannot establish progression. Preserve decisions when ordering is unclear.

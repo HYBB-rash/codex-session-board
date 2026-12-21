@@ -16,7 +16,7 @@
 
 [侧栏订阅](../../src/runtime/board/task-sidebar.ts)合并同次访问的两类目录。隐藏期间本机数据变动不能抹掉同一次有效访问已确认的云端列表，断线或换代则须立即撤下。原生目录未变时刷新可能不发通知，因此重新显示时要主动核对。云端读取期间先发布本机结果，不能据此撤销仍在途的云端操作。窗口通过[会话变更](../../src/ui/session-changes.ts)持有[归档尝试](../../src/ui/archive/attempts.ts)。[操作](../../src/ui/archive/controls.ts)在两处复用，历史分页和还焦仍归看板页面。[显示与确认](../product-principles.zh.md#archive) · [丢回执恢复](recovery.zh.md)
 
-Chat 和 Work 的原生操作在另一个脚本环境执行。侧栏为本次归档临时监听[同步校验事件](../../src/extensions/desktop/sidebar-archive.ts)。发起窗口的实际挂载核对账号、访问、来源、会话和原选择。派发前失效则拒绝，派发后未确认则由[原写入登记](../../src/runtime/board/authority/cloud-write-journal.ts)继续核对。看板页面和导航标识独立。[浏览器夹具](../../acceptance/board-interaction-sidebar.mjs)控制原生回执，不能替代登录现场验证。[隔离客户端归档](../../acceptance/live/sidebar/native-archive.mjs)使用专用本机会话。
+Work 和 Work 的原生操作在另一个脚本环境执行。侧栏为本次归档临时监听[同步校验事件](../../src/extensions/desktop/sidebar-archive.ts)。发起窗口的实际挂载核对账号、访问、来源、会话和原选择。派发前失效则拒绝，派发后未确认则由[原写入登记](../../src/runtime/board/authority/cloud-write-journal.ts)继续核对。看板页面和导航标识独立。[浏览器夹具](../../acceptance/board-interaction-sidebar.mjs)控制原生回执，不能替代登录现场验证。[隔离客户端归档](../../acceptance/live/sidebar/native-archive.mjs)使用专用本机会话。
 
 ## 构建证据
 
