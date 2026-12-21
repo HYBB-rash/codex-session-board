@@ -44,6 +44,7 @@ function sectionVisibilityStyle() {
     const headings = labelsToHide.map(
         (label) => `[data-app-action-sidebar-section-heading="${CSS.escape(label)}"]`,
     );
+    const navigation = ":is([data-sidebar-primary-navigation], [data-sidebar-destination])";
     const wordmark = ':is(svg[data-no-autosize="true"], .sr-only + svg)';
     const style = document.createElement("style");
     style.setAttribute("data-codex-enhancer-task-style", "");
@@ -57,7 +58,7 @@ function sectionVisibilityStyle() {
         [data-codex-enhancer-choice]:focus { outline: none; }
         [${taskContainer}]:not([${taskView}]):not(:has(> *)) { display: none; }
         ${sidebarScroll}:has(> [${taskContainer}][${taskView}])
-        [data-app-action-sidebar-section]:is(${headings.join(", ")}, :has([data-app-action-sidebar-thread-row])) {
+        [data-app-action-sidebar-section]:not(${navigation}, ${navigation} *, :has(${navigation})):is(${headings.join(", ")}, :has([data-app-action-sidebar-thread-row])) {
             display: none !important;
         }
     `;
@@ -91,6 +92,7 @@ function pinHandle(container: HTMLElement) {
         sidebar?.removeEventListener("scroll", place, true);
     }
     return {
+        place,
         attach() {
             const current = container.closest("aside");
             stop();
@@ -104,6 +106,18 @@ function pinHandle(container: HTMLElement) {
         },
         stop,
     };
+}
+
+function placeTasks(scroll: HTMLElement, container: HTMLElement) {
+    let tail = scroll.lastElementChild;
+    while (tail && (tail === container || tail.matches("[hidden], script, style, template")))
+        tail = tail.previousElementSibling;
+    const before = tail ? tail.nextElementSibling : scroll.firstElementChild;
+    if (before === container) return false;
+    if (container.parentElement === scroll && typeof scroll.moveBefore === "function")
+        scroll.moveBefore(container, before);
+    else scroll.insertBefore(container, before);
+    return true;
 }
 
 function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: AbortSignal) {
@@ -120,7 +134,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
     }
     try {
         document.head.append(style);
-        scroll.prepend(container);
+        placeTasks(scroll, container);
         handle.attach();
         const unmount = mount({
             container,
@@ -168,9 +182,10 @@ export function taskSidebarSurface(
 
     function attach(scroll: HTMLElement) {
         if (view) {
-            if (view.container.parentElement !== scroll) {
-                scroll.prepend(view.container);
-                view.handle.attach();
+            const sameScroll = view.container.parentElement === scroll;
+            if (placeTasks(scroll, view.container)) {
+                if (sameScroll) view.handle.place();
+                else view.handle.attach();
             }
             return;
         }

@@ -14,7 +14,7 @@ import { inspect, surface } from "./field.mjs";
 import { bindTurn, requestIdentity, verifyCompletion } from "./held-turn.mjs";
 import { finishInput, openMenu, selectRow } from "./menu-input.mjs";
 import { verifyNativeTurn } from "./native-turn.mjs";
-import { hiddenSidebar, restoredSidebar, trackSidebar } from "./sidebar-lifetime.mjs";
+import { hiddenSidebar, restoredSidebar, sidebarOrder, trackSidebar } from "./sidebar-lifetime.mjs";
 import { record, trial } from "./trial.mjs";
 
 const chinese = process.env.APP_LOCALE === "zh-CN";
@@ -302,6 +302,9 @@ async function exerciseDrawer(ui, i) {
     const { client, ev, key, click, wait } = ui;
     if (i === 1 || i === 4) await remount(ui);
     if (i === 1) await searchShortcut(ui, true);
+    const order = await client.call(sidebarOrder);
+    record("sidebar-order", order);
+    assert(order.last && (!order.visible || order.bottom <= order.top + 1), "sidebar order");
     record("before-drawer", await client.call(surface));
     await openDrawer(client);
     record("after-drawer", await client.call(surface));

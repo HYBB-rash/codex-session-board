@@ -1432,7 +1432,7 @@ const fixture = `<!doctype html>
 
     const { mountSectionToggle } = requireFrom("./host.js")("../sidebar/examples/section-toggle.js");
     const receiver = document.createElement("aside");
-    receiver.innerHTML = '<nav><div data-app-action-sidebar-scroll><section data-app-action-sidebar-section data-app-action-sidebar-section-heading="Recents">Native sessions</section></div></nav>';
+    receiver.innerHTML = '<nav><div data-app-action-sidebar-scroll><div><div data-sidebar-primary-navigation="true"><section data-app-action-sidebar-section><button data-app-action-sidebar-thread-row data-sidebar-destination="future">Future</button></section></div><section data-app-action-sidebar-section data-app-action-sidebar-section-heading="Recents">Native sessions</section></div><div hidden></div></div></nav>';
     left.replaceWith(receiver);
     document.head.insertAdjacentHTML("beforeend", '<script type="module" src="/assets/348410.72fffc68ce.js"><' + '/script>');
     const taskSelector = "[data-codex-enhancer-tasks]";
@@ -1449,13 +1449,35 @@ const fixture = `<!doctype html>
       },
     });
     const taskNode = document.querySelector(taskSelector);
+    const scroll = taskNode.parentElement;
+    const primary = scroll.querySelector("[data-sidebar-primary-navigation]");
+    const tail = scroll.lastElementChild;
+    if (taskNode.previousElementSibling !== primary.parentElement || !tail.hidden ||
+        primary.getBoundingClientRect().bottom > taskNode.getBoundingClientRect().top)
+      throw Error("tasks must follow native navigation and precede the hidden tail");
     await (${verifyModeObserver})(receiver, taskNode, ${verifyModeCaption});
     const toggle = taskNode.querySelector("button");
-    const nativeSection = receiver.querySelector("[data-app-action-sidebar-section]");
+    const nativeSection = receiver.querySelector("[data-app-action-sidebar-section-heading]");
     toggle.click();
     if (getComputedStyle(nativeSection).display !== "none" || toggle.getAttribute("aria-pressed") !== "true")
       throw new Error("the contract example did not hide native sections");
     toggle.focus();
+    if (!primary.querySelector("button").checkVisibility())
+      throw Error("navigation containing a thread shortcut was hidden");
+    tail.hidden = false;
+    await settle();
+    if (tail.nextElementSibling !== taskNode) throw Error("revealed feature followed tasks");
+    tail.hidden = true;
+    await settle();
+    if (taskNode.nextElementSibling !== tail) throw Error("hidden tail was displaced");
+    const late = document.createElement("section");
+    late.innerHTML = '<div><button>Another feature</button></div>';
+    tail.before(late);
+    await settle();
+    if (late.nextElementSibling !== taskNode || taskNode.nextElementSibling !== tail ||
+        late.getBoundingClientRect().bottom > taskNode.getBoundingClientRect().top ||
+        document.activeElement !== toggle || releases !== 0)
+      throw Error("late navigation displaced tasks or lost focus");
     const sidebarEscape = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
     toggle.dispatchEvent(sidebarEscape);
     if (!sidebarEscape.defaultPrevented || getComputedStyle(nativeSection).display === "none" || toggle.getAttribute("aria-pressed") !== "false")
@@ -1470,6 +1492,8 @@ const fixture = `<!doctype html>
     await settle();
     if (document.querySelector(taskSelector) !== taskNode || document.querySelectorAll(styleSelector).length !== 1 || releases !== 0)
       throw new Error("the contract duplicated or released the remounted task view");
+    if (taskNode.previousElementSibling?.textContent !== "Another feature" || !taskNode.nextElementSibling?.hidden)
+      throw Error("task order changed on remount");
     taskHost.stop();
     taskHost.stop();
     toggle.click();

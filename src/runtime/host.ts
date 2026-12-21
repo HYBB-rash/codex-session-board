@@ -1376,7 +1376,9 @@ function shellChanged(mutation: MutationRecord): boolean {
     if (CONVERSATION_MARKERS.includes(name)) return true;
     return (
         element.matches(`${NAVIGATION}, ${SUMMARY_TOGGLE}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
-        element.matches(sidebarScroll) ||
+        element.matches(
+            name === "hidden" ? `${sidebarScroll}, ${sidebarScroll} > *` : sidebarScroll,
+        ) ||
         element.querySelector(
             `${NAVIGATION}, ${sidebarScroll}, [data-sidebar-navigation-root] button[aria-haspopup="menu"]`,
         ) != null

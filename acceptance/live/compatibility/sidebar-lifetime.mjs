@@ -1,3 +1,18 @@
+export function sidebarOrder() {
+    const { tasks } = window.fixture;
+    const scroll = tasks.parentElement;
+    const navigation = scroll.querySelectorAll(
+        "[data-sidebar-primary-navigation], [data-sidebar-destination]",
+    );
+    const visible = [...navigation].filter((node) =>
+        node.checkVisibility({ visibilityProperty: true }),
+    );
+    const top = tasks.getBoundingClientRect().top;
+    const bottom = Math.max(0, ...visible.map((node) => node.getBoundingClientRect().bottom));
+    const last = [...scroll.children].filter((node) => node.checkVisibility()).at(-1);
+    return { visible: visible.length, bottom, top, last: last === tasks };
+}
+
 export function trackSidebar() {
     const { tasks } = window.fixture;
     const scroll = tasks.parentElement;
