@@ -8,7 +8,15 @@ function desktopArgument(value: string): string {
     return `"${escaped.replaceAll("\\", "\\\\")}"`;
 }
 
-export function linuxDesktopEntry(cli: string) {
+function linuxDesktopEntryWithIcon(cli: string, icon: string) {
     const command = `${desktopArgument(process.execPath)} ${desktopArgument(cli)} official desktop`;
-    return `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=applications-development\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`;
+    return `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=${icon}\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`;
+}
+
+export function linuxDesktopEntry(cli: string) {
+    return linuxDesktopEntryWithIcon(cli, "chatgpt");
+}
+
+export function previousLinuxDesktopEntry(cli: string) {
+    return linuxDesktopEntryWithIcon(cli, "applications-development");
 }

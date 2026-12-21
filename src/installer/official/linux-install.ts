@@ -19,7 +19,7 @@ import { verifyRelease } from "../release/manifest.js";
 import { releasePointer, selectRelease } from "../release/store.js";
 import { evaluate, withOfficialAttachment } from "./attach.js";
 import { exclusiveControl, requireIsolatedState, requireTrustedDevice } from "./control.js";
-import { linuxDesktopEntry, linuxEnhancedId } from "./linux-entry.js";
+import { linuxDesktopEntry, linuxEnhancedId, previousLinuxDesktopEntry } from "./linux-entry.js";
 import { linuxDesktopProcesses } from "./linux-process.js";
 
 const { XDG_DATA_HOME: xdg } = process.env;
@@ -35,6 +35,11 @@ function entry(id: string) {
     return linuxDesktopEntry(cli);
 }
 
+function previousEntry(id: string) {
+    const cli = join(store, id, "dist", "bin", "codex-enhancer.js");
+    return previousLinuxDesktopEntry(cli);
+}
+
 function ownedEntry(file = enhanced) {
     const info = lstatSync(file, { bigint: true, throwIfNoEntry: false });
     if (!info) return null;
@@ -46,7 +51,11 @@ function ownedEntry(file = enhanced) {
     ) {
         const contents = readFileSync(file, "utf8");
         const id = /\/releases\/([a-f0-9]{64})\/dist\/bin\/codex-enhancer\.js/.exec(contents)?.[1];
-        if (id && contents === entry(id)) return { id, dev: info.dev, ino: info.ino };
+        if (id) {
+            const current = contents === entry(id);
+            if (current || contents === previousEntry(id))
+                return { id, dev: info.dev, ino: info.ino, current };
+        }
     }
     throw new Error(`已有自定义或旧版桌面入口，已保留：${enhanced}`);
 }
@@ -78,7 +87,7 @@ function replaceOwned(
 
 function publishEntry(id: string | null) {
     const current = ownedEntry();
-    if ((current?.id ?? null) === id) return;
+    if (current === null ? id === null : current.id === id && current.current) return;
     const stage = mkdtempSync(join(applications, ".codex-enhancer-"));
     const previous = join(stage, "previous");
     const next = join(stage, "next");

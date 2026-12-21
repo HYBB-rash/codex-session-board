@@ -19,6 +19,7 @@ import { assertLinuxSource } from "../detect.js";
 import { isOfficialRpm, requireCompatibleBuild } from "../official-rpm.js";
 import { versionManifest } from "../release/manifest.js";
 import { isDesktopUrl } from "./linux-command.js";
+import { linuxDesktopEntry } from "./linux-entry.js";
 import { linuxDataDir } from "./linux-launch.js";
 import { migrateLinuxBoard } from "./linux-migration.js";
 import { linuxLoopbackOwner } from "./linux-process.js";
@@ -165,6 +166,7 @@ test("the installed Linux Enhancer enables Wayland input for its window in a Way
     const entry = readFileSync(path, "utf8");
     assert.equal(existsSync(join(path, "..", "chatgpt.desktop")), false);
     assert.match(entry, /^Exec="[^"]+" "[^"]+\/codex-enhancer\.js" official desktop start$/m);
+    assert.match(entry, /^Icon=chatgpt$/m);
     assert.match(entry, /state\/releases\/[a-f0-9]{64}\/dist/);
     install();
     assert.equal(readFileSync(path, "utf8"), entry);
@@ -185,6 +187,27 @@ test("the installed Linux Enhancer enables Wayland input for its window in a Way
             "--remote-debugging-address=127.0.0.1",
         ],
     ]);
+});
+
+test("a legacy Fedora entry with the development icon is republished with the ChatGPT icon", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, (context) => {
+    const { install } = linuxRpmFixture(context);
+    const { path } = install();
+    const legacy = readFileSync(path, "utf8").replace(
+        "\nIcon=chatgpt\n",
+        "\nIcon=applications-development\n",
+    );
+    writeFileSync(path, legacy);
+    install();
+    assert.match(readFileSync(path, "utf8"), /^Icon=chatgpt$/m);
+});
+
+test("the Fedora enhanced entry reuses the stock ChatGPT icon name", () => {
+    const entry = linuxDesktopEntry(
+        "/home/user/.local/share/codex-enhancer/official/state/releases/id/dist/bin/codex-enhancer.js",
+    );
+    assert.match(entry, /^Icon=chatgpt$/m);
 });
 
 test("the Linux Enhancer does not force the Wayland backend outside a Wayland session", {
