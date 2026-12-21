@@ -4,6 +4,8 @@ English | [中文](sidebar.zh.md)
 
 ## Mount surface and ownership
 
+Native shortcuts vary by account and customization and can appear after the session list mounts. Enhancer projects and sessions share the native scroll area as a separate section after the native content. This lets the client add or reorder shortcuts without requiring a known last item.
+
 The native sidebar can disappear temporarily during a route or layout change. The adapter detaches the existing view and lets the native sidebar show any available content. When the mount point returns, it reuses the view and keeps feature state. The window host removes the section visibility rules on teardown so they cannot affect Codex afterwards. [Sidebar adapter](../../src/runtime/sidebar-tasks.ts)
 
 The [official mode](../../src/extensions/desktop/world.ts) shares the window scope observer with the main conversation. The [window selection](../../src/extensions/desktop/product-mode.ts) adds an optional Enhancer sidebar to that mode. The native menu handles changes to the other official mode. Only a confirmed change leaves Enhancer, so a failed switch keeps the current UI. Selecting the underlying mode dismisses the sidebar directly. Repeated selections, cancellation and remounts do not start a new visit. Command numbers carry no Enhancer semantics. `switchToMode3` belongs to Codex. [Menu integration](../../src/runtime/mode-menu.ts) · [Isolated checks](../../acceptance/native-modes.zh.md)
