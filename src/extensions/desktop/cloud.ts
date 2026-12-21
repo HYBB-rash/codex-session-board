@@ -102,8 +102,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     if (request.action === "change" && request.sidebarArchive !== undefined) return request;
     const { expectedOrigin } = value;
     if (expectedOrigin === undefined) return request;
-    if (expectedOrigin !== null && (typeof expectedOrigin !== "string" || !expectedOrigin.trim()))
-        throw new Error("Invalid App cloud conversation origin");
+    if (expectedOrigin !== "tpp") throw new Error("Invalid App cloud conversation origin");
     switch (request.action) {
         case "read":
         case "open":

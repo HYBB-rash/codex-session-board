@@ -172,11 +172,7 @@ function bind(get: Access, id: ThreadId, activity: CloudActivity, inherited?: st
     )
         return;
     if (get("jS") !== id || get("fl") !== true || !acceptedInput(get, turnId)) return;
-    if (
-        (origin !== null && origin !== "tpp") ||
-        (projectId !== null && typeof projectId !== "string")
-    )
-        return;
+    if (origin !== "tpp" || (projectId !== null && typeof projectId !== "string")) return;
     const tree = object(get("Jv"));
     const input = selectedPath(tree, get("Od"), turnId);
     if (!tree || !input || input.at !== promptAt) return;
@@ -852,7 +848,7 @@ export function boundCloudTurns(
             request,
             head,
             until: Date.now() + 30000,
-            progress: binding.origin === null && get("stopping") === false ? "clicked" : undefined,
+            progress: get("stopping") === false ? "clicked" : undefined,
         };
     }
     function confirmProvisional(row: CloudConversation, get: Access) {

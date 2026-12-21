@@ -49,7 +49,7 @@ export function createBoardNewTarget(
         projects: [] as Choice[],
         hostLocked: false,
         cloudEnabled: false,
-        mode: "codex" as "codex" | CloudDraftTarget["mode"],
+        mode: "codex" as "codex" | "work",
         available: false,
         hint: "使用客户端中已登记的项目。不会发送输入。",
     });
@@ -107,8 +107,7 @@ export function createBoardNewTarget(
     }
 
     function selectMode(mode: string) {
-        if (mode !== "codex" && (!view.cloudEnabled || (mode !== "chat" && mode !== "work")))
-            return;
+        if (mode !== "codex" && (mode !== "work" || !view.cloudEnabled)) return;
         const selected = view.mode === "codex" ? undefined : view.project;
         view.mode = mode;
         if (mode === "codex") optionsForHost();
@@ -345,7 +344,7 @@ export function createBoardNewTarget(
         }
         if (!view.cloudEnabled) {
             dialog.close();
-            return ports.announce("当前工作区未启用 Chat 和 Work 会话。", true);
+            return ports.announce("当前工作区未启用 Work 会话。", true);
         }
         const selected = view.project;
         if (selected && !snapshot.cloudProjects?.some(({ id }) => id === selected)) {

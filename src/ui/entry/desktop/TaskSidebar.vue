@@ -15,7 +15,7 @@
         正在核对会话 · 剩余 {{ model.scanningSessions.length }}
     </p>
     <p v-if="cloudRecovering" class="task-hint" role="status">
-        {{ cloudRecovering }} 条 Chat 和 Work 会话待核对，可在看板的恢复区查看。
+        {{ cloudRecovering }} 条 Work 会话待核对，可在看板的恢复区查看。
     </p>
     <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p

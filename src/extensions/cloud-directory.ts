@@ -130,13 +130,13 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
         (typeof raw.gizmo_id !== "string" || !/^g-[\da-z-]{1,100}$/i.test(raw.gizmo_id))
     )
         throw new Error("App 云端 Gizmo ID 无效");
-    if (raw.conversation_origin != null && typeof raw.conversation_origin !== "string")
+    if (raw.conversation_origin !== undefined && raw.conversation_origin !== "tpp")
         throw new Error("App 云端会话来源无效");
     return {
         id,
         title: typeof raw.title === "string" && raw.title.trim() ? raw.title : "未命名会话",
         projectId: isCloudProjectId(raw.gizmo_id) ? raw.gizmo_id : null,
-        origin: raw.conversation_origin || null,
+        origin: "tpp",
         archived: raw.is_archived,
         createdAt: cloudTime(raw.create_time),
         updatedAt: cloudTime(raw.update_time),

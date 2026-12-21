@@ -24,7 +24,7 @@
     </template>
     <template v-else>
         <input v-model="query" type="search" placeholder="搜索标题、主机或项目" aria-label="搜索已归档会话">
-        <p v-if="cloudStatus() === 'incomplete'" class="meta">Chat 和 Work 只显示客户端已加载的归档记录。</p>
+        <p v-if="cloudStatus() === 'incomplete'" class="meta">Work 只显示客户端已加载的归档记录。</p>
         <p v-if="!matches.length">{{ emptyHistoryText }}</p>
         <ul v-else class="archive-entries">
             <li v-for="session in matches" :key="sessionVisitKey(session)" :data-archive-id="session.id" data-side-chat-host>

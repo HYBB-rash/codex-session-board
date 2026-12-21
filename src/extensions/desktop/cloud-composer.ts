@@ -19,7 +19,7 @@ export const cloudPage = "data-codex-enhancer-cloud-page";
 const cloudSubmittedConversation = "data-codex-enhancer-cloud-submitted-conversation";
 const stopCloudDraftWatch = "codex-enhancer:cloud-draft-watch-stop";
 
-export type CloudDraftTarget = { mode: "chat" | "work"; projectId: string | null };
+export type CloudDraftTarget = { mode: "work"; projectId: string | null };
 
 export type CloudDraftRequest = CloudDraftTarget & {
     action: "new";
@@ -32,7 +32,7 @@ export type SubmittedCloudDraft = CloudDraftTarget & { draftId: string };
 type CloudDraftSubmission = SubmittedCloudDraft & { id: ThreadId; generation: string };
 
 export function parseCloudDraftTarget(mode: unknown, projectId: unknown): CloudDraftTarget {
-    if ((mode === "chat" || mode === "work") && (projectId === null || isCloudProjectId(projectId)))
+    if (mode === "work" && (projectId === null || isCloudProjectId(projectId)))
         return { mode, projectId };
     throw new Error("云端会话的新建位置无效");
 }
@@ -97,7 +97,7 @@ export function assignedCloudDraft(
     if (!isThreadId(id) || reader.get(jS, id) !== id) return;
     const origin = reader.get(uh, id);
     const node = reader.get(Od, id);
-    if ((origin !== null && origin !== "tpp") || !isThreadId(node)) return;
+    if (origin !== "tpp" || !isThreadId(node)) return;
     for (const key of [id, draftId]) {
         if (
             reader.get(fl, key) !== true ||
@@ -108,7 +108,7 @@ export function assignedCloudDraft(
             return;
         if (!hasSelectedMessage(reader.get(Jv, key), node)) return;
     }
-    return { id, mode: origin === "tpp" ? "work" : "chat" };
+    return { id, mode: "work" };
 }
 
 export type NativeSubmission = CloudDraftTarget & { id: ThreadId; turnId: string };

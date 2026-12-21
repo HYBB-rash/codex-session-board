@@ -60,7 +60,7 @@ export function addClientRow({ rows, conflicts }: ClientRows, row: CloudConversa
 }
 
 export function validCloudOrigin(value: unknown): value is CloudConversation["origin"] {
-    return value === null || (typeof value === "string" && Boolean(value.trim()));
+    return value === "tpp";
 }
 
 function collectEntries(hostId: string) {

@@ -25,7 +25,7 @@
                             :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('stop')">停止同步</button>
                     <button v-else-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="quiet"
                             :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('resume')">继续同步</button>
-                    <button v-else type="button" class="quiet" title="读取当前工作区的 Chat 和 Work 会话、归档和项目目录，不加载正文"
+                    <button v-else type="button" class="quiet" title="读取当前工作区的 Work 会话、归档和项目目录，不加载正文"
                             :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">同步历史会话</button>
                 </template>
                 <button id="refresh" class="quiet" type="button" :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">刷新</button>
@@ -76,10 +76,10 @@
                     :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
         </div>
         <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
-            正在核对客户端已加载的 Chat 和 Work 会话…
+            正在核对客户端已加载的 Work 会话…
         </div>
         <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
-            Chat 和 Work · {{ board.cloudIssues()?.join(" · ") }}
+            Work · {{ board.cloudIssues()?.join(" · ") }}
         </div>
         <div class="toolbar wrap-row">
             <div class="filters wrap-row" id="board-filters">
@@ -166,7 +166,7 @@
         <details class="board-help">
             <summary>使用说明与连接帮助</summary>
             <p class="foot" id="foot">
-                Codex 会话按执行情况归列，可在允许时搁置或恢复自动管理。Chat 和 Work 可手动调整四种状态。点标题右侧的对钩归档会话。新建只打开输入页。
+                Codex 和 Work 会话按执行情况归列，可在允许时搁置或恢复自动管理。点标题右侧的对钩归档会话。新建只打开输入页。
             </p>
             <button id="connection-help" class="quiet" type="button" @click="recovery?.showModal()">
                 连接帮助
@@ -199,7 +199,7 @@
                 :checked="board?.cloudWorkspace.enabled()"
                 :disabled="board?.busy() || board?.cloudWorkspace.pending()"
                 @change="board?.cloudWorkspace.toggle($event)">
-            在此工作区的看板管理 Chat 和 Work
+            在此工作区的看板管理 Work
         </label>
         <p v-if="conversation && board?.cloudWorkspace.enabled()" class="reason">
             管理状态保存在本机。尚未确认执行状态时仍可移卡和编辑备注。调整项目请使用客户端原生菜单。
@@ -333,7 +333,8 @@ interface BoardPageProps extends BoardPageOptions {
 }
 
 const newSessionSources = [
-    { id: "codex", name: "Codex" }, { id: "chat", name: cloudSourceLabels.chat }, { id: "work", name: cloudSourceLabels.work },
+    { id: "codex", name: "Codex" },
+    { id: "work", name: cloudSourceLabels.work },
 ] as const;
 
 const props = defineProps<BoardPageProps>();

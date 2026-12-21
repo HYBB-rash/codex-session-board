@@ -12,10 +12,9 @@ import { type DesktopAccount, isThreadId } from "./identity.js";
 export type { ClientCatalog, QueryClient } from "./cloud-client-catalog.js";
 
 function countEntries(entries: readonly ClientEntry[]) {
-    const stats = { work: 0, noOrigin: 0, other: 0, withProject: 0, withAsyncStatus: 0 };
+    const stats = { work: 0, other: 0, withProject: 0, withAsyncStatus: 0 };
     for (const row of entries) {
         if (row.conversationOrigin === "tpp") stats.work++;
-        else if (row.conversationOrigin == null) stats.noOrigin++;
         else stats.other++;
         if (isCloudProjectId(row.projectId)) stats.withProject++;
         if (typeof row.asyncStatus === "number") stats.withAsyncStatus++;
@@ -70,8 +69,7 @@ function cacheKind(key: unknown[], accountId: string, threadId?: string) {
     const [name, second, third, fourth] = key;
     switch (name) {
         case "chatgpt-conversations":
-            if (second === "tpp") return "work";
-            return fourth === true ? "chat" : "mixed";
+            return second === "tpp" ? "work" : undefined;
         case "chatgpt-archived-conversations":
             return fourth === accountId ? "archive" : undefined;
         case "chatgpt-projects":
@@ -111,9 +109,7 @@ function inspectCache(client: QueryClient, account: DesktopAccount, path?: strin
     const threadId = cloudThreadOnRoute(path);
     const cache = client.getQueryCache();
     const groups = {
-        chat: cacheStats(),
         work: cacheStats(),
-        mixed: cacheStats(),
         archive: cacheStats(),
         projects: cacheStats(),
         projectThreads: cacheStats(),

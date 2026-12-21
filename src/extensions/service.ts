@@ -373,7 +373,7 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
     archiveTarget?: Card;
     hostId?: Card["hostId"];
     threadId?: ThreadId;
-    cloudSource?: "chat" | "work" | "unknown";
+    cloudSource?: "work" | "unknown";
     cloudProject?: string;
     projectId?: string | null;
     lastState: Card["state"];

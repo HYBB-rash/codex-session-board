@@ -176,7 +176,7 @@ function parseSidebarArchive(id: ThreadId, input: Record<string, unknown>): Side
         !isUuid(generation) ||
         boardRoute !== undefined ||
         retryPending !== undefined ||
-        (expectedOrigin !== null && expectedOrigin !== "tpp") ||
+        expectedOrigin !== "tpp" ||
         change?.kind !== "archive"
     )
         throw new Error("Invalid sidebar archive owner");
@@ -221,10 +221,10 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
     throw new Error("Invalid App cloud conversation change");
 }
 
-export type WritableCloudOrigin = "tpp" | null;
+export type WritableCloudOrigin = "tpp";
 
 export function writableCloudOrigin(origin: string | null): origin is WritableCloudOrigin {
-    return origin === null || origin === "tpp";
+    return origin === "tpp";
 }
 
 export function matchesCloudChange(change: CloudChange, row: CloudConversation): boolean {

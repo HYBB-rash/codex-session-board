@@ -23,7 +23,7 @@ export interface SessionAccess {
     accountScope?: string;
     accessId?: string;
     source?: string;
-    cloudSource?: "chat" | "work" | "unknown";
+    cloudSource?: "work" | "unknown";
 }
 
 export type SessionRows = Pick<
@@ -82,7 +82,6 @@ export interface BoardSession
 }
 
 export const cloudSourceLabels = {
-    chat: "ChatGPT Chat",
     work: "ChatGPT Work",
     unknown: "来源待确认",
 };
