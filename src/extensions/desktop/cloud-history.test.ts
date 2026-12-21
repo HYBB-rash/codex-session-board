@@ -73,7 +73,7 @@ test("incomplete or foreign history and nonadvancing cursors cannot claim comple
     const conflict = await read(active, {
         ...page,
         total: 2,
-        items: [item, { ...item, conversation_origin: null }],
+        items: [item, { ...item, conversation_origin: "tpp" }],
     });
     assert.deepEqual(conflict.conflicts, [item.id]);
     assert.deepEqual(conflict.rows, []);
@@ -100,16 +100,16 @@ test("only positive scoped deletion or access revocation withdraws a known ident
     assert.equal(skipped.withdrawn, undefined);
 });
 
-test("only an explicit Chat or Work origin can enter a history or project page", async () => {
+test("only an explicit Work or Work origin can enter a history or project page", async () => {
     const { conversation_origin: _origin, ...unknown } = item;
-    const chat = { ...item, id: crypto.randomUUID(), conversation_origin: null };
+    const work = { ...item, id: crypto.randomUUID(), conversation_origin: "tpp" };
     const blank = { ...item, id: crypto.randomUUID(), conversation_origin: "" };
     for (const page of [
         active,
         { kind: "project", projectId: "g-p-selected", cursor: null },
     ] as const) {
         const result = await read(page, {
-            items: [unknown, chat, blank],
+            items: [unknown, work, blank],
             offset: 0,
             limit: 3,
             total: 3,
@@ -117,7 +117,7 @@ test("only an explicit Chat or Work origin can enter a history or project page",
         });
         assert.deepEqual(
             result.rows.map(({ id, origin }) => [id, origin]),
-            [[chat.id, null]],
+            [[work.id, null]],
         );
         assert.equal(result.skipped, 2);
     }

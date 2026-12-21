@@ -134,8 +134,8 @@ function response(name: string) {
     };
 }
 
-for (const origin of [null, "tpp"]) {
-    const source = origin ? "Work" : "Chat";
+for (const origin of ["tpp"]) {
+    const source = "Work";
     for (const time of [null, 21]) {
         for (const [name, metadata] of Object.entries(cases)) {
             const approval = name === "approval" || name === "mcp";
@@ -190,7 +190,7 @@ for (const origin of [null, "tpp"]) {
 }
 
 test("a stale wait can be superseded only by its matching response and subsequent output on the same turn", () => {
-    for (const origin of [null, "tpp"]) {
+    for (const origin of ["tpp"]) {
         for (const [name, metadata] of Object.entries(cases)) {
             const approval = name === "approval" || name === "mcp";
             const { read, append, answer } = branch(

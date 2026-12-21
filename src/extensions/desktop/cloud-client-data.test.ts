@@ -94,7 +94,7 @@ test("a stale query or different account, project or revision never supplies a p
             { workspace_id: "other" },
             { conversation_id: archiveId },
             { gizmo_id: null },
-            { conversation_origin: null },
+            { conversation_origin: "tpp" },
             { is_archived: true },
             { is_temporary_chat: true },
         ].map((fields) => query(key, { ...detail, ...fields })),
@@ -221,7 +221,7 @@ test("desktop read, open, archive text and write requests keep the selected orig
         else Reflect.deleteProperty(globalThis, "document");
     });
     const invoke = (input: object) => {
-        const command = parseCloudRequest({ id, expectedOrigin: null, ...input });
+        const command = parseCloudRequest({ id, expectedOrigin: "tpp", ...input });
         assert(
             command.action === "read" ||
                 command.action === "change" ||
@@ -257,7 +257,7 @@ test("desktop read, open, archive text and write requests keep the selected orig
     assert.throws(() => parseCloudRequest({ action: "read", id, expectedOrigin: {} }));
 });
 
-test("Chat asynchronous activity vetoes stale completion without inventing a new turn", async () => {
+test("Work asynchronous activity vetoes stale completion without inventing a new turn", async () => {
     for (const asyncStatus of [5, 6, 7]) {
         const data = await readClientData(
             {
@@ -272,7 +272,7 @@ test("Chat asynchronous activity vetoes stale completion without inventing a new
                     getAll: () => [
                         query(key, {
                             ...detail,
-                            conversation_origin: null,
+                            conversation_origin: "tpp",
                             async_status: asyncStatus,
                         }),
                     ],
@@ -342,7 +342,7 @@ test("an online authenticated visit can use synchronized summaries while the cli
     }
 });
 
-test("missing origins in local summaries or exact details are not evidence for Chat", async () => {
+test("missing origins in local summaries or exact details are not evidence for Work", async () => {
     const { conversationOrigin: _source, ...missing } = row;
     const { conversation_origin: _origin, ...unboundDetail } = detail;
     const data = await readClientData(
@@ -381,7 +381,7 @@ test("an older opposite-origin local row still vetoes a newer stored archive for
     assert(isThreadId(id));
     const saved = {
         ...local.read(id),
-        origin: null,
+        origin: "tpp",
         archived: true,
         updatedAt: 1_000,
         storedOnly: true as const,

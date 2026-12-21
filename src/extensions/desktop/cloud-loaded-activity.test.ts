@@ -485,7 +485,7 @@ function linkedContextReader() {
     return { read, context, prompt };
 }
 
-test("a Chat reply points back to the end of its separate native context chain", () => {
+test("a Work reply points back to the end of its separate native context chain", () => {
     const { read, context, prompt } = linkedContextReader();
     assert.equal(read()?.phase?.state, "review");
     for (const i of [0, 6, 7, 10, -1]) {
@@ -511,7 +511,7 @@ test("a Chat reply points back to the end of its separate native context chain",
     assert.equal(read(-1, {}, { parent_id: prompt }), null);
 });
 
-test("a direct selected Chat output may continue a hidden context chain with its own output turn", () => {
+test("a direct selected Work output may continue a hidden context chain with its own output turn", () => {
     const { id, prompt, scope, atoms } = loadedTurn();
     const exchange = {
         turn_id: crypto.randomUUID(),

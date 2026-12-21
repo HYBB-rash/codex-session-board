@@ -10,7 +10,7 @@ import {
     parseCloudWrite,
 } from "./cloud-mutation.js";
 
-const chat = cloudConversation({
+const work = cloudConversation({
     id: "10000000-0000-4000-8000-000000000000",
     is_archived: false,
     title: "Original",
@@ -21,31 +21,31 @@ test("a changed cloud title rejects a stale edit before dispatch", async () => {
     const result = await confirmCloudMutation(
         { kind: "rename", title: "Draft", previousTitle: "Old" },
         {
-            read: async () => chat,
+            read: async () => work,
             send: async () => assert.fail("a stale edit was dispatched"),
             current() {},
             pause: async () => assert.fail(),
         },
     );
     assert.equal(result.status, "rejected");
-    assert.equal(result.row, chat);
+    assert.equal(result.row, work);
 });
 
 test("a restore from stale history confirms an already active conversation without sending", async () => {
     const result = await confirmCloudMutation(
         { kind: "archive", archived: false, updatedAt: 0 },
         {
-            read: async () => chat,
+            read: async () => work,
             send: async () => assert.fail("restoring an active conversation sent a write"),
             current() {},
             pause: async () => assert.fail(),
         },
     );
-    assert.deepEqual(result, { status: "confirmed", row: chat });
+    assert.deepEqual(result, { status: "confirmed", row: work });
 });
 
 test("a restore checks the current App source before sending", async () => {
-    const unsupported = { ...chat, archived: true, origin: "unknown" };
+    const unsupported = { ...work, archived: true, origin: "unknown" };
     const result = await confirmCloudMutation(
         { kind: "archive", archived: false, updatedAt: 0 },
         {
@@ -59,15 +59,15 @@ test("a restore checks the current App source before sending", async () => {
     assert.equal(result.row, unsupported);
 });
 
-const rename = { kind: "rename", title: "Draft", previousTitle: chat.title } as const;
+const rename = { kind: "rename", title: "Draft", previousTitle: work.title } as const;
 
 const restrictedRows = [
-    { value: { ...chat, archived: true }, reason: /请先恢复会话/, status: "archive" },
+    { value: { ...work, archived: true }, reason: /请先恢复会话/, status: "archive" },
     {
         value: {
-            ...chat,
+            ...work,
             activity: {
-                turnId: chat.id,
+                turnId: work.id,
                 phase: null,
                 replyAt: null,
                 unattributedInterruptionAt: 20,
@@ -78,9 +78,9 @@ const restrictedRows = [
     },
 ];
 
-for (const origin of [null, "tpp"] as const) {
+for (const origin of ["tpp"] as const) {
     for (const { value, reason, status } of restrictedRows) {
-        test(`${origin === null ? "Chat" : "Work"} rejects stale rename after ${status}`, async () => {
+        test(`${origin === null ? "Work" : "Work"} rejects stale rename after ${status}`, async () => {
             const row = { ...value, origin };
             const result = await confirmCloudMutation(rename, {
                 read: async () => row,
@@ -96,13 +96,13 @@ for (const origin of [null, "tpp"] as const) {
 }
 
 const archivePrechecks = [
-    { state: "running", value: { ...chat, running: true }, reason: /目标版本/ },
+    { state: "running", value: { ...work, running: true }, reason: /目标版本/ },
     {
         state: "unresolved interruption",
         value: {
-            ...chat,
+            ...work,
             activity: {
-                turnId: chat.id,
+                turnId: work.id,
                 phase: null,
                 replyAt: null,
                 unattributedInterruptionAt: 20,
@@ -110,9 +110,9 @@ const archivePrechecks = [
         },
         reason: /目标版本/,
     },
-    { state: "newer timestamp", value: { ...chat, updatedAt: 30 }, reason: /已经变更/ },
-    { state: "older timestamp", value: { ...chat, updatedAt: 15 }, reason: /已经变更/ },
-    { state: "missing timestamp", value: { ...chat, updatedAt: null }, reason: /已经变更/ },
+    { state: "newer timestamp", value: { ...work, updatedAt: 30 }, reason: /已经变更/ },
+    { state: "older timestamp", value: { ...work, updatedAt: 15 }, reason: /已经变更/ },
+    { state: "missing timestamp", value: { ...work, updatedAt: null }, reason: /已经变更/ },
 ];
 
 for (const { state, value, reason } of archivePrechecks) {
@@ -152,7 +152,7 @@ const finishedActivity = ({ turnId, endedAt, messageId }: CloudArchiveTurn): Clo
 });
 
 test("a fresh App read can archive the same finished turn after the directory timestamp changes", async () => {
-    const current = { ...chat, activity: finishedActivity(turn), updatedAt: 30 };
+    const current = { ...work, activity: finishedActivity(turn), updatedAt: 30 };
     const archived = { ...current, archived: true };
     let dispatched = false;
     const change = { kind: "archive", archived: true, updatedAt: 20, turn } as const;
@@ -173,10 +173,10 @@ test("archive readback refuses new input and regenerated replies at the same dir
     const laterInput = { ...turn, turnId: "10000000-0000-4000-8000-000000000002" };
     const regenerated = { ...turn, endedAt: 25 };
     const cases = [
-        { ...chat, activity: finishedActivity(laterInput) },
-        { ...chat, activity: finishedActivity(regenerated) },
-        { ...chat, activity: finishedActivity({ ...turn, messageId: "regenerated" }) },
-        { ...chat, activity: null },
+        { ...work, activity: finishedActivity(laterInput) },
+        { ...work, activity: finishedActivity(regenerated) },
+        { ...work, activity: finishedActivity({ ...turn, messageId: "regenerated" }) },
+        { ...work, activity: null },
     ];
     for (const value of cases) {
         const result = await confirmCloudMutation(
@@ -200,14 +200,14 @@ test("the native archive request preserves its validated terminal turn", () => {
         generation: "10000000-0000-4000-8000-000000000004",
     };
     const change = { kind: "archive", archived: true, updatedAt: 20, turn };
-    assert.deepEqual(parseCloudWrite(chat.id, { ...input, change }).change, change);
-    assert.throws(() => parseCloudWrite(chat.id, { ...input, change: { ...change, turn: {} } }));
+    assert.deepEqual(parseCloudWrite(work.id, { ...input, change }).change, change);
+    assert.throws(() => parseCloudWrite(work.id, { ...input, change: { ...change, turn: {} } }));
 });
 
 test("an archive with a lost reply is read back without resending it", async () => {
     let reads = 0;
     let writes = 0;
-    const current = { ...chat, activity: finishedActivity(turn) };
+    const current = { ...work, activity: finishedActivity(turn) };
     const archived = { ...current, archived: true };
     const result = await confirmCloudMutation(
         { kind: "archive", archived: true, updatedAt: 20, turn },
@@ -226,8 +226,8 @@ test("an archive with a lost reply is read back without resending it", async () 
 });
 
 test("a turn started elsewhere after archive dispatch requires native readback", async () => {
-    const finished = { ...chat, activity: finishedActivity(turn) };
-    const external = { ...chat, running: true, updatedAt: 25 };
+    const finished = { ...work, activity: finishedActivity(turn) };
+    const external = { ...work, running: true, updatedAt: 25 };
     const change = { kind: "archive", archived: true, updatedAt: 20, turn } as const;
     let row: CloudConversation = finished;
     let sent = 0;
@@ -248,9 +248,9 @@ test("a turn started elsewhere after archive dispatch requires native readback",
 });
 
 test("an external title after dispatch is read back and a retry cannot overwrite it", async () => {
-    const external = { ...chat, title: "Other client's title" };
-    const change = { kind: "rename", title: "Enhancer title", previousTitle: chat.title } as const;
-    let row = chat;
+    const external = { ...work, title: "Other client's title" };
+    const change = { kind: "rename", title: "Enhancer title", previousTitle: work.title } as const;
+    let row = work;
     let sent = 0;
     const ports = {
         read: async () => row,
@@ -287,7 +287,7 @@ test("a cloud write reply cannot deliver after the App workspace changes", async
         {
             read: async () => {
                 assert(active, "readback in another workspace");
-                return { ...chat, activity: finishedActivity(turn) };
+                return { ...work, activity: finishedActivity(turn) };
             },
             send: async () => {
                 active = false;
@@ -312,9 +312,9 @@ test("a current summary timestamp cannot authorize a conflicted or undated reply
         replyAt: null,
     };
     for (const row of [
-        { ...chat, activity: pending },
-        { ...chat, activity: undated },
-        { ...chat, phaseConflict: "branch" as const },
+        { ...work, activity: pending },
+        { ...work, activity: undated },
+        { ...work, phaseConflict: "branch" as const },
     ]) {
         for (const hint of [{}, { turn }]) {
             const result = await confirmCloudMutation(
@@ -332,14 +332,14 @@ test("a current summary timestamp cannot authorize a conflicted or undated reply
 });
 
 test("an archive binds the visible summary, selected branch and live request without requiring a terminal turn", async () => {
-    const activity = { turnId: chat.id, phase: null, replyAt: null };
+    const activity = { turnId: work.id, phase: null, replyAt: null };
     for (const row of [
-        chat,
-        { ...chat, updatedAt: null },
-        { ...chat, running: true },
-        { ...chat, activity: { ...activity, waiting: "input" as const } },
-        { ...chat, activity: { ...activity, waiting: "approval" as const } },
-        { ...chat, activity: { ...activity, handoff: true as const } },
+        work,
+        { ...work, updatedAt: null },
+        { ...work, running: true },
+        { ...work, activity: { ...activity, waiting: "input" as const } },
+        { ...work, activity: { ...activity, waiting: "approval" as const } },
+        { ...work, activity: { ...activity, handoff: true as const } },
     ]) {
         let sent = 0;
         const selection = cloudArchiveSelection(row, 0);

@@ -192,7 +192,7 @@ function resumedCatalog(change: string) {
     const id = crypto.randomUUID();
     const active = { ...state };
     const row = cloudConversation(
-        { conversation_id: id, conversation_origin: null, is_archived: false, update_time: 18 },
+        { conversation_id: id, conversation_origin: "tpp", is_archived: false, update_time: 18 },
         true,
     );
     Object.assign(state, initial, { jS: id, F1: "idle" });

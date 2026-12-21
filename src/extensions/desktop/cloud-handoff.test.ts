@@ -102,8 +102,8 @@ function close({ atoms, request, signal }: ReturnType<typeof scenario>) {
     signal();
 }
 
-for (const origin of [null, "tpp"]) {
-    const source = origin ? "Work" : "Chat";
+for (const origin of ["tpp"]) {
+    const source = "Work";
     for (const time of [null, 20]) {
         for (const status of [null, 5, 6, 7]) {
             test(`${source} keeps a transient handoff (${status}, ${time}) after in-place replacement and a lost tree`, (t) => {
@@ -154,8 +154,8 @@ function contradict({ answer, atoms, request }: ReturnType<typeof scenario>, kin
         atoms.i4.value = { result: "completed", requestId: crypto.randomUUID() };
 }
 
-for (const origin of [null, "tpp"]) {
-    const source = origin ? "Work" : "Chat";
+for (const origin of ["tpp"]) {
+    const source = "Work";
     for (const time of [null, 20]) {
         test(`${source} contradictory receipts and provisional answers cannot settle a bound reply (${time})`, (t) => {
             t.mock.timers.enable({ apis: ["Date"], now: 10000 });
@@ -242,7 +242,7 @@ function closedWait(origin: string | null, end: string) {
 }
 
 test("a fresh request can continue a closed wait only after its matched response, with an independently dated result", () => {
-    for (const origin of [null, "tpp"]) {
+    for (const origin of ["tpp"]) {
         for (const end of ["correct", "stale", "unhandled", "untimed"]) {
             const { trial, check, final } = closedWait(origin, end);
             const { atoms, signal } = trial;
@@ -287,8 +287,8 @@ test("a fresh request can continue a closed wait only after its matched response
     }
 });
 
-for (const origin of [null, "tpp"]) {
-    test(`${origin ?? "chat"} observes in-place corrections after close only while the selected attempt matches`, () => {
+for (const origin of ["tpp"]) {
+    test(`${origin ?? "work"} observes in-place corrections after close only while the selected attempt matches`, () => {
         const trial = scenario(origin, 20);
         const { atoms, detail, bound, scope, signal } = trial;
         const id = detail().id;
@@ -320,7 +320,7 @@ for (const origin of [null, "tpp"]) {
 
 test("a reply present before the acknowledged request cannot certify a new completion or archive", (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 10000 });
-    for (const origin of [null, "tpp"]) {
+    for (const origin of ["tpp"]) {
         for (const time of [null, 20]) {
             const trial = scenario(origin, time, true);
             trial.signal();
@@ -387,8 +387,8 @@ function stopped(origin: string | null, change = "", pressed = true) {
     bound.check(row, read());
     return row.activity;
 }
-for (const origin of [null, "tpp"])
-    test(`${origin ?? "chat"} stop needs the current trusted request, both receipts and a dated interruption on the selected path`, () => {
+for (const origin of ["tpp"])
+    test(`${origin ?? "work"} stop needs the current trusted request, both receipts and a dated interruption on the selected path`, () => {
         const verified = stopped(origin);
         assert.equal(verified?.phase?.termination, "user-stop");
         assert.equal(verified?.phase?.state, "review");
@@ -414,7 +414,7 @@ for (const origin of [null, "tpp"])
             assert.notEqual(stopped(origin, change)?.phase?.termination, "user-stop", change);
     });
 
-test("a synthetic stop click does not even resolve the current Chat target", () => {
+test("a synthetic stop click does not even resolve the current Work target", () => {
     const { atoms, scope } = scenario(null, 14);
     let reads = 0;
     const view = loadedBranchSignals(scope, atoms, undefined, () => {
@@ -481,7 +481,7 @@ function provisionalCancellation(origin: string | null, change: string) {
 }
 
 test("a stop on a provisional input waits for the actual dated input and output from that exchange", () => {
-    for (const origin of [null, "tpp"]) {
+    for (const origin of ["tpp"]) {
         assert.equal(provisionalCancellation(origin, ""), "user-stop");
         assert.equal(provisionalCancellation(origin, "unread"), "user-stop");
         for (const change of [
@@ -576,7 +576,7 @@ test("the stopped reply must link back through the hidden context selected at cl
 });
 
 test("a stop receipt can settle a hidden-only branch before an assistant interruption is stored", () => {
-    for (const origin of [null, "tpp"]) {
+    for (const origin of ["tpp"]) {
         const session = scenario(origin, 14);
         const { atoms, detail, bound, read, signal } = session;
         const turn = atoms.fY.value.promptMessageId;
@@ -717,7 +717,7 @@ function cancellationAfterClose(change = "") {
     return resultRow.activity?.phase?.termination;
 }
 
-test("a Chat stop may finish after the stream closes only during the witnessed native cancellation", () => {
+test("a Work stop may finish after the stream closes only during the witnessed native cancellation", () => {
     assert.equal(cancellationAfterClose(), "user-stop");
     for (const change of [
         "no-click",

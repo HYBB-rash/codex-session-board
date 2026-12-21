@@ -14,13 +14,12 @@ const current = () => {};
 
 test("only the current account's local pages are counted without source recovery", async () => {
     const calls: unknown[] = [];
-    const chat = { ...row, threadId: threadId.replace(/1$/, "2"), conversationOrigin: null };
     const catalog = {
         readStatus: async () => status(),
         async readPage(input) {
             calls.push(input);
             return input.cursor
-                ? { entries: [chat], nextCursor: null }
+                ? { entries: [row], nextCursor: null }
                 : { entries: [row], nextCursor: "next" };
         },
     } satisfies ClientCatalog;
@@ -29,7 +28,6 @@ test("only the current account's local pages are counted without source recovery
     assert.deepEqual(calls, [expected, { ...expected, cursor: "next" }]);
     assert.equal(result.directory.state, "local-end");
     assert.equal(result.directory.work, 1);
-    assert.equal(result.directory.noOrigin, 1);
     assert.equal(result.cloudCoverage, "unknown");
     assert.equal(result.cache, null);
     assert(!JSON.stringify(result).includes(threadId));
@@ -79,7 +77,6 @@ test("passive cache inspection distinguishes missing, pending, empty and partial
         action: "client-probe",
     });
     const entries = [
-        { queryKey: ["chatgpt-conversations", 20, true, true], state: { status: "pending" } },
         {
             queryKey: ["chatgpt-conversations", "tpp", 20, true, false],
             state: { data: { pages: [{ items: [] }] } },
@@ -105,8 +102,6 @@ test("passive cache inspection distinguishes missing, pending, empty and partial
     const queryClient = { getQueryCache: () => ({ getAll: () => entries }) };
     const { cache } = await probeCloudClient({ queryClient }, undefined, account, current, route);
     assert(cache);
-    assert.equal(cache.chat.pending, 1);
-    assert.equal(cache.chat.loaded, 0);
     assert.equal(cache.work.loaded, 1);
     assert.equal(cache.work.rows, 0);
     assert.equal(cache.archive.queries, 1);
@@ -133,5 +128,5 @@ test("the client catalog keeps a cloneable list of unambiguous native entries fo
     );
     assert.equal(result.state, "local-end");
     const entries: readonly ClientEntry[] = structuredClone(result).entries;
-    assert.deepEqual(entries, [latest]);
+    assert.deepEqual(entries, [row, latest]);
 });

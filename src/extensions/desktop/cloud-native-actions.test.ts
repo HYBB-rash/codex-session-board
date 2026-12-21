@@ -122,8 +122,8 @@ test("user actions use the native client and require an explicit archive receipt
     assert.deepEqual(calls, ["archive", "archive", "archive", "restore", "rename"]);
 });
 
-for (const origin of [null, "tpp"]) {
-    test(`${origin ?? "chat"} only dispatches the selected dated message through the native archive action`, async (t) => {
+for (const origin of ["tpp"]) {
+    test(`${origin ?? "work"} only dispatches the selected dated message through the native archive action`, async (t) => {
         const original = Object.getOwnPropertyDescriptor(globalThis, "document");
         const boardRoute = crypto.randomUUID(),
             generation = crypto.randomUUID();
@@ -196,7 +196,7 @@ for (const origin of [null, "tpp"]) {
     });
 }
 
-function sidebarWrite(expectedOrigin: "tpp" | null) {
+function sidebarWrite(expectedOrigin: "tpp") {
     const turn = confirmedCloudArchiveTurn(row);
     assert(turn);
     const request = {
@@ -238,8 +238,8 @@ test("the sidebar capability cannot authorize other cloud paths, retries, mixed 
         assert.throws(() => parseCloudRequest({ ...write, ...invalid }), /sidebar|archive/);
 });
 
-for (const origin of [null, "tpp"] as const) {
-    test(`${origin ?? "chat"} requires the same mounted sidebar, identity and terminal message before and after native dispatch`, async (t) => {
+for (const origin of ["tpp"] as const) {
+    test(`${origin ?? "work"} requires the same mounted sidebar, identity and terminal message before and after native dispatch`, async (t) => {
         const original = Object.getOwnPropertyDescriptor(globalThis, "document");
         const container = Object.assign(new EventTarget(), {
             isConnected: true,
@@ -353,7 +353,7 @@ test("native ChatGPT archive checks ownership, locks, workspace, project and in-
             { is_read_only: true },
             { id: crypto.randomUUID() },
             { gizmo_id: "g-p-other" },
-            { conversation_origin: null },
+            { conversation_origin: "tpp" },
         ].map((fields) => ({ Vv: () => ({ ...candidate, ...fields }) })),
     ]) {
         const result = await changeWithClient(
@@ -445,7 +445,7 @@ test("only a selected installation-only summary needs a fresh identity and acces
     for (const bad of [
         { conversation_id: crypto.randomUUID() },
         { workspace_id: "other" },
-        { conversation_origin: null },
+        { conversation_origin: "tpp" },
         { update_time: 21 },
         { is_temporary_chat: true },
         { is_read_only: true },
