@@ -255,7 +255,7 @@ test("official RPM identity and renderer hashes stay scoped to the exact build",
 
 test("the original desktop entry accepts ChatGPT URL and file arguments without flags", () => {
     assert.ok(
-        ["https://example.org", "codex://chat", "file:///tmp/a", "/tmp/a b"].every(isDesktopUrl),
+        ["https://example.org", "codex://work", "file:///tmp/a", "/tmp/a b"].every(isDesktopUrl),
     );
     assert.ok(!isDesktopUrl("--remote-debugging-port=0"));
     assert.ok(!isDesktopUrl("unknown:scheme"));

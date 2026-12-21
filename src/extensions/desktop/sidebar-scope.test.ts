@@ -79,25 +79,19 @@ test("pending membership shows all and cached projects remain usable in a fixed 
     );
 });
 
-test("following a cached Chat or Work keeps the current highlight while project membership is pending", () => {
+test("following a cached Work session keeps the current highlight while project membership is pending", () => {
     const projectId = cloudProjectKey("g-p-saved");
-    const chat = session("Chat", local, {
-        cloudSource: "chat",
-        projectId,
-        presence: "cachedUnknown",
-        catalogCurrent: false,
-    });
     const work = session("Work", local, {
         cloudSource: "work",
-        projectId: null,
+        projectId,
         presence: "cachedUnknown",
         catalogCurrent: false,
         threadId: "a0000000-0000-4000-8000-000000000002" as ThreadId,
     });
     const confirmed = session("Unassigned Codex", local, { projectId: null });
-    const sessions = [chat, work, confirmed];
+    const sessions = [work, confirmed];
     const snapshot = { accountScope, sessions };
-    for (const row of [chat, work]) {
+    for (const row of [work]) {
         const displayed = currentSidebarSession(snapshot, {
             cloud: true,
             accountScope,
@@ -108,11 +102,9 @@ test("following a cached Chat or Work keeps the current highlight while project 
         assert.deepEqual(sessionsInSidebarScope(sessions, "follow", displayed), sessions);
     }
     assert.deepEqual(sessionsInSidebarScope(sessions, "unassigned"), [confirmed]);
-    assert.deepEqual(sessionsInSidebarScope(sessions, projectScope(projectId)), [chat]);
-    const { presence: _chatPresence, catalogCurrent: _chatCurrent, ...liveChat } = chat;
     const { presence: _workPresence, catalogCurrent: _workCurrent, ...liveWork } = work;
-    const live = [liveChat, liveWork, confirmed];
-    assert.deepEqual(sessionsInSidebarScope(live, "follow", liveChat), [liveChat]);
+    assert.deepEqual(sessionsInSidebarScope(sessions, projectScope(projectId)), [work]);
+    const live = [liveWork, confirmed];
     assert.deepEqual(sessionsInSidebarScope(live, "follow", liveWork), [liveWork, confirmed]);
 });
 

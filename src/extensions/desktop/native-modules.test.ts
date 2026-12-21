@@ -33,7 +33,7 @@ test("current and earlier modes use the native selection atom, never the menu la
 
 test("a partial command registry cannot mix generations", () => {
     const signature =
-        'chat-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
+        'work-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
     const a = (_command: string, _context: object) => true;
     const Z = (_command: string) => false;
     const z = (_command: string, _handler: unknown, _options: object) => () => {};

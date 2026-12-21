@@ -27,7 +27,7 @@ test("discovery rejects redirects, cross-target URLs, duplicate targets and over
     const page = {
         type: "page",
         id: "abc",
-        url: "app://-/index.html#chat",
+        url: "app://-/index.html#work",
         webSocketDebuggerUrl: `${endpoint}abc`,
     };
     let targets: unknown[] = [page];

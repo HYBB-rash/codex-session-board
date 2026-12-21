@@ -38,7 +38,7 @@ test("mode discovery cannot run an unloaded factory, inherit a cache slot or eva
 test("a complete command shape is required even for a uniquely matched cache entry", () => {
     const id = "q3HK";
     const source =
-        'chat-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
+        'work-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
     assert.deepEqual(
         modeCommands(modules(id, source, { a: () => {}, Z: () => {}, z: () => {} })),
         {},

@@ -248,7 +248,7 @@ test("the board follows a ChatGPT draft from its temporary route to its assigned
     assert.equal(closed(), true);
 });
 
-test("a cloud draft cannot keep the board open when an unrelated chat is visited", (context) => {
+test("a cloud draft cannot keep the board open when an unrelated work is visited", (context) => {
     const { emit, closed, bindCloudDraft } = workspaceFixture(context, "", "/");
     bindCloudDraft(target.threadId);
     emit({
@@ -329,7 +329,7 @@ test("a delayed cloud navigation only dispatches from its own open card", async 
     const current = "b0000000-0000-4000-8000-000000000003";
     setActiveOpen(previous);
     const delayed = Promise.resolve().then(() =>
-        navigateBesideBoard(id, "/c/chat", assert.fail, previous),
+        navigateBesideBoard(id, "/c/work", assert.fail, previous),
     );
     setActiveOpen(current);
     await assert.rejects(delayed, /请求已取消/);

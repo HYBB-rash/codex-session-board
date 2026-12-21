@@ -99,7 +99,7 @@ test("a cloud execution commit uses only its current App observation and cannot 
     const row = {
         id: boardId,
         title: "Native",
-        origin: null,
+        origin: "tpp",
         archived: false,
         activity: runningObservation,
     };
@@ -361,7 +361,7 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     const row = {
         id: boardId,
         title: "Current",
-        origin: null,
+        origin: "tpp",
         archived: false,
         activity: runningObservation,
     };
@@ -391,7 +391,7 @@ for (const unavailable of ["archived", "interrupted"] as const) {
         const row = {
             id: boardId,
             title: "Current",
-            origin: null,
+            origin: "tpp",
             archived: false,
             activity: runningObservation,
         };
@@ -611,7 +611,7 @@ test("cloud confirmation notifications contain a revision and only the current w
     const row = {
         id: boardId,
         title: "Renamed",
-        origin: null,
+        origin: "tpp",
         archived: false,
         projectId: null,
         createdAt: null,
@@ -810,34 +810,34 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     t.mock.timers.enable({ apis: ["Date"], now: 2000000 });
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-confirmed-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const chat = {
+    const original = {
         id: boardId,
         title: "Original",
         projectId: null,
-        origin: null,
+        origin: "tpp",
         archived: false,
         createdAt: null,
         updatedAt: null,
     };
-    const work = {
-        ...chat,
+    const archived = {
+        ...original,
         id: thread("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
         title: "Work",
         origin: "tpp",
         archived: true,
     };
-    const saved = { checkedAt: 1000, projects: [], conversations: [chat, work] };
+    const saved = { checkedAt: 1000, projects: [], conversations: [original, archived] };
     const { native, request } = fixture(directory);
     cloudCatalogueStore(directory).merge(scope, saved);
     native.push(account);
     await request(workspace, { accountScope: scope, enabled: true });
-    const renamed = { ...chat, title: "Renamed" };
-    const archived = { ...renamed, archived: true };
-    const confirmed = { ...archived, archiveConfirmedAt: 2000 };
-    const restored = { ...work, archived: false };
+    const renamed = { ...original, title: "Renamed" };
+    const archivedAgain = { ...renamed, archived: true };
+    const confirmed = { ...archivedAgain, archiveConfirmedAt: 2000 };
+    const restored = { ...original, archived: false };
     for (const [edit, row] of [
-        [{ kind: "rename", previousTitle: chat.title, title: renamed.title }, renamed],
-        [{ kind: "archive", updatedAt: 0, archived: true, turn: initialSelection }, archived],
+        [{ kind: "rename", previousTitle: original.title, title: renamed.title }, renamed],
+        [{ kind: "archive", updatedAt: 0, archived: true, turn: initialSelection }, archivedAgain],
         [{ kind: "archive", updatedAt: 0, archived: false }, restored],
     ] as const) {
         native.push({ status: "confirmed", row });
@@ -856,11 +856,11 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
         conversations: [confirmed, restored],
     });
     const extra = {
-        ...chat,
+        ...original,
         id: thread("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
         title: "More history",
     };
-    const earlierRead = { ...saved, checkedAt: 1001, conversations: [chat, work, extra] };
+    const earlierRead = { ...saved, checkedAt: 1001, conversations: [original, archived, extra] };
     cloudCatalogueStore(directory).merge(scope, earlierRead);
     assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...earlierRead,
@@ -961,7 +961,7 @@ test("an observed App change survives reopening without accepting a delayed olde
         id: boardId,
         title: "Original",
         projectId: null,
-        origin: null,
+        origin: "tpp",
         archived: false,
         createdAt: null,
         updatedAt: null,
@@ -1113,7 +1113,7 @@ test("only explicit sync reaches Desktop history and a switched account cannot p
         id: boardId,
         title: "Test",
         archived: false,
-        origin: null,
+        origin: "tpp",
         createdAt: 1,
         updatedAt: 2,
         projectId: null,
@@ -1164,7 +1164,7 @@ test("only the original native Undo and a fresh accessible row can settle an unc
         { storedOnly: true },
         { nativeReadOnly: true },
         { archived: true },
-        { origin: null },
+        { origin: "tpp" },
         { id: crypto.randomUUID() },
     ]) {
         native.push({ ...row, undoReceipt, ...wrong });

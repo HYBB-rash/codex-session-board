@@ -120,7 +120,7 @@ function desktopSideChatFixture(registry: unknown) {
     return { modules, scope };
 }
 
-test("side chat relation requires both endpoints to match the strict host selector", () => {
+test("side work relation requires both endpoints to match the strict host selector", () => {
     const { modules, scope } = desktopSideChatFixture(
         new Map([
             [parent, [child, unknown, remoteChild]],
@@ -138,7 +138,7 @@ test("side chat relation requires both endpoints to match the strict host select
     });
 });
 
-test("empty, malformed and unsupported side chat registries produce distinct results", () => {
+test("empty, malformed and unsupported side work registries produce distinct results", () => {
     const empty = desktopSideChatFixture(new Map());
     assert.deepEqual(sideChatLinks(empty.modules, empty.scope, "local"), {
         kind: "available",
@@ -219,7 +219,7 @@ function indexedSideChats(modern: boolean, parents: unknown, children: unknown) 
     return sideChatLinks(modules, scope, "local");
 }
 
-test("indexed Side Chat parents resolve child families only on their strict host", () => {
+test("indexed Side Work parents resolve child families only on their strict host", () => {
     for (const modern of [true, false]) {
         assert.deepEqual(
             indexedSideChats(modern, new Set([parent, remoteParent]), [child, remoteChild]),

@@ -108,7 +108,7 @@ export function modeCommands(modules: DesktopModules) {
             modules,
             "q3HK",
             [
-                "chat-search-command-menu",
+                "work-search-command-menu",
                 '"keyboard_shortcut"',
                 "isActive:",
                 "lastIndexOf(",
@@ -121,7 +121,7 @@ export function modeCommands(modules: DesktopModules) {
         ) ??
         legacyBinding(
             modules,
-            ["chat-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
+            ["work-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
             { aP: "aP", Zu: "Zu", zf: "zf" },
         )
     );
