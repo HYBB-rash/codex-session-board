@@ -153,15 +153,14 @@ function watchAtoms(atoms, scope, reactive) {
         return changed ? update : undefined;
     };
 }
-function client(source, tx, feedback, nativeReply, session, reactive) {
-    const origin = source === "work" ? "tpp" : null;
+function client(tx, feedback, nativeReply, session, reactive) {
     const key = {
         jS: session,
         mD: [session],
         fl: true,
         iU: null,
         zn: null,
-        uh: origin,
+        uh: "tpp",
         Wb: false,
         HZ: null,
         gh: null,
@@ -182,7 +181,7 @@ function client(source, tx, feedback, nativeReply, session, reactive) {
         readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
         async readPage(input) {
             assert.equal(input.sourceHistory, false);
-            return { entries: [{ ...entry(session, source), hostId }], nextCursor: null };
+            return { entries: [{ ...entry(session, "work"), hostId }], nextCursor: null };
         },
     };
     const resolve = () => ({
@@ -208,7 +207,7 @@ function client(source, tx, feedback, nativeReply, session, reactive) {
         const snapshot = cached === true ? value : cached;
         const data = {
             conversation_id: session,
-            conversation_origin: origin,
+            conversation_origin: "tpp",
             update_time: 20,
             is_archived: false,
             mapping: snapshot.Jv,
@@ -243,7 +242,7 @@ function client(source, tx, feedback, nativeReply, session, reactive) {
     }
     return { present, run, branches, events };
 }
-export function installation(t, source, nativeReply, stages = {}) {
+export function installation(t, stages = {}) {
     const { folder, container, activate } = environment(t, stages.folder);
     const calls = [];
     const feedback = [];
@@ -260,10 +259,9 @@ export function installation(t, source, nativeReply, stages = {}) {
         const records = host.storage.get("codex-enhancer:cloud-board-records");
         const access = (body) => records(async () => account, body, undefined, doc);
         const { present, run, branches, events } = client(
-            source,
             tx,
             feedback,
-            nativeReply,
+            stages.nativeReply,
             stages.session ?? session,
             stages.reactive,
         );

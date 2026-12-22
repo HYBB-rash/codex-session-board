@@ -21,7 +21,7 @@ import {
 
 for (const route of ["board", "sidebar"]) {
     test(`work ${route} sends exactly one native archive for a dated bound reply`, async (t) => {
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         assert.deepEqual(facts(await view.read(live())), running);
         assert(view.observer.has(session));
@@ -41,7 +41,7 @@ const held = ["in_progress", null, "in_progress", false, true];
 for (const mode of ["restart", "peer", "closed"]) {
     for (const route of ["board", "sidebar"]) {
         test(`work ${route} holds a transient handoff across ${mode}`, async (t) => {
-            const { window, calls } = installation(t, "work");
+            const { window, calls } = installation(t);
             const view = window();
             const peer = mode === "peer" ? view.peer() : null;
             assert.deepEqual(facts(await view.read(live())), running);
@@ -74,7 +74,7 @@ for (const mode of ["restart", "peer", "closed"]) {
 for (const route of ["board", "sidebar"]) {
     for (const [kind, pending] of Object.entries(requests)) {
         test(`work ${route} retains ${kind} through in-place generation and success`, async (t) => {
-            const { window, calls } = installation(t, "work");
+            const { window, calls } = installation(t);
             const view = window();
             assert.deepEqual(facts(await view.read(live())), running);
             const blocked = await view.read(live(pending));
@@ -106,7 +106,7 @@ for (const route of ["board", "sidebar"]) {
 for (const route of ["board", "sidebar"]) {
     for (const [kind, pending] of Object.entries(requests)) {
         test(`work ${route} resumes ${kind} after restart only for matching receipts and a later output`, async (t) => {
-            const { window, calls } = installation(t, "work");
+            const { window, calls } = installation(t);
             const view = window();
             await view.read(live());
             const blocked = await view.read(live(pending));
@@ -145,7 +145,7 @@ for (const route of ["board", "sidebar"]) {
 }
 
 test("work reusing a message for another request cannot erase the original wait", async (t) => {
-    const { window, calls } = installation(t, "work");
+    const { window, calls } = installation(t);
     const view = window();
     const original = await view.read(live(requests.question));
     const other = reply({
@@ -170,7 +170,7 @@ for (const route of ["board", "sidebar"]) {
     for (const end of ["dated", "checking", "untimed"]) {
         test(`work ${route} corrects ${end} on a late question with the original stream still bound`, async (t) => {
             t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-            const { window, calls } = installation(t, "work");
+            const { window, calls } = installation(t);
             const view = window();
             assert.deepEqual(facts(await view.read(live())), running);
             const time = end === "dated" ? 21 : null;
@@ -218,7 +218,7 @@ for (const route of ["board", "sidebar"]) {
 for (const origin of ["wait", "handoff", "late"]) {
     test(`work ${origin} respects manual placement and yields only to a verified new turn`, async (t) => {
         t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         const initial = await view.read(live());
         view.present(live(reply()));
@@ -267,7 +267,7 @@ for (const origin of ["wait", "handoff", "late"]) {
 }
 test("work strict untimed completion preserves archive access across a dated backfill", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-    const { window, calls } = installation(t, "work");
+    const { window, calls } = installation(t);
     const view = window();
     await view.read(live());
     const message = reply({}, output, null);
@@ -290,7 +290,7 @@ test("work strict untimed completion preserves archive access across a dated bac
 
 for (const route of ["board", "sidebar"]) {
     test(`work ${route} revalidates a previously eligible card after another window records the correction`, async (t) => {
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         const peer = view.peer();
         const success = frame([reply()]);
@@ -306,7 +306,7 @@ for (const route of ["board", "sidebar"]) {
         assert.deepEqual(calls, [session]);
     });
     test(`work ${route} continues a corrected closed request with a new attempt`, async (t) => {
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         await view.read(live());
         view.present(live(reply()));
@@ -334,7 +334,7 @@ for (const route of ["board", "sidebar"]) {
 
 for (const route of ["board", "sidebar"]) {
     test(`work ${route} persists an observed handoff when the visible tree disappears before the coalesced check`, async (t) => {
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         await view.read(live());
         view.present(live(reply({ trigger_async_ux: true })));
@@ -348,7 +348,7 @@ for (const route of ["board", "sidebar"]) {
         assert.deepEqual(facts(old), held);
     });
     test(`work ${route} an exact detail can correct a stale selected message on the same branch`, async (t) => {
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         await view.read(live());
         view.present(live(reply()));
@@ -368,7 +368,7 @@ for (const route of ["board", "sidebar"]) {
 }
 
 test("work only the selected message can inherit a detail correction in a fresh window", async (t) => {
-    const { window, calls } = installation(t, "work");
+    const { window, calls } = installation(t);
     const first = window();
     const success = frame([reply()]);
     const done = await first.read(success);
@@ -386,11 +386,13 @@ test("work only the selected message can inherit a detail correction in a fresh 
 test("work verified sparse replies preserve manual choices and preserve archive access across backfill", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 100000 });
     let checks = 0;
-    const { window, calls } = installation(t, "work", (id, input, message, prior) => {
-        assert.deepEqual([id, input, message], [session, turn, output]);
-        assert(prior.has(input) && !prior.has(message));
-        checks++;
-        return true;
+    const { window, calls } = installation(t, {
+        nativeReply(id, input, message, prior) {
+            assert.deepEqual([id, input, message], [session, turn, output]);
+            assert(prior.has(input) && !prior.has(message));
+            checks++;
+            return true;
+        },
     });
     const view = window();
     await view.read(live());
@@ -416,7 +418,7 @@ test("work verified sparse replies preserve manual choices and preserve archive 
 });
 test("work a negative intermediate read restarts sparse reply confirmation", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-    const { window, calls } = installation(t, "work", () => true);
+    const { window, calls } = installation(t, { nativeReply: () => true });
     const view = window();
     const message = { ...reply({}, output, null), metadata: {} };
     const result = frame([message]);
@@ -437,7 +439,7 @@ test("work a negative intermediate read restarts sparse reply confirmation", asy
 
 for (const route of ["board", "sidebar"]) {
     test(`work ${route} archives a historical summary manually placed in review without a single observed input`, async (t) => {
-        const { window, calls, feedback } = installation(t, "work");
+        const { window, calls, feedback } = installation(t);
         const view = window();
         const initial = await view.read("summary");
         assert.equal(initial.record, undefined);
@@ -454,7 +456,7 @@ for (const route of ["board", "sidebar"]) {
         assert.deepEqual(await reopened.saved(), actual.record);
     });
     test(`work ${route} a new input after the click invalidates a summary at the same directory time`, async (t) => {
-        const { window, calls } = installation(t, "work");
+        const { window, calls } = installation(t);
         const view = window();
         const initial = await view.read("summary");
         view.present(live());

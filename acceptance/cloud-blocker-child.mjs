@@ -15,15 +15,18 @@ function crash() {
     writeSync(1, JSON.stringify({ turn, snapshot: frame([reply()]) }));
     process.kill(process.pid, "SIGKILL");
 }
-const { window } = installation({ after() {} }, "work", undefined, {
-    folder,
-    session,
-    read(command, value) {
-        if (command.action !== "observed-blocker") return;
-        observed = value;
-        if (stage === "before") crash();
+const { window } = installation(
+    { after() {} },
+    {
+        folder,
+        session,
+        read(command, value) {
+            if (command.action !== "observed-blocker") return;
+            observed = value;
+            if (stage === "before") crash();
+        },
     },
-});
+);
 const view = window();
 await view.read(live());
 view.present(live(message));

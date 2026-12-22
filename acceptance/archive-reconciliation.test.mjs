@@ -186,18 +186,18 @@ test("a stale passive archive cannot replace the receipt of a later restore", (t
     assert.equal(saved().archived, true);
 });
 
-test("legacy archive readback cannot use an identically numbered chat of a different origin", async (t) => {
+test("an archive intent with a missing origin cannot use a Work receipt for the same ID", async (t) => {
     const { directory, row, write, pending, storage } = fixture(t);
-    const chat = {
+    const unverified = {
         ...write,
         change: { ...write.change, turn: cloudArchiveSelection({ ...row, origin: null }, 0) },
     };
-    assert(storage.replace(accountScope, row.id, write, chat));
+    assert(storage.replace(accountScope, row.id, write, unverified));
     const { cloud } = createBoardAuthority(directory, "official");
     await cloud.desktop(
         { ...owner, kind: "cloud", action: "read", id: row.id },
         async () => ({ ...row, archived: true }),
         {},
     );
-    assert.deepEqual(pending(), [chat]);
+    assert.deepEqual(pending(), [unverified]);
 });

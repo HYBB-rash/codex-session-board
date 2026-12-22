@@ -38,7 +38,7 @@ for (const route of ["board", "sidebar"]) {
             const write = barrier();
             const directory = Promise.withResolvers();
             let captures = 0;
-            const { window, calls } = installation(t, "work", undefined, {
+            const { window, calls } = installation(t, {
                 read({ action }, value) {
                     if (action === "observed-blocker") {
                         captures++;
@@ -93,7 +93,7 @@ for (const route of ["board", "sidebar"]) {
     }
     test(`work ${route} rechecks the ledger at dispatch even after a terminal card was accepted`, async (t) => {
         const dispatch = barrier();
-        const { window, calls } = installation(t, "work", undefined, {
+        const { window, calls } = installation(t, {
             archive: dispatch.hold,
         });
         const view = window(),
@@ -116,7 +116,7 @@ const child = fileURLToPath(new URL("./cloud-blocker-child.mjs", import.meta.url
 for (const kind of ["handoff", "question"])
     for (const stage of ["before", "after"]) {
         test(`work ${kind} SIGKILL ${stage} first blocker commit`, async (t) => {
-            const { window, calls, folder } = installation(t, "work");
+            const { window, calls, folder } = installation(t);
             const result = spawnSync(process.execPath, [child, folder, session, kind, stage], {
                 encoding: "utf8",
             });
@@ -157,7 +157,7 @@ for (const kind of ["handoff", "question"])
 
 test("work a replacement before the observer is read needs both receipts", async (t) => {
     const pending = barrier();
-    const { window, calls } = installation(t, "work", undefined, { capture: pending.hold });
+    const { window, calls } = installation(t, { capture: pending.hold });
     const view = window();
     const initial = await view.read(live());
     view.present(live(requests.question));
@@ -206,7 +206,7 @@ test("work a replacement before the observer is read needs both receipts", async
 
 test("work rejects a mismatched attempt before it can block another window", async (t) => {
     const observed = [];
-    const { window, calls } = installation(t, "work", undefined, {
+    const { window, calls } = installation(t, {
         read({ action }, value) {
             if (action === "observed-blocker") observed.push(value);
         },

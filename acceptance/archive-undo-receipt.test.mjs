@@ -15,7 +15,7 @@ async function prepare(t, received, options = {}) {
     const reads = [],
         callbacks = [];
     let observed;
-    const app = installation(t, "work", undefined, {
+    const app = installation(t, {
         trackPending: true,
         events: options.events,
         feedback(target) {
