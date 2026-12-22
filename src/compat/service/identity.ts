@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isSha256, sha256 } from "../../installer/file-hash.js";
-import { inPlaceReleaseStore, inPlaceUserDirectory } from "../../installer/paths.js";
+import {
+    bundledDesktop,
+    inPlaceReleaseStore,
+    inPlaceUserDirectory,
+} from "../../installer/paths.js";
+import { verifyDesktopFiles } from "../../installer/release/desktop.js";
 import {
     releaseFiles,
     releaseManifestName,
@@ -59,6 +64,7 @@ export function serviceConfiguration(directory: string): { port: number; digest:
 
 export function serviceBuild(): string {
     const packageRoot = dirname(output);
+    if (bundledDesktop) return sha256(JSON.stringify(verifyDesktopFiles(packageRoot)));
     const build = existsSync(join(packageRoot, releaseManifestName))
         ? verifyRelease(packageRoot)
         : releaseFiles(output);

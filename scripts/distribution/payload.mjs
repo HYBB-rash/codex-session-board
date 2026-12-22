@@ -94,6 +94,15 @@ function copyRegular(file, destination) {
     chmodSync(destination, 0o644);
 }
 
+export async function stageDesktopCode(directory) {
+    const dist = join(directory, "dist");
+    for (const name of await runtimeFiles()) {
+        const target = name === entry ? "bin/codex-enhancer.js" : name;
+        copyRegular(resolve("dist", name), join(dist, target));
+    }
+    return dist;
+}
+
 export async function preparePayload(directory, platform, helper) {
     if (!releasePlatforms.includes(platform)) throw new Error("Unsupported installer target");
     const version = JSON.parse(utf8("package.json")).version;
@@ -102,11 +111,7 @@ export async function preparePayload(directory, platform, helper) {
     if (platform === "macos-arm64" && (!helper || sha256File(helper) !== listenerDigest))
         throw new Error("Build the pinned mac-listener-arm64 on a Mac before packaging");
     mkdirSync(directory);
-    const dist = join(directory, "dist");
-    for (const name of await runtimeFiles()) {
-        const target = name === entry ? "bin/codex-enhancer.js" : name;
-        copyRegular(resolve("dist", name), join(dist, target));
-    }
+    const dist = await stageDesktopCode(directory);
     if (platform === "macos-arm64") {
         const tool = join(dist, "installer/official/mac-listener-arm64");
         copyRegular(helper, tool);
