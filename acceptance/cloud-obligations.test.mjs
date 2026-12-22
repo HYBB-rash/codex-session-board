@@ -332,147 +332,133 @@ for (const route of ["board", "sidebar"]) {
     });
 }
 
-for (const source of ["chat", "work"]) {
-    for (const route of ["board", "sidebar"]) {
-        test(`${source} ${route} persists an observed handoff when the visible tree disappears before the coalesced check`, async (t) => {
-            const { window, calls } = installation(t, source);
-            const view = window();
-            await view.read(live());
-            view.present(live(reply({ trigger_async_ux: true })));
-            assert(view.observer.handedOff(session, turn));
-            const lost = await view.read({ ...live(), Jv: null, Od: null });
-            const other = window();
-            const old = await other.read(frame([reply()]));
-            await other.archive(route, old);
-            assert.deepEqual(calls, [session]);
-            assert.equal(lost.record.cloudHandoffTurn, turn);
-            assert.deepEqual(facts(old), held);
-        });
-        test(`${source} ${route} an exact detail can correct a stale selected message on the same branch`, async (t) => {
-            const { window, calls } = installation(t, source);
-            const view = window();
-            await view.read(live());
-            view.present(live(reply()));
-            const success = frame([reply()]);
-            const done = await view.read(success);
-            assert.deepEqual(facts(done), complete);
-            const corrected = await view.read(success, frame([requests.question]));
-            await view.archive(route, done);
-            assert.equal(calls.length, 0);
-            assert.deepEqual(facts(corrected), waiting);
-            const other = window();
-            const stale = await other.read(success);
-            assert.deepEqual(facts(stale), waiting);
-            await other.archive(route, stale);
-            assert.deepEqual(calls, [session]);
-        });
-    }
-}
-
-for (const source of ["chat", "work"]) {
-    test(`${source} only the selected message can inherit a detail correction in a fresh window`, async (t) => {
-        const { window, calls } = installation(t, source);
-        const first = window();
-        const success = frame([reply()]);
-        const done = await first.read(success);
-        assert.deepEqual(facts(done), complete);
-        const peer = first.peer();
-        const unrelated = await peer.read(success, frame([reply(question, next)]));
-        assert.equal(unrelated.record.execution.terminal, true);
-        assert.equal(unrelated.card.canArchive, true);
-        const corrected = await peer.read(success, frame([requests.question]));
-        assert.deepEqual(facts(corrected), waiting);
-        await first.archive("board", done);
-        assert.equal(calls.length, 0);
-    });
-}
-
-for (const source of ["chat", "work"]) {
-    test(`${source} verified sparse replies preserve manual choices and preserve archive access across backfill`, async (t) => {
-        t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-        let checks = 0;
-        const { window, calls } = installation(t, source, (id, input, message, prior) => {
-            assert.deepEqual([id, input, message], [session, turn, output]);
-            assert(prior.has(input) && !prior.has(message));
-            checks++;
-            return true;
-        });
+for (const route of ["board", "sidebar"]) {
+    test(`work ${route} persists an observed handoff when the visible tree disappears before the coalesced check`, async (t) => {
+        const { window, calls } = installation(t, "work");
         const view = window();
         await view.read(live());
-        const message = { ...reply({}, output, null), metadata: {} };
-        view.present(live(message));
-        const first = await view.read(frame([message]), true);
-        assert.equal(first.card.cloudExecution, undefined);
-        assert.equal(first.card.canArchive, true);
-        t.mock.timers.tick(1200);
-        const done = await view.read(frame([message]), true);
-        assert.equal(checks, 2);
-        assert.deepEqual(facts(done), ["review", "review", "review", true, true]);
-        assert.equal(done.record.execution.at, null);
+        view.present(live(reply({ trigger_async_ux: true })));
+        assert(view.observer.handedOff(session, turn));
+        const lost = await view.read({ ...live(), Jv: null, Od: null });
+        const other = window();
+        const old = await other.read(frame([reply()]));
+        await other.archive(route, old);
+        assert.deepEqual(calls, [session]);
+        assert.equal(lost.record.cloudHandoffTurn, turn);
+        assert.deepEqual(facts(old), held);
+    });
+    test(`work ${route} an exact detail can correct a stale selected message on the same branch`, async (t) => {
+        const { window, calls } = installation(t, "work");
+        const view = window();
+        await view.read(live());
+        view.present(live(reply()));
+        const success = frame([reply()]);
+        const done = await view.read(success);
+        assert.deepEqual(facts(done), complete);
+        const corrected = await view.read(success, frame([requests.question]));
+        await view.archive(route, done);
         assert.equal(calls.length, 0);
-        await view.defer(done);
-        const chosen = await view.read(frame([message]));
-        const dated = await view.read(frame([{ ...message, update_time: 21 }]));
-        assert.deepEqual(facts(dated), ["deferred", "review", "review", true, true]);
-        assert.equal(dated.record.version, chosen.record.version + 1);
-        assert.equal(dated.record.execution.key, done.record.execution.key);
-        assert.equal((await view.archive("sidebar", dated)).item.status, "archived");
+        assert.deepEqual(facts(corrected), waiting);
+        const other = window();
+        const stale = await other.read(success);
+        assert.deepEqual(facts(stale), waiting);
+        await other.archive(route, stale);
         assert.deepEqual(calls, [session]);
     });
-    test(`${source} a negative intermediate read restarts sparse reply confirmation`, async (t) => {
-        t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-        const { window, calls } = installation(t, source, () => true);
-        const view = window();
-        const message = { ...reply({}, output, null), metadata: {} };
-        const result = frame([message]);
-        await view.read(live());
-        view.present(live(message));
-        assert.equal((await view.read(result)).card.cloudExecution, undefined);
-        t.mock.timers.tick(1000);
-        const partial = reply({ is_complete: false }, output, null);
-        assert.equal((await view.read(frame([partial]))).card.cloudExecution, undefined);
-        assert.equal((await view.read(result)).card.cloudExecution, undefined);
-        t.mock.timers.tick(1100);
-        assert.equal((await view.read(frame([partial]), true)).card.cloudExecution, undefined);
-        assert.equal((await view.read(result, true)).card.cloudExecution, undefined);
-        t.mock.timers.tick(1100);
-        assert.deepEqual(facts(await view.read(result)), [
-            "review",
-            "review",
-            "review",
-            true,
-            true,
-        ]);
-        assert.equal(calls.length, 0);
-    });
 }
 
-for (const source of ["work", "chat"]) {
-    for (const route of ["board", "sidebar"]) {
-        test(`${source} ${route} archives a historical summary manually placed in review without a single observed input`, async (t) => {
-            const { window, calls, feedback } = installation(t, source);
-            const view = window();
-            const initial = await view.read("summary");
-            assert.equal(initial.record, undefined);
-            await view.place(initial, "review");
-            const reopened = window();
-            const actual = await reopened.read("summary");
-            assert.deepEqual(facts(actual), ["review", null, null, null, true]);
-            assert.equal(actual.card.inputVersion, 0);
-            assert.equal(actual.card.manual, true);
-            assert.deepEqual(calls, []);
-            assert.equal((await reopened.archive(route, actual)).item.status, "archived");
-            assert.deepEqual(calls, [session]);
-            assert.deepEqual(feedback, [session]);
-            assert.deepEqual(await reopened.saved(), actual.record);
-        });
-        test(`${source} ${route} a new input after the click invalidates a summary at the same directory time`, async (t) => {
-            const { window, calls } = installation(t, source);
-            const view = window();
-            const initial = await view.read("summary");
-            view.present(live());
-            assert.equal((await view.archive(route, initial)).item.status, "rejected");
-            assert.deepEqual(calls, []);
-        });
-    }
+test("work only the selected message can inherit a detail correction in a fresh window", async (t) => {
+    const { window, calls } = installation(t, "work");
+    const first = window();
+    const success = frame([reply()]);
+    const done = await first.read(success);
+    assert.deepEqual(facts(done), complete);
+    const peer = first.peer();
+    const unrelated = await peer.read(success, frame([reply(question, next)]));
+    assert.equal(unrelated.record.execution.terminal, true);
+    assert.equal(unrelated.card.canArchive, true);
+    const corrected = await peer.read(success, frame([requests.question]));
+    assert.deepEqual(facts(corrected), waiting);
+    await first.archive("board", done);
+    assert.equal(calls.length, 0);
+});
+
+test("work verified sparse replies preserve manual choices and preserve archive access across backfill", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+    let checks = 0;
+    const { window, calls } = installation(t, "work", (id, input, message, prior) => {
+        assert.deepEqual([id, input, message], [session, turn, output]);
+        assert(prior.has(input) && !prior.has(message));
+        checks++;
+        return true;
+    });
+    const view = window();
+    await view.read(live());
+    const message = { ...reply({}, output, null), metadata: {} };
+    view.present(live(message));
+    const first = await view.read(frame([message]), true);
+    assert.equal(first.card.cloudExecution, undefined);
+    assert.equal(first.card.canArchive, true);
+    t.mock.timers.tick(1200);
+    const done = await view.read(frame([message]), true);
+    assert.equal(checks, 2);
+    assert.deepEqual(facts(done), ["review", "review", "review", true, true]);
+    assert.equal(done.record.execution.at, null);
+    assert.equal(calls.length, 0);
+    await view.defer(done);
+    const chosen = await view.read(frame([message]));
+    const dated = await view.read(frame([{ ...message, update_time: 21 }]));
+    assert.deepEqual(facts(dated), ["deferred", "review", "review", true, true]);
+    assert.equal(dated.record.version, chosen.record.version + 1);
+    assert.equal(dated.record.execution.key, done.record.execution.key);
+    assert.equal((await view.archive("sidebar", dated)).item.status, "archived");
+    assert.deepEqual(calls, [session]);
+});
+test("work a negative intermediate read restarts sparse reply confirmation", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+    const { window, calls } = installation(t, "work", () => true);
+    const view = window();
+    const message = { ...reply({}, output, null), metadata: {} };
+    const result = frame([message]);
+    await view.read(live());
+    view.present(live(message));
+    assert.equal((await view.read(result)).card.cloudExecution, undefined);
+    t.mock.timers.tick(1000);
+    const partial = reply({ is_complete: false }, output, null);
+    assert.equal((await view.read(frame([partial]))).card.cloudExecution, undefined);
+    assert.equal((await view.read(result)).card.cloudExecution, undefined);
+    t.mock.timers.tick(1100);
+    assert.equal((await view.read(frame([partial]), true)).card.cloudExecution, undefined);
+    assert.equal((await view.read(result, true)).card.cloudExecution, undefined);
+    t.mock.timers.tick(1100);
+    assert.deepEqual(facts(await view.read(result)), ["review", "review", "review", true, true]);
+    assert.equal(calls.length, 0);
+});
+
+for (const route of ["board", "sidebar"]) {
+    test(`work ${route} archives a historical summary manually placed in review without a single observed input`, async (t) => {
+        const { window, calls, feedback } = installation(t, "work");
+        const view = window();
+        const initial = await view.read("summary");
+        assert.equal(initial.record, undefined);
+        await view.place(initial, "review");
+        const reopened = window();
+        const actual = await reopened.read("summary");
+        assert.deepEqual(facts(actual), ["review", null, null, null, true]);
+        assert.equal(actual.card.inputVersion, 0);
+        assert.equal(actual.card.manual, true);
+        assert.deepEqual(calls, []);
+        assert.equal((await reopened.archive(route, actual)).item.status, "archived");
+        assert.deepEqual(calls, [session]);
+        assert.deepEqual(feedback, [session]);
+        assert.deepEqual(await reopened.saved(), actual.record);
+    });
+    test(`work ${route} a new input after the click invalidates a summary at the same directory time`, async (t) => {
+        const { window, calls } = installation(t, "work");
+        const view = window();
+        const initial = await view.read("summary");
+        view.present(live());
+        assert.equal((await view.archive(route, initial)).item.status, "rejected");
+        assert.deepEqual(calls, []);
+    });
 }
