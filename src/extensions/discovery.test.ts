@@ -6735,3 +6735,92 @@ for (const host of [localHostId, remoteName]) {
         assert.equal(reads, before);
     });
 }
+
+for (const route of [localHostId, remoteName]) {
+    test(`a failed takeover on ${route} holds only its verified shared ledger`, async (context) => {
+        const { native, service } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        const scope = createHash("sha256")
+            .update(JSON.stringify(["account", "user"]))
+            .digest("hex");
+        for (const name of ["one", "other"]) {
+            const ledger = join(directory, name, `enhancer-tasks-v2-${scope}`);
+            await mkdir(ledger, { recursive: true });
+            await writeFile(join(ledger, "identity"), crypto.randomUUID());
+        }
+        native.hosts = [remoteName, independentHost, localHostId];
+        const completed: Turn = {
+            id: "past",
+            status: "completed",
+            items: [{ type: "userMessage", id: "old" }],
+        };
+        const next: Turn = {
+            id: "next",
+            status: "inProgress",
+            items: [{ type: "userMessage", id: "new" }],
+        };
+        const previous = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+        const active = row(first, {
+            status: { type: "active" },
+            updatedAt: previous.updatedAt + 1,
+        });
+        let started = false;
+        const running = (host: string) => started && host === route;
+        const thread = (host: string) => (running(host) ? active : previous);
+        native.read = thread;
+        native.list = (host, args) => ({
+            data: args.archived ? [] : [thread(host)],
+            nextCursor: null,
+        });
+        native.history = (_id, host) => (running(host) ? [next, completed] : [completed]);
+        await service.refresh();
+        const initial = availableCard(service.snapshot(), first);
+        const { session } = await service.update({
+            ...archiveClick(initial),
+            intent: "defer",
+            note: "retain",
+            deferReason: "later",
+        });
+        assert.equal(session.state, "deferred");
+        const files = native.files;
+        assert.ok(files);
+        const attempts: string[] = [];
+        native.files = async (method, args, host) => {
+            if (
+                method === "command/exec" &&
+                (args as { command: string[] }).command.at(-1) === `${first}.2.json`
+            ) {
+                attempts.push(host);
+                throw new Error("unsent");
+            }
+            return files(method, args, host);
+        };
+        started = true;
+        const source = hostId(route) ?? assert.fail();
+        service.notice(source, first);
+        await service.refresh();
+        assert.deepEqual(attempts, [route]);
+        const view = service.snapshot();
+        assert.equal(view.sessions.length, 2);
+        const other = availableCard(view, encodeCardId(independentHost, first));
+        assert.ok(other.canDefer && other.canArchive && !other.readOnly);
+        const held = readOnlyCard(view, first);
+        assert.equal(held.state, "in_progress");
+        assert.equal(held.note, "retain");
+        assert.equal(held.version, 1);
+        await verifyOpening(service, first, localHostId);
+        assert.equal(service.nativeSendTarget(localHostId, first), undefined);
+        native.files = files;
+        await assert.rejects(
+            service.update({ ...archiveClick(held), intent: "save-note", note: "unexpected" }),
+        );
+        started = false;
+        service.notice(source, first);
+        await service.refresh();
+        const restored = availableCard(service.snapshot(), first);
+        assert.equal(restored.state, "review");
+        assert.equal(restored.version, 2);
+        assert.equal(restored.note, "retain");
+        assert.ok(restored.canDefer && restored.canArchive && !restored.readOnly);
+    });
+}

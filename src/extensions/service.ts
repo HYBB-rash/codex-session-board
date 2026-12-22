@@ -869,7 +869,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const status = (peer?.thread ?? thread).status.type;
         const observed = currentHistoryRead(peer?.hostId ?? hostId, peer?.id ?? id);
         const phase = observedPhase(status, observed);
-        const pending = pendingObservation(hostId, id);
+        const pending = pendingDecision(hostId, thread.id);
         return phase ? hostAttention(pending?.record ?? record, phase) : null;
     }
 
@@ -917,6 +917,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             return;
         return pending;
+    }
+
+    function pendingDecision(hostId: HostId, threadId: ThreadId) {
+        if (!runtime.pendingObservations.size) return;
+        const id = encodeCardId(hostId, threadId);
+        const owner = canonicalSessionHost(hostId, threadId);
+        const ledger = runtime.hosts.get(hostId)?.tasks?.store.id;
+        const version = runtime.records[id]?.version ?? 0;
+        for (const key of runtime.pendingObservations.keys()) {
+            const { hostId: route, threadId: thread } = cardThread(key);
+            if (thread !== threadId || canonicalSessionHost(route, thread) !== owner) continue;
+            const pending = pendingObservation(route, key);
+            if (
+                pending?.expected === version &&
+                pending.lifecycle.phase.observedOn?.ledger === ledger
+            )
+                return pending;
+        }
+        return;
     }
 
     function taskRouteError(host: HostSnapshot | undefined) {
@@ -2270,6 +2289,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         verified: { phase: Phase; orderedTurns: string[] },
     ) {
         const pending = pendingObservation(connection.hostId, id);
+        if (!pending && pendingDecision(connection.hostId, cardThread(id).threadId)) return;
         if (pending) await publishObservation(connection, context, id, pending);
         const confirmed = pending ? runtime.records[id] : current;
         if (!confirmed) throw new Error("会话决定已变化，请重试");
@@ -2756,10 +2776,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 host.tasks.store.connection.epoch === host.connection?.epoch &&
                 !taskRouteError(host) &&
                 !host.tasks.unverified.has(threadId) &&
-                !pendingObservation(
-                    host.connection.hostId,
-                    encodeCardId(host.connection.hostId, threadId),
-                ) &&
+                !pendingDecision(host.connection.hostId, threadId) &&
                 runtime.settings.taskState !== "migration",
         );
     }
@@ -3495,6 +3512,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("卡片位置或输入已更新，请刷新后重试");
     }
 
+    function sharedTurnBusy(card: Pick<Card, "hostId" | "threadId">) {
+        if (card.hostId !== localHostId) return false;
+        const peer = sharedTaskExecution(card.threadId);
+        return peer?.thread.status.type === "active";
+    }
+
     async function resolveEdit(edit: Edit) {
         const { card, connection } = activeTarget(edit.id);
         requireEditableCard(card);
@@ -3513,6 +3536,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("卡片位置或输入已更新，请刷新后重试");
         if (differentHead(seen, latest) && edit.intent !== "resume-automatic")
             await rejectChangedHead(card, connection, context, current, lifecycle);
+        if (edit.intent === "defer" && sharedTurnBusy(card))
+            throw new Error("执行尚未结束，不能搁置会话");
         if (
             edit.intent === "resume-automatic" &&
             card.state !== "deferred" &&
@@ -3603,6 +3628,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (pending && record.version > pending.expected) runtime.pendingObservations.delete(id);
     }
 
+    function requireWritableRoute(
+        hostId: HostId,
+        threadId: ThreadId,
+        operation: HostEditOperation,
+    ) {
+        if (pendingDecision(hostId, threadId)) throw new Error("上一项变更尚未保存，请稍后重试");
+        if (canonicalSessionHost(hostId, threadId) !== hostId)
+            throw new Error("会话路由已变更，请重新核对");
+        if (operation.intent === "defer" && sharedTurnBusy({ hostId, threadId }))
+            throw new Error("执行尚未结束，不能搁置会话");
+    }
+
     async function commitHostRecord(
         id: string,
         record: CardRecord,
@@ -3628,8 +3665,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (typeof phase === "object" && phase.observedOn?.visit !== visit)
                 throw new Error("执行观察已过期");
             checkRouteBeforeWrite(connection, threadId);
-            if (operation && canonicalSessionHost(hostId, threadId) !== hostId)
-                throw new Error("会话路由已变更，请重新核对");
+            if (operation) requireWritableRoute(hostId, threadId, operation);
         };
         try {
             const confirmed = await taskStore.write(
