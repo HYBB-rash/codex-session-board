@@ -113,7 +113,7 @@ function runningDetail(row) {
     });
 }
 
-function openDraft(context, mode, generation) {
+function openDraft(context, generation) {
     let popup = { setAttribute() {} };
     const publications = [];
     const draftId = `local-chatgpt:${third}`;
@@ -128,11 +128,14 @@ function openDraft(context, mode, generation) {
     context.after(() => {
         delete globalThis.document;
     });
-    const startNewConversation = (_scope, options) => options.onFreshChatDraftCreated(draftId);
+    const startNewConversation = (_scope, options) => {
+        assert.equal(options.codexAppMode, "work");
+        options.onFreshChatDraftCreated(draftId);
+    };
     let settle;
     const open = () =>
         openCloudComposer(
-            { action: "new", pageId: id, generation, mode, projectId: null },
+            { action: "new", pageId: id, generation, mode: "work", projectId: null },
             {},
             () => ({ startNewConversation }),
             () => {},
@@ -155,67 +158,62 @@ function openDraft(context, mode, generation) {
 }
 
 test("a delayed model selection cannot open a draft after the popup has closed", async (context) => {
-    const { open, close } = openDraft(context, "chat", crypto.randomUUID());
+    const { open, close } = openDraft(context, crypto.randomUUID());
     const pending = open();
     close();
     await assert.rejects(pending, /浮层已关闭/);
 });
 
-for (const [mode, row] of [
-    ["chat", chat],
-    ["work", work],
-]) {
-    test(`${mode} publishes no blank or unassigned draft before a server ID arrives`, async (context) => {
-        const generation = crypto.randomUUID();
-        const { open, publications, settle } = openDraft(context, mode, generation);
-        await open();
-        assert.deepEqual(publications, []);
-        settle(null);
-        await Promise.resolve();
-        assert.deepEqual(publications, []);
-        await open();
-        settle({ id: row.threadId, mode });
-        assert.deepEqual(publications, [
-            {
-                generation,
-                id: row.threadId,
-                draftId: `local-chatgpt:${third}`,
-                mode,
-                projectId: null,
-            },
-        ]);
-    });
+test("work publishes no blank or unassigned draft before a server ID arrives", async (context) => {
+    const generation = crypto.randomUUID();
+    const { open, publications, settle } = openDraft(context, generation);
+    await open();
+    assert.deepEqual(publications, []);
+    settle(null);
+    await Promise.resolve();
+    assert.deepEqual(publications, []);
+    await open();
+    settle({ id: work.threadId, mode: "work" });
+    assert.deepEqual(publications, [
+        {
+            generation,
+            id: work.threadId,
+            draftId: `local-chatgpt:${third}`,
+            mode: "work",
+            projectId: null,
+        },
+    ]);
+});
 
-    test(`${mode} merges an acknowledged submission, directory and confirmed execution once`, async () => {
-        const { client, board, snapshot } = clientDirectory(owner);
-        const draft = { mode, draftId: `local-chatgpt:${third}`, projectId: null };
-        const expected = new Set([key(row.threadId)]);
-        assert.deepEqual(activeIdentities(await snapshot(), owner.accountScope), new Set());
-        const generation = board.generation();
-        const confirm = () => board.followSubmission(generation, row.threadId, draft);
-        assert.equal(board.followSubmission("retired", row.threadId, draft), false);
-        assert.deepEqual(activeIdentities(await snapshot(), owner.accountScope), new Set());
-        assert.equal(confirm(), true);
+test("work merges an acknowledged submission, directory and confirmed execution once", async () => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    const draft = { mode: "work", draftId: `local-chatgpt:${third}`, projectId: null };
+    const expected = new Set([key(work.threadId)]);
+    assert.deepEqual(activeIdentities(await snapshot(), owner.accountScope), new Set());
+    const generation = board.generation();
+    const confirm = () => board.followSubmission(generation, work.threadId, draft);
+    assert.equal(board.followSubmission("retired", work.threadId, draft), false);
+    assert.deepEqual(activeIdentities(await snapshot(), owner.accountScope), new Set());
+    assert.equal(confirm(), true);
+    confirm();
+    const acknowledged = await snapshot(false);
+    assert.deepEqual(activeIdentities(acknowledged, owner.accountScope), expected);
+    assert.deepEqual(acknowledged.sessions, []);
+    client.pages = [[{ ...work, asyncStatus: 3 }]];
+    const listed = await snapshot();
+    assert.deepEqual(activeIdentities(listed, owner.accountScope), expected);
+    assert.equal(listed.sessions[0]?.state, "review");
+    assert.deepEqual(client.saves, []);
+    client.queries = [runningDetail(work)];
+    for (let i = 0; i < 2; i++) {
         confirm();
-        const acknowledged = await snapshot(false);
-        assert.deepEqual(activeIdentities(acknowledged, owner.accountScope), expected);
-        assert.deepEqual(acknowledged.sessions, []);
-        client.pages = [[{ ...row, asyncStatus: 3 }]];
-        const listed = await snapshot();
-        assert.deepEqual(activeIdentities(listed, owner.accountScope), expected);
-        assert.equal(listed.sessions[0]?.state, "review");
-        assert.deepEqual(client.saves, []);
-        client.queries = [runningDetail(row)];
-        for (let i = 0; i < 2; i++) {
-            confirm();
-            const executing = await snapshot();
-            assert.deepEqual(activeIdentities(executing, owner.accountScope), expected);
-            assert.equal(executing.sessions[0]?.state, "in_progress");
-            assert.equal(executing.sessions[0]?.cloudSource, mode);
-        }
-        assert.deepEqual(client.saves, [key(row.threadId)]);
-    });
-}
+        const executing = await snapshot();
+        assert.deepEqual(activeIdentities(executing, owner.accountScope), expected);
+        assert.equal(executing.sessions[0]?.state, "in_progress");
+        assert.equal(executing.sessions[0]?.cloudSource, "work");
+    }
+    assert.deepEqual(client.saves, [key(work.threadId)]);
+});
 
 test("overlap at any position keeps the latest client summary and a single card across refreshes", async () => {
     const { client, snapshot } = clientDirectory(owner);
@@ -441,26 +439,26 @@ function verifiedAssignment(draftId) {
     }
     alias = { ...formal };
     assert.equal(assignedCloudDraft(reader, atoms, draftId, "g-p-other"), undefined);
-    for (const origin of [undefined, "unsupported"]) {
+    for (const origin of [undefined, null, "unsupported"]) {
         formal.origin = alias.origin = origin;
         assert.equal(assignment(), undefined);
     }
     formal.origin = alias.origin = "tpp";
     const verified = assignment();
     assert.deepEqual(verified, { id, mode: "work" });
-    return { assignment, formal, alias };
+    return verified;
 }
 
-async function settleAssignment(context, preference) {
+test("a Work composer preference cannot establish a submission without a matching native source", async (context) => {
     const { client, board, snapshot } = clientDirectory(owner);
     await snapshot();
     const generation = board.generation();
-    const { open, publications, settle } = openDraft(context, preference, generation);
+    const { open, publications, settle } = openDraft(context, generation);
     await open();
     const draftId = `local-chatgpt:${third}`;
     const target = verifiedAssignment(draftId);
     assert.deepEqual(publications, []);
-    settle(target.assignment());
+    settle(target);
     assert.equal(publications.length, 1);
     const { mode, projectId } = publications[0];
     assert.equal(mode, "work");
@@ -474,17 +472,6 @@ async function settleAssignment(context, preference) {
     assert.equal(confirmed.sessions[0].state, "in_progress");
     assert.deepEqual(confirmed.recoveringSessions, []);
     assert.deepEqual(client.saves, [key(id)]);
-    return target;
-}
-
-test("a native send can assign a different source than the composer preference", async (context) => {
-    const { formal, alias, assignment } = await settleAssignment(context, "chat");
-    formal.origin = alias.origin = null;
-    assert.deepEqual(assignment(), { id, mode: "chat" });
-});
-
-test("a Work composer preference cannot establish a submission without a matching native source", async (context) => {
-    await settleAssignment(context, "work");
 });
 
 test("neither a draft acknowledgement nor a stale detail overrides a conflicting client origin", async () => {
@@ -541,128 +528,126 @@ test("a confirmation arriving between pages updates only its own row", async () 
     assert.deepEqual(client.saves, [key(id)]);
 });
 
-for (const mode of ["chat", "work"]) {
-    test(`${mode} disconnect during a page retires that request and recovers sessions independently`, {
-        timeout: 5000,
-    }, async () => {
-        const { client, board, snapshot } = clientDirectory(owner);
-        const ready = { ...entry(id, mode, "current"), asyncStatus: 3 };
-        const sibling = { ...entry(other, mode, "sibling"), asyncStatus: 3 };
-        client.pages = [[ready, sibling]];
-        client.queries = [runningDetail(ready), runningDetail(sibling)];
-        assert.equal((await snapshot()).sessions.length, 2);
-        const retired = board.generation();
-        const held = Promise.withResolvers();
-        const request = Promise.withResolvers();
-        client.pages = [
-            [{ ...ready, displayTitle: "stale" }],
-            () => {
-                request.resolve();
-                return held.promise;
-            },
-        ];
-        const late = snapshot();
-        await request.promise;
-        client.online = false;
-        board.clientDisconnected();
-        const disconnected = await snapshot(false);
-        assert.deepEqual(activeIdentities(disconnected, owner.accountScope), new Set());
-        assert.deepEqual(disconnected.archivedSessions, []);
-        assert.equal(board.generation(), undefined);
-        client.online = true;
-        client.pages = [[ready], [ready, sibling]];
-        client.queries = [runningDetail(ready)];
-        const partial = await snapshot();
-        const generation = board.generation();
-        assert.notEqual(generation, retired);
-        assert.equal(
-            board.followSubmission(retired, third, {
-                mode,
-                draftId: `local-chatgpt:${third}`,
-                projectId: null,
-            }),
-            false,
-        );
-        assert.equal(partial.sessions[0].title, "current");
-        assert.equal(partial.sessions[1].state, "in_progress");
-        assert.equal(partial.sessions[1].canArchive, true);
-        await board.verifyEdit(key(other));
-        held.resolve([entry(third, mode)]);
-        await assert.rejects(late, /工作区已变更/);
-        assert.deepEqual(await snapshot(false), partial);
-        client.queries.push(runningDetail(sibling));
-        const restored = await snapshot();
-        assert.equal(restored.sessions.length, 2);
-        assert.deepEqual(restored.recoveringSessions, []);
-        assert.deepEqual(client.saves, [key(id), key(other)]);
-    });
-}
+test("work disconnect during a page retires that request and recovers sessions independently", {
+    timeout: 5000,
+}, async () => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    const ready = { ...entry(id, "work", "current"), asyncStatus: 3 };
+    const sibling = { ...entry(other, "work", "sibling"), asyncStatus: 3 };
+    client.pages = [[ready, sibling]];
+    client.queries = [runningDetail(ready), runningDetail(sibling)];
+    assert.equal((await snapshot()).sessions.length, 2);
+    const retired = board.generation();
+    const held = Promise.withResolvers();
+    const request = Promise.withResolvers();
+    client.pages = [
+        [{ ...ready, displayTitle: "stale" }],
+        () => {
+            request.resolve();
+            return held.promise;
+        },
+    ];
+    const late = snapshot();
+    await request.promise;
+    client.online = false;
+    board.clientDisconnected();
+    const disconnected = await snapshot(false);
+    assert.deepEqual(activeIdentities(disconnected, owner.accountScope), new Set());
+    assert.deepEqual(disconnected.archivedSessions, []);
+    assert.equal(board.generation(), undefined);
+    client.online = true;
+    client.pages = [[ready], [ready, sibling]];
+    client.queries = [runningDetail(ready)];
+    const partial = await snapshot();
+    const generation = board.generation();
+    assert.notEqual(generation, retired);
+    assert.equal(
+        board.followSubmission(retired, third, {
+            mode: "work",
+            draftId: `local-chatgpt:${third}`,
+            projectId: null,
+        }),
+        false,
+    );
+    assert.equal(partial.sessions[0].title, "current");
+    assert.equal(partial.sessions[1].state, "in_progress");
+    assert.equal(partial.sessions[1].canArchive, true);
+    await board.verifyEdit(key(other));
+    held.resolve([entry(third, "work")]);
+    await assert.rejects(late, /工作区已变更/);
+    assert.deepEqual(await snapshot(false), partial);
+    client.queries.push(runningDetail(sibling));
+    const restored = await snapshot();
+    assert.equal(restored.sessions.length, 2);
+    assert.deepEqual(restored.recoveringSessions, []);
+    assert.deepEqual(client.saves, [key(id), key(other)]);
+});
 
-for (const origin of [null, "tpp"])
-    test(`${origin ?? "chat"} rechecks the exact active branch before announcing an unlisted native session`, () => {
-        const draft = `local-chatgpt:${crypto.randomUUID()}`,
-            id = crypto.randomUUID(),
-            turnId = crypto.randomUUID();
-        const metadata = { isOptimistic: false, omittedErrorChildCount: 0 };
-        const formal = {
-            jS: id,
-            fl: true,
-            uh: origin,
-            zn: "g-p-one",
-            Od: turnId,
-            Jv: { [turnId]: { id: turnId, message: { id: turnId } } },
-            H: true,
-            LT: crypto.randomUUID(),
-            R1: crypto.randomUUID(),
-            Dm: { [turnId]: metadata },
-            fY: {
-                promptMessageId: turnId,
-                requestId: turnId,
-                isTemporaryChat: false,
-                retryPending: false,
+test("tpp rechecks the exact active branch before announcing an unlisted native session", () => {
+    const draft = `local-chatgpt:${crypto.randomUUID()}`,
+        id = crypto.randomUUID(),
+        turnId = crypto.randomUUID();
+    const metadata = { isOptimistic: false, omittedErrorChildCount: 0 };
+    const formal = {
+        jS: id,
+        fl: true,
+        uh: "tpp",
+        zn: "g-p-one",
+        Od: turnId,
+        Jv: { [turnId]: { id: turnId, message: { id: turnId } } },
+        H: true,
+        LT: crypto.randomUUID(),
+        R1: crypto.randomUUID(),
+        Dm: { [turnId]: metadata },
+        fY: {
+            promptMessageId: turnId,
+            requestId: turnId,
+            isTemporaryChat: false,
+            retryPending: false,
+        },
+    };
+    const atoms = Object.fromEntries(Object.keys(formal).map((k) => [k, k]));
+    const activity = {
+        turnId,
+        promptAt: 10,
+        phase: { turnId, state: "in_progress", terminal: false, at: 10 },
+    };
+    const testDraft = (patch = {}, alias = {}, change = {}) =>
+        activeCloudDraft(
+            {
+                get: (atom, key) =>
+                    (key === id ? { ...formal, ...patch } : { ...formal, ...alias })[atom],
             },
-        };
-        const atoms = Object.fromEntries(Object.keys(formal).map((k) => [k, k]));
-        const activity = {
-            turnId,
-            promptAt: 10,
-            phase: { turnId, state: "in_progress", terminal: false, at: 10 },
-        };
-        const testDraft = (patch = {}, alias = {}, change = {}) =>
-            activeCloudDraft(
-                {
-                    get: (atom, key) =>
-                        (key === id ? { ...formal, ...patch } : { ...formal, ...alias })[atom],
-                },
-                atoms,
-                id,
-                draft,
-                { ...activity, ...change },
-            );
-        assert.deepEqual(testDraft(), {
+            atoms,
             id,
-            mode: origin ? "work" : "chat",
-            projectId: "g-p-one",
-            turnId,
-        });
-        for (const patch of [
-            { H: false },
-            { R1: null },
-            { LT: null },
-            { Dm: {} },
-            { fY: { ...formal.fY, isTemporaryChat: true } },
-            { fY: { ...formal.fY, retryPending: true } },
-            { Dm: { [turnId]: { ...metadata, isOptimistic: true } } },
-        ])
-            assert.equal(testDraft(patch), undefined);
-        for (const alias of [
-            { uh: "other" },
-            { jS: crypto.randomUUID() },
-            { Od: crypto.randomUUID() },
-            { zn: null },
-            { Jv: {} },
-        ])
-            assert.equal(testDraft({}, alias), undefined);
-        for (const change of [{ phase: null }, { turnId: crypto.randomUUID() }, { handoff: true }])
-            assert.equal(testDraft({}, {}, change), undefined);
+            draft,
+            { ...activity, ...change },
+        );
+    assert.deepEqual(testDraft(), {
+        id,
+        mode: "work",
+        projectId: "g-p-one",
+        turnId,
     });
+    assert.equal(testDraft({ uh: null }, { uh: null }), undefined);
+    for (const patch of [
+        { H: false },
+        { R1: null },
+        { LT: null },
+        { Dm: {} },
+        { fY: { ...formal.fY, isTemporaryChat: true } },
+        { fY: { ...formal.fY, retryPending: true } },
+        { Dm: { [turnId]: { ...metadata, isOptimistic: true } } },
+    ])
+        assert.equal(testDraft(patch), undefined);
+    for (const alias of [
+        { uh: "other" },
+        { jS: crypto.randomUUID() },
+        { Od: crypto.randomUUID() },
+        { zn: null },
+        { Jv: {} },
+    ])
+        assert.equal(testDraft({}, alias), undefined);
+    for (const change of [{ phase: null }, { turnId: crypto.randomUUID() }, { handoff: true }])
+        assert.equal(testDraft({}, {}, change), undefined);
+});
