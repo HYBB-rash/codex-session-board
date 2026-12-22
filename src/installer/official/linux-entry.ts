@@ -1,6 +1,4 @@
-import { bundledDesktop } from "../paths.js";
-
-export const linuxEnhancedId = bundledDesktop ? "codex-enhancer-trial" : "codex-enhancer";
+export const linuxEnhancedId = "codex-enhancer";
 const marker = "X-CodexEnhancer-Managed=true";
 
 function desktopArgument(value: string): string {

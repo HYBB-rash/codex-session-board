@@ -3,10 +3,11 @@ import { homedir, hostname } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { requireCompatibleRpm } from "../in-place/target.js";
 import { officialApp, officialBinary, officialLauncher } from "../official-rpm.js";
+import { bundledDesktop } from "../paths.js";
 import { allowErrno } from "../system-files.js";
 import { buildVerifier } from "./host-integrity.js";
-
-export { linuxEnhancedId } from "./linux-entry.js";
+import { linuxEnhancedId as developerEntry } from "./linux-entry.js";
+export const linuxEnhancedId = bundledDesktop ? "codex-enhancer-trial" : developerEntry;
 
 const verify = buildVerifier();
 const files = [
