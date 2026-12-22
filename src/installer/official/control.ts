@@ -63,14 +63,20 @@ export function acknowledgeLocalDebug(allowed: boolean, root = controlRoot()) {
     };
 }
 
-export function requireTrustedDevice(root = controlRoot()) {
+export function hasLocalDebugConsent(root = controlRoot()) {
     if (environmentProxyEnabled()) throw new Error("无法保证本机连接直连，请从官方入口启动。");
     try {
         privatePath(root, true);
         const file = join(root, "local-debug.json");
         privatePath(file, false);
-        if (JSON.parse(readFileSync(file, "utf8"))?.consent === disclosureId()) return;
-    } catch {}
+        return JSON.parse(readFileSync(file, "utf8"))?.consent === disclosureId();
+    } catch {
+        return false;
+    }
+}
+
+export function requireTrustedDevice(root = controlRoot()) {
+    if (hasLocalDebugConsent(root)) return;
     throw new Error(
         "本机调试端口无客户端认证，其他本机进程也可能访问。共用或不可信设备请使用官方入口。仅在确认可信个人环境并了解风险后运行 official trust-local。",
     );

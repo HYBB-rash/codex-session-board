@@ -44,7 +44,7 @@ export function powershellString(value: string): string {
     return `'${value.replaceAll("'", "''")}'`;
 }
 
-function windowsCommand(script: string): string {
+export function windowsCommand(script: string): string {
     return Buffer.from(script, "utf16le").toString("base64");
 }
 
