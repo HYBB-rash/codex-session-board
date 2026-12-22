@@ -9,6 +9,7 @@ import type { ProjectTag } from "./shared/card/details";
 import type { groupSessionColumns, SortMenuProps } from "./sorting";
 
 export interface BoardModel {
+    archiveChanges: ReadonlyMap<string, { readonly archived: boolean }>;
     columns: ReturnType<typeof groupSessionColumns>["columns"];
     recovering: ReadonlySet<string>;
     hiddenColumn: string | undefined;

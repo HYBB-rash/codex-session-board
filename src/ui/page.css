@@ -65,6 +65,31 @@ button:hover,
 .dropdown-option:is([aria-checked="true"], [aria-selected="true"]) {
     background: var(--subtle);
 }
+button:enabled:not([aria-disabled="true"]):active {
+    background: color-mix(in srgb, currentColor 12%, var(--bg));
+}
+button.primary:enabled:active {
+    background: var(--ink);
+    opacity: 0.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+    :is(.board-page, .tasks) button:not(.board-handle, .side-chat-activity-toggle):enabled:active {
+        scale: 0.96;
+        transition: scale 65ms ease-out;
+    }
+    .archive-check:enabled:active span {
+        scale: 1.18;
+    }
+    .recent-bubble {
+        animation: show-result 170ms ease-out;
+    }
+}
+@keyframes show-result {
+    from {
+        opacity: 0;
+        translate: 0 -6px;
+    }
+}
 :is(#board-collapse, #board-expand).board-handle {
     position: fixed;
     z-index: 10;
@@ -327,6 +352,38 @@ dialog textarea,
     height: 28px;
     padding: 0;
 }
+.card:has(.archive-check:enabled:active),
+.task-row:has(.task-archive:enabled:active) {
+    background: color-mix(in srgb, var(--blue) 8%, var(--bg));
+    border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+}
+.archive-check:enabled:active {
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 16%, var(--bg));
+}
+.archive-departure {
+    position: fixed;
+    z-index: 2;
+    pointer-events: none;
+    border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--blue) 6%, var(--bg));
+    transform-origin: top right;
+}
+.archive-departure::before {
+    content: "✓";
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--blue);
+    color: var(--bg);
+    font-size: 16px;
+}
 .session-link-icon {
     position: relative;
 }
@@ -580,7 +637,7 @@ input[type="search"] {
     white-space: nowrap;
 }
 .feedback {
-    min-height: 0;
+    min-height: 1.5em;
     margin: 0 0 6px;
     font-size: 12px;
 }
@@ -967,7 +1024,6 @@ dialog {
 .note-details.expandable .note-toggle {
     display: block;
 }
-.feedback:empty,
 .note-details[open] .note-preview,
 .note-details[open] .note-more,
 .note-details:not([open]) .note-less {

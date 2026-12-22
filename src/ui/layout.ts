@@ -1,5 +1,6 @@
 import type { BoardModel } from "./columns";
 import { cardSelector } from "./session";
+import { boardMotion } from "./session-motion";
 
 export interface BoardElements {
     viewport: HTMLElement;
@@ -144,6 +145,7 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         ...unplacedCards.querySelectorAll<HTMLElement>(".card"),
     ];
     const trackScroll = trackColumnScroll();
+    const motion = boardMotion();
     const columnCards = (column: HTMLElement) => requiredElement(column, ".cards");
     const fallback = () =>
         unplaced.hidden ? requiredElement(filters, "#host-filter") : unplacedSummary;
@@ -166,6 +168,8 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
     }
 
     function update(model: BoardModel, render: () => void, resetState?: string | null) {
+        const previous = cards();
+        const settle = motion(model, previous);
         const scroll = new Map(
             columns().map((column) => {
                 const state = column.getAttribute("data-state");
@@ -181,7 +185,7 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         );
         const restoreUnplacedScroll = captureScroll(unplacedCards);
         const restoreFocus = captureCardFocus(root, fallback);
-        const restoreExpanded = captureExpanded(cards());
+        const restoreExpanded = captureExpanded(previous);
         unplaced.hidden = !model.unplaced.length;
         unplacedSummary.textContent = `未归列会话 ${model.unplaced.length}`;
         revealUnplacedSearch(model.searching);
@@ -200,6 +204,7 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
             if (restore) restore(section);
             else section.scrollTop = 0;
         }
+        settle?.(nextCards);
     }
     return { update, unplacedCards, jump, jumpTo };
 }

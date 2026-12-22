@@ -392,6 +392,7 @@ export function startBoardPage(
         reportReplyScope(data.accountScope, columns);
         return {
             columns,
+            archiveChanges: changes.archives.pending,
             recovering: new Set(data.recoveringSessions?.map(({ id }) => id)),
             hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,
             unread,

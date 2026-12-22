@@ -4198,6 +4198,84 @@ async function remoteProjectReadLifetime(host) {
 test("the cross-host project filter retains a temporarily disconnected owner's selection", (context) =>
     isolatedWebCheck(context, remoteProjectReadLifetime));
 
+async function archiveMotion(mount) {
+    const panel = document.querySelector("main");
+    panel.style.height = "650px";
+    const sessions = Array.from({ length: 7 }, (_, index) => {
+        const id = crypto.randomUUID();
+        return { ...initialCard(), id, threadId: id, canArchive: true, createdAt: 10 - index };
+    });
+    const receipt = Promise.withResolvers();
+    const calls = [];
+    const request = async (path, body) => {
+        if (path === "/api/sessions")
+            return {
+                states: { review: "待审阅" },
+                sessions,
+                health: { connected: true },
+                projectCatalog: { loaded: true, items: [] },
+            };
+        if (path === "/api/archive-batches") return { batches: [] };
+        if (path === "/api/archive") {
+            calls.push(body.id);
+            return receipt.promise;
+        }
+        return {};
+    };
+    const stop = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const cards = () => [...root.querySelectorAll("#column-review .card")];
+    const animations = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+        const effect = animate.call(this, frames, options);
+        if (effect.id.startsWith("session-")) animations.push(effect);
+        return effect;
+    };
+    try {
+        await until(() => cards().length === sessions.length, "missing review cards");
+        const last = cards().at(-1);
+        const list = last.parentElement;
+        list.scrollTop = list.scrollHeight;
+        const bottom = list.scrollTop;
+        requireInBrowser(bottom > 0, "review cards must overflow");
+        last.querySelector(".archive-check").click();
+        await until(() => cards().length === 6, "archive feedback delayed the change");
+        const id = last.dataset.id;
+        requireInBrowser(calls.length === 1 && calls[0] === id, "wrong archive request");
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            const departure = animations.find((item) => item.id === "session-archive");
+            const layer = departure?.effect.target;
+            requireInBrowser(
+                layer?.inert &&
+                    layer.ariaHidden === "true" &&
+                    !layer.textContent &&
+                    !layer.children.length &&
+                    getComputedStyle(layer).pointerEvents === "none",
+                "archive animation retained session content or intercepted input",
+            );
+            requireInBrowser(
+                animations.some((item) => item.id === "session-settle"),
+                "adjacent cards jumped instead of settling",
+            );
+        } else requireInBrowser(!animations.length, "reduced motion ignored");
+        receipt.resolve({ item: { id, status: "rejected" } });
+        await until(() => cards().length === 7, "archive rejection lost a card");
+        for (const effect of animations) if (effect.playState !== "idle") effect.finish();
+        requireInBrowser(!root.querySelector(".archive-departure"), "rejected action left a ghost");
+        requireInBrowser(
+            list.scrollTop === bottom && cards().at(-1).dataset.id === id,
+            "restored card is hidden below the user's reading position",
+        );
+    } finally {
+        Element.prototype.animate = animate;
+        stop();
+    }
+}
+
+test("archiving the bottom review card animates its departure and restores rejected placement", (context) =>
+    desktopBoardCheck(context, archiveMotion, []));
+
 async function scrollThroughRecovery(mount) {
     const cards = Array.from({ length: 9 }, (_, index) => {
         const id = crypto.randomUUID();
