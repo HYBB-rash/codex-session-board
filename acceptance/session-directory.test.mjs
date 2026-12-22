@@ -441,26 +441,26 @@ function verifiedAssignment(draftId) {
     }
     alias = { ...formal };
     assert.equal(assignedCloudDraft(reader, atoms, draftId, "g-p-other"), undefined);
-    for (const origin of [null, undefined, "unsupported"]) {
+    for (const origin of [undefined, "unsupported"]) {
         formal.origin = alias.origin = origin;
         assert.equal(assignment(), undefined);
     }
     formal.origin = alias.origin = "tpp";
     const verified = assignment();
     assert.deepEqual(verified, { id, mode: "work" });
-    return verified;
+    return { assignment, formal, alias };
 }
 
-test("a Work composer preference cannot establish a submission without a matching native source", async (context) => {
+async function settleAssignment(context, preference) {
     const { client, board, snapshot } = clientDirectory(owner);
     await snapshot();
     const generation = board.generation();
-    const { open, publications, settle } = openDraft(context, "work", generation);
+    const { open, publications, settle } = openDraft(context, preference, generation);
     await open();
     const draftId = `local-chatgpt:${third}`;
-    const assignment = verifiedAssignment(draftId);
+    const target = verifiedAssignment(draftId);
     assert.deepEqual(publications, []);
-    settle(assignment);
+    settle(target.assignment());
     assert.equal(publications.length, 1);
     const { mode, projectId } = publications[0];
     assert.equal(mode, "work");
@@ -474,6 +474,17 @@ test("a Work composer preference cannot establish a submission without a matchin
     assert.equal(confirmed.sessions[0].state, "in_progress");
     assert.deepEqual(confirmed.recoveringSessions, []);
     assert.deepEqual(client.saves, [key(id)]);
+    return target;
+}
+
+test("a native send can assign a different source than the composer preference", async (context) => {
+    const { formal, alias, assignment } = await settleAssignment(context, "chat");
+    formal.origin = alias.origin = null;
+    assert.deepEqual(assignment(), { id, mode: "chat" });
+});
+
+test("a Work composer preference cannot establish a submission without a matching native source", async (context) => {
+    await settleAssignment(context, "work");
 });
 
 test("neither a draft acknowledgement nor a stale detail overrides a conflicting client origin", async () => {
