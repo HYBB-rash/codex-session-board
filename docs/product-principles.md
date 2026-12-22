@@ -95,6 +95,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 ## 7. Interaction continuity
 
 - The enhanced launcher defaults to the Enhancer sidebar after verifying the mode control. Preserve later choices across remounts in that window. Enter with the drawer closed and keep the current conversation and main content.
+- Show presses, departures, moves and rollbacks without delaying actions, implying success or losing reading position. Respect reduced motion.
 - Prioritize single-line sidebar titles. Hover reveals snapshot details without requests. Offer direct archive only when eligible, recheck the original target before dispatch and preserve native navigation afterwards.
 - The board overlays the workspace. Its handle extends from the sidebar’s right edge at the project selector, stays visible during scrolling and yields to the mode menu. Center the return handle vertically at the board’s usable right edge. The handle or Escape closes it. Outside clicks keep it open. Freeze underlying interactions and preserve mounted content and agent execution.
 - Reuse the existing session overlay, focus mode, and open and close animations. Keep interactions consistent and reuse native session content within each source’s verified capabilities. Only one session overlay may be open at a time. While an overlay or focus mode is open, prevent mode changes and closing the underlying drawer with either mouse or keyboard. Preserve the return path, filters, sort order, scroll position, and view state.
