@@ -55,6 +55,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
     function start(session: BoardSession, event: DragEvent) {
         if (
             !dependencies.actions(session).canAdjust ||
+            !dependencies.currentMove(session) ||
             dependencies.editorOpen() ||
             (event.target as Element).closest(".card-actions, .session-link-icon") ||
             !event.dataTransfer
@@ -75,6 +76,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         event.preventDefault();
         const session = dragged.value;
         const accepts =
+            dependencies.currentMove(session) &&
             canChooseSessionState(session, state) &&
             (session.state !== state || (state === "deferred" && !session.deferReason));
         destination.value = accepts ? state : null;
@@ -94,8 +96,11 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         if (!session) return;
         event.preventDefault();
         end();
-        if (!dependencies.actions(session).canAdjust) return;
-        if (!canChooseSessionState(session, state)) {
+        if (
+            !dependencies.actions(session).canAdjust ||
+            !dependencies.currentMove(session) ||
+            !canChooseSessionState(session, state)
+        ) {
             dependencies.announce("当前不能移入此状态列。", true);
             dependencies.refresh();
             return;

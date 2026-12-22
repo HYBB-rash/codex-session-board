@@ -5,7 +5,7 @@ import {
     ArchivePreconditionError,
 } from "../../extensions/archive.js";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
-import type { BoardSession } from "../session";
+import { type BoardSession, canMoveSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
 import type { ProjectTag } from "../shared/card/details";
 import { archiveBody, attemptKey, type PendingArchive, sameArchiveRevision } from "./attempts.js";
@@ -155,7 +155,7 @@ export function createArchiveActions(ports: ActionPorts) {
             spinning,
             progress,
             archiveMessage,
-            canAdjust: !readOnly && available && session.lifecycleManaged === true,
+            canAdjust: available && canMoveSession(session),
             canOpenEditor: available && (!readOnly || session.canVerifyCloudEdit === true),
             canSubmit:
                 Boolean(connectedPilot) &&

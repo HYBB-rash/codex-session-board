@@ -112,13 +112,32 @@ export const cloudSourceLabels = {
     unknown: "来源待确认",
 };
 
+function codexDestination(card: BoardSession) {
+    if (card.cloudSource || card.source === "cloud") return;
+    if (card.state === "deferred") {
+        const next = card.automaticState;
+        if (next === "review" || next === "in_progress" || next === "blocked") return next;
+    }
+    if (card.canDefer === true && (card.state === "review" || card.state === "blocked"))
+        return "deferred";
+    return undefined;
+}
+
+export function canMoveSession(card: BoardSession) {
+    return (
+        card.lifecycleManaged === true &&
+        !card.archived &&
+        card.readOnly === false &&
+        (card.cloudManaged === true || codexDestination(card) !== undefined)
+    );
+}
+
 export function canChooseSessionState(card: BoardSession, state: string): boolean {
-    if (!card.lifecycleManaged || card.archived || card.readOnly || !isCloudState(state))
-        return false;
-    if (card.cloudManaged) return true;
-    if (state === "deferred") return card.canDefer === true;
-    if (state === card.state) return true;
-    return card.state === "deferred" && state === "review";
+    return (
+        isCloudState(state) &&
+        canMoveSession(card) &&
+        (card.cloudManaged === true || codexDestination(card) === state)
+    );
 }
 
 export function sessionRevision({ id, version, inputVersion, sectionVersion }: BoardSession) {

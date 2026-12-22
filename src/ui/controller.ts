@@ -30,6 +30,7 @@ import {
     createSessionChanges,
     matchesPriority,
     matchesSession,
+    matchesSessionMove,
     projectPriority,
     type SessionChanges,
 } from "./session-changes";
@@ -316,6 +317,7 @@ export function startBoardPage(
                 date,
                 project: browse.projectPresentation,
                 actions: archive.cardActions,
+                currentMove: (session) => matchesSessionMove(session, sessionById(session.id)),
                 canSort: canChangeColumnSort,
                 saveSort,
                 canAssign: assignment.canAssign,

@@ -29,6 +29,7 @@ export interface BoardDependencies {
     date: (value: number) => string;
     project: (session: BoardSession) => ProjectTag;
     actions: ReturnType<typeof createBoardArchive>["cardActions"];
+    currentMove: (session: BoardSession) => boolean;
     canAssign: (session: BoardSession) => boolean;
     nativeConversation: boolean;
     copySessionLink?: (id: string) => void;

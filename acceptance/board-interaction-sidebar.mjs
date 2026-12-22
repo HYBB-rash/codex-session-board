@@ -247,6 +247,8 @@ function nativeFixture() {
         accessId: "first",
         title: "Review 同名会话",
         state: "review",
+        canDefer: true,
+        automaticState: "review",
         codexStatus: "本轮已结束",
         presence: "present",
         catalogCurrent: true,

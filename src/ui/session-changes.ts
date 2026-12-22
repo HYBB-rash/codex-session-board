@@ -21,6 +21,22 @@ export function matchesSessionEdit(left: BoardSession, right: BoardSession) {
     return matchesSession(left, right) && left.sectionVersion === right.sectionVersion;
 }
 
+export function matchesSessionMove(card: BoardSession, latest?: BoardSession) {
+    return (
+        latest !== undefined &&
+        matchesSessionEdit(card, latest) &&
+        card.version === latest.version &&
+        card.inputVersion === latest.inputVersion &&
+        card.state === latest.state &&
+        card.automaticState === latest.automaticState &&
+        card.canDefer === latest.canDefer &&
+        card.cloudManaged === latest.cloudManaged &&
+        latest.readOnly === false &&
+        !latest.archived &&
+        latest.lifecycleManaged === true
+    );
+}
+
 type SessionPatch = Partial<
     Pick<
         BoardSession,

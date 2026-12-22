@@ -9,7 +9,12 @@ import {
     cardSelector,
     sessionRevision,
 } from "../session";
-import { matchesSession, matchesSessionEdit, type SessionChanges } from "../session-changes";
+import {
+    matchesSession,
+    matchesSessionEdit,
+    matchesSessionMove,
+    type SessionChanges,
+} from "../session-changes";
 import { retainCloudPlacement } from "./drafts";
 import type SessionEditor from "./SessionEditor.vue";
 
@@ -118,19 +123,52 @@ function cloudEditRequest(
     return { ...revision, intent: "set-cloud-state", cloudState: state, deferReason };
 }
 
-function sessionEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
+function codexEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
     const { state, deferReason, ...revision } = edit;
-    if (!session.lifecycleManaged) {
+    const modifiesReason =
+        state === "deferred" && (deferReason ?? "") !== (session.deferReason ?? "");
+    if (state === undefined || (state === session.state && !modifiesReason))
+        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
+    if (
+        state === "deferred" &&
+        session.canDefer &&
+        (session.state === "deferred" || canChooseSessionState(session, state))
+    )
+        return { ...revision, intent: "defer", deferReason };
+    const target = state ?? session.automaticState;
+    if (session.state === "deferred" && target && canChooseSessionState(session, target))
+        return { ...revision, intent: "resume-automatic" };
+    throw new Error("会话状态由已确认的执行事实决定");
+}
+
+function sessionEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
+    const { state, deferReason: _reason, ...revision } = edit;
+    if (!session.lifecycleManaged || state === undefined) {
         if (state !== undefined && state !== session.state) throw new Error("此会话仅可编辑备注");
         return { ...revision, intent: "save-note", note: edit.note ?? session.note };
     }
-    if (session.cloudManaged && state != null) return cloudEditRequest(session, edit, state);
-    if (state === "deferred") return { ...revision, intent: "defer", deferReason };
-    if (state === undefined || state === session.state)
-        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
-    if (state === null || (session.state === "deferred" && state === "review"))
-        return { ...revision, intent: "resume-automatic" };
-    throw new Error("会话状态由已确认的执行事实决定");
+    if (!session.cloudManaged) return codexEditRequest(session, edit);
+    return state === null
+        ? { ...revision, intent: "resume-automatic" }
+        : cloudEditRequest(session, edit, state);
+}
+
+function editedState(
+    session: BoardSession,
+    edit: ReturnType<typeof stateEdit>,
+    intent: string,
+    sessions: BoardSession[],
+) {
+    if (intent === "save-note") return;
+    if (
+        !matchesSessionMove(
+            session,
+            sessions.find((row) => row.id === session.id),
+        )
+    )
+        throw new Error("会话状态已变化，请重新选择。");
+    if (intent === "resume-automatic" && !session.cloudManaged) return session.automaticState;
+    return edit.state;
 }
 
 export async function saveSessionEdit(
@@ -142,11 +180,10 @@ export async function saveSessionEdit(
     edit: ReturnType<typeof stateEdit>,
 ) {
     const request = sessionEditRequest(session, edit);
-    const { accountScope } = ports.snapshot();
-    const state = request.intent === "save-note" ? undefined : edit.state;
+    const { accountScope, sessions } = ports.snapshot();
+    const state = editedState(session, edit, request.intent, sessions);
     const note = edit.note?.trim() ?? session.note;
-    const deferReason =
-        state === "deferred" ? (edit.deferReason ?? session.deferReason ?? null) : null;
+    const deferReason = state === "deferred" ? (edit.deferReason ?? null) : null;
     const patch =
         state === undefined ? { note } : { state: state ?? session.state, note, deferReason };
     const confirmedPlacement = retainCloudPlacement(session, state, edit.deferReason);

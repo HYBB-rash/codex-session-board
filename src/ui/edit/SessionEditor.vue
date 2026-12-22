@@ -9,7 +9,7 @@
     @cancel.prevent="cancel"
     @close="closed">
     <form id="edit-form" @submit.prevent="submit('save')">
-        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : session?.lifecycleManaged ? "调整工作状态" : "编辑备注" }}</h2>
+        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : movable ? "调整工作状态" : "编辑备注" }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
@@ -26,8 +26,8 @@
             </button>
         </template>
         <p v-if="session?.cloudManaged" class="reason">{{ session.reason || "尚未确认当前执行状态" }} 调整管理状态不会影响实际执行。</p>
-        <label v-if="session?.lifecycleManaged && !active?.fixedState" for="state">{{ session.cloudManaged ? "管理状态" : "状态" }}</label>
-        <Selection v-if="session?.lifecycleManaged && !active?.fixedState" id="state" label="状态" placeholder="选择状态"
+        <label v-if="movable && !active?.fixedState" for="state">{{ session?.cloudManaged ? "管理状态" : "状态" }}</label>
+        <Selection v-if="movable && !active?.fixedState" id="state" label="状态" placeholder="选择状态"
                    :options="stateOptions" :selected="state || null" :required="true" :disabled="busy" @choose="state = $event" />
         <template v-if="session?.lifecycleManaged && state === 'deferred'">
             <label for="defer-reason">搁置原因（可选）</label>
@@ -46,7 +46,7 @@
             :readonly="busy"
             placeholder="记录下一步"
             @input="changeNote(($event.target as HTMLTextAreaElement).value)"></textarea>
-        <div id="reason" class="reason">{{ session?.placementReason || session?.reason }}</div>
+        <div v-if="session?.cloudSource" id="reason" class="reason">{{ session.placementReason || session.reason }}</div>
         <div id="notice" class="notice" role="alert">{{ notice }}</div>
         <div class="dialog-actions">
             <button v-if="failed" type="button" :disabled="busy" @click="submit('refresh')">
@@ -54,7 +54,7 @@
             </button>
             <button id="cancel" type="button" :disabled="busy" @click="cancel">取消</button>
             <button id="save" type="submit" class="primary" :disabled="busy">
-                {{ session?.lifecycleManaged ? "保存状态" : "保存备注" }}
+                {{ movable ? "保存状态" : "保存备注" }}
             </button>
         </div>
     </form>
@@ -64,7 +64,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorText } from "../../error-text";
 import { isCloudState } from "../../extensions/session-intent.js";
-import { type BoardSession, canChooseSessionState } from "../session";
+import { type BoardSession, canChooseSessionState, canMoveSession } from "../session";
 import { type Choice, Selection } from "../shared/selection";
 import { failedEdit, readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
@@ -81,11 +81,18 @@ const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
+const movable = computed(() => !!session.value && canMoveSession(session.value));
 const stateOptions = computed((): Choice[] => {
     const card = session.value;
-    if (!card) return [];
-    const options = Object.entries(states.value).filter(([id]) => isCloudState(id)).map(([id, name]) => ({ id, name, disabled: !canChooseSessionState(card, id) }));
-    if (card.lifecycleManaged || card.cloudSource) options.unshift({ id: "auto", name: "自动归列", disabled: Boolean(card.cloudManaged && !card.cloudExecution) });
+    if (!card || !movable.value) return [];
+    const options = Object.entries(states.value).filter(([id]) => isCloudState(id))
+        .filter(([id]) => id === card.state || canChooseSessionState(card, id))
+        .map(([id, name]) => ({ id, name }));
+    if (card.cloudManaged) return [{ id: "auto", name: "自动归列", disabled: !card.cloudExecution }, ...options];
+    if (card.state === "deferred") {
+        const next = card.automaticState;
+        return next ? [ ...options.filter(({ id }) => id === card.state), { id: "auto", name: `取消搁置 · ${states.value[next]}` } ] : [];
+    }
     return options;
 });
 const title = ref("");
@@ -119,7 +126,8 @@ async function open(
     const recovery = failedEdit(card);
     editedDeferReason.value = recovery?.deferReason;
     title.value = recovery?.title ?? card.title;
-    state.value = (typeof target === "string" ? target : fixedState) || recovery?.state || editorState(card);
+    const recovered = stateOptions.value.some(({ id }) => id === recovery?.state) ? recovery?.state : undefined;
+    state.value = (typeof target === "string" ? target : fixedState) || recovered || editorState(card);
     failed.value = Boolean(recovery);
     notice.value = recovery?.message ?? (retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。");
     dialog.value.showModal();
@@ -197,7 +205,7 @@ function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
     if (title.value === edit.card.title) title.value = latest.title;
     active.value = { ...edit, card: latest };
-    if (!states.value[state.value] && state.value !== "auto") state.value = edit.fixedState || editorState(latest);
+    if (!stateOptions.value.some(({ id }) => id === state.value)) state.value = editorState(latest);
     failed.value = false;
     notice.value =
         editedNote.value === undefined

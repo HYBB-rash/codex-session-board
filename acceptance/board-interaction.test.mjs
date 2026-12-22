@@ -25,6 +25,7 @@ function initialCard() {
         hostId: "local",
         title: "验收会话",
         state: "review",
+        automaticState: "review",
         lifecycleManaged: true,
         note: "验收前备注",
         version: 3,
@@ -319,7 +320,7 @@ function boardHost(frame, result, scope) {
                     : intent === "defer"
                       ? "deferred"
                       : intent === "resume-automatic"
-                        ? "review"
+                        ? session.automaticState
                         : session.state;
             const response = await nextUpdate;
             nextUpdate = undefined;
@@ -624,18 +625,18 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     requireInBrowser(current().note === initial.note, "resuming lost the saved note");
 }
 
-async function checkMissingDeferredSection({ find, drag, transfer }, { calls, current }) {
+async function checkMissingDeferredSection({ find, drag, transfer, title }, { calls, current }) {
     const initial = current();
     const destination = find("#column-deferred .column-heading");
     requireInBrowser(destination, "deferred column is absent");
-    Object.defineProperty(transfer, "dropEffect", { value: "none", writable: true });
-    const cancelled = !drag(destination, "dragover");
-    requireInBrowser(cancelled && transfer.dropEffect === "none", "browser accepted the drop");
-    drag(destination, "drop");
-    await until(
-        () => find("#feedback.error")?.textContent.includes("不能移入此状态列"),
-        "ineligible deferral was not reported",
+    requireInBrowser(
+        !find("article.card").draggable &&
+            !drag(title(), "dragstart") &&
+            !transfer.getData("text/plain"),
+        "a session with no valid destination initiated a drag",
     );
+    drag(destination, "dragover");
+    drag(destination, "drop");
     requireInBrowser(!find("#editor[open]"), "opened an editor for an unavailable destination");
     requireInBrowser(
         calls.length === 0 && current() === initial,
@@ -1287,6 +1288,7 @@ async function fixture(scope) {
             "remote-control": checkRemoteControl,
             "archive-recovery": checkRecoveryArchive,
             "session-recovery": checkSessionRecovery,
+            "missing-deferred": checkMissingDeferredSection,
         }[scope];
         if (directCheck) {
             await directCheck(controls, host);
@@ -1309,7 +1311,6 @@ async function fixture(scope) {
             deferral: checkDeferral,
             placement: checkPlacement,
             "cloud-placement": checkCloudPlacement,
-            "missing-deferred": checkMissingDeferredSection,
         };
         await checks[scope](controls, host);
         if (result.textContent === "waiting") result.textContent = "passed";
@@ -1469,6 +1470,7 @@ function visibilitySnapshot(stage) {
             id,
             threadId: id,
             state,
+            canDefer: state === "review",
             title: `夹具会话 ${index}`,
             projectId: index <= 2 ? "fixture" : null,
         };
@@ -1637,7 +1639,7 @@ async function visibilityFixture() {
     const result = document.querySelector("output");
     frame.src = "/board";
     const controls = pageControls(frame);
-    const { find, drag, title } = controls;
+    const { find, drag } = controls;
     const hidden = () => find("#in-progress-visibility")?.textContent === "显示进行中";
     try {
         const running = await until(() => find("#column-in_progress"), "default column missing");
@@ -1645,10 +1647,11 @@ async function visibilityFixture() {
         requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
-        drag(title(), "dragstart");
+        const draggable = find("#column-review .card-title");
+        drag(draggable, "dragstart");
         toggle.click();
         requireInBrowser(find("#column-in_progress") === running, "toggle interrupted a drag");
-        drag(title(), "dragend");
+        drag(draggable, "dragend");
         toggle.click();
         requireInBrowser(
             hidden() &&

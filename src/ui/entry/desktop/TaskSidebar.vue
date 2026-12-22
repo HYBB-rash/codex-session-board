@@ -97,8 +97,8 @@ import {
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
-import { type BoardSession, canChooseSessionState, sessionSummaries, sessionVisitKey } from "../../session";
-import { matchesSession, type SessionChanges } from "../../session-changes";
+import { type BoardSession, canChooseSessionState, canMoveSession, sessionSummaries, sessionVisitKey } from "../../session";
+import { matchesSession, matchesSessionMove, type SessionChanges } from "../../session-changes";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
@@ -259,11 +259,16 @@ function writable(card: BoardSession) {
 }
 
 function canStart(card: BoardSession) {
-    return card.lifecycleManaged === true && writable(card) && !changes.busy(model.value?.accountScope, card) && !deferring.value;
+    return canMoveSession(card) && writable(card) && !changes.busy(model.value?.accountScope, card) && !deferring.value;
+}
+
+function currentMove(card: BoardSession) {
+    return model.value?.accountScope === card.accountScope &&
+        matchesSessionMove(card, model.value?.sessions.find((row) => row.id === card.id));
 }
 
 function startDrag(card: BoardSession, event: DragEvent) {
-    if (!canStart(card) || !event.dataTransfer) {
+    if (!currentMove(card) || !canStart(card) || !event.dataTransfer) {
         event.preventDefault();
         return;
     }
@@ -282,7 +287,7 @@ function endDrag() {
 function accepts(card: BoardSession, state: string) {
     return (
         Object.hasOwn(taskStates.value, state) &&
-        state !== card.state &&
+        currentMove(card) && state !== card.state &&
         canChooseSessionState(card, state)
     );
 }
@@ -291,7 +296,10 @@ function dragOver(state: string, event: DragEvent) {
     const card = dragged.value;
     if (!card || !event.dataTransfer) return;
     destination.value = accepts(card, state) ? state : undefined;
-    if (!destination.value) return;
+    if (!destination.value) {
+        event.dataTransfer.dropEffect = "none";
+        return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
 }
@@ -401,7 +409,7 @@ onMounted(() => {
         )) scope.value = "all";
         model.value = snapshot;
         archive.update(cloudPending);
-        if (dragged.value && !current(dragged.value)) endDrag();
+        if (dragged.value && !currentMove(dragged.value)) endDrag();
         if (failure.value && !current(failure.value.card)) failure.value = undefined;
     }, () => active.value);
 });

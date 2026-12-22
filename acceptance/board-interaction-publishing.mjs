@@ -229,7 +229,7 @@ function monitor(ui, fixture) {
         .snapshot()
         .sessions.map(({ id }) => id)
         .sort();
-    check(expected.length === 33, `initial cards ${expected.length}`);
+    check(expected.length === 33 + fixture.damaged.size, `initial cards ${expected.length}`);
     const ids = (root, selector, key) =>
         [...root.querySelectorAll(selector)].map((element) => element.dataset[key]).sort();
     const sample = ({ sessions, recoveringSessions }, when) =>
@@ -242,7 +242,8 @@ function monitor(ui, fixture) {
                     .join() === expected.join(),
             normal: sessions.length,
             count: recoveringSessions.length,
-            recovery: recoveringSessions
+            unplaced: sessions
+                .filter(({ state, canOpen, canDefer }) => state === null && canOpen && !canDefer)
                 .map(({ threadId }) => threadId)
                 .sort()
                 .join(),
@@ -263,7 +264,7 @@ function monitor(ui, fixture) {
                 original.every((row) => row.isConnected),
             normal: cards.length,
             sidebar: tasks.length,
-            recovery: [...ui.board.querySelectorAll(".session-summary strong")]
+            unplaced: [...ui.board.querySelectorAll("#unplaced-cards .card-title:enabled")]
                 .map((label) => fixture.names.get(label.textContent))
                 .sort()
                 .join(),
@@ -283,10 +284,8 @@ function monitor(ui, fixture) {
         },
         check() {
             const failure = history.find(
-                ({ same, recovery, count }) =>
-                    !same ||
-                    recovery !== [...fixture.damaged].sort().join() ||
-                    count !== fixture.damaged.size,
+                ({ same, unplaced, count }) =>
+                    !same || unplaced !== [...fixture.damaged].sort().join() || count !== 0,
             );
             const counts = new Set(
                 history.map(
@@ -599,72 +598,86 @@ export async function exerciseAccess() {
 export async function exerciseHistory({ count, issues }) {
     const lifetime = new AbortController();
     const { service, damaged, inspect, names } = observedBoard(issues, lifetime.signal, count);
+    const expected = [...names.values()].sort().join();
     const samples = [];
     const stop = service.subscribe((view) =>
-        samples.push(view.recoveringSessions.map((r) => r.threadId)),
+        samples.push(
+            view.sessions
+                .map((row) => row.threadId)
+                .sort()
+                .join(),
+        ),
     );
     await service.refresh();
     let ui = mount(service);
     const renders = [];
-    const render = () =>
-        renders.push(
-            [...ui.board.querySelectorAll(".session-summary strong")].map((title) =>
-                names.get(title.textContent),
-            ),
-        );
+    const rendered = (root, selector) =>
+        [...root.querySelectorAll(selector)]
+            .map((title) => names.get(title.textContent.trim()))
+            .sort()
+            .join();
+    const render = () => renders.push(rendered(ui.board, ".card-title:enabled"));
     const observer = new MutationObserver(render);
+    await delay();
     observer.observe(ui.board, { childList: true, subtree: true, characterData: true });
     try {
         for (let pass = 0; pass <= Math.ceil((count + issues) / 20); pass++) {
             const view = service.snapshot();
-            const remaining =
-                count + issues - view.sessions.length - view.recoveringSessions.length;
-
-            if (!pass && remaining) check(view.sessions.length > 0, "verified cards withheld");
+            const verified = view.sessions.filter((row) => row.state === "review");
+            if (!pass && count) check(verified.length > 0, "verified cards withheld");
             ui.refresh();
             await delay();
             render();
             check(
-                (view.scanningSessions?.length ?? 0) === remaining &&
-                    view.recoveringSessions.length <= issues,
-                `scan ${remaining}, recovery ${view.recoveringSessions.length}, DOM recovery ${ui.board.querySelectorAll(".session-summary").length}`,
+                view.sessions.length === count + issues &&
+                    !view.recoveringSessions.length &&
+                    !view.scanningSessions?.length,
+                "accessible sessions withheld during history reads",
             );
             check(
-                ui.board.querySelectorAll("article.card").length === view.sessions.length,
-                `board cards delayed ${ui.board.querySelectorAll("article.card").length}/${view.sessions.length} -> ${service.snapshot().sessions.length}, recovery ${ui.board.querySelectorAll(".session-summary").length}`,
+                rendered(ui.sidebar, "[data-task-id]:enabled .task-title-text") === expected,
+                "sidebar cards delayed, duplicated or disabled",
             );
             check(
-                ui.sidebar.querySelectorAll("[data-task-id]").length === view.sessions.length,
-                "sidebar cards delayed",
-            );
-            const summaries = [...(view.scanningSessions ?? []), ...view.recoveringSessions];
-            check(
-                renders.at(-1).sort().join() ===
-                    summaries
-                        .map((row) => row.threadId)
-                        .sort()
-                        .join(),
-                "unconfirmed sessions lost or duplicated",
+                !ui.sidebar.querySelector(".session-summary,.history-scan") &&
+                    !ui.board.querySelector(".session-summary,#session-scan,#session-recovery"),
+                "technical progress visible",
             );
             check(
-                ui.sidebar.querySelectorAll(".session-summary").length === summaries.length &&
-                    !ui.sidebar.querySelector(".history-scan") &&
-                    !ui.board.querySelector("#session-scan,#session-recovery"),
-                "technical progress visible or sidebar titles missing",
+                view.sessions.every(
+                    (row) =>
+                        row.canOpen &&
+                        (row.state === null
+                            ? !row.canDefer
+                            : row.state === "review" && !damaged.has(row.threadId)),
+                ),
+                "unknown state hidden or guessed",
             );
             inspect.release();
-            if (!remaining) break;
+            if (verified.length === count && !issues) break;
             await service.reconcile(true);
         }
-        check(service.snapshot().sessions.length === count, "missing final cards");
-        check(service.snapshot().recoveringSessions.length === issues, "incorrect gap count");
+        const final = service.snapshot().sessions;
         check(
-            samples.every((rows) => rows.every((id) => damaged.has(id))),
-            "healthy subscription in recovery",
+            final.filter((row) => row.state === "review").length === count,
+            "missing final cards",
         );
         check(
-            renders.every((rows) => rows.every(Boolean)),
-            "unidentified summary title",
+            final
+                .filter((row) => row.state === null)
+                .map((row) => row.threadId)
+                .sort()
+                .join() === [...damaged].sort().join(),
+            "incorrect unassigned sessions",
+        );
+        const published = samples[0] === "" && expected ? samples.slice(1) : samples;
+        check(
+            published.length && published.every((rows) => rows === expected),
+            "subscription lost sessions",
+        );
+        check(
+            renders.every((rows) => rows === expected),
+            "board cards delayed, duplicated or disabled",
         );
         observer.disconnect();
         ui.dispose();
