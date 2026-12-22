@@ -24,7 +24,7 @@
 
 跳转到 Work 会话前，重新核对当前窗口的目录身份和项目。原生页面会在项目 ID 后补上名称。仅替换名称时，完整项目 ID、会话 ID 和查询参数都未改变，原浮窗继续跟随该页。缺少客户端资料时等待原生页面加载，不主动查云端。[云端看板导航](../../src/extensions/desktop/cloud.ts) · [项目路径回归](../../src/extensions/desktop/conversation-route.test.ts)
 
-打开本次连接已核实的 Codex 会话时，若后台正在复核，[服务](../../src/extensions/service.ts)可以等这条会话的结果，再按原账号访问、原连接和活动目录核对资格。关闭浮窗会取消本次[导航尝试](../../src/runtime/preload.ts)，复核继续。归档登记和提交也等待同一会话正在进行的复核，然后校验原连接、版本与可见输入。执行读回失败但身份、权限和活动目录有效时，恢复区可单独提供归档。[交错回归](../../src/extensions/discovery.test.ts)
+[打开会话](../../src/extensions/service.ts)复验账号、连接、原生身份和活动目录，不等待执行历史。关闭浮窗会取消本次[导航](../../src/runtime/preload.ts)。归档还须等同一会话的在途核对结束，复查版本与可见输入。缺少执行详情时，单独检查原生归档资格。[交错回归](../../src/extensions/discovery.test.ts)
 
 [窗口服务](../../src/runtime/preload.ts)将卡片与新建浮窗绑定到打开它的 Codex 连接代次或 Work 工作区访问。新建时还没有卡片 ID，由[新建服务](../../src/extensions/service.ts)传递已核对的连接。断线关窗后把焦点交回看板的刷新按钮。原生内容仍由客户端持有，关窗不清理编辑器。
 

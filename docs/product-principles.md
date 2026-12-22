@@ -20,7 +20,7 @@ This bilingual contract alone defines target behavior for architecture, developm
 - Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Keep retired to-dos solely for [preservation, verification and migration](../scripts/session-retirement.md).
 - Verify Work and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
-- The owning host is authoritative for each Codex session’s single lifecycle record. The local host can operate independently. Verify whether local, SSH, and Remote Control routes reach that record. Disable relevant management writes wherever ownership is unproven.
+- The owning host stores Codex decisions. The local host works independently. Verify ownership before local, SSH or Remote Control routes share decisions or allow the corresponding writes.
 - Work uses one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
 - Include every eligible accessible unarchived session per operation regardless of origin, project, age or prior viewing. Filters affect presentation only.
 - Discover every in-scope Codex session. Automatically manage eligible history, including sessions predating installation. Prefer official capabilities without requiring users to choose a range, open sessions or send messages. Apply the same rules to existing, native and Enhancer-created sessions. Never duplicate cards or state.
@@ -31,20 +31,21 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 Model management state separately from execution facts. Facts describe actual turns and phases. Neither an environment’s capabilities nor a card’s state proves that execution started or ended.
 
-Each active Codex session has one lifecycle state. This table governs automatic placement and deferral only.
+The sidebar and board classify each Codex session once using current native facts about the main thread.
 
 | Fact | State | Deferrable |
 |---|---|---|
 |Executing|In progress|No|
 |Waiting for approval or input|Blocked|No|
-|Terminal failure or interruption with unknown cause|Blocked|Yes|
+|Confirmed terminal failure|Blocked|Yes|
+|Confirmed interruption of unknown cause|Blocked|No|
 |Normal completion or confirmed user stop|To review|Yes|
-|Execution fact cannot be verified|Recovery area|No|
+|Insufficient evidence|Keep the session accessible without assigning a column|No|
 
-- Only valid user deferral creates the fourth state, Deferred. Opening, reading, or closing a session preserves its state. Do not add states such as “Unknown” or “Done”.
-- Once turn identity, ordering, and readback confirm termination, the table applies even without `completedAt`. Normal completion means To review. Unattributed interruption means Blocked. Only unverifiable execution facts require recovery.
-- Deferral preserves execution facts. Duplicate or late events cannot undo a manual decision. A new execution phase can take over.
-- When active automatic management is restored, immediately verify the latest execution facts before clearing a manual decision.
+- Only user deferral creates Deferred. Opening, reading, renaming and refreshing preserve that choice for the same turn. Canceling deferral restores automatic placement. Users cannot force In progress or Blocked.
+- Verify current branch, turn and terminal status even if earlier turns or `completedAt` are absent. Unloaded data, icons and error text cannot prove termination. Follow native unread and side chat indicators. Side chats never determine main thread placement.
+- Confirmed new execution supersedes deferral. Rollback, restart, out-of-order notifications and late replies cannot revive a superseded decision.
+- Verify scope, session, current task and decision revision before writing. Preserve user data, necessary stop evidence and unresolved receipts.
 
 ### Work
 
@@ -71,7 +72,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 - Only users initiate archive. Never auto-archive or clean up completed sessions. Follow native behavior for running, waiting, handed-off, unknown and scheduled sessions. Missing records, turns, ordinary user input, details or end times alone never disqualify a session.
 - Recheck target, access and concurrent changes before dispatch. Preserve native confirmations, execution and descendant handling, schedules, worktrees, navigation, drafts and undo. Cancellation sends nothing. Direct users to native controls when confirmation is unavailable. Verify archive and restore outcomes.
 - Checks and dispatch are separate. Native systems resolve external races. Verify our outcomes without inferring intent, arbitrating or compensating for external changes.
-- Board, sidebar and eligible recovery entries share eligibility and one attempt. Respond immediately. Keep sidebar progress visible. Verify uncertain outcomes before retrying. Explain failures and next steps. Hide or explain unavailable actions.
+- Board and sidebar share eligibility and one archive attempt. Respond immediately. Keep sidebar progress visible. Verify uncertain outcomes before retrying. Explain unavailable actions, failures and next steps.
 - Retain identity, prior state and restoration data. History unifies safely discoverable archives.
 - Archived sessions allow viewing only. Restore before continuing or managing them. Preserve prior valid state where current evidence and newer decisions permit.
 
@@ -86,9 +87,9 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 - Isolate temporary failures to the smallest possible scope. When permissions change or capabilities degrade, suspend affected operations, preserve data, and recheck eligibility before resuming. Other operations and hosts continue operating.
 - Offline, show only client status. Hide its sessions, disallow edits and drafts, and preserve authoritative state and history. Connectivity alone cannot establish availability.
 - On reconnection, verify authoritative records and current facts, reconcile unresolved operations and restore each session independently.
-- Keep online sessions discoverable in recovery when Codex execution is unverifiable or identity, access, ledger or pending writes prevent reliable management. Unknown execution permits native archive. Unverified target or access blocks writes.
-- Show outstanding startup or reconnection checks as progress, separate from failures. Prioritize running sessions and those awaiting approval or input. Enable verified operations per session and hide progress when done. Outside lifecycle columns, offer expandable “Recovering · N” only for failures. Show progress, title, identity, owner and labeled historical state and time. Back off temporary failures, allow manual retries and report failures discreetly. Recheck lost eligibility while preserving decisions, execution, priorities, notes, pending operations and archive records.
-- When verified, never-managed Codex history still lacks evidence after available compatibility checks, explain the gap. Preserve discovery and independent operations. Stop periodic rereads and repeated alerts. Recheck on relevant events, catalog or execution changes, opening, continuation, manual retry, access or capability changes and restart. Silent external repairs can wait until that next check. Never infer termination or borrow child input.
+- Online, show each safely identifiable session with its permitted native actions. Unknown execution permits native archive. Unverified target or access blocks writes.
+- Prioritize running and waiting sessions in the background. Preserve decisions, notes, priorities and unresolved operations. Back off on temporary failures. Omit recovery panels, extra states and technical progress. Explain problems only on affected actions.
+- If verified history lacks facts after compatibility checks, stop repeated reads and alerts. Recheck on relevant events, catalog or execution changes, opening, continuation, refresh, permission changes or restart. Never infer termination or borrow child input.
 - Optional native read-only overlays require verified restrictions on all writes, including sends, edits and archive. Otherwise show safe history or identity alone. Successful verification automatically restores placement and lifts restrictions in place.
 - Recheck native changes after restart. Persistence alone cannot prove current facts. Mode changes and drawer toggles preserve observation and management without duplicate registration or interrupting agents.
 

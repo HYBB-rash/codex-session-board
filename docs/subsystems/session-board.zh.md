@@ -4,7 +4,7 @@
 
 ## 桌面负责的数据
 
-同一个会话 ID 可属于不同 Codex 账本。项目归属只能找到配对候选。Remote Control 缺少真实宿主的写入与重放证据，仅用于发现和已核实的读取。未配对的活动会话在宿主模式下进入恢复区，归档正文仍可按目录核对后读取。SSH 独立核对管理资格。[路由准入](../../src/extensions/service.ts) · [产品能力边界](../product-principles.zh.md#connectivity-and-recovery) · [取证范围](../../acceptance/cross-route-authority.zh.md)
+同一个会话 ID 可属于不同 Codex 账本。项目归属只能找到配对候选。Remote Control 缺少真实宿主的写入与重放证据，仅用于发现和已核实的读取。未配对的会话保留已获准的入口。SSH 独立核对管理资格。[路由准入](../../src/extensions/service.ts) · [产品能力边界](../product-principles.zh.md#connectivity-and-recovery) · [取证范围](../../acceptance/cross-route-authority.zh.md)
 
 本机与 SSH 在同一账号下仍可能持有相同标识的独立副本。标识相同时，SSH 必须在后台观察和管理写入前读回本机刚写入的随机内容。证明绑定两端的连接代次。发布前任一端换代时，暂停该 SSH 路由，重新核对共享目录和已确认版本的内容。不同标识的宿主各自核对。两端都发现的同源会话采用本机身份，仍接收已核实 SSH 路由的执行事实。只有 SSH 发现的会话仍由 SSH 管理。Remote Control 只读取已存在的标识和本机或 SSH 的临时探针。只有当前两端均确认的同源会话才复用已核实路径的卡片。[共享账本证明](../../src/extensions/session-authority/task-store.ts) · [合并与隔离回归](../../src/extensions/discovery.test.ts)
 
@@ -64,7 +64,7 @@
 
 完整回复到达、消息流标记和传输收尾分属不同阶段。切页可能漏掉在途输出通知，传输也可能收尾而未发布消息流标记。仅缺其一时，窗口还须核对两份同请求完成回执、明确的成功终态和[原生判定](../../src/extensions/desktop/world.ts)选中的新回复。消息字段缺省时须有两项原始证据和原生判定。仍有在途请求或停止操作时继续核对。反证重置复读，不主动加载模块或拉取详情。
 
-活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。临时缺读暂停当前资格。已确认的终态与原生活动冲突时，账本记下失效及原因。重放同一终态不能重新授权，新阶段按[顺序规则](../../src/extensions/lifecycle.ts)核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md) · [覆盖率与限制](../../acceptance/cloud-management.zh.md)
+活动身份支持本地编辑。[异常隔离](../product-principles.zh.md#connectivity-and-recovery)以操作为单位。当前执行凭据单独核对。临时缺读暂停当前资格。已确认的终态与原生活动冲突时，账本记下失效及原因。重放同一终态不能重新授权，新阶段按[顺序规则](../../src/extensions/lifecycle.ts)核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md) · [覆盖率与限制](../../acceptance/cloud-management.zh.md)
 
 用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。[官方反馈操作](../../src/extensions/desktop/cloud-archive.ts)接管撤销、提示与当前会话导航。调用前核对归属、临时会话、项目锁及并发状态。原生动作本身可以联网。同轮重新生成可能保留相同的时间。归档确认绑定卡片版本与原选择。有时间的终态还须核对轮次、消息、结果和结束时间，其余选择比较会话快照。[派发前](../../src/extensions/desktop/cloud-mutation.ts)逐项重验，原生明确确认后记录结果。改名和恢复须读回相符结果。原生项目菜单可能加载权限，移动项目留在原生界面。
 
@@ -96,7 +96,7 @@ Work 排序使用客户端已经确认的回复时间。排序、查找和重新
 
 ## 复核、优先级和旧输入
 
-[通知](../../src/runtime/board/observation.ts)合并同一窗口的变化。核对开始时取走当前批，期间收到的变化留给下一批。目录发现、执行中复查、失败退避和历史轮转各有用途。更新时间相同的两轮仍须按原生历史排序。断线撤销当前身份，筛选和翻页保留授权范围。[跨主机回归](../../src/extensions/discovery.test.ts)
+[通知](../../src/runtime/board/observation.ts)合并同一窗口的变化。核对开始时取走当前批，期间收到的变化留给下一批。编辑重发可替换历史，旧轮次未必仍在当前分支。核实同一连接、身份、分支和最新轮次后，按当前窗口归列。旧轮次的缺失不能证明新执行，也不阻止读取当前事实。断线撤销当前身份，筛选和翻页保留授权范围。[跨主机回归](../../src/extensions/discovery.test.ts)
 
 目录时间和已读位置都可能在同秒换轮后保持不变，其他执行实例也可能不通知当前窗口。已确认且无变化的历史沿用有界轮转，到期读取最新一轮摘要，输入、结果或顺序变化时完整复核。中断还需核对持久边界。最后一次详情读取后重查最新轮次，避免提交核对期间已过期的阶段。最后一读与写入仍非原子，保留写后通知和独立抽查。验证见[同秒竞争](../../acceptance/history/freshness.test.mjs)和[漏报](../../acceptance/history/observation.test.mjs)。
 
