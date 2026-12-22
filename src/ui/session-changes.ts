@@ -1,4 +1,4 @@
-import { shallowRef } from "vue";
+import { shallowRef, triggerRef } from "vue";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import { createArchiveAttempts } from "./archive/attempts.js";
 import type { BoardSnapshot } from "./controller";
@@ -53,7 +53,7 @@ type SessionPatch = Partial<
     Pick<BoardSession, "projectIssue" | "projectAssignmentRevision">;
 
 type Entry = { scope: BoardSnapshot["accountScope"]; card: BoardSession } & (
-    | { patch: SessionPatch }
+    | { patch: SessionPatch | null }
     | { priority: BoardPriorityEdit }
 );
 
@@ -89,6 +89,11 @@ export function projectPriority(
     };
 }
 
+function canProjectEdit(card: BoardSession, active: BoardSession | undefined, patch: SessionPatch) {
+    if (!active || active.archived || active.version > card.version) return false;
+    return !("state" in patch) || card.cloudManaged || matchesSessionMove(card, active);
+}
+
 function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: SessionPatch) {
     const matches = (row: BoardSession) => matchesSessionEdit(card, row);
     const active = snapshot.sessions.find(matches);
@@ -101,7 +106,7 @@ function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: Sess
     )
         return snapshot;
     if (patch.archived === undefined) {
-        if (!active || active.archived || active.version > card.version) return snapshot;
+        if (!canProjectEdit(card, active, patch)) return snapshot;
         return {
             ...snapshot,
             sessions: snapshot.sessions.map((row) => (matches(row) ? { ...row, ...patch } : row)),
@@ -125,7 +130,7 @@ function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: Sess
 
 function projectEntry(data: BoardSnapshot, entry: Entry, surface: "board" | "sidebar") {
     if ("priority" in entry) return projectPriority(data, entry.card, entry.priority);
-    if (surface === "sidebar" && entry.patch.archived !== undefined) return data;
+    if (!entry.patch || (surface === "sidebar" && entry.patch.archived !== undefined)) return data;
     return projectSession(data, entry.card, entry.patch);
 }
 
@@ -173,7 +178,13 @@ export function createSessionChanges(
         busy,
         patch(scope: BoardSnapshot["accountScope"], card: BoardSession, patch: SessionPatch) {
             if (busy(scope, card)) throw new Error("此会话已有操作正在处理");
-            return begin({ scope, card, patch });
+            const entry: Entry = { scope, card, patch };
+            return Object.assign(begin(entry), {
+                rollback() {
+                    entry.patch = null;
+                    triggerRef(entries);
+                },
+            });
         },
         priority(scope: string, card: BoardSession, edit: BoardPriorityEdit) {
             if (busy(scope, card)) throw new Error("此会话已有操作正在处理");

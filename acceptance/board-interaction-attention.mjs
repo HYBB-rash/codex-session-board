@@ -1,0 +1,345 @@
+import { labels } from "../src/extensions/placement.ts";
+import { mountEnhancerBoard } from "../src/ui/entry/desktop/mount.ts";
+import { mountTaskSidebar } from "../src/ui/entry/desktop/tasks.ts";
+import { createSessionChanges } from "../src/ui/session-changes.ts";
+
+function check(value, message) {
+    if (!value) throw new Error(message);
+}
+const tick = () => new Promise((done) => setTimeout(done, 15));
+async function until(test, message) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+        if (test()) return;
+        await tick();
+    }
+    throw new Error(message);
+}
+
+const accountScope = "b".repeat(64);
+function session(title, state, options = {}) {
+    const id = crypto.randomUUID();
+    return {
+        id,
+        threadId: id,
+        hostId: "local",
+        hostLabel: "本机",
+        accountScope,
+        accessId: "first",
+        title,
+        state,
+        projectId: null,
+        source: "codex",
+        lifecycleManaged: true,
+        readOnly: false,
+        canOpen: true,
+        canArchive: true,
+        canDefer: false,
+        note: "原始备注",
+        priority: "high",
+        sectionVersion: "first",
+        version: 1,
+        inputVersion: 1,
+        updatedAt: 1000,
+        createdAt: 1,
+        presence: "present",
+        ...options,
+    };
+}
+
+function sessions() {
+    return {
+        running: session("运行", "in_progress", { canDefer: true }),
+        waiting: session("等待", "blocked", { followUp: true }),
+        review: session("完成", "review", {
+            canDefer: true,
+            hasUnreadTurn: true,
+            hasSideChatError: true,
+            followUp: true,
+        }),
+        failed: session("失败", "blocked", { canDefer: true }),
+        deferred: session("搁置", "deferred", {
+            automaticState: "blocked",
+            canDefer: true,
+            deferReason: "等外部回复",
+        }),
+        previous: session("缺少目标", "deferred"),
+        idle: session("新分支", null),
+        revoked: session("已断开", "review", { canOpen: false, canDefer: true, readOnly: true }),
+        work: session("Work", "in_progress", {
+            source: "cloud",
+            cloudSource: "work",
+            cloudManaged: true,
+            cloudExecution: "in_progress",
+        }),
+    };
+}
+
+function host() {
+    const cards = sessions();
+    const pending = Promise.withResolvers();
+    const readback = Promise.withResolvers();
+    const writes = [],
+        opened = [];
+    let rows = Object.values(cards);
+    let notify;
+    const snapshot = () => ({
+        accountScope,
+        states: labels,
+        sessions: structuredClone(rows),
+        health: { connected: true },
+        projectCatalog: { loaded: true, items: [] },
+    });
+    const changes = createSessionChanges();
+    function publish(next = rows) {
+        rows = next;
+        notify();
+        changes.nativeChanged();
+    }
+    function save(body) {
+        writes.push(body);
+        return pending.promise;
+    }
+    const tasks = {
+        snapshot,
+        accountScope: () => accountScope,
+        cloudEnabled: () => true,
+        subscribe(accept) {
+            notify = () => accept(snapshot(), false);
+            notify();
+            return () => {};
+        },
+        async activate() {},
+        async refresh() {
+            if (writes.length) await readback.promise;
+            notify();
+            return snapshot();
+        },
+        async open(id) {
+            opened.push(id);
+        },
+        save,
+    };
+    const request = async (path, body) => {
+        if (path === "/api/sessions") {
+            if (writes.length) await readback.promise;
+            return snapshot();
+        }
+        if (path === "/api/state") return save(body);
+        return {};
+    };
+    return { cards, readback, pending, writes, opened, changes, tasks, request, publish };
+}
+
+function mount(fixture) {
+    const panel = document.createElement("main");
+    const sidebar = document.createElement("aside");
+    document.body.append(panel, sidebar);
+    const { tasks, changes, request } = fixture;
+    const close = mountEnhancerBoard(
+        panel,
+        request,
+        () => {},
+        {
+            async open(id) {
+                await tasks.open(id);
+                return true;
+            },
+            close() {},
+        },
+        undefined,
+        undefined,
+        changes,
+    );
+    const detach = mountTaskSidebar(
+        {
+            container: sidebar,
+            setNativeSectionsHidden() {},
+            watchEnhancer(accept) {
+                accept(true);
+                return () => {};
+            },
+        },
+        tasks,
+        () => {},
+        () => () => {},
+        changes,
+    );
+    return {
+        board: panel.firstElementChild.shadowRoot,
+        sidebar: sidebar.shadowRoot,
+        dispose() {
+            detach();
+            close();
+            sidebar.remove();
+            panel.remove();
+        },
+    };
+}
+
+function surface(ui, name) {
+    const desktop = name === "board";
+    const root = ui[name];
+    const find = (selector) => root.querySelector(selector);
+    const row = ({ id }) => find(desktop ? `.card[data-id="${id}"]` : `[data-task-id="${id}"]`);
+    const column = (key) => find(desktop ? `#column-${key}` : `[data-task-state="${key}"]`);
+    const inColumn = (card, key) => column(key)?.contains(row(card));
+    function begin(card) {
+        const dataTransfer = new DataTransfer();
+        const fire = (target, type) =>
+            target.dispatchEvent(
+                new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+            );
+        const started = fire(row(card), "dragstart");
+        return {
+            started,
+            async over(state) {
+                const item = column(state);
+                fire(item, "dragover");
+                await tick();
+                return item.matches(".drop-target,[data-drop-target]");
+            },
+            drop: (state) => fire(column(state), "drop"),
+            stop: () => fire(row(card), "dragend"),
+        };
+    }
+    const open = (card) => (desktop ? row(card).querySelector(".card-title") : row(card)).click();
+    return { row, begin, find, inColumn, open };
+}
+
+async function checkOpening(view, fixture) {
+    const { idle, revoked, review, waiting } = fixture.cards;
+    await until(() => view.row(idle) && view.row(review), "missing initial cards");
+    const row = view.row(review);
+    const unread = row.querySelector(".session-unread[aria-label][title]");
+    check(
+        unread && getComputedStyle(unread).backgroundColor !== "rgba(0, 0, 0, 0)",
+        "unread indicator missing",
+    );
+    check(
+        row.querySelector(".side-chat-failure[title]") && view.inColumn(review, "review"),
+        "side chat changed main placement",
+    );
+    check(
+        !row.textContent.includes("有新输入") && !view.row(waiting).textContent.includes("待复核"),
+        "duplicate input notice",
+    );
+    const input = view.row(waiting).querySelector(".follow");
+    if (view.find(".column")) check(input?.textContent === "有新输入", "input caption lost");
+    view.open(revoked);
+    view.open(idle);
+    await until(() => fixture.opened.length, "plain session cannot open");
+    check(fixture.opened.join() === idle.id, "opened inaccessible session");
+    fixture.publish([idle]);
+    await until(() => !view.row(review) && view.row(idle), "plain session disappeared on refresh");
+    check(
+        !view.find(".column,[data-task-state],#jump button,.history-scan,#session-recovery"),
+        "false zero columns or extra status",
+    );
+    fixture.publish(Object.values(fixture.cards));
+    await until(() => view.row(review), "columns missing after refresh");
+}
+
+async function checkDrag(view, { cards, writes }) {
+    const targets = {
+        review: ["deferred"],
+        failed: ["deferred"],
+        deferred: ["blocked"],
+        work: ["review", "blocked", "deferred"],
+    };
+    for (const [key, card] of Object.entries(cards)) {
+        const allowed = targets[key] ?? [];
+        const drag = view.begin(card);
+        check(
+            drag.started === !!allowed.length && drag.started === view.row(card).draggable,
+            `${key} drag eligibility`,
+        );
+        if (drag.started) {
+            for (const state of Object.keys(labels))
+                check((await drag.over(state)) === allowed.includes(state), `${key} -> ${state}`);
+        }
+        drag.stop();
+        await tick();
+    }
+    view.begin(cards.deferred).drop("review");
+    view.begin(cards.review).drop("in_progress");
+    await tick();
+    check(!writes.length && !view.find("#editor[open]"), "invalid drop forged a state");
+}
+
+async function staleMove(view, fixture) {
+    const { review } = fixture.cards;
+    const drag = view.begin(review);
+    review.canDefer = false;
+    fixture.publish();
+    await tick();
+    drag.drop("deferred");
+    await tick();
+    check(!fixture.writes.length && !view.find("#editor[open]"), "used old drag permission");
+    review.canDefer = true;
+    fixture.publish();
+    await until(() => view.row(review).draggable, "deferral permission did not return");
+    view.begin(review).drop("deferred");
+    await until(
+        () => view.find("#editor[open] #save"),
+        "eligible deferral did not open the editor",
+    );
+    review.canDefer = false;
+    fixture.publish();
+    await tick();
+    view.find("#editor[open] #save").click();
+    await tick();
+    check(!fixture.writes.length && view.inColumn(review, "review"), "stale deferral submitted");
+    view.find("#editor[open] #cancel")?.click();
+    await tick();
+}
+
+async function rollback(view, fixture, both) {
+    const { deferred } = fixture.cards;
+    const placed = (state) => both.every((source) => source.inColumn(deferred, state));
+    view.begin(deferred).drop("blocked");
+    await until(
+        () => fixture.writes.length && placed("blocked"),
+        "automatic destination not projected in both views",
+    );
+    const [write] = fixture.writes;
+    check(
+        write.id === deferred.id &&
+            write.intent === "resume-automatic" &&
+            !("state" in write) &&
+            !("cloudState" in write),
+        "manual placement sent",
+    );
+    fixture.pending.reject(new Error("写入失败"));
+    await tick();
+    check(
+        placed("deferred") && both.every((source) => !source.row(deferred).draggable),
+        "failed move must revert while waiting for readback and still prevent another write",
+    );
+    fixture.readback.resolve();
+    await until(
+        () => placed("deferred") && view.find("#feedback.error,.task-error"),
+        "failed move not restored",
+    );
+    const text = both[0].row(deferred).textContent;
+    check(
+        text.includes(deferred.note) &&
+            text.includes(deferred.deferReason) &&
+            fixture.writes.length === 1,
+        "rollback lost data or repeated a write",
+    );
+}
+
+export async function exerciseAttention(name) {
+    const fixture = host();
+    const ui = mount(fixture);
+    const view = surface(ui, name);
+    try {
+        await checkOpening(view, fixture);
+        await checkDrag(view, fixture);
+        await staleMove(view, fixture);
+        await rollback(view, fixture, [surface(ui, "board"), surface(ui, "sidebar")]);
+    } finally {
+        fixture.readback.resolve();
+        ui.dispose();
+    }
+}

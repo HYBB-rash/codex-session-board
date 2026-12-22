@@ -189,8 +189,10 @@ export async function saveSessionEdit(
     const confirmedPlacement = retainCloudPlacement(session, state, edit.deferReason);
     const done = ports.changes.patch(accountScope, session, patch);
     ports.invalidateSnapshot();
+    let rollbackOnFailure = !session.cloudManaged;
     try {
         const receipt = await ports.request("/api/state", request);
+        rollbackOnFailure = false;
         const data = ports.snapshot();
         if (data.accountScope !== accountScope) throw new Error("看板账号已变更");
         const confirmed = confirmedSessionState(data, session, receipt);
@@ -203,6 +205,7 @@ export async function saveSessionEdit(
                 : confirmed;
         if (next) ports.accept(next);
     } catch (error) {
+        if (rollbackOnFailure) done.rollback();
         ports.invalidateSnapshot();
         await ports.load();
         const data = ports.snapshot();

@@ -5430,3 +5430,14 @@ test("Work inherits a cached project during loading and each new picker defaults
     webScenarioCheck(context, workCachedDraft, [workDirectory, workPicker]));
 test("Work opens its default draft during loading and keeps project choices current without resubmitting", (context) =>
     webScenarioCheck(context, workLoadingDraft, [workDirectory, workPicker]));
+
+for (const view of ["board", "sidebar"]) {
+    test(`${view} follows confirmed Codex attention and preserves Work moves and failed edits`, (context) =>
+        publicationCheck(
+            context,
+            "exerciseAttention",
+            view,
+            11000,
+            "acceptance/board-interaction-attention.mjs",
+        ));
+}
