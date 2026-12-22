@@ -1,5 +1,23 @@
 import assert from "node:assert/strict";
-import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
+
+export const heldQuestion = {
+    codex_request_user_input: {
+        request_id: "q",
+        status: "pending",
+        question_ids: ["a"],
+        is_blocking: true,
+    },
+    content_references: [
+        {
+            type: "client_defined_widget",
+            category: "ask_user_input_v2",
+            start_idx: 0,
+            end_idx: 1,
+            matched_text: "q",
+            data: { questions: [{ question: "a", type: "free_text", free_text_placeholder: "a" }] },
+        },
+    ],
+};
 
 const positives = [
     "normal",

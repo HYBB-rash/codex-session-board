@@ -371,10 +371,10 @@ function boardReader(app, owner, options = {}) {
     };
 }
 
-function expectedState(mode, origin) {
-    if (origin && mode === "subsequent") return "in_progress";
+function expectedState(mode) {
+    if (mode === "subsequent") return "in_progress";
     if (["input", "approve", "failure"].includes(mode)) return "blocked";
-    if (["handoff", "cancel", "subsequent"].includes(mode)) return undefined;
+    if (["handoff", "cancel"].includes(mode)) return undefined;
     return "review";
 }
 
@@ -453,7 +453,7 @@ async function sample(app, read, origin, mode) {
         }
         const latency = Date.now() - began;
         const repeat = await read(id);
-        const expected = expectedState(mode, origin);
+        const expected = expectedState(mode);
         const result = {
             origin,
             mode,
@@ -484,27 +484,26 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         const owner = await seedIdentity(app);
         await app.call(prepare, owner);
         const read = boardReader(app, owner);
-        for (const origin of [null, "tpp"])
-            for (const mode of [
-                "sparse",
-                "two",
-                "dated",
-                "detail",
-                "backfill",
-                "failure",
-                "same-message",
-                "retry",
-                "regenerate",
-                "input",
-                "approve",
-                "handoff",
-                "cancel",
-                "nomarker",
-                "subsequent",
-            ]) {
-                const samples = await sample(app, read, origin, mode);
-                console.log(JSON.stringify({ local: "synthetic-completion", samples }));
-            }
+        for (const mode of [
+            "sparse",
+            "two",
+            "dated",
+            "detail",
+            "backfill",
+            "failure",
+            "same-message",
+            "retry",
+            "regenerate",
+            "input",
+            "approve",
+            "handoff",
+            "cancel",
+            "nomarker",
+            "subsequent",
+        ]) {
+            const samples = await sample(app, read, "tpp", mode);
+            console.log(JSON.stringify({ local: "synthetic-completion", samples }));
+        }
     } finally {
         app.close();
         model.close();

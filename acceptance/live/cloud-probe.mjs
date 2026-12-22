@@ -74,8 +74,8 @@ function seedDirectory({ account, markers, routes, id }) {
             conversationOrigin: "tpp",
         },
     ];
-    const chat = { ...entries[0], threadId: crypto.randomUUID(), conversationOrigin: null };
-    const added = { ...chat, threadId: crypto.randomUUID() };
+    const second = { ...entries[0], threadId: crypto.randomUUID(), projectId: "g-p-one" };
+    const added = { ...entries[0], threadId: crypto.randomUUID() };
     const service = loader("GaA7").appServices;
     const fixture = Object.create(catalog, {
         readStatus: { value: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }) },
@@ -83,11 +83,11 @@ function seedDirectory({ account, markers, routes, id }) {
             value: async (input) => {
                 if (input.sourceHistory !== false || input.hostId !== hostId)
                     throw Error("unexpected catalog access");
-                if (!input.cursor) return { entries: [...entries, chat], nextCursor: "second" };
+                if (!input.cursor) return { entries: [...entries, second], nextCursor: "second" };
                 if (input.cursor !== "second") throw Error("invalid test cursor");
                 const mode = window.cloudProbeFixture.mode;
                 const overlap =
-                    mode === "conflict" ? { ...chat, conversationOrigin: "tpp" } : entries[0];
+                    mode === "conflict" ? { ...second, projectId: "g-p-other" } : entries[0];
                 return {
                     entries: [overlap, added],
                     nextCursor: mode === "repeat" ? "second" : null,
@@ -159,7 +159,7 @@ function interceptHistory({ markers, account }) {
             id: `00000001-0000-4000-8000-${String(index).padStart(12, "0")}`,
             title: `Session ${index}`,
             is_archived: archived,
-            conversation_origin: index % 2 ? "tpp" : null,
+            conversation_origin: "tpp",
             workspace_id: account.accountId,
         };
     }
@@ -333,10 +333,17 @@ async function verifyPages(client, read, directory, id) {
     await client.evaluate('window.cloudProbeFixture.mode = "conflict"');
     const conflict = await read({ action: "client-directory" });
     assert.deepEqual(conflict.conflicts, [ids[1]]);
+    const unaffected = conflict.conversations.filter((row) => !conflict.conflicts.includes(row.id));
     assert.deepEqual(
-        conflict.conversations.map((row) => row.id),
+        unaffected.map((row) => row.id),
         [id, ids[2]],
     );
+    await assert.rejects(read({ action: "read", id: ids[1], expectedOrigin: "tpp" }), /等待客户端/);
+    for (const row of unaffected)
+        assert.equal(
+            (await read({ action: "read", id: row.id, expectedOrigin: "tpp" })).id,
+            row.id,
+        );
     assert.match(conflict.issues.join(), /冲突/);
     await client.evaluate('window.cloudProbeFixture.mode = "repeat"');
     const partial = await read({ action: "client-directory" });
@@ -348,7 +355,7 @@ async function verifyPages(client, read, directory, id) {
     await client.evaluate("delete window.cloudProbeFixture.mode");
     return {
         overlap: ids.length,
-        unaffected: conflict.conversations.length,
+        unaffected: unaffected.length,
         repeatedCursor: partial.conversations.length,
     };
 }
@@ -362,9 +369,7 @@ async function run(client) {
     const cold = await probe();
     assert.equal(cold.directory.state, "not-attached");
     assert.equal(cold.cache.work.queries, 1);
-    assert.equal(cold.cache.chat.queries, 1);
     assert.equal(cold.cache.archive.queries, 0);
-    assert.equal(cold.cache.chat.pending, 1);
     assert.equal(cold.cache.work.pending, 1);
     assert.equal(cold.cache.projects.pending, 1);
     assert.equal(cold.cache.observable, true);

@@ -5,10 +5,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { cloudArchiveUndone } from "../../dist/extensions/desktop/cloud-archive.js";
 import { cloudArchiveSelection } from "../../dist/extensions/desktop/cloud-mutation.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
-import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
 import { archiveRecovery } from "./cloud-archive-recovery.mjs";
 import { boardReader, prepare, reset, start, supplyTime } from "./cloud-completion.mjs";
-import { close } from "./cloud-scenarios.mjs";
+import { close, heldQuestion } from "./cloud-scenarios.mjs";
 import { probeSignals } from "./cloud-signals.mjs";
 import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
 
@@ -405,26 +404,31 @@ const app = connect(await until(async () => (await targets())[0], "renderer"));
 try {
     const owner = await seedIdentity(app);
     await app.call(prepare, owner);
-    for (const origin of [null, "tpp"]) await probeRename(app, owner, origin);
-    for (const origin of [null, "tpp"])
-        for (const mode of [
-            "control",
-            "restart",
-            "afterClose",
-            "wait",
-            "reopenWait",
-            "late",
-            "lateChecking",
-            "resume",
-        ])
-            await sample(app, owner, origin, mode);
+    const origin = "tpp";
+    await probeRename(app, owner, origin);
+    for (const mode of [
+        "control",
+        "restart",
+        "afterClose",
+        "wait",
+        "reopenWait",
+        "late",
+        "lateChecking",
+        "resume",
+    ])
+        await sample(app, owner, origin, mode);
     await probeSignals(app, owner, { update, answer, blocked });
-    for (const origin of ["tpp", null])
-        for (const mode of ["summary", "running", "ask", "transfer", "lost", "sync"])
-            await probeNativeArchive(app, owner, origin, mode);
-    for (const origin of ["tpp", null])
-        for (const mode of ["failed", "restore"])
-            await probeNativeArchive(app, owner, origin, mode);
+    for (const mode of [
+        "summary",
+        "running",
+        "ask",
+        "transfer",
+        "lost",
+        "sync",
+        "failed",
+        "restore",
+    ])
+        await probeNativeArchive(app, owner, origin, mode);
 } finally {
     app.close();
     model.close();

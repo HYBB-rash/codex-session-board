@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { heldQuestion } from "../../docs/research/chat-work-terminal-20261214/cases.mjs";
 import { boardReader, reset, start, supplyTime } from "./cloud-completion.mjs";
-import { close } from "./cloud-scenarios.mjs";
+import { close, heldQuestion } from "./cloud-scenarios.mjs";
 
 const binding = "__cloudBlockerRead";
 function pulse({ mode, widget }) {
@@ -136,7 +135,6 @@ async function sample(app, owner, origin, mode, { update, answer, blocked }) {
 export async function probeSignals(app, owner, checks) {
     await app.send("Runtime.enable");
     await app.send("Runtime.addBinding", { name: binding });
-    for (const origin of [null, "tpp"])
-        for (const mode of ["handoff", "question", "async", "approval", "mcp", "together"])
-            await sample(app, owner, origin, mode, checks);
+    for (const mode of ["handoff", "question", "async", "approval", "mcp", "together"])
+        await sample(app, owner, "tpp", mode, checks);
 }

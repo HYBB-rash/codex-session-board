@@ -106,7 +106,8 @@ try {
     const owner = await seedIdentity(app);
     await app.call(prepare, owner);
     const read = boardReader(app, owner);
-    const initial = await app.call(reset, null);
+    const origin = "tpp";
+    const initial = await app.call(reset, origin);
     const desktop = readFileSync("dist/extensions/desktop/world.browser.js", "utf8");
     await app.evaluate(`(()=>{${desktop}\n const shell=document.querySelector("[data-app-shell-workspace]");
     const key=Object.keys(shell).find(name=>name.startsWith("__reactFiber$"));
@@ -116,9 +117,8 @@ try {
     await install(app);
     await read(initial);
     await app.evaluate("restoreWatch()");
-    for (const origin of [null, "tpp"])
-        for (const mode of ["switchMissed", ...scenarios.filter((name) => name !== "switchMissed")])
-            await run(app, read, origin, mode);
+    for (const mode of ["switchMissed", ...scenarios.filter((name) => name !== "switchMissed")])
+        await run(app, read, origin, mode);
 } finally {
     app.close();
     model.close();
