@@ -369,9 +369,11 @@ test("first native input advances the same revision before a save or a history s
     for (const row of [beforeScan, duringScan]) row.status = { type: "active" };
     await service.refresh();
     assert.equal(phaseCard(service).inputVersion, refreshed.inputVersion);
-    const store = { [first]: journal.record(first), [second]: journal.record(second) };
-    assert.equal(store[first]?.inputKey, store[second]?.inputKey);
-    assert.equal(store[first]?.inputVersion, store[second]?.inputVersion);
+    const scanned = service.snapshot().sessions.find((row) => row.id === second);
+    assert.equal(scanned?.inputVersion, refreshed.inputVersion);
+    assert.equal(scanned?.archiveInputKey, phaseCard(service).archiveInputKey);
+    assert.equal(journal.record(first), undefined);
+    assert.equal(journal.record(second), undefined);
     const saved = await save(service, "确认新输入");
     assert.equal(saved.session.inputVersion, refreshed.inputVersion);
     const record = journal.record(first);
@@ -452,3 +454,83 @@ for (const expected of ["in_progress", "review", "blocked"] as const) {
         assert.equal(journal.record(first)?.decision, undefined);
     });
 }
+
+function action(service: BoardService, intent: "defer" | "resume-automatic" | "save-note") {
+    const { id, version, inputVersion, sectionVersion } = phaseCard(service);
+    return { id, version, inputVersion, sectionVersion, intent };
+}
+
+test("reading inputs and replies updates the view without a task journal", async (context) => {
+    const { reopen, threads, journal } = fixture(context);
+    const service = reopen();
+    const row = phaseThread(threads);
+    const at = Date.now() / 1000;
+    const input = { id: "new-prompt", type: "userMessage" };
+    running(row, "turn", at);
+    row.turns[0]?.items.push(input);
+    for (const flag of [undefined, "waitingOnApproval", "waitingOnUserInput", undefined]) {
+        row.status = { type: "active", activeFlags: flag ? [flag] : [] };
+        await service.refresh();
+        const card = await expectCurrent(service, flag ? "blocked" : "in_progress");
+        assert.equal(card.canDefer, false);
+        assert.equal(card.inputVersion, 1);
+        await assert.rejects(service.update(action(service, "defer")));
+        assert.equal(journal.record(first), undefined);
+    }
+    const answer = { id: "answer", type: "agentMessage", phase: "final_answer", text: "done" };
+    row.status = { type: "idle" };
+    row.turns = [{ id: "turn", status: "completed", items: [input, answer] }];
+    await service.refresh();
+    const completed = await expectCurrent(service, "review");
+    assert.equal(completed.previewTurnId, "turn");
+    assert.equal(journal.record(first), undefined);
+    await save(service, "preserve");
+    const saved = journal.record(first);
+    assert.equal(saved?.version, 1);
+    assert.equal(saved?.previewTurnId, undefined);
+    running(row, "next", at + 1);
+    row.turns[0]?.items.push({ ...input, id: "another" });
+    await service.refresh();
+    const next = phaseCard(service);
+    assert.equal(next.previewTurnId, undefined);
+    assert.equal(next.followUp, true);
+    assert.equal(next.inputVersion, 2);
+    assert.deepEqual(journal.record(first), saved);
+});
+
+test("an old deferral cannot apply to a different turn without user input items", async (context) => {
+    const { threads, reopen, journal } = fixture(context);
+    const row = phaseThread(threads);
+    const service = reopen();
+    conclude(row, Date.now() / 1000);
+    await service.refresh();
+    const stale = action(service, "defer");
+    row.turns = [{ id: "replacement", status: "completed", items: [] }];
+    await assert.rejects(service.update(stale), /已更新/);
+    assert.equal(journal.record(first), undefined);
+    assert.equal(phaseCard(service).state, "review");
+    assert.notEqual(phaseCard(service).sectionVersion, stale.sectionVersion);
+    await assert.rejects(service.update(stale), /已更新/);
+    await service.update(action(service, "defer"));
+    assert.equal(journal.record(first)?.execution?.turnId, "replacement");
+});
+
+test("a stale note may learn a successor but cannot attach its input to a superseded decision", async (context) => {
+    const { threads, reopen, journal } = fixture(context);
+    const row = phaseThread(threads);
+    const service = reopen();
+    const at = Date.now() / 1000;
+    conclude(row, at);
+    await service.refresh();
+    await service.update({ ...action(service, "defer"), deferReason: "later", note: "keep" });
+    const old = phaseCard(service);
+    running(row, "new", at + 1);
+    row.turns[0]?.items.push({ id: "prompt", type: "userMessage" });
+    await assert.rejects(save(service, "discard"), /已更新/);
+    const current = await expectCurrent(service, "in_progress");
+    assert.equal(current.note, "keep");
+    assert.equal(current.version, old.version + 1);
+    assert.equal(journal.record(first)?.decision, undefined);
+    await service.refresh();
+    assert.equal(phaseCard(service).version, current.version);
+});
