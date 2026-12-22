@@ -28,7 +28,7 @@ The [browser regression](../../acceptance/board-interaction.test.mjs) `session p
 
 ## Previews, native routes and focus
 
-[Columns](SessionColumns.vue) count real sessions in the four lifecycle states. Both placed and unplaced [session cards](card.tsx) support keyboard activation via the title. Desktop [priority controls](priority.tsx) require a record key matching the session. Optimistic edits and receipts belong to the current visit on its host. Web and MCP display priorities read-only.
+[Columns](SessionColumns.vue) count confirmed placements. A [title](card.tsx) can still open independently. Both [drag targets](session.ts) recheck eligibility and return deferred sessions to their native placement. Desktop [priority](priority.tsx) uses the session key. Web and MCP are read-only.
 
 The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or host picker. The [window host](../runtime/host.ts) owns native overlays.
 
@@ -36,4 +36,4 @@ The editor, previews and board layout use one [card ID selector](session.ts) for
 
 [Browser cases](../../acceptance/board-interaction.test.mjs) exercise empty replies, retries and stale receipts. [Route tests](../extensions/desktop/conversation-route.test.ts) cover returning to a conversation. The [mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after DOM replacement. A simultaneous account or connection change still needs verification on a real desktop.
 
-[Archive controls](archive/controls.ts) share attempts across cards, sidebar and verified recovery targets. Preserve the pressed target through refresh. Explain blocked clicks and pending results. Hide or explain unavailable controls.
+[Archive controls](archive/controls.ts) share attempts across cards and sidebar. Keep the pressed target through refresh and explain failures.

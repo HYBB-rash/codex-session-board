@@ -4,19 +4,19 @@ English | [中文](board-edits.zh.md)
 
 ## When input counts as confirmed
 
-Historical and live inputs share a persistent key. Changing its encoding can make an input look new after import. An empty legacy list already belongs to persisted history. An empty live list can mean input has yet to arrive. [Encoding](../../src/extensions/activity.ts) · [Migration comparison](../../src/migration/legacy.test.ts)
+Historical and current [input keys](../../src/extensions/activity.ts) share an encoding across imports. Empty legacy lists are durable. Live lists may be unloaded. [Migration](../../src/migration/legacy.test.ts)
 
-Whether the background scan or form save sees new input first, it must advance the version once. A save records the observation before rejecting a stale form and leaves confirmation to a successful manual save. Dropping the observation on rejection leaves the user with a stale snapshot until the background scan catches up. [First input and save regression](../../src/extensions/title-sync.test.ts)
+The visit tracks [input revisions and reminders](../../src/extensions/host-input.ts). Cached hints require matching ledger, session, turn and revision. They cannot establish input or authorize writes. Scans and saves recheck the head. A stale form cannot target another turn even without user items. [Tests](../../src/extensions/title-sync.test.ts)
 
 ## Lifecycle ownership
 
-The ledgers share [lifecycle decisions](../../src/extensions/lifecycle.ts). Runtime adapters use the service contract. [Board authority](../../src/runtime/board/authority) owns policy and storage. Commits derive lifecycle from the current revision. Deferral retains the confirmed phase until a later phase is verified.
+Both stores share [lifecycle rules](../../src/extensions/lifecycle.ts). Codex commits user actions and durable evidence such as superseded deferrals and confirmed stops. Routine phases, input and reply previews come from the current visit.
 
-Codex flags identify phase kinds. Notifications trigger status and newest-first turn readback on the current connection. Deduplication compares consecutive confirmations. A different turn needs native history containing the prior turn. Conflicting reads or unknown order trigger recovery with the saved state.
+Editing can replace the active branch. Codex checks branch, main status, latest turn and input twice within one account visit and connection. Agreement permits takeover. Same-turn terminal facts cannot regress. Conflicts suspend affected actions. [Branch tests](../../src/extensions/host-attention.test.ts)
 
-Codex retains historical display rules without creating completion records. Work requires evidence beyond catalog time to establish completion. Unverified turns preserve placement. Native actions follow [recovery rules](../product-principles.md#connectivity-and-recovery). [Host phases](../../src/extensions/service.ts) · [Client projection](../../src/runtime/board/authority/cloud-board.ts)
+Work cannot infer completion from catalog time. Unverified turns preserve choices. Check native actions [independently](../product-principles.md#connectivity-and-recovery). [Projection](../../src/runtime/board/authority/cloud-board.ts)
 
-Codex confirms termination from turn identity, native ordering, and readback. Confirmed outcomes and deferral eligibility stand even without `completedAt`. Only unverifiable facts require recovery. Late or duplicate observations preserve deferral until a new turn is confirmed. [Phase evidence](../../src/extensions/activity.ts) · [Timestamp regression](../../src/extensions/activity.test.ts) · [Lifecycle acceptance](../../acceptance/work-1-session-lifecycle.zh.md#原生等待期间的进程重启)
+An unconfirmed takeover shows current execution while blocking management writes across verified peer routes. Only the original connection retries within the same visit and revision. Newer decisions win. Restart checks committed host versions and current facts. [Race tests](../../src/extensions/discovery.test.ts)
 
 Host and cloud commits follow separate [ownership boundaries](../product-principles.md#session-ownership). The host rechecks ledger identity during publication because replacement can invalidate preflight. New directories publish host mode with their configuration. Existing directories keep their settings until migration is verified on each owning host. [Host commit](../../src/extensions/session-authority/task-store.ts) · [Installation-local commit](../../src/extensions/records.ts) · [Configuration initialization](../../src/runtime/board/authority/storage.ts)
 

@@ -26,7 +26,7 @@ Reserve placement before native unarchive. Recheck the original visit and archiv
 
 ## Host session recovery
 
-Recheck versions and turns on reconnect or restart. Retain placement during verification. Verify writes independently. Empty drafts allow opening and sending. [Native archive](../../src/runtime/window-archive.ts) checks persistent exec identity and available concurrency evidence. [Tests](../../acceptance/history/archive.test.mjs)
+Recheck the current branch on reconnect and restart. Opening requires identity and directory access. Verified empty drafts allow sending. [Native archive](../../src/runtime/window-archive.ts) verifies identity and concurrent changes independently. [Tests](../../acceptance/history/archive.test.mjs)
 
 [Compatibility](../../src/extensions/history-index.ts) relies on experimental `thread/realtime/list` incidentally projecting unindexed history. Windows share attempts only. Recheck eligibility through ordinary reads. [Historical gaps](../../acceptance/history/gaps.test.mjs) follow the [recovery contract](../product-principles.md#connectivity-and-recovery). [Service](../../src/extensions/service.ts) · [Regression](../../src/extensions/discovery.test.ts)
 

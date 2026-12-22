@@ -4,19 +4,19 @@
 
 ## 输入何时算确认
 
-历史和实时输入共用持久键。改动编码会把已导入的同一输入误判为新输入。旧库空列表已经进入持久历史，实时轮次的空列表可能只是输入尚未到达。[编码](../../src/extensions/activity.ts) · [迁移对照](../../src/migration/legacy.test.ts)
+旧输入和实时读回沿用[同一编码](../../src/extensions/activity.ts)，避免导入后把同一输入误判为新输入。旧库空列表已进入历史，实时空列表可能仅表示输入未加载。[迁移对照](../../src/migration/legacy.test.ts)
 
-后台扫描与表单保存谁先观察到新输入，都只能推进一次版本。保存遇到新输入时先记下观察再拒绝旧表单，把确认留给成功的人工保存。丢弃这次观察会让快照继续对用户显示过期版本，直到后台扫描赶到。[首次输入与保存回归](../../src/extensions/title-sync.test.ts)
+当前访问独立跟踪[输入版本和提醒](../../src/extensions/host-input.ts)。同一账本、会话、轮次与版本的缓存可延续提示，不能证明输入或授权写入。表单保存与扫描都核对最新轮次，无用户消息时仍须防止旧表单作用于新任务。[输入回归](../../src/extensions/title-sync.test.ts)
 
 ## 生命周期归属
 
-账本共用[生命周期决策](../../src/extensions/lifecycle.ts)。运行时适配器使用服务契约，[权威模块](../../src/runtime/board/authority)负责运行时决策和存储。提交按当前版本推导生命周期。人工搁置保留当时已确认的阶段，直至查证更新的执行阶段。人工操作时间用于记录操作，观察时间用于调度。
+两端共用[生命周期决策](../../src/extensions/lifecycle.ts)，分别保存管理决定。Codex 只为用户操作、已证实的搁置接管及主动停止等必要凭证提交版本。普通阶段、输入和预览直接取自本次访问。
 
-Codex flags 描述阶段类型。通知触发当前连接读回状态与原生倒序轮次，相邻确认值相同才去重。跨轮接管需要原生历史包含先前确认的轮次。读回冲突或顺序无法核对时保留旧记录，进入恢复。
+编辑重发会替换有效分支。Codex 在同一次账号访问和连接中，重读分支、主状态、最新轮次与输入。两次读数一致才可跨轮接管。同轮终态禁止倒退。读取冲突时暂停受影响的动作。[分支回归](../../src/extensions/host-attention.test.ts)
 
-Codex 的早期会话可沿用历史展示规则，展示不产生完成记录。Work 不凭目录时间推断轮次结束。核不清轮次时保留管理决定，原生资格按[恢复规则](../product-principles.zh.md#connectivity-and-recovery)处理。[宿主阶段核对](../../src/extensions/service.ts) · [客户端数据投影](../../src/runtime/board/authority/cloud-board.ts)
+Work 不按目录时间推断轮次结束。核不清轮次时保留管理决定，原生资格按[产品原则](../product-principles.zh.md#connectivity-and-recovery)独立判断。[客户端投影](../../src/runtime/board/authority/cloud-board.ts)
 
-Codex 宿主依据当前轮次身份、原生顺序和当前读回确认终止事实。缺少 `completedAt` 不改变已确认的终态及其搁置资格。只有无法可靠核实当前执行事实时才进入恢复区。重复或迟到的同一终态观察不能撤销人工搁置，新轮次确认后重新接管。[阶段核对](../../src/extensions/activity.ts) · [无时间戳回归](../../src/extensions/activity.test.ts) · [生命周期验收](../../acceptance/work-1-session-lifecycle.zh.md#原生等待期间的进程重启)
+接管结果未确认时，按当前执行展示，所有已核实的共享路由暂停管理写入。仅原连接能在该次访问和原版本内重试，晚到回执不得覆盖新决定。重启后以宿主已提交的版本和当前事实为准。[写入交错回归](../../src/extensions/discovery.test.ts)
 
 宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。首次创建看板目录时随目录发布宿主模式配置。已有目录继续用原配置，切换前须在各所属主机核对迁移。[宿主提交](../../src/extensions/session-authority/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [配置初始化](../../src/runtime/board/authority/storage.ts)
 

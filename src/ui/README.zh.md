@@ -28,7 +28,7 @@
 
 ## 预览、原生路由和焦点
 
-[栏目模板](SessionColumns.vue)只统计四个状态下的真实会话。已归列和未归列的[会话卡片](card.tsx)都能从标题用键盘打开。桌面[优先级](priority.tsx)只接受与当前会话身份相符的记录键。临时显示和写入回执都绑定该主机的本次访问。网页和 MCP 只读。
+[四列](SessionColumns.vue)按已确认的状态计数。独立于归列的会话仍可从[标题](card.tsx)打开。两处[拖放](session.ts)复查当前资格，取消搁置的目标取自原生事实。[优先级](priority.tsx)按会话键核对，网页和 MCP 只读。
 
 [回复预览](preview/ReplyPreview.vue)只接收本次打开后的读取回执。旧快照不能撤销新答复入口。[控制器](controller.ts)同一时间只提交一次跳转，失败后保留预览供重试。关闭后还焦至卡片标题或主机筛选器。原生浮层由[窗口宿主](../runtime/host.ts)管理。
 
@@ -36,4 +36,4 @@
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)覆盖空答复、重试和旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)核对离开目标后再返回的情形。[挂载夹具](../../acceptance/verify-host-mount.mjs)检查卡片 DOM 替换后的还焦。真实桌面在此期间切换账号或重连的组合仍需现场核对。
 
-[归档控制](archive/controls.ts)在卡片、侧栏与已核实的恢复区目标间共用尝试。刷新不能替换按下时的目标。说明拦截点击的原因和待核对的结果。不可操作时隐藏入口或说明原因。
+[归档控制](archive/controls.ts)在卡片和侧栏共用尝试。刷新不能替换按下时的目标。拦截或失败时说明原因。

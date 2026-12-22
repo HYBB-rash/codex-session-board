@@ -26,7 +26,7 @@ Codex 会话由[账号和用户](../../src/extensions/desktop/identity.ts)、宿
 
 ## 宿主会话恢复
 
-重连或重启重查版本和轮次。复核保留已发布位置，操作独立复验。确无首轮时可打开和首发。[原生归档](../../src/runtime/window-archive.ts)核实独立执行会话持久身份，已有轮次和输入用于检测并发变化。[回归](../../acceptance/history/archive.test.mjs)
+重启和重连后按当前分支核实轮次。原生打开依赖身份和目录。确无首轮时可首发。[原生归档](../../src/runtime/window-archive.ts)独立核对持久身份和并发变化。[回归](../../acceptance/history/archive.test.mjs)
 
 [历史兼容](../../src/extensions/history-index.ts)依赖实验性 `thread/realtime/list` 在受验版本中附带补建索引的行为。窗口只协调尝试，资格仍由普通读取核实。[历史缺证](../../acceptance/history/gaps.test.mjs)遵循[恢复契约](../product-principles.zh.md#connectivity-and-recovery)。[宿主资格](../../src/extensions/service.ts) · [会话恢复回归](../../src/extensions/discovery.test.ts)
 
