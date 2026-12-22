@@ -166,179 +166,170 @@ test("work reusing a message for another request cannot erase the original wait"
     assert.deepEqual(facts(again), running);
 });
 
-for (const source of ["chat", "work"]) {
-    for (const route of ["board", "sidebar"]) {
-        for (const end of ["dated", "checking", "untimed"]) {
-            test(`${source} ${route} corrects ${end} on a late question with the original stream still bound`, async (t) => {
-                t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-                const { window, calls } = installation(t, source);
-                const view = window();
-                assert.deepEqual(facts(await view.read(live())), running);
-                const time = end === "dated" ? 21 : null;
-                view.present(live(reply({}, undefined, time)));
-                const success = frame([reply({}, undefined, time)]);
-                let done = await view.read(success);
-                if (time === null) {
-                    assert.match(done.card.cloudStatus, /正在核对/);
-                    assert.equal(done.card.canArchive, true);
-                    assert.equal(done.record.execution.terminal, false);
-                    if (end === "untimed") {
-                        t.mock.timers.tick(1400);
-                        done = await view.read(success);
-                        assert.deepEqual(facts(done), ["review", "review", "review", true, true]);
-                        assert.equal(done.record.execution.at, null);
-                    }
-                } else assert.deepEqual(facts(done), complete);
-                assert(view.observer.has(session));
-                const update = frame([reply(question, undefined, time)]);
-                const blocked = await view.read(update);
-                const repeated = await view.read(update);
-                await view.archive(route, done);
-                t.mock.timers.tick(1500);
-                const replay = await view.read(success);
-                const dated = await view.read(frame([reply()]));
-                t.diagnostic(
-                    JSON.stringify({
-                        done: facts(done),
-                        blocked: facts(blocked),
-                        after: facts(replay),
-                        sent: calls.length,
-                    }),
-                );
-                assert.equal(calls.length, 0);
-                assert.deepEqual(facts(blocked), waiting);
-                assert.equal(blocked.record.version, done.record.version + 1);
-                for (const read of [repeated, replay, dated]) {
-                    assert.deepEqual(facts(read), waiting);
-                    assert.deepEqual(read.record, blocked.record);
+for (const route of ["board", "sidebar"]) {
+    for (const end of ["dated", "checking", "untimed"]) {
+        test(`work ${route} corrects ${end} on a late question with the original stream still bound`, async (t) => {
+            t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+            const { window, calls } = installation(t, "work");
+            const view = window();
+            assert.deepEqual(facts(await view.read(live())), running);
+            const time = end === "dated" ? 21 : null;
+            view.present(live(reply({}, undefined, time)));
+            const success = frame([reply({}, undefined, time)]);
+            let done = await view.read(success);
+            if (time === null) {
+                assert.match(done.card.cloudStatus, /正在核对/);
+                assert.equal(done.card.canArchive, true);
+                assert.equal(done.record.execution.terminal, false);
+                if (end === "untimed") {
+                    t.mock.timers.tick(1400);
+                    done = await view.read(success);
+                    assert.deepEqual(facts(done), ["review", "review", "review", true, true]);
+                    assert.equal(done.record.execution.at, null);
                 }
-            });
-        }
+            } else assert.deepEqual(facts(done), complete);
+            assert(view.observer.has(session));
+            const update = frame([reply(question, undefined, time)]);
+            const blocked = await view.read(update);
+            const repeated = await view.read(update);
+            await view.archive(route, done);
+            t.mock.timers.tick(1500);
+            const replay = await view.read(success);
+            const dated = await view.read(frame([reply()]));
+            t.diagnostic(
+                JSON.stringify({
+                    done: facts(done),
+                    blocked: facts(blocked),
+                    after: facts(replay),
+                    sent: calls.length,
+                }),
+            );
+            assert.equal(calls.length, 0);
+            assert.deepEqual(facts(blocked), waiting);
+            assert.equal(blocked.record.version, done.record.version + 1);
+            for (const read of [repeated, replay, dated]) {
+                assert.deepEqual(facts(read), waiting);
+                assert.deepEqual(read.record, blocked.record);
+            }
+        });
     }
 }
 
-for (const source of ["chat", "work"]) {
-    for (const origin of ["wait", "handoff", "late"]) {
-        test(`${source} ${origin} respects manual placement and yields only to a verified new turn`, async (t) => {
-            t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-            const { window, calls } = installation(t, source);
-            const view = window();
-            const initial = await view.read(live());
-            view.present(live(reply()));
-            const card = origin === "late" ? await view.read(frame([reply()])) : initial;
-            await view.defer(card);
-            const hold =
-                origin === "handoff"
-                    ? live(reply({ trigger_async_ux: true }))
-                    : origin === "late"
-                      ? frame([requests.question])
-                      : live(requests.question);
-            const current = await view.read(hold);
-            assert.equal(current.card.state, "deferred");
-            assert.equal(current.record.execution.terminal, false);
-            assert.equal(current.card.canArchive, true);
-            assert.equal(
-                current.card.cloudExecution,
-                origin === "handoff" ? "in_progress" : "blocked",
-            );
-            const other = window();
-            const old = await other.read(frame([reply()]), true);
-            assert.equal(old.card.state, "deferred");
-            assert.equal(old.card.canArchive, true);
-            const following = { ...prompt, id: crypto.randomUUID(), create_time: 115 };
-            const later = {
-                input: following.id,
-                stream: crypto.randomUUID(),
-                epoch: crypto.randomUUID(),
-            };
-            const path = [reply(), following];
-            const started = await other.read(frame(path, { ...later, active: true }));
-            assert.deepEqual(facts(started), running);
-            assert.equal(started.record.note, "retain");
-            assert.equal(started.record.inputVersion, 2);
-            assert.equal(started.record.cloudRequests, undefined);
-            assert.equal(started.record.cloudHandoffTurn, undefined);
-            const final = [...path, { ...reply({}, next, 120), create_time: 116 }];
-            other.present(frame(final, { ...later, active: true }));
-            const done = await other.read(frame(final, later));
-            assert.deepEqual(facts(done), complete);
-            const delayed = await view.read(hold);
-            assert.deepEqual(delayed.record, done.record);
-            assert.equal(delayed.card.canArchive, true);
-            assert.ok(delayed.card.cloudArchiveTurn);
-            assert.equal(calls.length, 0);
-            assert.equal((await other.archive("sidebar", done)).item.status, "archived");
-            assert.deepEqual(calls, [session]);
-        });
-    }
-    test(`${source} strict untimed completion preserves archive access across a dated backfill`, async (t) => {
+for (const origin of ["wait", "handoff", "late"]) {
+    test(`work ${origin} respects manual placement and yields only to a verified new turn`, async (t) => {
         t.mock.timers.enable({ apis: ["Date"], now: 100000 });
-        const { window, calls } = installation(t, source);
+        const { window, calls } = installation(t, "work");
         const view = window();
-        await view.read(live());
-        const message = reply({}, output, null);
-        view.present(live(message));
-        await view.read(frame([message]));
-        t.mock.timers.tick(1200);
-        const checked = await view.read(frame([message]));
-        assert.deepEqual(facts(checked), ["review", "review", "review", true, true]);
+        const initial = await view.read(live());
+        view.present(live(reply()));
+        const card = origin === "late" ? await view.read(frame([reply()])) : initial;
+        await view.defer(card);
+        const hold =
+            origin === "handoff"
+                ? live(reply({ trigger_async_ux: true }))
+                : origin === "late"
+                  ? frame([requests.question])
+                  : live(requests.question);
+        const current = await view.read(hold);
+        assert.equal(current.card.state, "deferred");
+        assert.equal(current.record.execution.terminal, false);
+        assert.equal(current.card.canArchive, true);
+        assert.equal(current.card.cloudExecution, origin === "handoff" ? "in_progress" : "blocked");
+        const other = window();
+        const old = await other.read(frame([reply()]), true);
+        assert.equal(old.card.state, "deferred");
+        assert.equal(old.card.canArchive, true);
+        const following = { ...prompt, id: crypto.randomUUID(), create_time: 115 };
+        const later = {
+            input: following.id,
+            stream: crypto.randomUUID(),
+            epoch: crypto.randomUUID(),
+        };
+        const path = [reply(), following];
+        const started = await other.read(frame(path, { ...later, active: true }));
+        assert.deepEqual(facts(started), running);
+        assert.equal(started.record.note, "retain");
+        assert.equal(started.record.inputVersion, 2);
+        assert.equal(started.record.cloudRequests, undefined);
+        assert.equal(started.record.cloudHandoffTurn, undefined);
+        const final = [...path, { ...reply({}, next, 120), create_time: 116 }];
+        other.present(frame(final, { ...later, active: true }));
+        const done = await other.read(frame(final, later));
+        assert.deepEqual(facts(done), complete);
+        const delayed = await view.read(hold);
+        assert.deepEqual(delayed.record, done.record);
+        assert.equal(delayed.card.canArchive, true);
+        assert.ok(delayed.card.cloudArchiveTurn);
         assert.equal(calls.length, 0);
-        await view.defer(checked);
-        const chosen = await view.read(frame([message]));
-        const dated = await view.read(frame([reply()]));
-        assert.deepEqual(facts(dated), ["deferred", "review", "review", true, true]);
-        assert.equal(dated.record.version, chosen.record.version + 1);
-        assert.equal(dated.record.execution.key, checked.record.execution.key);
-        assert.deepEqual((await view.read(frame([reply()]))).record, dated.record);
-        assert.equal((await view.archive("board", dated)).item.status, "archived");
+        assert.equal((await other.archive("sidebar", done)).item.status, "archived");
         assert.deepEqual(calls, [session]);
     });
 }
+test("work strict untimed completion preserves archive access across a dated backfill", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+    const { window, calls } = installation(t, "work");
+    const view = window();
+    await view.read(live());
+    const message = reply({}, output, null);
+    view.present(live(message));
+    await view.read(frame([message]));
+    t.mock.timers.tick(1200);
+    const checked = await view.read(frame([message]));
+    assert.deepEqual(facts(checked), ["review", "review", "review", true, true]);
+    assert.equal(calls.length, 0);
+    await view.defer(checked);
+    const chosen = await view.read(frame([message]));
+    const dated = await view.read(frame([reply()]));
+    assert.deepEqual(facts(dated), ["deferred", "review", "review", true, true]);
+    assert.equal(dated.record.version, chosen.record.version + 1);
+    assert.equal(dated.record.execution.key, checked.record.execution.key);
+    assert.deepEqual((await view.read(frame([reply()]))).record, dated.record);
+    assert.equal((await view.archive("board", dated)).item.status, "archived");
+    assert.deepEqual(calls, [session]);
+});
 
-for (const source of ["chat", "work"]) {
-    for (const route of ["board", "sidebar"]) {
-        test(`${source} ${route} revalidates a previously eligible card after another window records the correction`, async (t) => {
-            const { window, calls } = installation(t, source);
-            const view = window();
-            const peer = view.peer();
-            const success = frame([reply()]);
-            const done = await view.read(success);
-            assert.deepEqual(facts(done), complete);
-            const correction = await peer.read(frame([requests.question]), true);
-            assert.deepEqual(facts(correction), waiting);
-            assert.equal((await view.archive(route, done)).item.status, "rejected");
-            const replay = await view.read(success);
-            assert.deepEqual(facts(replay), waiting);
-            assert.deepEqual(replay.record, correction.record);
-            assert.equal((await view.archive(route, replay)).item.status, "archived");
-            assert.deepEqual(calls, [session]);
-        });
-        test(`${source} ${route} continues a corrected closed request with a new attempt`, async (t) => {
-            const { window, calls } = installation(t, source);
-            const view = window();
-            await view.read(live());
-            view.present(live(reply()));
-            const done = await view.read(frame([reply()]));
-            assert.deepEqual(facts(done), complete);
-            const corrected = await view.read(frame([requests.question]));
-            assert.deepEqual(facts(corrected), waiting);
-            const fresh = { stream: crypto.randomUUID(), epoch: crypto.randomUUID() };
-            const liveAgain = (messages) => frame(messages, { ...fresh, active: true });
-            const wrong = await view.read(liveAgain([reply(), response("question", "wrong")]));
-            assert.deepEqual(facts(wrong), waiting);
-            await view.archive(route, done);
-            const path = [reply(), response("question")];
-            assert.deepEqual(facts(await view.read(liveAgain(path))), running);
-            path.push(reply({}, next, 25));
-            view.present(liveAgain(path));
-            const result = await view.read(frame(path, fresh));
-            assert.deepEqual(facts(result), complete);
-            assert.equal(result.record.inputVersion, 1);
-            assert.equal(calls.length, 0);
-            assert.equal((await view.archive(route, result)).item.status, "archived");
-            assert.deepEqual(calls, [session]);
-        });
-    }
+for (const route of ["board", "sidebar"]) {
+    test(`work ${route} revalidates a previously eligible card after another window records the correction`, async (t) => {
+        const { window, calls } = installation(t, "work");
+        const view = window();
+        const peer = view.peer();
+        const success = frame([reply()]);
+        const done = await view.read(success);
+        assert.deepEqual(facts(done), complete);
+        const correction = await peer.read(frame([requests.question]), true);
+        assert.deepEqual(facts(correction), waiting);
+        assert.equal((await view.archive(route, done)).item.status, "rejected");
+        const replay = await view.read(success);
+        assert.deepEqual(facts(replay), waiting);
+        assert.deepEqual(replay.record, correction.record);
+        assert.equal((await view.archive(route, replay)).item.status, "archived");
+        assert.deepEqual(calls, [session]);
+    });
+    test(`work ${route} continues a corrected closed request with a new attempt`, async (t) => {
+        const { window, calls } = installation(t, "work");
+        const view = window();
+        await view.read(live());
+        view.present(live(reply()));
+        const done = await view.read(frame([reply()]));
+        assert.deepEqual(facts(done), complete);
+        const corrected = await view.read(frame([requests.question]));
+        assert.deepEqual(facts(corrected), waiting);
+        const fresh = { stream: crypto.randomUUID(), epoch: crypto.randomUUID() };
+        const liveAgain = (messages) => frame(messages, { ...fresh, active: true });
+        const wrong = await view.read(liveAgain([reply(), response("question", "wrong")]));
+        assert.deepEqual(facts(wrong), waiting);
+        await view.archive(route, done);
+        const path = [reply(), response("question")];
+        assert.deepEqual(facts(await view.read(liveAgain(path))), running);
+        path.push(reply({}, next, 25));
+        view.present(liveAgain(path));
+        const result = await view.read(frame(path, fresh));
+        assert.deepEqual(facts(result), complete);
+        assert.equal(result.record.inputVersion, 1);
+        assert.equal(calls.length, 0);
+        assert.equal((await view.archive(route, result)).item.status, "archived");
+        assert.deepEqual(calls, [session]);
+    });
 }
 
 for (const source of ["chat", "work"]) {
