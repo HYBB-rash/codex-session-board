@@ -54,7 +54,7 @@ async function buildOne(platform, version, directory) {
         const file = `codex-enhancer-${version}-${platform}-trial.${suffix[platform]}`;
         const output = join(directory, file);
         const payload = join(work, "payload");
-        let testKey;
+        let signature;
         console.log(`Preparing ${file}`);
         if (platform === "macos-arm64") {
             const builder =
@@ -66,12 +66,12 @@ async function buildOne(platform, version, directory) {
             await preparePayload(payload, platform);
             if (platform === "linux-x86_64") {
                 fedoraPackage(payload, version, output);
-                testKey = signTrial(output, work);
+                signature = signTrial(output, work);
             } else windowsPackage(payload, version, output, work);
         }
         return {
             platform,
-            testKey,
+            ...signature,
             file,
             bytes: statSync(output).size,
             sha256: sha256File(output),
@@ -94,7 +94,7 @@ function saveReport(stage, version, source, installers, macInput) {
     };
     writeFileSync(join(stage, "trial.json"), `${JSON.stringify(report, null, 2)}\n`);
     const lines = installers
-        .flatMap((entry) => (entry.testKey ? [entry, entry.testKey] : [entry]))
+        .flatMap((entry) => [entry, entry.rpmSigningKey ?? entry.testKey].filter(Boolean))
         .map(({ file, sha256 }) => `${sha256}  ${file}\n`);
     if (macInput) lines.push(`${macInput.sha256}  ${macInput.file}\n`);
     lines.push(`${sha256File(join(stage, "trial.json"))}  trial.json\n`);
