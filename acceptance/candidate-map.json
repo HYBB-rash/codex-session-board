@@ -150,6 +150,14 @@
             "file": "src/extensions/title-sync.test.ts",
             "test": "an old deferral cannot apply to a different turn without user input items"
         },
+        "host-older-deferral": {
+            "file": "src/extensions/title-sync.test.ts",
+            "test": "a historical deferral with a manual turn survives its own branch only once"
+        },
+        "host-contradictory-summary": {
+            "file": "src/extensions/title-sync.test.ts",
+            "test": "cold history shortcuts cannot overwrite a verified same-turn failure with late success"
+        },
         "host-input-projection": {
             "file": "src/extensions/host-input.test.ts",
             "test": "a cached reminder preserves a badge but never acknowledges or supplies an archive input"
@@ -811,6 +819,8 @@
                 "host-verified-branch",
                 "host-late-stop",
                 "host-stale-choice",
+                "host-older-deferral",
+                "host-contradictory-summary",
                 "host-input-projection",
                 "host-receipt-replay",
                 "host-manual-late-phase",

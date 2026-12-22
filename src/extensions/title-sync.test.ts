@@ -534,3 +534,66 @@ test("a stale note may learn a successor but cannot attach its input to a supers
     await service.refresh();
     assert.equal(phaseCard(service).version, current.version);
 });
+
+test("cold history shortcuts cannot overwrite a verified same-turn failure with late success", async (context) => {
+    const { threads, reopen, journal } = fixture(context);
+    threads.delete(second);
+    const row = phaseThread(threads);
+    const service = reopen();
+    for (const [result, state] of [
+        ["failed", "blocked"],
+        ["completed", null],
+        ["completed", null],
+        ["failed", "blocked"],
+    ] as const) {
+        row.updatedAt++;
+        row.status = { type: "notLoaded" };
+        row.turns = [
+            { id: "original", status: result, items: [{ id: "user", type: "userMessage" }] },
+        ];
+        await service.refresh();
+        assert.equal((await expectCurrent(service, state)).canDefer, state === "blocked");
+        assert.equal(journal.record(first), undefined);
+    }
+});
+
+test("a historical deferral with a manual turn survives its own branch only once", async (context) => {
+    const { threads, reopen, journal } = fixture(context);
+    threads.delete(second);
+    const row = phaseThread(threads);
+    row.status = { type: "notLoaded" };
+    row.turns = [{ id: "one", status: "completed", items: [] }];
+    const original = reopen();
+    await original.refresh();
+    const { accountScope } = phaseCard(original);
+    const path = `/fixture/enhancer-tasks-v2-${accountScope}/${first}.1.json`;
+    const encoded = Buffer.from(
+        JSON.stringify({
+            operation: crypto.randomUUID(),
+            confirmedAt: 1,
+            record: {
+                version: 1,
+                inputVersion: 0,
+                note: "legacy",
+                manual: true,
+                manualTurnId: "one",
+                legacyPlacement: "deferred",
+                deferred: { reason: "later", sectionVersion: "old" },
+            },
+        }),
+    ).toString("base64");
+    journal.files("fs/writeFile", { path, dataBase64: encoded });
+    for (const [turn, state] of [
+        ["one", "deferred"],
+        ["two", "review"],
+        ["one", "review"],
+    ] as const) {
+        const service = reopen();
+        row.turns = [{ id: turn, status: "completed", items: [] }];
+        await service.refresh();
+        const card = await expectCurrent(service, state);
+        assert.equal(card.note, "legacy");
+        assert.equal(card.version, state === "deferred" ? 1 : 2);
+        assert.deepEqual(journal.files("fs/readFile", { path }), { dataBase64: encoded });
+    }
+});

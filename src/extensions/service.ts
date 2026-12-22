@@ -530,12 +530,18 @@ function persistentExec(thread: Thread) {
     );
 }
 
+function canUseReviewSummary(record: CardRecord, read: Turn, prior: Phase | undefined) {
+    if (record.decision || record.legacyPlacement === "deferred") return false;
+    return prior?.turnId !== read.id || prior.termination === "completed";
+}
+
 function initialTurnCheck(
     thread: Thread,
     page: { data: Turn[]; nextCursor: string | null },
     historical: boolean,
     known: boolean,
     current: CardRecord,
+    prior: Phase | undefined,
 ) {
     const { status, source } = thread;
     const read = page.data[0];
@@ -544,7 +550,12 @@ function initialTurnCheck(
     if (source === "exec" || current.execution) return "verify";
     if (!read)
         return status.type === "idle" || status.type === "notLoaded" ? "history" : "uncertain";
-    if (historical && runtimePhase(status, read)?.state === "review") return "history";
+    if (
+        historical &&
+        canUseReviewSummary(current, read, prior) &&
+        runtimePhase(status, read)?.state === "review"
+    )
+        return "history";
     return "verify";
 }
 
@@ -2499,7 +2510,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         timeout?: number,
     ) {
         const sequence = ++runtime.historySequence;
-        let known = hasTurnHistory(current, currentHistoryRead(connection.hostId, id));
+        const previous = currentHistoryRead(connection.hostId, id);
+        let known = hasTurnHistory(current, previous);
         try {
             const result = await firstPage(connection, thread, id, context, known, timeout);
             if (!result) return;
@@ -2519,6 +2531,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 timeout !== undefined && !outcome,
                 known,
                 current,
+                previous?.lastTerminal,
             );
             const inspected =
                 check === "verify"
