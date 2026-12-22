@@ -22,7 +22,12 @@ export function currentSidebarSession(
     );
 }
 
-export function confirmedSidebarProject(session?: BoardSession): string | null | undefined {
+type ProjectSession = Pick<
+    BoardSession,
+    "projectId" | "projectIssue" | "presence" | "catalogCurrent" | "cloudSource"
+>;
+
+export function confirmedSidebarProject(session?: ProjectSession): string | null | undefined {
     if (session?.presence === "cachedUnknown" || session?.projectIssue) return;
     if (session?.cloudSource) return session.projectId;
     if (session?.presence !== "present" || !session.catalogCurrent) return;
@@ -36,11 +41,17 @@ export function sessionsInSidebarScope(
     scope: SidebarScope,
     current?: BoardSession,
 ) {
-    const active = sessions.filter(({ archived }) => !archived);
+    return sessions.filter((card) => !card.archived && matchesSidebarScope(card, scope, current));
+}
+
+export function matchesSidebarScope(
+    session: ProjectSession,
+    scope: SidebarScope,
+    current?: BoardSession,
+) {
     const follow = scope === "follow" ? confirmedSidebarProject(current) : undefined;
-    if (scope === "all" || (scope === "follow" && follow === undefined)) return active;
-    if (scope === "unassigned" || follow === null)
-        return active.filter((card) => confirmedSidebarProject(card) === null);
+    if (scope === "all" || (scope === "follow" && follow === undefined)) return true;
+    if (scope === "unassigned" || follow === null) return confirmedSidebarProject(session) === null;
     const selected = scope === "follow" ? follow : scope.slice("project:".length);
-    return active.filter(({ projectId, projectIssue }) => projectId === selected && !projectIssue);
+    return session.projectId === selected && !session.projectIssue;
 }

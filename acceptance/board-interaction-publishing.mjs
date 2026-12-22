@@ -168,6 +168,7 @@ function observedBoard(issues, signal, cold) {
         service,
         archive,
         inspect,
+        names: new Map(rows.map((row) => [row.name, row.id])),
         damaged,
         start() {
             paused = true;
@@ -262,11 +263,11 @@ function monitor(ui, fixture) {
                 original.every((row) => row.isConnected),
             normal: cards.length,
             sidebar: tasks.length,
-            recovery: [...ui.board.querySelectorAll("#session-recovery li")]
-                .map((li) => [...fixture.damaged].find((id) => li.textContent.includes(id)))
+            recovery: [...ui.board.querySelectorAll(".session-summary strong")]
+                .map((label) => fixture.names.get(label.textContent))
                 .sort()
                 .join(),
-            count: ui.board.querySelectorAll("#session-recovery li").length,
+            count: ui.board.querySelectorAll(".session-summary").length,
         });
     };
     const observer = new MutationObserver(render);
@@ -597,7 +598,7 @@ export async function exerciseAccess() {
 
 export async function exerciseHistory({ count, issues }) {
     const lifetime = new AbortController();
-    const { service, damaged, inspect } = observedBoard(issues, lifetime.signal, count);
+    const { service, damaged, inspect, names } = observedBoard(issues, lifetime.signal, count);
     const samples = [];
     const stop = service.subscribe((view) =>
         samples.push(view.recoveringSessions.map((r) => r.threadId)),
@@ -607,8 +608,8 @@ export async function exerciseHistory({ count, issues }) {
     const renders = [];
     const render = () =>
         renders.push(
-            [...ui.board.querySelectorAll("#session-recovery li")].map((li) =>
-                [...damaged].find((id) => li.textContent.includes(id)),
+            [...ui.board.querySelectorAll(".session-summary strong")].map((title) =>
+                names.get(title.textContent),
             ),
         );
     const observer = new MutationObserver(render);
@@ -626,30 +627,30 @@ export async function exerciseHistory({ count, issues }) {
             check(
                 (view.scanningSessions?.length ?? 0) === remaining &&
                     view.recoveringSessions.length <= issues,
-                `scan ${remaining}, recovery ${view.recoveringSessions.length}, DOM recovery ${ui.board.querySelectorAll("#session-recovery li").length}`,
+                `scan ${remaining}, recovery ${view.recoveringSessions.length}, DOM recovery ${ui.board.querySelectorAll(".session-summary").length}`,
             );
             check(
                 ui.board.querySelectorAll("article.card").length === view.sessions.length,
-                `board cards delayed ${ui.board.querySelectorAll("article.card").length}/${view.sessions.length} -> ${service.snapshot().sessions.length}, recovery ${ui.board.querySelectorAll("#session-recovery li").length}`,
+                `board cards delayed ${ui.board.querySelectorAll("article.card").length}/${view.sessions.length} -> ${service.snapshot().sessions.length}, recovery ${ui.board.querySelectorAll(".session-summary").length}`,
             );
             check(
                 ui.sidebar.querySelectorAll("[data-task-id]").length === view.sessions.length,
                 "sidebar cards delayed",
             );
+            const summaries = [...(view.scanningSessions ?? []), ...view.recoveringSessions];
             check(
-                ui.board.querySelectorAll("#session-scan li").length === remaining,
-                `scan list ${remaining}`,
+                renders.at(-1).sort().join() ===
+                    summaries
+                        .map((row) => row.threadId)
+                        .sort()
+                        .join(),
+                "unconfirmed sessions lost or duplicated",
             );
             check(
-                (ui.sidebar
-                    .querySelector(".history-scan")
-                    ?.textContent.includes(String(remaining)) ?? false) === Boolean(remaining),
-                "sidebar progress",
-            );
-            check(
-                Boolean(ui.board.querySelector("#session-recovery")) ===
-                    Boolean(view.recoveringSessions.length),
-                "false recovery",
+                ui.sidebar.querySelectorAll(".session-summary").length === summaries.length &&
+                    !ui.sidebar.querySelector(".history-scan") &&
+                    !ui.board.querySelector("#session-scan,#session-recovery"),
+                "technical progress visible or sidebar titles missing",
             );
             inspect.release();
             if (!remaining) break;
@@ -663,7 +664,7 @@ export async function exerciseHistory({ count, issues }) {
         );
         check(
             renders.every((rows) => rows.every(Boolean)),
-            "healthy rendered in recovery",
+            "unidentified summary title",
         );
         observer.disconnect();
         ui.dispose();

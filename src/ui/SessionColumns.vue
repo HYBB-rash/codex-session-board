@@ -1,7 +1,7 @@
 <template>
-<Teleport :to="layout.unplacedCards">
+<Teleport v-for="group in independent" :key="group.target.id" :to="group.target">
     <SessionCard
-        v-for="session in model.unplaced"
+        v-for="session in group.sessions"
         :key="sessionVisitKey(session)"
         :session="session"
         :model="model"
@@ -82,6 +82,11 @@ const props = defineProps<{
     dependencies: BoardControls;
     layout: ReturnType<typeof createBoardLayout>;
 }>();
+
+const independent = computed(() => [
+    { target: props.layout.plain, sessions: props.model.unplaced.filter((row) => !row.cloudSource) },
+    { target: props.layout.unplacedCards, sessions: props.model.unplaced.filter((row) => row.cloudSource) },
+]);
 
 const hidden = (column: BoardModel["columns"][number]) => column.state === props.model.hiddenColumn;
 const visibleColumns = computed(() => props.model.columns.filter((column) => !hidden(column)));

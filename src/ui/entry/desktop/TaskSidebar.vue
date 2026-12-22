@@ -11,11 +11,8 @@
     <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
         当前会话的项目待确认，暂显示全部。
     </p>
-    <p v-if="model?.scanningSessions?.length" class="task-hint history-scan" role="status">
-        正在核对会话 · 剩余 {{ model.scanningSessions.length }}
-    </p>
-    <p v-if="cloudRecovering" class="task-hint" role="status">
-        {{ cloudRecovering }} 条 Work 会话待核对，可在看板的恢复区查看。
+    <p v-for="row in summaries" :key="row.id" class="task-hint session-summary">
+        {{ row.title }} · {{ row.hostLabel }}
     </p>
     <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
@@ -25,18 +22,16 @@
         role="status">
         {{ host.hostLabel }} · {{ host.reason }}
     </p>
-    <details
+    <component
         v-for="group in groups"
-        :key="group.state"
+        :key="group.label || 'sessions'"
+        :is="group.label ? 'details' : 'div'"
         class="task-group"
-        :open="openByStatus[group.state] ?? group.state !== ''"
-        :data-task-state="group.state"
+        :open="group.label ? (openByStatus[group.state] ?? group.state !== '') : undefined"
+        :data-task-state="group.label ? group.state : undefined"
         :data-drop-target="destination === group.state || undefined"
-        @toggle="rememberGroup(group.state, $event)"
-        @dragover="dragOver(group.state, $event)"
-        @dragleave="dragLeave(group.state, $event)"
-        @drop="drop(group.state, $event)">
-        <summary class="task-disclosure">
+        v-on="group.label ? groupListeners(group.state) : {}">
+        <summary v-if="group.label" class="task-disclosure">
             <span>{{ group.label }}</span><small class="task-count">{{ group.sessions.length }}</small>
         </summary>
         <p v-if="!group.sessions.length" class="task-hint">暂无会话</p>
@@ -78,7 +73,7 @@
                 <p v-if="card.presence === 'cachedUnknown'" class="task-hint">{{ cachedLabel(card) }}</p>
             </li>
         </ul>
-    </details>
+    </component>
     <div id="task-details" ref="tip" popover="manual" role="tooltip"><Info /></div>
 </div>
 <div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" confirm-before-close /></div>
@@ -95,13 +90,14 @@ import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } f
 import {
     confirmedSidebarProject,
     currentSidebarSession,
+    matchesSidebarScope,
     projectScope,
     type SidebarScope,
     sessionsInSidebarScope,
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
-import { type BoardSession, canChooseSessionState, sessionVisitKey } from "../../session";
+import { type BoardSession, canChooseSessionState, sessionSummaries, sessionVisitKey } from "../../session";
 import { matchesSession, type SessionChanges } from "../../session-changes";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
@@ -153,15 +149,21 @@ const archive = useTaskArchive({
     active: () => showEnhancer.value, dragging: () => !!dragged.value, editing: () => deferring.value,
 });
 const archiveMessage = archive.message;
-const cloudRecovering = computed(() => model.value?.recoveringSessions?.filter((row) => row.cloudSource).length);
+const summaries = computed(() => projected.value
+    ? sessionSummaries(projected.value).filter((row) => matchesSidebarScope(row, scope.value, currentSession.value))
+    : []);
 const groups = computed(() => {
     const snapshot = projected.value;
     if (!snapshot) return [];
     const sessions = sessionsInSidebarScope(snapshot.sessions, scope.value, currentSession.value);
     const { columns, unplaced } = groupSessionColumns(snapshot, sessions);
-    const ordered = unplaced.length
-        ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
-        : columns;
+    const other = unplaced.filter((card) => !card.cloudSource);
+    const work = unplaced.filter((card) => card.cloudSource);
+    const ordered = [
+        ...(other.length ? [{ state: "", label: "", sessions: other }] : []),
+        ...columns,
+        ...(work.length ? [{ state: "", label: "未归列会话", sessions: work }] : []),
+    ];
     return ordered.map((group) => ({
         ...group,
         sessions: group.sessions.map((card) => ({card, ...archive.status(card)})),
@@ -223,6 +225,15 @@ watch(
     },
     { immediate: true, flush: "post" },
 );
+
+function groupListeners(state: string) {
+    return {
+        toggle: (event: Event) => rememberGroup(state, event),
+        dragover: (event: DragEvent) => dragOver(state, event),
+        dragleave: (event: DragEvent) => dragLeave(state, event),
+        drop: (event: DragEvent) => drop(state, event),
+    };
+}
 
 function rememberGroup(state: string, event: Event) {
     const group = event.currentTarget as HTMLDetailsElement;

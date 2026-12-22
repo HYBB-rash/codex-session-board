@@ -1,5 +1,5 @@
 import type { CloudArchiveSelection } from "../extensions/desktop/cloud-mutation.js";
-import type { Card } from "../extensions/service.js";
+import type { Card, RecoveringSession } from "../extensions/service.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import type { BoardSnapshot } from "./controller";
 
@@ -50,6 +50,32 @@ export function withCloudRows<T extends SessionRows>(base: T, projected?: Sessio
             ...(projected.recoveringSessions ?? []).filter((row) => row.cloudSource),
         ],
     };
+}
+
+export type SessionSummary = Omit<RecoveringSession, "reason" | "lastState">;
+export function sessionSummaries(
+    snapshot: Pick<
+        BoardSnapshot,
+        "sessions" | "archivedSessions" | "recoveringSessions" | "scanningSessions"
+    >,
+) {
+    const seen = new Set(
+        [...snapshot.sessions, ...(snapshot.archivedSessions ?? [])].map(({ id }) => id),
+    );
+    const visible: SessionSummary[] = [];
+    for (const row of [
+        ...(snapshot.recoveringSessions ?? []),
+        ...(snapshot.scanningSessions ?? []),
+    ]) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        const title = row.title.trim();
+        visible.push({
+            ...row,
+            title: title && title !== row.id && title !== row.threadId ? title : "未命名会话",
+        });
+    }
+    return visible;
 }
 
 export function sessionVisitKey({ id, accessId }: SessionAccess) {

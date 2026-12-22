@@ -114,45 +114,24 @@
             <div id="filter-scope">{{ board?.filters.view.scope }}</div>
         </div>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
-        <details v-if="scanningSessions.length" class="unplaced" id="session-scan">
-            <summary>正在核对会话 · 剩余 {{ scanningSessions.length }}</summary>
-            <ul class="cards">
-                <li v-for="session in scanningSessions" :key="session.id">
-                    <strong>{{ session.title }}</strong> · {{ session.hostLabel }}
-                    <div class="muted-caption">会话 ID · {{ session.threadId }}</div>
-                </li>
-            </ul>
-        </details>
-        <details v-if="recoveringSessions.length" class="unplaced" id="session-recovery">
-            <summary>恢复中 · {{ recoveringSessions.length }}</summary>
-            <ul class="cards" :aria-busy="board?.refreshing()">
-                <li v-for="session in recoveringSessions" :key="session.id">
-                    <strong>{{ session.title }}</strong> · {{ session.hostLabel }}
-                    <span v-if="session.cloudProject"> · {{ session.cloudProject }}</span>
-                    <div v-if="session.threadId" class="muted-caption">会话 ID · {{ session.threadId }}</div>
-                    <div v-if="session.confirmedAt" class="muted-caption">
-                        上次确认 · {{ board?.stateLabel(session.lastState) || "未归列" }} · {{ sessionDate(session.confirmedAt) }}
-                    </div>
-                    <div class="muted-caption">{{ session.reason }}</div>
-                    <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
-                            :disabled="!board.recoveryArchive.status(session.archiveTarget).canSubmit"
-                            :title="board.recoveryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
-                            @pointerdown="board.recoveryArchive.press(session.archiveTarget)"
-                            @click="board.recoveryArchive.submit(session.archiveTarget, $event)">
-                        {{ board.recoveryArchive.status(session.archiveTarget).progress || "归档会话" }}
-                    </button>
-                    <div v-if="session.retryAt && !board?.refreshing()" class="muted-caption">
-                        已降低重试频率，{{ sessionDate(session.retryAt) }} 后自动重试
-                    </div>
-                </li>
-            </ul>
-            <button type="button" class="quiet" :disabled="board?.refreshing()" @click="board?.requestRefresh(true)">
-                {{ board?.refreshing() ? "核对中…" : "重新核对" }}
-            </button>
-        </details>
+        <div class="session-index">
+            <div id="unplaced-cards" class="cards"></div>
+            <div v-for="session in summaries" :key="session.id" class="session-summary">
+                <strong>{{ session.title }}</strong>
+                <span>{{ session.hostLabel }}</span>
+                <span v-if="session.cloudProject">{{ session.cloudProject }}</span>
+                <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
+                        :disabled="!board.summaryArchive.status(session.archiveTarget).canSubmit"
+                        :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
+                        @pointerdown="board.summaryArchive.press(session.archiveTarget)"
+                        @click="board.summaryArchive.submit(session.archiveTarget, $event)">
+                    {{ board.summaryArchive.status(session.archiveTarget).progress || "归档会话" }}
+                </button>
+            </div>
+        </div>
         <details class="unplaced" id="unplaced" hidden>
             <summary id="unplaced-summary">未归列会话</summary>
-            <div id="unplaced-cards" class="cards"></div>
+            <div id="work-cards" class="cards"></div>
         </details>
         <div id="board-workspace">
             <section
@@ -323,7 +302,7 @@ import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";
 import ProjectManager from "./projects/ProjectManager.vue";
-import { cloudSourceLabels, sessionDate } from "./session";
+import { cloudSourceLabels } from "./session";
 import { Selection } from "./shared/selection";
 
 interface BoardPageProps extends BoardPageOptions {
@@ -346,8 +325,7 @@ const recovery = useTemplateRef<HTMLDialogElement>("recovery");
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 const archiveHistory = useTemplateRef("archiveHistory");
 const recent = computed(() => board.value?.recent());
-const scanningSessions = computed(() => board.value?.scanningSessions() ?? []);
-const recoveringSessions = computed(() => board.value?.recoveringSessions() ?? []);
+const summaries = computed(() => board.value?.summaries() ?? []);
 
 async function openResult(result: RecentResult) {
     if (!recent.value?.entries.value.includes(result)) return;

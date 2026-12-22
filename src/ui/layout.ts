@@ -5,6 +5,7 @@ import { boardMotion } from "./session-motion";
 export interface BoardElements {
     viewport: HTMLElement;
     unplaced: HTMLDetailsElement;
+    plain: HTMLElement;
     jump: HTMLElement;
     filters: HTMLElement;
 }
@@ -134,7 +135,7 @@ function captureExpanded(cards: HTMLElement[]) {
     };
 }
 
-export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardElements) {
+export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: BoardElements) {
     viewport.tabIndex = 0;
     const root = viewport.getRootNode() as ShadowRoot | Document;
     const unplacedCards = requiredElement(unplaced, ".cards");
@@ -143,6 +144,7 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
     const cards = () => [
         ...viewport.querySelectorAll<HTMLElement>(".card"),
         ...unplacedCards.querySelectorAll<HTMLElement>(".card"),
+        ...plain.querySelectorAll<HTMLElement>(".card"),
     ];
     const trackScroll = trackColumnScroll();
     const motion = boardMotion();
@@ -186,8 +188,9 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         const restoreUnplacedScroll = captureScroll(unplacedCards);
         const restoreFocus = captureCardFocus(root, fallback);
         const restoreExpanded = captureExpanded(previous);
-        unplaced.hidden = !model.unplaced.length;
-        unplacedSummary.textContent = `未归列会话 ${model.unplaced.length}`;
+        const work = model.unplaced.filter((session) => session.cloudSource).length;
+        unplaced.hidden = !work;
+        unplacedSummary.textContent = `未归列会话 ${work}`;
         revealUnplacedSearch(model.searching);
         const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
         render();
@@ -206,5 +209,5 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         }
         settle?.(nextCards);
     }
-    return { update, unplacedCards, jump, jumpTo };
+    return { update, unplacedCards, plain, jump, jumpTo };
 }

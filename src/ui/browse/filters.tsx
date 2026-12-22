@@ -11,7 +11,7 @@ import {
     projectChoices,
     projectSearch,
 } from "./project-choices";
-import type { BoardCatalog, BrowsePorts, HostCatalog } from "./scope";
+import { type BoardCatalog, type BrowsePorts, type HostCatalog, hostValue } from "./scope";
 
 const overview = {
     host: "all",
@@ -225,11 +225,17 @@ export function createBoardFilters(
     function matchesRecovery(
         session: Pick<
             RecoveringSession,
-            "title" | "hostLabel" | "cloudSource" | "cloudProject" | "projectId"
+            "title" | "hostLabel" | "hostId" | "cloudSource" | "cloudProject" | "projectId"
         >,
     ) {
-        if (!session.cloudSource) return state.source === "all" || state.source === "codex";
-        if (!includesCloud() || (state.source !== "all" && session.cloudSource !== state.source))
+        if (state.history !== "active") return false;
+        if (state.source !== "all" && state.source !== (session.cloudSource ?? "codex"))
+            return false;
+        if (session.cloudSource && !includesCloud()) return false;
+        if (
+            state.host !== "all" &&
+            state.host !== hostValue(session.hostId, session.hostId === "local")
+        )
             return false;
         return state.search
             ? matchesSearch(session, state.query.trim().toLowerCase(), [])

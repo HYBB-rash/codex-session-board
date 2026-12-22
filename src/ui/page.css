@@ -1230,9 +1230,28 @@ button.quiet:hover,
 .note-details.expandable summary {
     cursor: pointer;
 }
-#session-scan li,
-#session-recovery li {
+.session-index {
+    flex: none;
+    max-height: min(30dvh, 300px);
+    overflow-y: auto;
+}
+.session-index .cards:not(:has(.card)) {
+    display: none;
+}
+.session-index .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+}
+.session-summary {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 8px;
+    color: var(--muted);
     overflow-wrap: anywhere;
+}
+.session-summary strong {
+    color: var(--ink);
 }
 .unplaced .cards {
     max-height: min(32dvh, 320px);

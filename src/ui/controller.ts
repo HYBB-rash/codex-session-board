@@ -24,6 +24,7 @@ import {
     sessionDate as date,
     type PreviewSession,
     type SessionRows,
+    sessionSummaries,
 } from "./session";
 import {
     createSessionChanges,
@@ -307,6 +308,7 @@ export function startBoardPage(
             {
                 viewport: byId("board-viewport"),
                 unplaced: byId("unplaced"),
+                plain: byId("unplaced-cards"),
                 jump: byId("jump"),
                 filters: byId("board-filters"),
             },
@@ -544,14 +546,7 @@ export function startBoardPage(
         }
     }
 
-    function reportRecovery() {
-        if (readError) announce(`重新核对失败。${readError}`, true);
-        else if (snapshot().recoveringSessions?.length)
-            announce("部分会话仍待核对，可在恢复区查看原因。", true);
-        else announce("");
-    }
-
-    async function requestRefresh(recovery = false) {
+    async function requestRefresh() {
         if (refreshing.value) return;
         refreshing.value = true;
         try {
@@ -559,11 +554,11 @@ export function startBoardPage(
             await request("/api/refresh", {});
             await reload();
             if (lifetime.signal.aborted) return;
-            if (recovery) reportRecovery();
+            if (readError) announce("刷新失败，请稍后再试。", true);
             await desktopResults?.retryLost();
         } catch (cause) {
-            if (recovery) announce(`重新核对失败。${errorText(cause)}`, true);
-            else reportReadError(cause);
+            reportReadError(cause);
+            announce("刷新失败，请稍后再试。", true);
         } finally {
             refreshing.value = false;
         }
@@ -826,16 +821,12 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
-        recoveryArchive: {
+        summaryArchive: {
             press: archive.press,
             submit: archive.click,
             status: archive.cardActions,
         },
-        scanningSessions: () =>
-            (snapshot().scanningSessions ?? []).filter(browse.filters.matchesRecovery),
-        recoveringSessions: () =>
-            (snapshot().recoveringSessions ?? []).filter(browse.filters.matchesRecovery),
-        stateLabel: (state: string | null) => state && snapshot().states[state],
+        summaries: () => sessionSummaries(snapshot()).filter(browse.filters.matchesRecovery),
         cloudIssues: () => snapshot().cloudIssues,
         cloudLoading: () => snapshot().cloudLoading === true,
         cloudWorkspace: {

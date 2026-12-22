@@ -721,8 +721,8 @@ async function checkPlacement(controls, host) {
 }
 
 async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
-    const section = await until(() => find("#session-recovery"), "recovery missing");
-    section.querySelector("summary").click();
+    const section = await until(() => find(".session-summary"), "session missing");
+    requireInBrowser(section.checkVisibility(), "the archive action was hidden");
     const button = section.querySelector('[data-action="archive"]');
     requireInBrowser(button && !button.disabled, "verified recovery target was blocked");
     const release = holdArchive();
@@ -746,33 +746,20 @@ async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
 }
 
 async function checkSessionRecovery({ find }, { calls }) {
-    const section = await until(() => find("#session-recovery"), "recovery area missing");
+    const section = await until(() => find(".session-summary"), "summary missing");
     requireInBrowser(
-        !section.open && section.querySelector("summary").textContent.includes("恢复中 · 1"),
-        "recovery must start collapsed",
-    );
-    section.querySelector("summary").click();
-    requireInBrowser(
-        section.open &&
+        section.checkVisibility() &&
             section.textContent.includes("较早更新") &&
             section.textContent.includes("本机") &&
-            section.textContent.includes("上次确认 · 已阻塞"),
-        "recovery entry lost its history",
+            !section.textContent.includes("已阻塞") &&
+            !section.querySelector("button") &&
+            !find("#session-recovery"),
+        "incomplete facts became a state or an action",
     );
-    requireInBrowser(
-        !Array.from(find("#board").querySelectorAll("article.card")).some((card) =>
-            card.textContent.includes("较早更新"),
-        ),
-        "recovering session was in a normal column",
-    );
-    const buttons = section.querySelectorAll("button");
-    requireInBrowser(
-        buttons.length === 1 && buttons[0].textContent === "重新核对",
-        "recovery exposed a management action",
-    );
-    buttons[0].click();
+    requireInBrowser(!find("#board").textContent.includes("较早更新"), "unconfirmed column");
+    find("#refresh").click();
     await until(
-        () => !find("#session-recovery") && find("#column-review").textContent.includes("较早更新"),
+        () => !find(".session-summary") && find("#column-review").textContent.includes("较早更新"),
         "confirmed session did not return to review",
     );
     requireInBrowser(calls.length === 0, "recovery issued a management operation");
@@ -784,13 +771,12 @@ async function checkRemoteControl({ find }, { calls, refreshed }) {
     const host = find('[data-key="host:remote-control:fixture"]');
     requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing Remote Control host");
     find("#health-more").click();
-    const section = find("#session-recovery");
-    section.querySelector("summary").click();
-    requireInBrowser(section.textContent.includes("远控会话"), "missing remote session");
-    requireInBrowser(section.querySelectorAll("button").length === 1, "remote write control");
-    section.querySelector("button").click();
-    await until(refreshed, "retry did not request a refresh");
-    requireInBrowser(find("#session-recovery") && !calls.length, "retry enabled a write");
+    const section = find(".session-summary");
+    requireInBrowser(section?.textContent.includes("远控会话"), "missing remote session");
+    requireInBrowser(!section.querySelector("button"), "remote write control");
+    find("#refresh").click();
+    await until(refreshed, "refresh not requested");
+    requireInBrowser(find(".session-summary") && !calls.length, "refresh enabled a write");
 }
 
 async function checkRemoteSsh({ find, drag, title }, { calls, current }) {
@@ -1914,7 +1900,7 @@ test("session placement updates immediately and reconciles without internal stat
     check(context, "placement"));
 test("dropping an ineligible card onto deferred leaves the card unchanged", (context) =>
     check(context, "missing-deferred"));
-test("unverified Remote Control sessions stay in recovery after a read-only retry", (context) =>
+test("unverified Remote Control sessions remain visible without actions after a refresh", (context) =>
     check(context, "remote-control"));
 test("the board displays the SSH host and saves a card move on its verified route", (context) =>
     check(context, "remote-ssh"));
@@ -1932,7 +1918,7 @@ test("opening an old session preserves its position in both creation sort direct
     check(context, "open-creation-order"));
 test("recovery archives only its verified target once and shows rejection", (context) =>
     check(context, "archive-recovery"));
-test("session recovery shows history without write controls and returns a confirmed session to its column", (context) =>
+test("unconfirmed sessions stay visible without write controls until verified for a column", (context) =>
     check(context, "session-recovery"));
 
 function isolatedWebHost() {
@@ -2853,21 +2839,17 @@ async function retryRecoveryFixture(mount) {
     const unmount = mount(panel, request, () => {}, { close() {}, open() {} });
     const root = panel.firstElementChild.shadowRoot;
     try {
-        const section = await until(
-            () => root.querySelector("#session-recovery"),
-            "missing recovery",
-        );
-        section.open = true;
+        const section = await until(() => root.querySelector(".session-summary"), "missing title");
         requireInBrowser(
-            section.textContent.includes(id) && section.textContent.includes("降低重试频率"),
-            "recovery omitted identity or retry schedule",
+            section.checkVisibility() &&
+                !section.textContent.includes(id) &&
+                !/自动重试|会话 ID|核对会话|上次确认/.test(section.textContent) &&
+                !root.querySelector("#session-recovery,#session-scan"),
+            "a presentation-only row leaked diagnostic details",
         );
-        const button = section.querySelector("button");
+        const button = root.querySelector("#refresh");
         button.click();
-        await until(
-            () => button.disabled && section.textContent.includes("核对中"),
-            "retry showed no progress",
-        );
+        await until(() => button.ariaDisabled === "true", "refresh showed no progress");
         requireInBrowser(
             root.querySelector('article.card [data-action="adjust"]:enabled'),
             "healthy session locked",
@@ -2880,13 +2862,13 @@ async function retryRecoveryFixture(mount) {
             "retry failure was silent",
         );
         requireInBrowser(
-            section.open && section.textContent.includes("上次确认"),
+            section.isConnected && section.textContent.includes("恢复目标"),
             "history vanished",
         );
         button.click();
         await until(
             () =>
-                !root.querySelector("#session-recovery") &&
+                !root.querySelector(".session-summary") &&
                 root.querySelector("#column-review").textContent.includes("恢复目标"),
             "verified session not restored",
         );
@@ -2897,7 +2879,7 @@ async function retryRecoveryFixture(mount) {
     }
 }
 
-test("manual recovery shows progress, reports a failure and leaves healthy sessions usable", (context) =>
+test("refresh reports a failure while incomplete and healthy sessions remain visible", (context) =>
     desktopBoardCheck(context, retryRecoveryFixture, [recoveryHost]));
 
 async function cloudArchiveReturnFixture(mount) {
@@ -5293,7 +5275,7 @@ async function selectWorkProject(host, directory) {
     await until(both, "Work filter hid a project or included Codex");
     choose(selected);
     await until(onlyFirst, "Work project filter ignored the project ID");
-    const pending = find("#session-recovery")?.textContent;
+    const pending = find(".session-index")?.textContent;
     requireInBrowser(
         pending?.includes(recovering[0].title) && !pending.includes(recovering[1].title),
         "recovery did not follow the selected Work project",
@@ -5335,7 +5317,7 @@ async function workProjectScope(host) {
         () => local() && !unassigned() && !choiceValues(filter()).includes("cloud-default"),
         "Codex kept the Work scope",
     );
-    requireInBrowser(!find("#session-recovery"), "Codex kept Work recovery rows");
+    requireInBrowser(!find(".session-summary"), "Codex kept Work recovery rows");
 }
 
 test("Work project filters retain the selected ID through partial reads and release it for Codex", (context) =>
