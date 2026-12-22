@@ -184,7 +184,8 @@ export async function windowRpc(
     function observeCurrentWindow() {
         if (platform !== "win32" && stopOwner && stopOwner === window.__codexEnhancerStopOwner) {
             bind?.(stopOwner, binding.abortController.signal, localStop);
-            if (nativeHints) bindIndicators?.(stopOwner, binding.abortController.signal, scope);
+            if (nativeHints)
+                bindIndicators?.(stopOwner, binding.abortController.signal, scope, modules.c);
         }
     }
     if (!request) {

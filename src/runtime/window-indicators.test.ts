@@ -121,7 +121,8 @@ test("a closing side chat requests one read and discards a retired window's call
             { thread: main },
             window.__codexEnhancerSideErrors?.watch,
         );
-    bindIndicatorChanges("first", source.signal, scope);
+    bindIndicatorChanges("first", source.signal, scope, loaded);
+    const previousWatch = window.__codexEnhancerSideErrors?.watch;
     apply();
     apply();
     assert.equal(changes.size, 1);
@@ -141,11 +142,35 @@ test("a closing side chat requests one read and discards a retired window's call
     apply();
     side = { error: false };
     for (const wake of changes) wake();
-    bindIndicatorChanges("replacement", source.signal, scope);
+    bindIndicatorChanges("replacement", source.signal, scope, loaded);
+    previousWatch?.("retired");
     await Promise.resolve();
     assert.deepEqual(observed, [main.id]);
     assert.equal(changes.size, 0);
     side = { error: true };
+    apply();
+    assert.equal(changes.size, 1);
+    bindIndicatorChanges("missing", source.signal, scope, {
+        ...loaded,
+        Ioto: { ...loaded.Ioto, id: "other" },
+    });
+    apply();
+    assert.equal(changes.size, 0);
+    bindIndicatorChanges(
+        "unavailable",
+        source.signal,
+        {
+            ...scope,
+            watch() {
+                throw new Error("detached");
+            },
+        },
+        loaded,
+    );
+    assert.deepEqual(apply(), {
+        thread: { ...main, nativeIndicators: { hasSideChatError: true, hasUnreadTurn: false } },
+    });
+    bindIndicatorChanges("current", source.signal, scope, loaded);
     apply();
     assert.equal(changes.size, 1);
     source.abort();

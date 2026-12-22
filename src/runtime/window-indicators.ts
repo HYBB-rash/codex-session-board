@@ -35,7 +35,7 @@ export function withNativeIndicators(
 
     function sideError(threadId: string) {
         const side = read("Ioto", "S", threadId) as { error?: unknown } | null | undefined;
-        if (side?.error === true) observe?.(selector("Ioto", "S"), threadId);
+        if (side?.error === true) observe?.(threadId);
         if (side === null) return false;
         return side?.error;
     }
@@ -87,7 +87,7 @@ type WatchScope = Store & { watch?(observer: (reader: Store) => void): () => voi
 interface ErrorWatch {
     owner: string;
     source: AbortSignal;
-    watch(selector: unknown, thread: string): void;
+    watch(thread: string): void;
     release(): void;
 }
 declare global {
@@ -96,25 +96,61 @@ declare global {
     }
 }
 
-export function bindIndicatorChanges(owner: string, source: AbortSignal, scope: WatchScope) {
+export function bindIndicatorChanges(
+    owner: string,
+    source: AbortSignal,
+    scope: WatchScope,
+    modules: WindowModules | undefined,
+) {
     const old = window.__codexEnhancerSideErrors;
     if (old?.owner === owner && old.source === source) return;
     old?.release();
     if (source.aborted || !scope.watch) return;
     const active = new Map<string, () => void>();
-    function watch(selector: unknown, thread: string) {
-        if (source.aborted || active.has(thread) || !selector || !scope.watch) return;
-        const unsubscribe = scope.watch((reader) => {
-            const flags = reader.get(selector, thread) as { error?: unknown } | null | undefined;
-            if (flags !== null && flags?.error !== false) return;
-            queueMicrotask(() => invalidate(thread, unsubscribe));
-        });
-        active.set(thread, unsubscribe);
+    function watch(thread: string) {
+        if (
+            source.aborted ||
+            window.__codexEnhancerSideErrors?.watch !== watch ||
+            active.has(thread) ||
+            !scope.watch ||
+            typeof thread !== "string"
+        )
+            return;
+        try {
+            const { Ioto: loaded } = modules ?? {};
+            if (loaded?.id !== "Ioto" || !Object.hasOwn(loaded.exports, "S")) return;
+            const { S: selector } = loaded.exports;
+            if (selector == null) return;
+            const unsubscribe = scope.watch((reader) => {
+                try {
+                    const flags = reader.get(selector, thread) as
+                        | { error?: unknown }
+                        | null
+                        | undefined;
+                    if (flags !== null && flags?.error !== false) return;
+                } catch {
+                    queueMicrotask(() => discard(thread, unsubscribe));
+                    return;
+                }
+                queueMicrotask(() => invalidate(thread, unsubscribe));
+            });
+            if (typeof unsubscribe === "function") active.set(thread, unsubscribe);
+        } catch {
+            return;
+        }
+    }
+    function discard(thread: string, unsubscribe: () => void) {
+        if (active.get(thread) !== unsubscribe) return false;
+        active.delete(thread);
+        try {
+            unsubscribe();
+        } catch {
+            return false;
+        }
+        return true;
     }
     function invalidate(thread: string, unsubscribe: () => void) {
-        if (active.get(thread) !== unsubscribe) return;
-        active.delete(thread);
-        unsubscribe();
+        if (!discard(thread, unsubscribe)) return;
         if (!source.aborted && window.__codexEnhancerSideErrors?.release === release)
             window.dispatchEvent(
                 new CustomEvent("codex-enhancer:side-indicator", { detail: thread }),
@@ -123,8 +159,7 @@ export function bindIndicatorChanges(owner: string, source: AbortSignal, scope: 
     function release() {
         source.removeEventListener("abort", release);
         window.removeEventListener("pagehide", release);
-        for (const unsubscribe of active.values()) unsubscribe();
-        active.clear();
+        for (const [thread, unsubscribe] of active) discard(thread, unsubscribe);
         if (window.__codexEnhancerSideErrors?.release === release)
             delete window.__codexEnhancerSideErrors;
     }
