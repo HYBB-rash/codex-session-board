@@ -106,4 +106,5 @@ guard=$(find "$work/expanded" -type f -name preinstall -print)
 cmp "$work/scripts/preinstall" "$guard"
 codesign --verify --deep --strict "$installed"
 diff -qr "$app" "$installed"
+"$installed/Contents/MacOS/node" --no-global-search-paths "$installed/Contents/Resources/payload/dist/bin/codex-enhancer.js" desktop verify
 ln "$work/internal-trial.pkg" "$output"
