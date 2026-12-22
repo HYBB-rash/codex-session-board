@@ -4,11 +4,13 @@
 
 ## 确认操作由谁执行
 
+[试装入口](installed.ts)共用[窗口交接](window-controller.ts)。本机授权由各登录用户自行确认。
+
 [`codex-enhancer`](codex-enhancer.ts) 将安装、启动和运行时版本切换交给[安装器](../installer/README.zh.md)。其中的 `task-migration` 和 `archive-migration` 走另一条路径，通过兼容服务调用当前桌面，实际应用更改需要当前预览返回的确认值。[`codex-session-board migrate`](codex-session-board.ts) 将旧 SQLite 数据导入私有快照。这些命令各有自己的恢复方式。[旧数据导入](../migration/README.zh.md) · [用户命令](../../README.md)
 
 `install`、`start`、`status` 和 `stop` 统一使用官方入口。`official trust-local` 仅记录本机调试风险确认。`serve` 子进程必须从启动器 IPC 收到同一回执。`stop` 按实例请求退出，不向官方进程发信号。
 
-`official probe` 连接启动器登记的窗口，汇总 Chat 和 Work 本地目录与查询缓存。Linux 使用当前命令的探针和已安装启动器的回执。读到本地末页仍无法确认云端覆盖范围。[隔离验证](../../acceptance/cloud-client-probe-20261212.zh.md)
+`official probe` 连接启动器登记的窗口，汇总 Work 本地目录与查询缓存。Linux 使用当前命令的探针和已安装启动器的回执。读到本地末页仍无法确认云端覆盖范围。[隔离验证](../../acceptance/cloud-client-probe-20261212.zh.md)
 
 ## 复用或停止服务
 

@@ -4,6 +4,8 @@
 
 ## 唯一产品入口
 
+[试装服务](../compat/service/identity.ts)核对[桌面清单](release/desktop.ts)。保留[用户数据](desktop-layout.ts)。[更新提醒](official/client-updates.ts)不能授权接入。
+
 [CLI](../bin/codex-enhancer.ts)把 `install`、`start`、`status` 和 `stop` 交给官方窗口路径。启动前核实[用户互斥与风险确认](official/control.ts)、默认资料和[原装构建](official/launch.ts)。不指定替代资料，不接管普通实例。退出仅请求匹配的控制器退役。
 
 [Mac](official/mac-host.ts)按签名、架构、封印和用户检查。[Windows](official/windows-host.ts)核对 Store 包注册与摘要，并以登记的[应用 ID](official/windows-activation.ts)激活。启动前锁定完整包名与该版本的文件摘要。若 Store 在激活时更换了软件包，停止接入。新窗口可能已带调试参数启动，请保存工作并完全退出官方客户端，确认监听消失后再从官方图标重开。[Fedora](official/linux-host.ts)保留旧模块中只读的 [RPM 校验](in-place/target.ts)。[桌面入口](official/linux-install.ts)只管理增强图标。自定义入口冲突时保留原件。

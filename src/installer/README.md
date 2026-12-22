@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 ## Single product entry
 
+[Trial services](../compat/service/identity.ts) check the [desktop manifest](release/desktop.ts). Preserve [user data](desktop-layout.ts). [Notifications](official/client-updates.ts) never authorize builds.
+
 The [CLI](../bin/codex-enhancer.ts) routes `install`, `start`, `status` and `stop` through official windows. Startup checks [per-user exclusion and risk acceptance](official/control.ts), the default profile and the [stock build](official/launch.ts). Alternate profiles and ordinary running instances are excluded. Stop requests retire only the matching controller.
 
 [Mac](official/mac-host.ts) checks signature, architecture, sealed resources and user. [Windows](official/windows-host.ts) checks Store registration and digests, then activates the registered [application ID](official/windows-activation.ts). The launcher pins the full package name and file digests before activation. A Store update during activation blocks attachment. The new window may already have debugging enabled. Save your work, quit the official client completely, check that the listener is gone and reopen it from the official icon. [Fedora](official/linux-host.ts) retains shared read-only [RPM checks](in-place/target.ts). The [desktop installer](official/linux-install.ts) manages only the enhanced icon and preserves custom entries on conflict.

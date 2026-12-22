@@ -4,11 +4,13 @@ English | [中文](README.zh.md)
 
 ## Choose the owner of the operation
 
+The [trial](installed.ts) shares the [window handoff](window-controller.ts). Consent belongs to each user.
+
 [`codex-enhancer`](codex-enhancer.ts) dispatches installation, launch and runtime version changes to the [installer](../installer/README.md). Its `task-migration` and `archive-migration` commands take a different path. They call the current desktop through the compatibility service; applying changes requires the confirmation returned by the current preview. [`codex-session-board migrate`](codex-session-board.ts) imports legacy SQLite data into a private snapshot. These commands have different recovery procedures. [Legacy import](../migration/README.md) · [User commands](../../README.md)
 
 `install`, `start`, `status` and `stop` use the official launcher. `official trust-local` records risk acceptance. A controller requires a matching IPC handoff. Stop requests target one controller and leave Codex running.
 
-`official probe` summarizes the Chat and Work catalog and query cache in a registered window. Linux uses the invoking probe and the installed launcher’s receipt. The last local page leaves cloud coverage unknown. [Isolated checks](../../acceptance/cloud-client-probe-20261212.zh.md)
+`official probe` summarizes the Work catalog and query cache in a registered window. Linux uses the invoking probe and the installed launcher’s receipt. The last local page leaves cloud coverage unknown. [Isolated checks](../../acceptance/cloud-client-probe-20261212.zh.md)
 
 ## Reuse or stop a service
 

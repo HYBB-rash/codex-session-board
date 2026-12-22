@@ -66,8 +66,10 @@ KVM 普通用户桌面 10.0.26100，官方 Store 26.1212.2500.0。原归档不�
 
 `candidate-map.json` 登记共享操作、CLI 入口、交付目标和现场证据。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
 
+[原生试装包](../README.md#从源码生成内部试装包)单独检验菜单、首次授权、停用和卸载。下方命令检查工程归档所用的运行文件。正式签收还需要与同一候选及安装实例绑定的现场证据。
+
 ```sh
-npm run build
+npm run build:core
 node acceptance/check-candidate.mjs --open
 node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
   dist/installer/paths.test.js dist/installer/release/store.test.js dist/runtime/registry.test.js

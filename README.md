@@ -2,17 +2,45 @@
 
 中文 | [English](#english)
 
-Enhancer 管理真实的 Agent 会话。选择左上角原生模式菜单中的 Enhancer，再从任务侧栏展开会话看板。每条会话保留自己的身份、执行事实、管理状态和归档记录。Codex 由所属主机管理，ChatGPT Chat 和 ChatGPT Work 的决定保存在当前安装。来源、模式、执行位置和权限分别核实。见[产品原则](docs/product-principles.zh.md)。
+Enhancer 管理真实的 Agent 会话。从左上角模式菜单中的 Enhancer 或当前构建的独立看板入口打开。每条会话保留自己的身份、执行事实、管理状态和归档记录。Codex 由所属主机管理，ChatGPT Work 的决定保存在当前安装。来源、模式、执行位置和权限分别核实。见[产品原则](docs/product-principles.zh.md)。
 
 **当前为官方窗口工程验收版。三个目标平台均未签收。** 使用日常资料的用户请继续从官方图标启动。原装 Codex 管理登录、执行、项目、工作树、远程连接与原生交互。Enhancer 只通过独立入口在已核实的官方窗口中提供会话管理。现场限制与复现步骤见[验收索引](acceptance/README.md)。
 
-## 安装和打开
+## 从源码生成内部试装包
+
+在仓库根目录用 Node.js 24 执行 `npm ci --include=dev`，然后执行 `npm run build`。每次成功构建都会在 `state/installers/` 新建一个目录，放入本机安装包、`trial.json` 和 `SHA256SUMS`。安装包携带专用 Node，官方客户端须另行安装。仅编译和跑工程验收时用 `npm run build:core`，`npm test` 也只编译工程。
+
+Fedora x86_64 可以一次收回三包。先在 SSH 中配置可直连且主机密钥已核实的 Apple Silicon 主机，以下示例的 `macbook` 是本地别名。
+
+```sh
+CODEX_ENHANCER_MAC_BUILDER=macbook npm run build:all
+```
+
+[构建程序](scripts/distribution/build.mjs)在 Fedora 生成 RPM、用 NSIS 交叉打包 Windows 安装器，只发 Mac 构建脚本、原生助手源码和运行文件到指定主机的临时目录。它在 Mac 上验证助手、解包自检并核对回传摘要。三包齐全后才生成交付目录。安装、发布和现场验收独立进行。
+
+- Fedora 需要 `rpm-build`、`rpm-sign`、GnuPG、`desktop-file-utils` 和 `bsdtar`。Mac 需要 Apple 命令行开发工具。Windows 打包需要支持 amd64 Unicode 的 NSIS，已测 3.12，`MAKENSIS` 可指定编译器。Fedora 也可使用[锁定的工具 RPM](scripts/distribution/fedora/tools.mjs)放入 `state/installer-cache/`，每次核验签名和摘要后临时解包。
+- 找不到匹配的官方 Node 时，构建用 curl 下载[指定运行环境](scripts/distribution/runtime.mjs)。离线构建可将三个完整压缩包放在同一目录，用 `CODEX_ENHANCER_NODE_CACHE` 指向该目录。macOS、Linux 需要 tar 支持 xz，Windows 需要 tar 支持 ZIP。
+- RPM 使用每次构建独立生成的测试签名，公钥随包提供。只在可丢弃的测试环境核对公钥指纹和包签名。切勿把它加为日常系统的信任根。Mac 未用 Developer ID 签名和公证，Windows 未做发行签名。系统拒绝时停止试装，保留安全检查。
+
+### 试装、授权和移除
+
+先从官方图标登录，确认会话侧栏可用，保存工作并完全退出。仅在可信的独立测试环境试装。打开「Codex 增强版」后核对版本和本机调试权限。其他本机程序也可能读取或操作窗口。选择取消会保留原版入口。卸载前先停用增强并完全退出客户端，确认端口关闭。用户数据独立保留。
+
+|平台|试装后的入口|停用与移除|
+|---|---|---|
+|Fedora x86_64|系统应用菜单，右键可查看版本与授权|右键「停用增强」，再移除 `codex-enhancer-trial`|
+|macOS Apple Silicon|用户「应用程序」目录下的「Codex 增强版」|按住 Option 打开以停用，仅移走本包安装的应用。安装前如有同名应用会停止|
+|Windows 11 x64|当前用户的开始菜单|选择「停用 Codex 增强版」，再从已安装的应用中卸载|
+
+只在核实了版本、来源和完整性后连接官方窗口。未适配时使用原版，等待兼容版本。已核验的 Fedora 更新信号只能提示更新状态，系统软件中心可能更早换包。增强版不阻止官方升级。不可假设降级能恢复用户资料。Windows 的部分构建仍提供独立会话看板入口。
+
+## 工程验收的安装与打开
 
 以下命令供受控验收人员使用，源代码构建采用 Node.js 24 和 npm。先保存草稿、附件和工作树。旧版恢复工具与主程序分开发放，须从独立可信来源确认清单摘要和校验器。已有历史安装时先按[独立恢复指南](recovery/README.zh.md)逐用户、逐安装保全。历史独立待办、附件和工作树另走[保全流程](scripts/session-retirement.zh.md)。不要将旧资料、令牌或安装目录放入官方目录。
 
 ```sh
 npm ci --include=dev
-npm run build
+npm run build:core
 node dist/bin/codex-enhancer.js detect
 ```
 
@@ -66,17 +94,17 @@ node dist/bin/codex-session-board.js mcp
 
 MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/window-v2/`。`stop` 核对实例后关闭网页服务。Windows 不启用这项转发。重新启动 Enhancer 可恢复允许的网页服务。
 
-从增强入口启动，左上角保留官方的 ChatGPT 和 Codex，另有 Enhancer。部分账号的 ChatGPT 显示为 ChatGPT Work。选择 Enhancer 后，在侧栏右边缘中间点拉手展开看板。点看板左边的拉手或按 Escape 收起。重新进入 Enhancer 时看板收起，展开可回到上次的位置。完全退出后从官方入口冷启动不加载增强层。已测版本见[三模式验收](acceptance/native-modes.zh.md)。
+支持三模式的构建从增强入口启动后，左上角保留官方的 ChatGPT 和 Codex，另有 Enhancer。部分账号的 ChatGPT 显示为 ChatGPT Work。选择 Enhancer 后，在侧栏右边缘中间点拉手展开看板。点看板左边的拉手或按 Escape 收起。重新进入 Enhancer 时看板收起，展开可回到上次的位置。完全退出后从官方入口冷启动不加载增强层。已测版本见[三模式验收](acceptance/native-modes.zh.md)。
 
-## 管理 Chat 和 Work
+## 管理 Work
 
-在增强版会话看板中点「详情」，勾选「在此工作区的看板管理 Chat 和 Work」。点顶部「同步历史会话」读取活动、归档和项目目录。进度显示已取得的去重数量，可停止、继续或从头同步。读到末页仍可能有漏项。平时直接搜索、排序和移卡即可。手动「刷新」只核对客户端已有的 Chat 和 Work 数据。
+在增强版会话看板中点「详情」，勾选「在此工作区的看板管理 Work」。点顶部「同步历史会话」读取活动、归档和项目目录。进度显示已取得的去重数量，可停止、继续或从头同步。读到末页仍可能有漏项。平时直接搜索、排序和移卡即可。手动「刷新」只核对客户端已有的 Work 数据。
 
 没有执行详情的新导入活动会话默认放在待审阅。可改到任一列，修改备注和优先级。移卡不影响执行或归档权限。按来源使用官方归档和确认，执行未知时仍可发起。标题修改和归档等操作会调用官方客户端。离线时隐藏会话并暂停编辑。管理决定仅保存在当前安装中。详见[验收范围](acceptance/cloud-management.zh.md)。
 
 ### 升级与回退
 
-`state/window-v2/session-board/` 保存本次安装的账本、项目关联和 Chat / Work 管理记录。宿主按账号使用 `enhancer-tasks-v2-<scope>` 和 `enhancer-priorities-v2-<scope>`。发现旧安装材料或对应旧账本时停止，保留人工备注、待确认原生写入和原始位置。不得把旧目录改名充当新账本，不自动合并或重放。恢复工具的 `cutover=false` 表示只恢复到独立目录。
+`state/window-v2/session-board/` 保存本次安装的账本、项目关联和 Work 管理记录。宿主按账号使用 `enhancer-tasks-v2-<scope>` 和 `enhancer-priorities-v2-<scope>`。发现旧安装材料或对应旧账本时停止，保留人工备注、待确认原生写入和原始位置。不得把旧目录改名充当新账本，不自动合并或重放。恢复工具的 `cutover=false` 表示只恢复到独立目录。
 
 ## 设置与迁移
 
@@ -102,9 +130,17 @@ python3 -B -m unittest discover -s acceptance -p test_release_gate.py
 
 Save drafts, attachments and worktrees. Check the manifest digest and verifier independently before using the separately distributed recovery kit. Preserve each legacy installation separately with the [offline recovery kit](recovery/README.md). Use the [retirement guide](scripts/session-retirement.md) for old independent tasks. Never move a private Codex home, sign-in tokens or keychain into a new installation. Historical records remain separate until their identity, pending operations and writers are reconciled.
 
-### Install, verify and remove
+### Native trial packages
 
-On a controlled personal test machine, use Node.js 24. Run `npm ci --include=dev`, `npm run build`, then `node dist/bin/codex-enhancer.js detect`. Sign in through stock Codex and quit it fully. Run `npm run install` from source or `node dist/bin/codex-enhancer.js install` from an inspected archive. Keep the source or extracted files on macOS and Windows.
+After `npm ci --include=dev` on Node.js 24, run `npm run build` for the local platform. Each successful run writes a new folder under `state/installers/` with the installer, checksums and trial manifest. The installer includes a private Node runtime. Install and sign in to stock Codex separately, save your work and quit it fully before opening the trial.
+
+On Fedora x86_64, set `CODEX_ENHANCER_MAC_BUILDER` to a verified Apple Silicon SSH alias and run `npm run build:all`. Fedora needs RPM build and signing tools, GnuPG, desktop-file-utils and bsdtar. Use NSIS 3.12 with amd64 Unicode support to cross-build Windows and Apple command line tools on the Mac. The build transfers only the Mac scripts, helper sources and runtime payload. Set `CODEX_ENHANCER_NODE_CACHE` to a directory of complete [pinned Node archives](scripts/distribution/runtime.mjs) for offline builds.
+
+Use disposable, trusted test environments only. The RPM key is unique to a trial build. Keep it out of the daily system keyring. The macOS package lacks Developer ID signing and notarization. The Windows installer lacks publisher signing. If system policy blocks installation, stop. The trial checks the official build before asking to connect. Local programs can access the debugging port. Revoke consent from the Fedora launcher actions, by holding Option while opening the Mac app, or from the Windows Start menu. Fully quit the client to close the port before uninstalling. Preserve user data. Official updates remain under user and OS control.
+
+### Engineering installation, verification and removal
+
+On a controlled personal test machine, use Node.js 24. Run `npm ci --include=dev`, `npm run build:core`, then `node dist/bin/codex-enhancer.js detect`. Sign in through stock Codex and quit it fully. Run `npm run install` from source or `node dist/bin/codex-enhancer.js install` from an inspected archive. Keep the source or extracted files on macOS and Windows.
 
 An Apple Silicon engineering package can include the [listener verifier](src/installer/official/mac-listener.c). For shared-listener tests from source, run `sh scripts/build-mac-listener.sh "$PWD/logs/mac-build"` on a Mac with an empty output directory. Prefix the build command with `CODEX_ENHANCER_MAC_LISTENER="$PWD/logs/mac-build/mac-listener-arm64"`. Only the pinned digest is accepted. Without the tool, multiple holders block attachment. Launch never invokes a compiler.
 
@@ -116,7 +152,7 @@ If quitting Fedora’s official window would interrupt work, save pending Enhanc
 
 ### Manage sessions
 
-The owning host holds Codex records. Enable ChatGPT Chat and ChatGPT Work per workspace. Start, pause or resume history sync explicitly. Daily browsing reuses the current client directory. Chat and Work management stays with this installation. The source label establishes neither execution location nor file or command permissions. Project moves, attachments, editing, approvals, stops, sending and worktrees stay with the official client.
+The owning host holds Codex records. Enable ChatGPT Work per workspace. Start, pause or resume history sync explicitly. Daily browsing reuses the current client directory. Work management stays with this installation. The source label establishes neither execution location nor file or command permissions. Project moves, attachments, editing, approvals, stops, sending and worktrees stay with the official client.
 
 Running sessions are in progress. Approval and input requests block deferral. Verified failure or an unattributed terminal interruption permits deferral while the session remains blocked. Completion or a confirmed user stop enters review. Resume automatic management to recheck deferred sessions. Archive follows the source client independently of placement or missing execution details. Use Desktop for required confirmations. Recovery retains verified archive targets. Legacy section mappings never establish active session identity.
 
