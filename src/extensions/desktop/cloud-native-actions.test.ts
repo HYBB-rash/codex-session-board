@@ -341,6 +341,24 @@ test("native ChatGPT archive checks ownership, locks, workspace, project and in-
     const change = { kind: "archive", archived: true, updatedAt: 20, turn } as const;
     const candidate = { id: row.id, conversation_origin: "tpp" };
     let count = 0;
+    const attempt = async (overrides: object) => {
+        const result = await changeWithClient(
+            { ...command, id: row.id, change },
+            scope,
+            () => ({
+                ...native,
+                q(_, id, feedback) {
+                    assert.equal(id, row.id);
+                    count++;
+                    feedback.onManualArchiveSuccess();
+                },
+                ...overrides,
+            }),
+            async () => row,
+            () => {},
+        );
+        return result.status;
+    };
     for (const denied of [
         { eZ: () => false },
         { Ad: () => false },
@@ -353,25 +371,14 @@ test("native ChatGPT archive checks ownership, locks, workspace, project and in-
             { is_read_only: true },
             { id: crypto.randomUUID() },
             { gizmo_id: "g-p-other" },
-            { conversation_origin: "tpp" },
+            { conversation_origin: "other" },
+            { conversation_origin: "" },
         ].map((fields) => ({ Vv: () => ({ ...candidate, ...fields }) })),
-    ]) {
-        const result = await changeWithClient(
-            { ...command, id: row.id, change },
-            scope,
-            () => ({
-                ...native,
-                q() {
-                    count++;
-                },
-                ...denied,
-            }),
-            async () => row,
-            () => {},
-        );
-        assert.equal(result.status, "rejected");
-    }
+    ])
+        assert.equal(await attempt(denied), "rejected");
     assert.equal(count, 0);
+    assert.equal(await attempt({ Vv: () => candidate }), "confirmed");
+    assert.equal(count, 1);
 });
 
 test("only a selected installation-only summary needs a fresh identity and access check before archive", async (t) => {
@@ -445,7 +452,8 @@ test("only a selected installation-only summary needs a fresh identity and acces
     for (const bad of [
         { conversation_id: crypto.randomUUID() },
         { workspace_id: "other" },
-        { conversation_origin: "tpp" },
+        { conversation_origin: "other" },
+        { conversation_origin: "" },
         { update_time: 21 },
         { is_temporary_chat: true },
         { is_read_only: true },

@@ -381,7 +381,7 @@
         },
         "source-identity": {
             "file": "src/extensions/desktop/cloud-history.test.ts",
-            "test": "only an explicit Chat or Work origin can enter a history or project page"
+            "test": "only an explicit Work origin can enter a history or project page"
         },
         "history-page": {
             "file": "src/extensions/desktop/cloud-history.test.ts",

@@ -89,23 +89,28 @@ test("following a cached Work session keeps the current highlight while project 
         threadId: "a0000000-0000-4000-8000-000000000002" as ThreadId,
     });
     const confirmed = session("Unassigned Codex", local, { projectId: null });
-    const sessions = [work, confirmed];
-    const snapshot = { accountScope, sessions };
-    for (const row of [work]) {
-        const displayed = currentSidebarSession(snapshot, {
-            cloud: true,
-            accountScope,
-            threadId: row.threadId as ThreadId,
-        });
-        assert.equal(displayed, row);
+    const current = { cloud: true, accountScope, threadId: work.threadId as ThreadId } as const;
+    for (const pending of [work, { ...work, projectId: null }]) {
+        const sessions = [pending, confirmed];
+        const displayed = currentSidebarSession({ accountScope, sessions }, current);
+        assert.equal(displayed, pending);
         assert.equal(confirmedSidebarProject(displayed), undefined);
         assert.deepEqual(sessionsInSidebarScope(sessions, "follow", displayed), sessions);
+        assert.deepEqual(sessionsInSidebarScope(sessions, "unassigned"), [confirmed]);
+        assert.deepEqual(
+            sessionsInSidebarScope(sessions, projectScope(projectId)),
+            pending.projectId ? [pending] : [],
+        );
+        const { presence: _presence, catalogCurrent: _catalog, ...live } = pending;
+        const updated = [live, confirmed];
+        const selected = currentSidebarSession({ accountScope, sessions: updated }, current);
+        assert.equal(selected, live);
+        assert.equal(confirmedSidebarProject(selected), pending.projectId);
+        assert.deepEqual(
+            sessionsInSidebarScope(updated, "follow", selected),
+            pending.projectId ? [live] : updated,
+        );
     }
-    assert.deepEqual(sessionsInSidebarScope(sessions, "unassigned"), [confirmed]);
-    const { presence: _workPresence, catalogCurrent: _workCurrent, ...liveWork } = work;
-    assert.deepEqual(sessionsInSidebarScope(sessions, projectScope(projectId)), [work]);
-    const live = [liveWork, confirmed];
-    assert.deepEqual(sessionsInSidebarScope(live, "follow", liveWork), [liveWork, confirmed]);
 });
 
 test("same-name projects retain their host, directory and stable selection ID", () => {

@@ -38,7 +38,7 @@ function fixture(resubmit = false) {
         xG: false,
         Od: old,
         fl: true,
-        uh: null,
+        uh: "tpp",
         zn: null,
         rG: { streamRequestId: crypto.randomUUID(), status: "completed" },
     };
@@ -110,7 +110,8 @@ for (const resubmit of [false, true]) {
             { gh: {} },
             { iU: turn },
             { zn: "new" },
-            { uh: "tpp" },
+            { uh: null },
+            { uh: "other" },
             { fl: false },
             { Dm: { [turn]: { isOptimistic: true, omittedErrorChildCount: 0 } } },
             { Dm: { [turn]: { isOptimistic: false, omittedErrorChildCount: 1 } } },
@@ -222,7 +223,7 @@ function resumedCatalog(change: string) {
     Object.assign(state, active, { F1: "streaming" });
     if (change === "project") Object.assign(state, { zn: "other" });
     if (change === "account") Object.assign(state, { jS: crypto.randomUUID() });
-    if (change === "source") Object.assign(state, { uh: "tpp" });
+    if (change === "source") Object.assign(state, { uh: "other" });
     bound.signal(row.id, scope, true);
     assert.equal(bound.retry(row.id)?.proof.previous, change ? undefined : previous.reply);
 }

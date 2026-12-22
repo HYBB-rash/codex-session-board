@@ -73,7 +73,7 @@ test("incomplete or foreign history and nonadvancing cursors cannot claim comple
     const conflict = await read(active, {
         ...page,
         total: 2,
-        items: [item, { ...item, conversation_origin: "tpp" }],
+        items: [item, { ...item, gizmo_id: "g-p-other" }],
     });
     assert.deepEqual(conflict.conflicts, [item.id]);
     assert.deepEqual(conflict.rows, []);
@@ -100,38 +100,41 @@ test("only positive scoped deletion or access revocation withdraws a known ident
     assert.equal(skipped.withdrawn, undefined);
 });
 
-test("only an explicit Work or Work origin can enter a history or project page", async () => {
+test("only an explicit Work origin can enter a history or project page", async () => {
     const { conversation_origin: _origin, ...unknown } = item;
-    const work = { ...item, id: crypto.randomUUID(), conversation_origin: "tpp" };
-    const blank = { ...item, id: crypto.randomUUID(), conversation_origin: "" };
+    const invalid = [null, "", "other"].map((conversation_origin) => ({
+        ...item,
+        id: crypto.randomUUID(),
+        conversation_origin,
+    }));
+    const work = { ...item, id: crypto.randomUUID() };
+    const items = [unknown, work, ...invalid];
     for (const page of [
         active,
         { kind: "project", projectId: "g-p-selected", cursor: null },
     ] as const) {
         const result = await read(page, {
-            items: [unknown, work, blank],
+            items,
             offset: 0,
-            limit: 3,
-            total: 3,
+            limit: items.length,
+            total: items.length,
             cursor: null,
         });
         assert.deepEqual(
             result.rows.map(({ id, origin }) => [id, origin]),
-            [[work.id, null]],
+            [[work.id, "tpp"]],
         );
-        assert.equal(result.skipped, 2);
+        assert.equal(result.skipped, items.length - 1);
     }
 });
 
 for (const position of [0, 13, 26]) {
     test(`row ${position + 1} cannot block the other 26 conversations or change pagination`, async () => {
-        const normal = Array.from({ length: 27 }, (_, i) => ({
-            ...item,
-            id: crypto.randomUUID(),
-            conversation_origin: i % 2 ? "tpp" : null,
-        }));
+        const normal = Array.from({ length: 27 }, () => ({ ...item, id: crypto.randomUUID() }));
         for (const bad of [
             { id: "bad" },
+            { conversation_origin: null },
+            { conversation_origin: "other" },
             { is_archived: true },
             { is_archived: null },
             { gizmo_id: "bad" },

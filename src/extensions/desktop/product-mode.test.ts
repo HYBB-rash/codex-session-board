@@ -25,6 +25,7 @@ for (const native of ["work", "codex"] as const) {
 }
 
 test("a command number, presentation label or session source cannot select a product mode", () => {
-    for (const value of ["switchToMode3", "ChatGPT", "work", null, 3])
+    for (const value of ["work", "codex"] as const) assert.equal(readProductMode(value), value);
+    for (const value of ["switchToMode3", "ChatGPT", "ChatGPT Work", "tpp", "enhancer", null, 3])
         assert.equal(readProductMode(value), undefined);
 });

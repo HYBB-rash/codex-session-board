@@ -249,7 +249,7 @@ test("a response must follow its request and cover every question on the selecte
         response("question"),
         answer("q"),
     ]) {
-        const { read, append } = branch(null, 21, "assistant", many);
+        const { read, append } = branch("tpp", 21, "assistant", many);
         append("first", first);
         append("duplicate", first);
         assert.equal(read().activity?.waiting, "input");

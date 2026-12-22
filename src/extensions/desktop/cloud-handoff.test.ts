@@ -415,7 +415,7 @@ for (const origin of ["tpp"])
     });
 
 test("a synthetic stop click does not even resolve the current Work target", () => {
-    const { atoms, scope } = scenario(null, 14);
+    const { atoms, scope } = scenario("tpp", 14);
     let reads = 0;
     const view = loadedBranchSignals(scope, atoms, undefined, () => {
         reads++;
@@ -506,7 +506,7 @@ test("a stop on a provisional input waits for the actual dated input and output 
 });
 
 function stoppedOnContext(change: string) {
-    const session = scenario(null, 14);
+    const session = scenario("tpp", 14);
     const { atoms, detail, bound, read, signal, answer } = session;
     const turn = atoms.fY.value.promptMessageId;
     const input = atoms.Jv.value[turn];
@@ -635,10 +635,11 @@ test("a stop receipt can settle a hidden-only branch before an assistant interru
 });
 
 function closingNativeStop(change: string) {
-    const trial = scenario(change === "work" ? "tpp" : null, 14);
+    const trial = scenario("tpp", 14);
     const { atoms, answer, bound, read, detail, signal } = trial;
     const row = detail();
     bound.retain(() => row);
+    if (change === "source-changed") atoms.uh.value = "other";
     if (change === "already-stopping") atoms.stopping.value = true;
     if (change !== "no-click") bound.requestStop(row.id, read());
     atoms.stopping.value = true;
@@ -721,7 +722,7 @@ test("a Work stop may finish after the stream closes only during the witnessed n
     assert.equal(cancellationAfterClose(), "user-stop");
     for (const change of [
         "no-click",
-        "work",
+        "source-changed",
         "already-stopping",
         "no-live-stop",
         "ended-early",

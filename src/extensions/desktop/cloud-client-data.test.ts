@@ -94,7 +94,8 @@ test("a stale query or different account, project or revision never supplies a p
             { workspace_id: "other" },
             { conversation_id: archiveId },
             { gizmo_id: null },
-            { conversation_origin: "tpp" },
+            { conversation_origin: null },
+            { conversation_origin: "other" },
             { is_archived: true },
             { is_temporary_chat: true },
         ].map((fields) => query(key, { ...detail, ...fields })),
@@ -209,8 +210,44 @@ test("an endless sequence of distinct cursors stops at the client page budget", 
     assert.match(data.directory.issues.join(), /上限/);
 });
 
-test("desktop read, open, archive text and write requests keep the selected origin across the bridge", async (t) => {
+async function invokeSelected(input: object, staleOrigin?: string | null) {
     const { parseCloudRequest, cloudWorld } = await import("./cloud.js");
+    const command = parseCloudRequest({ id, expectedOrigin: "tpp", ...input });
+    assert(
+        command.action === "read" ||
+            (command.action === "change" && command.sidebarArchive === undefined) ||
+            command.action === "open" ||
+            command.action === "archive-transcript",
+    );
+    assert.equal(command.expectedOrigin, "tpp");
+    if (staleOrigin !== undefined) {
+        assert.throws(
+            () => parseCloudRequest({ ...input, id, expectedOrigin: staleOrigin }),
+            /origin/,
+        );
+    }
+    const selected =
+        staleOrigin === undefined ? command : { ...command, expectedOrigin: staleOrigin };
+    return cloudWorld(
+        { ...selected, ...account, kind: "cloud" },
+        {
+            get: () => assert.fail(),
+            set: undefined,
+            queryClient: { getQueryCache: () => ({ getAll: () => [query(key, detail)] }) },
+        },
+        () => assert.fail("must not locate a native action"),
+        () => {},
+        async () => assert.fail("must not navigate"),
+        {
+            readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+            readPage: async () => ({ entries: [row], nextCursor: null }),
+        },
+        () => true,
+    );
+}
+
+test("desktop read, open, archive text and write requests keep the selected origin across the bridge", async (t) => {
+    const { parseCloudRequest } = await import("./cloud.js");
     const original = Object.getOwnPropertyDescriptor(globalThis, "document");
     Object.defineProperty(globalThis, "document", {
         configurable: true,
@@ -220,40 +257,20 @@ test("desktop read, open, archive text and write requests keep the selected orig
         if (original) Object.defineProperty(globalThis, "document", original);
         else Reflect.deleteProperty(globalThis, "document");
     });
-    const invoke = (input: object) => {
-        const command = parseCloudRequest({ id, expectedOrigin: "tpp", ...input });
-        assert(
-            command.action === "read" ||
-                command.action === "change" ||
-                command.action === "open" ||
-                command.action === "archive-transcript",
-        );
-        return cloudWorld(
-            { ...command, ...account, kind: "cloud" },
-            {
-                get: () => assert.fail(),
-                set: undefined,
-                queryClient: { getQueryCache: () => ({ getAll: () => [query(key, detail)] }) },
-            },
-            () => assert.fail("must not locate a native action"),
-            () => {},
-            async () => assert.fail("must not navigate"),
-            {
-                readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
-                readPage: async () => ({ entries: [row], nextCursor: null }),
-            },
-            () => true,
-        );
-    };
-    await assert.rejects(invoke({ action: "read" }), /来源/);
-    await assert.rejects(invoke({ action: "open", projectId: row.projectId }), /来源/);
-    await assert.rejects(invoke({ action: "archive-transcript" }), /来源/);
     const change = { kind: "rename", previousTitle: "before", title: row.displayTitle };
-    assert.partialDeepStrictEqual(
-        await invoke({ action: "change", boardRoute: id, generation: archiveId, change }),
-        { status: "rejected" },
-    );
-    assert.partialDeepStrictEqual(await invoke({ action: "read", expectedOrigin: "tpp" }), { id });
+    const write = { action: "change", boardRoute: id, generation: archiveId, change };
+    for (const staleOrigin of [null, "other"]) {
+        await assert.rejects(invokeSelected({ action: "read" }, staleOrigin), /来源/);
+        await assert.rejects(
+            invokeSelected({ action: "open", projectId: row.projectId }, staleOrigin),
+            /来源/,
+        );
+        await assert.rejects(invokeSelected({ action: "archive-transcript" }, staleOrigin), /来源/);
+        const denial = await invokeSelected(write, staleOrigin);
+        assert(denial && "status" in denial && denial.status === "rejected");
+        assert.match(denial.message, /来源/);
+    }
+    assert.partialDeepStrictEqual(await invokeSelected({ action: "read" }), { id, origin: "tpp" });
     assert.throws(() => parseCloudRequest({ action: "read", id, expectedOrigin: {} }));
 });
 
@@ -263,19 +280,13 @@ test("Work asynchronous activity vetoes stale completion without inventing a new
             {
                 readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
                 readPage: async () => ({
-                    entries: [{ ...row, conversationOrigin: null, asyncStatus }],
+                    entries: [{ ...row, asyncStatus }],
                     nextCursor: null,
                 }),
             },
             {
                 getQueryCache: () => ({
-                    getAll: () => [
-                        query(key, {
-                            ...detail,
-                            conversation_origin: "tpp",
-                            async_status: asyncStatus,
-                        }),
-                    ],
+                    getAll: () => [query(key, { ...detail, async_status: asyncStatus })],
                 }),
             },
             account,
@@ -283,8 +294,9 @@ test("Work asynchronous activity vetoes stale completion without inventing a new
             () => true,
         );
         const current = data.directory.conversations[0];
-        assert.equal(current?.running, true);
-        assert.equal(current?.activity?.phase ?? null, null);
+        assert.equal(current?.id, id);
+        assert.equal(current.running, true);
+        assert.equal(current.activity, null);
     }
 });
 
@@ -351,7 +363,9 @@ test("missing origins in local summaries or exact details are not evidence for W
             readPage: async () => ({
                 entries: [
                     { ...missing, threadId: archiveId },
-                    { ...row, conversationOrigin: null },
+                    { ...row, threadId: crypto.randomUUID(), conversationOrigin: null },
+                    { ...row, threadId: crypto.randomUUID(), conversationOrigin: "other" },
+                    row,
                 ],
                 nextCursor: null,
             }),
@@ -366,14 +380,15 @@ test("missing origins in local summaries or exact details are not evidence for W
         [id],
     );
     assert(isThreadId(id) && isThreadId(archiveId));
-    assert.equal(data.read(id, null).activity, undefined);
-    assert.throws(() => data.read(archiveId, null));
+    assert.equal(data.read(id, "tpp").activity, undefined);
+    assert.throws(() => data.read(id, null), /来源/);
+    assert.throws(() => data.read(archiveId, "tpp"), /等待客户端/);
     const archived = await fixture([
         query(["chatgpt-archived-conversations", 20, true, account.accountId], {
             pages: [{ page: { items: [{ ...unboundDetail, id: archiveId, is_archived: true }] } }],
         }),
     ]);
-    assert.throws(() => archived.read(archiveId, null));
+    assert.throws(() => archived.read(archiveId, "tpp"), /等待客户端/);
 });
 
 test("an older opposite-origin local row still vetoes a newer stored archive for the same identifier", async () => {
