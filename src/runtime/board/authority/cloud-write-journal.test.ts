@@ -266,6 +266,7 @@ for (const prior of ["unchanged", "already applied", "edited elsewhere"] as cons
         );
 
         let row = cloudConversation({
+            conversation_origin: "tpp",
             id,
             is_archived: false,
             title:

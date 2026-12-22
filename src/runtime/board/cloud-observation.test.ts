@@ -197,7 +197,11 @@ function latch() {
 }
 
 function nativeFixture() {
-    const id = cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id;
+    const id = cloudConversation({
+        id: crypto.randomUUID(),
+        conversation_origin: "tpp",
+        is_archived: false,
+    }).id;
     const observed: CloudActivity[] = [];
     const holds = latch();
     let pending = false;
@@ -264,7 +268,11 @@ test("a late running read cannot displace a loaded terminal inspection", async (
 });
 
 test("an unanswered terminal DOM hint wakes a bound read and a matching directory confirmation retires only that hint", async () => {
-    const id = cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id;
+    const id = cloudConversation({
+        id: crypto.randomUUID(),
+        conversation_origin: "tpp",
+        is_archived: false,
+    }).id;
     const calls: string[] = [];
     let now = 1000000;
     const observer = createCloudObservation(
@@ -306,7 +314,11 @@ test("an unanswered terminal DOM hint wakes a bound read and a matching director
 });
 
 test("concurrent completion hints share one pending read and publish one verified terminal", async () => {
-    const id = cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id;
+    const id = cloudConversation({
+        id: crypto.randomUUID(),
+        conversation_origin: "tpp",
+        is_archived: false,
+    }).id;
     const gate = latch();
     let reads = 0,
         writes = 0,

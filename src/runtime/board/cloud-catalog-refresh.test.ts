@@ -9,6 +9,7 @@ const verify = async () => {};
 test("a cloud write retires an in-flight observation and its waiting receivers", async () => {
     const refresh = createCloudCatalogRefresh();
     const old = cloudConversation({
+        conversation_origin: "tpp",
         id: "00000000-0000-4000-8000-000000000028",
         is_archived: false,
         title: "Before",
@@ -37,6 +38,7 @@ test("a cloud write retires an in-flight observation and its waiting receivers",
 test("an observation can dispatch again from a remaining window when its sender closes", async () => {
     const refresh = createCloudCatalogRefresh();
     const row = cloudConversation({
+        conversation_origin: "tpp",
         id: "00000000-0000-4000-8000-000000000029",
         is_archived: false,
     });
