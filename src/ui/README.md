@@ -12,17 +12,17 @@ The [controller](controller.ts) uses unfiltered active and archived visits. Revo
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
-[Shared CSS](page.css) serves the board and sidebar. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx) for Shadow DOM.
+[Shared CSS](page.css) declares color schemes on both roots. Compiled theme variables cannot cross between the board and sidebar editor. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx).
 
 [Desktop builds](entry/desktop/vite.config.mts) exclude Vue DevTools [timers](../../acceptance/preload-reentry-fixture.cjs).
 
-The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. ChatGPT Chat and ChatGPT Work identify origins only. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
+The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
 
 For a new session, [target selection](connection/new/target.ts) asks the official client to open its composer. The user sends the first message there. Recovery reuses the original operation or request ID. The remote connection button only opens Codex settings. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
 
 ## Edit drafts
 
-Board and sidebar share the [editor](edit/SessionEditor.vue). Desktop awaits confirmation, allowing recheck, retry or cancellation after rejection. Disconnect closes the form. Late receipts cannot end newer edits. Web and MCP close on submission and recover rejected drafts. [Notes](edit/drafts.ts) bind account, host and session with memory fallback. Chat and Work drafts also bind origin. Reloaded choices require matching record and input versions and manual review. [Interrupted saves](../runtime/board/cloud-drafts.test.ts) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
+Board and sidebar share the [editor](edit/SessionEditor.vue). Desktop awaits confirmation, allowing recheck, retry or cancellation after rejection. Disconnect closes the form. Late receipts cannot end newer edits. Web and MCP close on submission and recover rejected drafts. [Notes](edit/drafts.ts) bind account, host and session with memory fallback. Work drafts also bind origin. Reloaded choices require matching record and input versions and manual review. [Interrupted saves](../runtime/board/cloud-drafts.test.ts) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
 
 The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement updates immediately and reconciles without internal status feedback` covers optimistic placement, lost confirmations, stale receipts and draft recovery.
 

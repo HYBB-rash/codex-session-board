@@ -12,17 +12,17 @@
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
-[共用样式](page.css)供看板和任务侧栏使用。看板组件局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记，以便加载到 Shadow DOM。
+[共用样式](page.css)在看板与侧栏编辑器分别声明配色。构建生成的主题变量无法跨两个根节点继承。局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记。
 
 [桌面构建](entry/desktop/vite.config.mts)排除 Vue 开发工具的[等待计时器](../../acceptance/preload-reentry-fixture.cjs)。
 
-[下拉框边界检查](../../scripts/check-dropdown-boundary.mjs)约束共享呈现和焦点处理。项目搜索使用调用方提供的[主机和目录事实](browse/project-choices.ts)，缩小候选不会授予资格。ChatGPT Chat 和 ChatGPT Work 只标明来源。可在新建时选已有项目，调整项目由官方菜单处理。表单和即时操作各自负责确认与恢复。
+[下拉框边界检查](../../scripts/check-dropdown-boundary.mjs)约束共享呈现和焦点处理。项目搜索使用调用方提供的[主机和目录事实](browse/project-choices.ts)，缩小候选不会授予资格。可在新建时选已有项目，调整项目由官方菜单处理。表单和即时操作各自负责确认与恢复。
 
 新建会话时，[目标选择](connection/new/target.ts)只请求打开官方输入页。首发由用户在原生 Composer 中确认。恢复新建时沿用原操作 ID 或请求 ID。远程连接入口只打开 Codex 设置。[项目面板](projects/ProjectManager.vue)关闭后丢弃旧读取，返回列表时还原焦点。
 
 ## 编辑草稿
 
-看板与任务侧栏共用[编辑器](edit/SessionEditor.vue)。桌面保存期间保留表单，拒绝后可重新核对、保存或取消。断线撤下表单，同一会话的旧回执不能结束后续编辑。网页和 MCP 提交后关窗，失败可重开恢复。[备注草稿](edit/drafts.ts)按账号、主机和会话隔离，存储不可用时保留内存副本。Chat 和 Work 草稿另核来源。在同一窗口重载后，只有账本版本与输入版本均未变化时，才提示核对未确认的管理选择，禁止自动重放。[中断回归](../runtime/board/cloud-drafts.test.ts) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
+看板与任务侧栏共用[编辑器](edit/SessionEditor.vue)。桌面保存期间保留表单，拒绝后可重新核对、保存或取消。断线撤下表单，同一会话的旧回执不能结束后续编辑。网页和 MCP 提交后关窗，失败可重开恢复。[备注草稿](edit/drafts.ts)按账号、主机和会话隔离，存储不可用时保留内存副本。Work 草稿另核来源。在同一窗口重载后，只有账本版本与输入版本均未变化时，才提示核对未确认的管理选择，禁止自动重放。[中断回归](../runtime/board/cloud-drafts.test.ts) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement updates immediately and reconciles without internal status feedback` 覆盖无回执时的即时落位、已生效但丢失的回执、旧回执回退和草稿恢复。
 
