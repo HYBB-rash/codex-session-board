@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Codex 增强版
+GenericName=会话看板（内部试用）
+Comment=使用已验证的官方客户端，在本机启用会话管理
+Exec=/usr/libexec/codex-enhancer-trial/launcher start
+Icon=codex-enhancer-trial
+Terminal=false
+Categories=Development;
+Actions=Status;Disable;
+
+[Desktop Action Status]
+Name=查看版本与授权
+Exec=/usr/libexec/codex-enhancer-trial/launcher status
+
+[Desktop Action Disable]
+Name=停用增强
+Exec=/usr/libexec/codex-enhancer-trial/launcher disable

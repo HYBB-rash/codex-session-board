@@ -1,0 +1,11 @@
+#!/usr/bin/bash -p
+set -euo pipefail
+[[ $UID -gt 0 && $UID == "$EUID" && $# == 1 ]] || exit 1
+case "$1" in start|disable|status) ;; *) exit 1 ;; esac
+export PATH=/usr/bin:/bin
+unset ENV BASH_ENV OPENSSL_CONF
+for name in ${!NODE_@} ${!LD_@} ${!ELECTRON_@} ${!CODEX_@}; do
+    unset "$name"
+done
+base=/usr/libexec/codex-enhancer-trial
+exec "$base/runtime/node" --no-global-search-paths "$base/dist/bin/codex-enhancer.js" desktop "$1"
