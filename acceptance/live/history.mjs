@@ -19,7 +19,8 @@ import {
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 const call = (request) =>
     app.evaluate(windowRpcSource(request, undefined, undefined, windowArchive));
-async function probe() {
+
+async function nativeHistory() {
     const owner = await seedIdentity(app);
     await seedWindowPlatform(app);
     const host = await until(
@@ -59,6 +60,11 @@ async function probe() {
                 sortDirection: "desc",
             })
         ).data;
+    return { owner, host, rpc, threadId, read, turns };
+}
+
+async function probe() {
+    const { owner, host, rpc, threadId, read, turns } = await nativeHistory();
     assert.equal((await turns()).length, 0);
     const before = await read();
     const indexGate = boardStorageChannels(resolve(process.env.HOME, "board"), "official").get(
@@ -72,22 +78,29 @@ async function probe() {
     });
     Object.assign(lab.account, owner);
     await lab.service.refresh();
-    const [card] = lab.service.snapshot().sessions;
+    const { sessions, recoveringSessions } = lab.service.snapshot();
+    assert.deepEqual(recoveringSessions, []);
+    assert.equal(sessions.length, 1);
+    const [card] = sessions;
     const requests = totals(lab.calls);
-    assert.equal(
-        card?.state,
-        "review",
-        JSON.stringify({
-            requests,
-            issues: lab.service.snapshot().recoveringSessions.map((c) => c.reason),
-        }),
-    );
+    assert.equal(card?.state, "review", JSON.stringify({ requests }));
     assert.equal(card.threadId, threadId);
-    assert.ok(card.canDefer && card.canArchive);
+    assert.ok(card.canOpen && card.canDefer && card.canArchive && !card.readOnly);
+    assert.equal(card.manual, false);
+    assert.equal(card.version, 0);
+    assert.equal(lab.journal.record(threadId), undefined);
     assert.equal(requests.repair, 1);
     assert.deepEqual(before, await read());
-    assert.equal((await turns()).length, 1);
+    const repaired = await turns();
+    assert.equal(repaired.length, 1);
+    assert.equal(repaired[0].status, "completed");
+    assert.equal(card.archiveTurnId, repaired[0].id);
     assert.equal(modelSeen.length, 0);
+    await checkArchive(lab, rpc, card);
+    report(card, requests, before);
+}
+
+async function checkArchive(lab, rpc, card) {
     const {
         id,
         version,
@@ -111,17 +124,23 @@ async function probe() {
         "board",
     );
     assert.equal(item.status, "archived");
+    assert.equal(lab.journal.record(card.threadId), undefined);
+    assert.equal(modelSeen.length, 0);
     assert.ok(
         (await rpc("thread/list", { archived: true, sourceKinds: ["exec"] })).data.some(
             (t) => t.id === id,
         ),
     );
+}
+
+function report(card, requests, before) {
     console.log(
         JSON.stringify({
             local: "native-history",
             requests,
             turns: 1,
             state: card.state,
+            version: card.version,
             readState: !!before.readState,
             unchanged: true,
             modelRequests: modelSeen.length,

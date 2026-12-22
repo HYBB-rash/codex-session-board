@@ -52,7 +52,7 @@ function lab(journal) {
         },
     });
 }
-async function scan({ service, calls }) {
+async function scan({ service, calls, journal }, expectedVersions = new Map()) {
     const started = performance.now();
     await service.refresh();
     for (let i = 0; i < keys.length; i++) {
@@ -65,21 +65,37 @@ async function scan({ service, calls }) {
         await service.reconcile(true);
     }
     const { sessions, recoveringSessions } = service.snapshot();
-    const cards = [...sessions, ...recoveringSessions.map((row) => row.archiveTarget)];
+    assert.equal(recoveringSessions.length, 0, "Unverified session identity");
+    assert.equal(sessions.length, keys.length);
+    assert.equal(new Set(sessions.map((card) => card.threadId)).size, keys.length);
+    for (const card of sessions) {
+        assert.equal(card.hostId, remote);
+        assert.ok(card.canOpen && card.canArchive && !card.readOnly);
+        const version = expectedVersions.get(card.id) ?? 0;
+        assert.equal(card.version, version);
+        assert.equal(journal.record(card.threadId)?.version ?? 0, version);
+        assert.equal(card.manual, card.state === "deferred");
+        if (card.state === null) {
+            assert.equal(card.automaticState, undefined);
+            assert.equal(card.canDefer, false);
+        }
+    }
     console.log(
         JSON.stringify({
             scanMs: Math.round(performance.now() - started),
             requests: totals(calls),
             states: sessions.reduce((acc, c) => {
-                acc[c.state] = (acc[c.state] ?? 0) + 1;
+                if (c.state !== null) acc[c.state] = (acc[c.state] ?? 0) + 1;
                 return acc;
             }, {}),
             defer: sessions.filter((c) => c.canDefer).length,
-            archive: cards.filter((c) => c?.canArchive).length,
-            gaps: recoveringSessions.map((r) => [parseInt(r.threadId.slice(-12), 16), r.reason]),
+            archive: sessions.filter((c) => c.canArchive).length,
+            gaps: sessions
+                .filter((c) => c.state === null)
+                .map((c) => [Number.parseInt(c.threadId.slice(-12), 16), "unclassified"]),
         }),
     );
-    return cards;
+    return sessions;
 }
 async function readback() {
     const report = await rpc("report");
@@ -93,6 +109,7 @@ async function readback() {
 async function decisions({ service, journal }) {
     const previous = service.snapshot().sessions.filter((c) => c.canDefer);
     assert.ok(previous.length);
+    const versions = new Map();
     for (const { id, version, inputVersion, sectionVersion } of previous) {
         const { session } = await service.update({
             id,
@@ -102,24 +119,45 @@ async function decisions({ service, journal }) {
             intent: "save-note",
             note: "isolated",
         });
+        assert.equal(session.version, version + 1);
+        assert.equal(session.manual, false);
         const saved = await service.update({
             id,
             version: session.version,
             inputVersion: session.inputVersion,
             sectionVersion: session.sectionVersion,
             intent: "defer",
+            deferReason: "later",
         });
         assert.equal(saved.session.state, "deferred");
+        assert.equal(saved.session.version, version + 2);
+        versions.set(id, saved.session.version);
     }
     await rpc("restart");
     const next = lab(journal);
-    await scan(next);
-    const retained = next.service
-        .snapshot()
-        .sessions.filter((c) => c.state === "deferred" && c.note === "isolated");
+    const sessions = await scan(next, versions);
+    const retained = sessions.filter((c) => c.state === "deferred" && c.note === "isolated");
     assert.deepEqual(retained.map((c) => c.id).sort(), previous.map((c) => c.id).sort());
     console.log(JSON.stringify({ retained: retained.length }));
+    await resumeDecisions(next.service, retained, previous);
     await readback();
+}
+
+async function resumeDecisions(service, retained, previous) {
+    for (const { id, version, inputVersion, sectionVersion, deferReason } of retained) {
+        assert.equal(deferReason, "later");
+        const { session } = await service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "resume-automatic",
+        });
+        assert.equal(session.state, previous.find((card) => card.id === id).state);
+        assert.equal(session.note, "isolated");
+        assert.equal(session.version, version + 1);
+        assert.equal(session.manual, false);
+    }
 }
 const experimental = !process.argv.includes("--stable");
 try {
@@ -160,8 +198,11 @@ try {
             results.push(item.status);
         }
         await rpc("restart");
-        console.log(JSON.stringify({ results, report: await rpc("report") }));
+        const report = await rpc("report");
+        console.log(JSON.stringify({ results, report }));
+        assert.equal(results.length, keys.length);
         assert.ok(results.every((status) => status === "archived"));
+        assert.equal(report.active, 0);
         for (const { threadId } of cards) await rpc("thread/unarchive", { threadId });
         await rpc("restart");
         const restored = await rpc("report");

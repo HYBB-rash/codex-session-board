@@ -96,11 +96,18 @@ let discardedReads = 0;
 let attempts = 0;
 let dropReceipt = false;
 let published = 0;
+const opened = [];
+let closed = 0;
 const desktop = createDesktopConnection({
     bootstrap: () => ({ catalogHostIds: [...peers.keys()] }),
-    sidebar: async ({ kind }) => {
+    sidebar: async (command) => {
+        const { kind } = command;
         if (kind === "context") return owner;
         if (kind === "side-chat-links") return { kind: "available", links: [] };
+        if (kind === "open") {
+            opened.push(command);
+            return null;
+        }
         assert.equal(kind, "data-home");
         return home;
     },
@@ -199,6 +206,9 @@ async function board() {
         loadLedger: async () => emptyLedger(),
         settings: async () => ({ ...defaults, taskState: "host" }),
         authority() {},
+        closePage() {
+            closed++;
+        },
         proof() {},
     });
     await service.refresh();
@@ -209,7 +219,7 @@ function saveNote({ id, version, inputVersion, sectionVersion }, note) {
     return { id, version, inputVersion, sectionVersion, note, intent: "save-note" };
 }
 
-async function replay(local, id) {
+async function loseSshReceipt(local, id) {
     const name = "Cross-route native receipt";
     await desktop.request(local, "thread/name/set", { threadId: id, name });
     disconnect(clone);
@@ -219,10 +229,18 @@ async function replay(local, id) {
     const writer = await board();
     const [sshCard] = writer.snapshot().sessions;
     assert.equal(sshCard?.hostId, ssh);
+    assert.equal(sshCard.version, 4);
+    assert.equal(sshCard.note, "lost receipt");
+    assert.equal(published, 5);
     const edit = saveNote(sshCard, "SSH replay");
     disconnectAfterCommit = true;
     await assert.rejects(writer.update(edit), /连接/);
     assert.equal(disconnectAfterCommit, false);
+    return { edit, name };
+}
+
+async function replay(local, id) {
+    const { edit, name } = await loseSshReceipt(local, id);
     const before = attempts;
     const remote = await target(await start(ssh));
     const restarted = await board();
@@ -237,6 +255,10 @@ async function replay(local, id) {
         [[localHostId, id]],
     );
     assert.deepEqual(recoveringSessions, []);
+    await checkLocalReplay({ id, edit, name, anchor, remote, restarted, before });
+}
+
+async function checkLocalReplay({ id, edit, name, anchor, remote, restarted, before }) {
     const sshOperation = await hostEditOperation(remote, edit, id);
     const saved = await tasks.readOperation(anchor, sshOperation);
     assert.equal(saved.committed.note, edit.note);
@@ -293,6 +315,52 @@ async function interruptDirectory(service) {
     };
 }
 
+function readOnlyCard(service, saved) {
+    const first = saved.threadId;
+    assert.deepEqual(service.snapshot().recoveringSessions, []);
+    const current = service.snapshot().sessions.find((row) => row.threadId === first);
+    assert.equal(current?.id, saved.id);
+    assert.equal(current.hostId, ssh);
+    assert.equal(current.note, saved.note);
+    assert.equal(current.version, saved.version);
+    assert.equal(current.state, null);
+    assert.equal(current.automaticState, undefined);
+    assert.equal(current.manual, false);
+    assert.notEqual(current.accessId, saved.accessId);
+    assert.ok(current.canOpen && current.readOnly);
+    assert.equal(current.canArchive, false);
+    assert.equal(current.canDefer, false);
+    assert.equal(current.priorityRevision, undefined);
+    assert.equal(service.nativeSendTarget(ssh, first), undefined);
+    return current;
+}
+
+async function verifyReadOnlyAccess(service, saved) {
+    const visible = readOnlyCard(service, saved);
+    assert.deepEqual(await service.request("/api/open", { id: saved.id }), { ok: true });
+    assert.equal(closed, 1);
+    assert.deepEqual(opened, [
+        {
+            kind: "open",
+            hostId: ssh,
+            threadId: saved.threadId,
+            accountId: owner.accountId,
+            userId: owner.userId,
+        },
+    ]);
+    for (const item of [saved, visible])
+        await assert.rejects(service.update(saveNote(item, "forbidden")), /只读|核对/);
+    return visible;
+}
+
+async function editSibling(service, peer) {
+    assert.ok(peer?.canOpen && !peer.readOnly);
+    const { session } = await service.update(saveNote(peer, "independent sibling"));
+    assert.equal(session.id, peer.id);
+    assert.equal(session.version, 1);
+    assert.equal(session.note, "independent sibling");
+}
+
 async function checkReconnection(first) {
     const second = await createSession(desktop.capture(localHostId), desktop.capture(ssh));
     disconnect(localHostId);
@@ -302,42 +370,35 @@ async function checkReconnection(first) {
     const card = (thread) => service.snapshot().sessions.find((item) => item.threadId === thread);
     const saved = card(first);
     assert.equal(saved.note, "newer local edit");
+    assert.equal(saved.version, 6);
     assert.ok(card(second)?.canOpen);
+    assert.equal(card(second).version, 0);
     const deliverOld = await interruptDirectory(service);
     const next = await start(ssh);
     assert.notEqual(initial.epoch, next.epoch);
     blockedVersion = `/${first}.${saved.version}.json`;
     await service.refresh();
     assert.equal(discardedReads, 1);
-    const { recoveringSessions } = service.snapshot();
-    assert.equal(card(first), undefined);
-    assert.deepEqual(
-        recoveringSessions.map((row) => [row.id, row.lastState]),
-        [[saved.id, saved.state]],
-    );
-    await assert.rejects(service.request("/api/open", { id: saved.id }), /核对|恢复/);
-    const peer = card(second);
-    assert.ok(peer?.canOpen && !peer.readOnly);
     const before = attempts;
-    await service.update(saveNote(peer, "independent sibling"));
+    const visible = await verifyReadOnlyAccess(service, saved);
+    assert.equal(attempts, before);
+    await editSibling(service, card(second));
     assert.equal(card(second)?.note, "independent sibling");
+    assert.equal(card(second).version, 1);
     assert.equal(attempts, before + 1);
     await deliverOld();
-    assert.equal(card(first), undefined);
+    assert.equal(readOnlyCard(service, saved).accessId, visible.accessId);
     blockedVersion = undefined;
     await service.request("/api/refresh", {});
     assert.equal(card(first)?.note, saved.note);
     assert.equal(card(first)?.version, saved.version);
+    assert.ok(card(first).canOpen && !card(first).readOnly);
+    await assert.rejects(service.update(saveNote(saved, "stale connection")), /更新|变化|变更/);
     assert.equal(card(second)?.note, "independent sibling");
     assert.deepEqual(service.snapshot().recoveringSessions, []);
     assert.equal(attempts, before + 1);
-    return {
-        first,
-        second,
-        version: saved.version,
-        siblingVersion: card(second).version,
-        discardedReads,
-    };
+    const siblingVersion = card(second).version;
+    return { first, second, version: saved.version, siblingVersion, discardedReads };
 }
 
 try {

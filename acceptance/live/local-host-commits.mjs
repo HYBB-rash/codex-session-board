@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -27,6 +28,53 @@ const scope = await sha256Hex(accountKey(owner));
 const ledger = `${home}/enhancer-tasks-v2-${scope}`;
 const title = "[待审阅]【进行中】 User-owned title";
 const processes = new Set();
+const directory = process.argv[2] === "--directory";
+const failed = process.argv[2] === "--failed";
+const expected = failed ? "blocked" : "review";
+let requests = 0;
+const model = createServer((request, response) => {
+    request.resume();
+    if (request.method !== "POST" || request.url !== "/v1/responses")
+        return response.writeHead(404).end();
+    requests++;
+    if (failed)
+        return response
+            .writeHead(500, { "content-type": "application/json" })
+            .end(JSON.stringify({ error: { message: "Isolated local failure" } }));
+    const id = `resp_local_${requests}`;
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const send = (type, payload) =>
+        response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
+    send("response.created", { response: { id } });
+    if (directory) return;
+    send("response.output_item.done", {
+        item: {
+            id: "local-answer",
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: "Isolated completion" }],
+        },
+    });
+    send("response.completed", { response: { id } });
+    response.end();
+});
+
+async function configureModel() {
+    model.listen(0, "127.0.0.1");
+    await once(model, "listening");
+    await writeFile(
+        `${home}/config.toml`,
+        `model_provider = "fixture"
+[model_providers.fixture]
+name = "Isolated local probe"
+base_url = "http://127.0.0.1:${model.address().port}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+`,
+        { flag: "wx", mode: 0o600 },
+    );
+}
 
 async function start() {
     const peer = spawn("/usr/lib/chatgpt/resources/codex", ["app-server", "--listen", "stdio://"]);
@@ -81,14 +129,16 @@ async function createSession() {
         const read = await call("thread/read", { threadId, includeTurns: true }).catch(
             () => undefined,
         );
-        if (read?.thread.turns.some((item) => item.id === turn.id)) {
+        const current = read?.thread.turns.at(-1);
+        if (current?.id === turn.id && current.status === (failed ? "failed" : "completed")) {
+            assert.equal(requests, 1);
             await call("thread/name/set", { threadId, name: title });
             await stop();
             return threadId;
         }
         await delay(50);
     }
-    assert.fail("No native first turn");
+    assert.fail("The native turn did not reach the requested terminal state");
 }
 
 const publications = [];
@@ -165,7 +215,13 @@ async function compete(threadId) {
     const b = await board(threadId);
     await Promise.all([a.service.refresh(), b.service.refresh()]);
     const version = a.current().version;
-    assert.equal(b.current().version, version);
+    assert.equal(version, 0);
+    for (const { current } of [a, b]) {
+        assert.equal(current().version, version);
+        assert.equal(current().state, expected);
+        assert.equal(current().manual, false);
+    }
+    assert.deepEqual(publications, []);
     contested = `${threadId}.${version + 1}.json`;
     const outcomes = await Promise.allSettled(
         [a, b].map(({ service, current, pid }) =>
@@ -184,15 +240,33 @@ async function compete(threadId) {
         await service.refresh();
         assert.equal(current().version, version + 1);
         assert.equal(current().state, "deferred");
+        assert.equal(current().manual, true);
+        assert.equal(current().deferReason, winner.value.session.note);
         assert.equal(current().note, winner.value.session.note);
     }
+    await resumeWinner(a, winner.value.session.note);
     const edit = defer(a.current(), "lost receipt");
-    lost = `${threadId}.${version + 2}.json`;
+    lost = `${threadId}.${version + 3}.json`;
     await assert.rejects(a.service.update(edit), /Publication receipt lost/);
     assert.equal(lost, undefined);
     assert.equal(failRead, undefined);
     await Promise.all([a.stop(), b.stop()]);
     return edit;
+}
+
+async function resumeWinner({ current, service }, note) {
+    const { id, inputVersion, sectionVersion, version } = current();
+    const resumed = await service.update({
+        id,
+        inputVersion,
+        sectionVersion,
+        version,
+        intent: "resume-automatic",
+    });
+    assert.equal(resumed.session.state, expected);
+    assert.equal(resumed.session.manual, false);
+    assert.equal(resumed.session.note, note);
+    assert.equal(resumed.session.version, version + 1);
 }
 
 async function readOperation(desktop, edit) {
@@ -230,6 +304,9 @@ async function replay(edit) {
     for (const { session } of [...pair, await submit()]) {
         assert.equal(session.version, edit.version + 1);
         assert.equal(session.note, edit.note);
+        assert.equal(session.state, "deferred");
+        assert.equal(session.manual, true);
+        assert.equal(session.deferReason, edit.deferReason);
     }
     assert.equal(publications.length, before);
     assert.equal(await readFile(file, "utf8"), saved);
@@ -239,9 +316,12 @@ async function replay(edit) {
     });
     assert.equal(thread.name, title);
     assert.deepEqual(renames, []);
+    assert.equal(requests, 1);
     console.log(
         JSON.stringify({
             thread: edit.id,
+            expected,
+            requests,
             title,
             operation,
             publications,
@@ -301,15 +381,20 @@ async function verifyDirectoryPages(peer, desktop, first) {
         await service.refresh();
         const { health, sessions, recoveringSessions } = service.snapshot();
         assert.equal(health.scanComplete, true, health.error);
-        const active = [...sessions, ...recoveringSessions];
-        assert.equal(active.length, ids.size);
-        assert.deepEqual(new Set(active.map(({ id }) => id)), ids);
+        assert.deepEqual(recoveringSessions, []);
+        assert.equal(sessions.length, ids.size);
+        assert.deepEqual(new Set(sessions.map(({ id }) => id)), ids);
+        assert.ok(
+            sessions.every(
+                (card) => card.state === "in_progress" && !card.canDefer && card.version === 0,
+            ),
+        );
         console.log(
             JSON.stringify({
                 size,
                 pages: cursors.size,
                 found: found.length,
-                active: active.length,
+                active: sessions.length,
             }),
         );
     }
@@ -324,8 +409,9 @@ async function verifyFirstSend() {
         await service.refresh();
         const { health, sessions, recoveringSessions, archivedSessions } = service.snapshot();
         assert.equal(health.scanComplete, true, health.error);
+        assert.deepEqual(recoveringSessions, []);
         assert.deepEqual(
-            [...sessions, ...recoveringSessions].map(({ id }) => id),
+            sessions.map(({ id }) => id),
             expected,
         );
         assert.deepEqual(archivedSessions, []);
@@ -342,16 +428,29 @@ async function verifyFirstSend() {
     await waitForFirstMessage(desktop, threadId, turn.id);
     const card = await refresh([threadId]);
     assert.equal(card?.state, "in_progress");
+    assert.equal(card.version, 0);
+    assert.equal(card.canDefer, false);
+    for (const intent of ["defer", "resume-automatic"]) {
+        const { id, version, inputVersion, sectionVersion } = card;
+        await assert.rejects(
+            service.update({ id, version, inputVersion, sectionVersion, intent }),
+            /尚未结束|没有可取消/,
+        );
+    }
     assert.equal((await refresh([threadId]))?.version, card.version);
     console.log(
         JSON.stringify({ threadId, turnId: turn.id, state: card.state, version: card.version }),
     );
     await verifyDirectoryPages(peer, desktop, threadId);
+    assert.deepEqual(publications, []);
 }
 
 try {
-    if (process.argv[2] === "--directory") await verifyFirstSend();
+    await configureModel();
+    if (directory) await verifyFirstSend();
     else await replay(await compete(await createSession()));
 } finally {
     for (const peer of processes) peer.kill();
+    model.close();
+    model.closeAllConnections();
 }
