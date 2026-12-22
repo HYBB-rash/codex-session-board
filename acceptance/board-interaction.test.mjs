@@ -2067,269 +2067,6 @@ async function boardDefaults(host) {
     );
 }
 
-async function cloudProjectBrowsing(host) {
-    const find = (query) => document.querySelector(query);
-    const card = (name) => find(`article[data-id="${name}"]`);
-    const select = (name, value) => {
-        const field = find(`#${name}-filter`);
-        chooseOption(field, value);
-    };
-    const one = { id: "g-p-first", title: "同名项目" };
-    const two = { id: "g-p-second", title: "同名项目" };
-    const projectId = JSON.stringify(["chatgpt", one.id]);
-    const selected = `project:${projectId}`;
-    host.cloud.enabled = true;
-    host.cloud.projects = [one, two];
-    host.cloud.recovering = [
-        {
-            id: "recovering-chat",
-            title: "Only in client",
-            cloudSource: "chat",
-            hostLabel: "Chat",
-            cloudProject: one.title,
-            projectId,
-            reason: "等待客户端加载最新一轮",
-        },
-    ];
-    for (const [id, cloudSource, project] of [
-        ["project-chat", "chat", projectId],
-        ["project-work", "work", projectId],
-    ])
-        host.sessions.push({ ...host.card, id, title: id, cloudSource, projectId: project });
-    host.sessions.push({
-        ...host.card,
-        id: "cloud-default",
-        title: "Last confirmed Work",
-        cloudSource: "work",
-        projectId: null,
-        presence: "cachedUnknown",
-        catalogCurrent: false,
-        readOnly: true,
-        canOpen: false,
-    });
-    find("#refresh").click();
-    await until(
-        () => choiceValues(find("#project-filter")).includes(selected) && card("cloud-default"),
-        "cloud project or cached Work card missing from the overview",
-    );
-    requireInBrowser(
-        !card("cloud-default").querySelector('[data-action="open-conversation"]:enabled'),
-        "cached Work card opened before the App confirmed it",
-    );
-    const labels = choices(find("#project-filter")).filter((option) =>
-        option.dataset.optionId.startsWith("project:"),
-    );
-    requireInBrowser(
-        new Set(labels.map(({ textContent }) => textContent)).size === 2,
-        "same-named projects are indistinguishable",
-    );
-    select("project", selected);
-    await until(
-        () => card("project-work") && !card("cloud-default") && !card(host.card.id),
-        "cloud project leaked other cards",
-    );
-    requireInBrowser(card("project-chat"), "project filter lost Chat");
-    requireInBrowser(
-        find("#session-recovery")?.textContent.includes("Only in client"),
-        "project filter lost pending Chat",
-    );
-    select("source", "work");
-    await until(
-        () => !card("project-chat") && card("project-work"),
-        "source filter did not intersect project",
-    );
-    requireInBrowser(!find("#session-recovery"), "Work filter kept pending Chat");
-    select("source", "all");
-    const cloudCards = host.sessions.splice(1);
-    host.cloud.projects = undefined;
-    host.cloud.loading = true;
-    find("#refresh").click();
-    await until(
-        () => find("main")?.textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话"),
-        "initial cloud directory loading was not visible",
-    );
-    requireInBrowser(
-        find("#project-filter").dataset.value === selected && !card(host.card.id),
-        "initial cloud directory widened the selected project",
-    );
-    host.sessions.push(...cloudCards);
-    host.cloud.loading = false;
-    host.cloud.projects = [two];
-    host.cloud.coverage = "incomplete";
-    find("#refresh").click();
-    await until(
-        () =>
-            card("project-chat") &&
-            find("#project-filter").textContent.trim().includes("资料暂不可读"),
-        "partial catalogue discarded cloud project",
-    );
-    requireInBrowser(
-        card("project-chat") && !card("cloud-default"),
-        "partial catalogue widened a retained scope",
-    );
-    host.cloud.coverage = "complete";
-    find("#refresh").click();
-    await until(
-        () => find("#project-filter").dataset.value === "all" && card("cloud-default"),
-        "confirmed project removal did not reset scope",
-    );
-    select("project", "cloud-default");
-    await until(
-        () => !card("project-chat") && card("cloud-default"),
-        "default cloud scope included project cards",
-    );
-    requireInBrowser(!card(host.card.id), "default cloud scope included local cards");
-    select("source", "codex");
-    await until(
-        () =>
-            !choiceValues(find("#project-filter")).includes("cloud-default") && card(host.card.id),
-        "Codex source kept the cloud project scope",
-    );
-}
-
-async function cloudProjectDraft(host) {
-    const find = (query) => document.querySelector(query);
-    const projectId = "g-p-target";
-    const otherProjectId = "g-p-other";
-    const selected = `project:${JSON.stringify(["chatgpt", projectId])}`;
-    host.cloud.enabled = true;
-    host.cloud.loading = true;
-    host.cloud.projects = [
-        { id: projectId, title: "云端项目" },
-        { id: otherProjectId, title: "另一个项目" },
-    ];
-    find("#refresh").click();
-    const project = await until(() => {
-        const field = find("#project-filter");
-        return choiceValues(field).includes(selected) && field;
-    }, "cloud project filter missing");
-    chooseOption(project, selected);
-    find("#new-session").click();
-    await until(() => find("#new-target[open]"), "missing new-session picker");
-    const source = find("#new-source");
-    requireInBrowser(
-        source.dataset.value === "codex" && find("#new-host").dataset.value === "local",
-        "cloud project changed the local default",
-    );
-    requireInBrowser(
-        find("main").textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话"),
-        "cached project selection waited for the directory",
-    );
-    chooseOption(source, "chat");
-    await until(
-        () => find("#new-project").dataset.value === projectId,
-        "Chat did not inherit the cloud project",
-    );
-    find("#new-target-open").click();
-    await until(
-        () => host.cloud.drafts[0]?.mode === "chat" && host.cloud.drafts[0].projectId === projectId,
-        "wrong cloud draft target submitted",
-    );
-    (await until(() => find("#new-session:enabled"), "could not reopen picker")).click();
-    const workSource = await until(() => find("#new-target[open] #new-source"), "missing picker");
-    requireInBrowser(
-        workSource.dataset.value === "codex",
-        "cloud draft changed the default source",
-    );
-    const choose = (mode) => chooseOption(workSource, mode);
-    choose("work");
-    const destination = find("#new-project");
-    await until(
-        () => destination.checkVisibility() && destination.dataset.value === projectId,
-        "Work did not inherit the visible cloud project",
-    );
-    chooseOption(destination, otherProjectId);
-    choose("chat");
-    await until(() => workSource.dataset.value === "chat", "Chat selection was not applied");
-    requireInBrowser(
-        destination.dataset.value === otherProjectId,
-        "switching to Chat lost the project",
-    );
-    choose("work");
-    await until(() => workSource.dataset.value === "work", "Work selection was not applied");
-    requireInBrowser(
-        destination.dataset.value === otherProjectId,
-        "switching to Work lost the project",
-    );
-    find("#new-target-open").click();
-    await until(
-        () =>
-            host.cloud.drafts[1]?.mode === "work" &&
-            host.cloud.drafts[1].projectId === otherProjectId,
-        "wrong Work project draft target submitted",
-    );
-}
-
-async function earlyCloudDraft(host) {
-    const find = (query) => document.querySelector(query);
-    const project = () => find("#new-project");
-    const refresh = () => document.querySelector("#refresh").click();
-    const loading = () =>
-        find("main")?.textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话");
-    async function open(mode) {
-        const button = await until(
-            () => find("#new-session:enabled"),
-            "new session is unavailable",
-        );
-        button.click();
-        const source = await until(
-            () => find("#new-target[open] #new-source"),
-            "cloud sources waited for the directory",
-        );
-        requireInBrowser(
-            source.dataset.value === "codex",
-            "new session changed the default source",
-        );
-        chooseOption(source, mode);
-        await until(() => source.dataset.value === mode, "draft type did not change");
-    }
-    host.cloud.enabled = true;
-    host.cloud.loading = true;
-    refresh();
-    await until(loading, "missing pending cloud directory");
-    for (const [index, mode] of ["chat", "work"].entries()) {
-        await open(mode);
-        requireInBrowser(
-            loading() && choiceValues(project()).length === 1 && project().dataset.value === "",
-            "the default cloud target is unavailable during loading",
-        );
-        find("#new-target-open").click();
-        await until(() => host.cloud.drafts[index]?.mode === mode, "wrong early draft mode");
-        requireInBrowser(host.cloud.drafts[index].projectId === null, "wrong default draft target");
-    }
-    await open("work");
-    const confirmed = { id: "g-p-confirmed", title: "刚读回的项目" };
-    host.cloud.projects = [confirmed];
-    refresh();
-    await until(
-        () => choiceValues(project())[1] === confirmed.id,
-        "confirmed project did not appear in the open picker",
-    );
-    requireInBrowser(loading(), "project display waited for history");
-    requireInBrowser(
-        project().dataset.value === "",
-        "directory changed the selected default workspace",
-    );
-    chooseOption(project(), confirmed.id);
-    host.cloud.projects = [...host.cloud.projects, { id: "g-p-other", title: "另一个项目" }];
-    refresh();
-    await until(() => choiceValues(project()).length === 3, "updated catalogue did not appear");
-    requireInBrowser(
-        project().dataset.value === confirmed.id,
-        "directory changed the selected project",
-    );
-    host.cloud.loading = false;
-    host.cloud.projects = host.cloud.projects.filter(({ id }) => id !== confirmed.id);
-    refresh();
-    await until(() => !find("#new-target[open]"), "removed project silently changed the target");
-    await open("work");
-    host.cloud.enabled = false;
-    host.cloud.projects = undefined;
-    refresh();
-    await until(() => !find("#new-target[open]"), "disabling cloud left the cloud draft open");
-    requireInBrowser(host.cloud.drafts.length === 2, "closing the draft sent a request");
-}
-
 async function previewLifecycle(host) {
     const find = (query) => document.querySelector(query);
     const title = () => find('button[data-action="preview"]');
@@ -4037,12 +3774,6 @@ test("PWA installation consumes each browser install event once", (context) =>
     isolatedWebCheck(context, installLifecycle));
 test("the board opens across hosts and defaults new sessions to the local workspace", (context) =>
     isolatedWebCheck(context, boardDefaults));
-test("cloud project filters distinguish project identity and survive a partial catalogue", (context) =>
-    isolatedWebCheck(context, cloudProjectBrowsing));
-test("choosing Chat or Work inherits a cloud project while Codex remains the default", (context) =>
-    isolatedWebCheck(context, cloudProjectDraft));
-test("Chat and Work open default drafts during loading and an open picker receives confirmed projects", (context) =>
-    isolatedWebCheck(context, earlyCloudDraft));
 
 async function nativeCloudProjects(host) {
     const find = (selector) => document.querySelector(selector);
@@ -5598,12 +5329,17 @@ async function selectWorkProject(host, directory) {
 
 async function workProjectScope(host) {
     const directory = workDirectory(host);
-    const { filter, choose, refresh, loading, other, selected } = directory;
+    const { find, filter, choose, refresh, loading, other, selected } = directory;
     const cards = workProjectCards(host, directory);
     host.sessions.push(...cards);
     const { visible, source, local, unassigned, onlyFirst } = await selectWorkProject(
         host,
         directory,
+    );
+    source("all");
+    await until(
+        () => find("#source-filter").dataset.value === "all" && onlyFirst(),
+        "all sources widened the selected Work project",
     );
     host.sessions.splice(1);
     refresh({ projects: undefined, loading: true });
@@ -5617,13 +5353,15 @@ async function workProjectScope(host) {
     refresh({ coverage: "complete" });
     await until(() => filter().dataset.value === "all" && unassigned(), "stale project scope");
     choose("cloud-default");
-    const onlyDefault = () => unassigned() && !visible("first-work") && !visible("other-work");
+    const onlyDefault = () =>
+        unassigned() && !local() && !visible("first-work") && !visible("other-work");
     await until(onlyDefault, "default Work scope included project cards");
     source("codex");
     await until(
         () => local() && !unassigned() && !choiceValues(filter()).includes("cloud-default"),
         "Codex kept the Work scope",
     );
+    requireInBrowser(!find("#session-recovery"), "Codex kept Work recovery rows");
 }
 
 test("Work project filters retain the selected ID through partial reads and release it for Codex", (context) =>
@@ -5644,6 +5382,10 @@ function workPicker(host, { find }) {
         requireInBrowser(
             source.dataset.value === "codex" && find("#new-host").dataset.value === "local",
             "new session did not default to local Codex",
+        );
+        requireInBrowser(
+            choiceValues(source).every((mode) => mode === "codex" || mode === "work"),
+            "the picker offered an unsupported session source",
         );
         chooseOption(source, "work");
         const ready = () => source.dataset.value === "work" && project().checkVisibility();
@@ -5701,11 +5443,18 @@ async function workLoadingDraft(host) {
     await submit(0, null);
     await open();
     refresh({ projects: [first] });
-    await until(() => options().includes(first.id), "open picker missed first Work project");
+    await until(
+        () => options().length === 2 && options()[1] === first.id,
+        "open picker missed first Work project",
+    );
     requireInBrowser(loading() && selected() === "", "directory replaced the default Work target");
     await select(first.id);
     refresh({ projects: [first, other] });
-    await until(() => options().includes(other.id), "open Work picker missed the next page");
+    await until(
+        () =>
+            options().length === 3 && options().includes(first.id) && options().includes(other.id),
+        "open Work picker missed the next page",
+    );
     requireInBrowser(selected() === first.id, "refresh changed the chosen Work project");
     refresh({ loading: false, projects: [other] });
     await until(closed, "removed Work project left an active draft target");
