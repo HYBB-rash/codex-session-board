@@ -18,6 +18,8 @@ CODEX_ENHANCER_MAC_BUILDER=macbook npm run build:all
 
 [构建程序](scripts/distribution/build.mjs)在 Fedora 生成 RPM、用 NSIS 交叉打包 Windows 安装器，只发 Mac 构建脚本、原生助手源码和运行文件到指定主机的临时目录。它在 Mac 上验证助手、解包自检并核对回传摘要。三包齐全后才生成交付目录。安装、发布和现场验收独立进行。
 
+Mac 暂时离线时，已取得[核验助手](scripts/build-mac-listener.sh)的 Fedora 构建机可用 `npm run build -- --stage`。若编译目录中没有助手，先让 `CODEX_ENHANCER_MAC_LISTENER` 指向 Mac 编译的 `mac-listener-arm64`。本次输出包含 RPM、EXE 和单独的 `macos-arm64-build-input.tar.gz`。该压缩包仅供制包。把文件传到可信的 Apple Silicon Mac，独立比对摘要后解压，在解压目录运行 `Build.command`。它会重新编译核验助手并比对，生成 PKG 和摘要，不执行安装。
+
 - Fedora 需要 `rpm-build`、`rpm-sign`、GnuPG、`desktop-file-utils` 和 `bsdtar`。Mac 需要 Apple 命令行开发工具。Windows 打包需要支持 amd64 Unicode 的 NSIS，已测 3.12，`MAKENSIS` 可指定编译器。Fedora 也可使用[锁定的工具 RPM](scripts/distribution/fedora/tools.mjs)放入 `state/installer-cache/`，每次核验签名和摘要后临时解包。
 - 找不到匹配的官方 Node 时，构建用 curl 下载[指定运行环境](scripts/distribution/runtime.mjs)。离线构建可将三个完整压缩包放在同一目录，用 `CODEX_ENHANCER_NODE_CACHE` 指向该目录。macOS、Linux 需要 tar 支持 xz，Windows 需要 tar 支持 ZIP。
 - RPM 使用每次构建独立生成的测试签名，公钥随包提供。只在可丢弃的测试环境核对公钥指纹和包签名。切勿把它加为日常系统的信任根。Mac 未用 Developer ID 签名和公证，Windows 未做发行签名。系统拒绝时停止试装，保留安全检查。
@@ -135,6 +137,8 @@ Save drafts, attachments and worktrees. Check the manifest digest and verifier i
 After `npm ci --include=dev` on Node.js 24, run `npm run build` for the local platform. Each successful run writes a new folder under `state/installers/` with the installer, checksums and trial manifest. The installer includes a private Node runtime. Install and sign in to stock Codex separately, save your work and quit it fully before opening the trial.
 
 On Fedora x86_64, set `CODEX_ENHANCER_MAC_BUILDER` to a verified Apple Silicon SSH alias and run `npm run build:all`. Fedora needs RPM build and signing tools, GnuPG, desktop-file-utils and bsdtar. Use NSIS 3.12 with amd64 Unicode support to cross-build Windows and Apple command line tools on the Mac. The build transfers only the Mac scripts, helper sources and runtime payload. Set `CODEX_ENHANCER_NODE_CACHE` to a directory of complete [pinned Node archives](scripts/distribution/runtime.mjs) for offline builds.
+
+When the Mac is offline, point `CODEX_ENHANCER_MAC_LISTENER` at the pinned helper built on Apple Silicon and run `npm run build -- --stage` on Fedora. This creates an RPM, a Windows installer and a separate Mac build kit. Verify the kit independently before extracting it on a trusted Mac. Run `Build.command` in the extracted directory to generate the PKG and checksum.
 
 Use disposable, trusted test environments only. The RPM key is unique to a trial build. Keep it out of the daily system keyring. The macOS package lacks Developer ID signing and notarization. The Windows installer lacks publisher signing. If system policy blocks installation, stop. The trial checks the official build before asking to connect. Local programs can access the debugging port. Revoke consent from the Fedora launcher actions, by holding Option while opening the Mac app, or from the Windows Start menu. Fully quit the client to close the port before uninstalling. Preserve user data. Official updates remain under user and OS control.
 
