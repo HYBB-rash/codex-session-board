@@ -1,3 +1,5 @@
+import { clientUpdateChannel } from "../../../extensions/client-updates.js";
+import { observeClientUpdates } from "../../../extensions/desktop/client-updates.js";
 import type { BridgeRequest } from "../../../installer/official/board.js";
 import {
     cloudConfirmationChannel,
@@ -29,6 +31,7 @@ const lifetime = 15000;
 let deadline = Date.now() + lifetime;
 let timer: ReturnType<typeof setTimeout>;
 let retiring = false;
+let updates: AbortController | undefined;
 
 function active() {
     if (window.__officialBridgeStop !== stop) return false;
@@ -102,6 +105,7 @@ const ipcRenderer = {
 function stop(): void {
     if (retiring || window.__officialBridgeStop !== stop) return;
     retiring = true;
+    updates?.abort();
     clearTimeout(timer);
     window.removeEventListener("pagehide", stop);
     window.removeEventListener("popstate", stop);
@@ -154,6 +158,12 @@ function install(): void {
         if (name === "electron") return { ipcRenderer };
         throw new Error(`官方窗口不支持模块 ${name}`);
     };
+    if (window.__officialPlatform === "linux" && typeof AbortController !== "undefined") {
+        updates = new AbortController();
+        void observeClientUpdates(updates.signal, () =>
+            ipcRenderer.send(clientUpdateChannel),
+        ).catch(() => undefined);
+    }
     window.addEventListener("pagehide", stop, { once: true });
     window.addEventListener("popstate", stop, { once: true });
     window.addEventListener("hashchange", stop, { once: true });

@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fedoraUpdatesVersion } from "../../extensions/client-updates.js";
+import { officialPackage } from "../official-rpm.js";
+import { clientUpdateNotice } from "./client-updates.js";
+
+const original = officialPackage(fedoraUpdatesVersion);
+const previous = officialPackage("26.1212.21740");
+const unknown = officialPackage("26.1215.40051");
+
+test("a native ready signal cannot prescribe an unknown upgrade target or block the official action", () => {
+    for (const target of [original, "", "invalid"]) {
+        const alerts: string[] = [];
+        const check = clientUpdateNotice(
+            original,
+            () => target,
+            (message) => alerts.push(message),
+        );
+        check("ready");
+        check("ready");
+        check("retired");
+        assert.equal(alerts.length, 1);
+        assert.match(alerts.join(""), /目标尚无法确认/);
+        assert.match(alerts.join(""), /仍可使用官方升级按钮/);
+        assert.doesNotMatch(alerts.join(""), /26\.1215/);
+    }
+});
+
+test("retiring a controller distinguishes a replaced RPM from loss of identity or a routine close", () => {
+    for (const target of [previous, "", "unexpected", "other-1.2.3-1.x86_64"]) {
+        const check = clientUpdateNotice(
+            previous,
+            () => target,
+            () => assert.fail("false update"),
+        );
+        check("retired");
+        check("ready");
+    }
+    for (const target of [original, unknown]) {
+        const alerts: string[] = [];
+        const check = clientUpdateNotice(
+            previous,
+            () => target,
+            (message) => alerts.push(message),
+        );
+        check("retired");
+        check("retired");
+        assert.equal(alerts.length, 1);
+        assert.match(
+            alerts.join(""),
+            target === unknown ? /26\.1215\.40051.*\n该版本尚未适配/ : /重新打开以核验/,
+        );
+    }
+});

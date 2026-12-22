@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { processStartIdentity } from "../../compat/service/process.js";
 import { errorText } from "../../error-text.js";
+import { clientUpdateChannel } from "../../extensions/client-updates.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { createBoardAuthority } from "../../runtime/board/authority/ports/host.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
@@ -24,6 +25,7 @@ import {
     sidebarContext,
     withOfficialAttachment,
 } from "./attach.js";
+import { desktopUpdates } from "./client-updates.js";
 import { requireIsolatedState, requireTrustedDevice } from "./control.js";
 import { boardUnavailable } from "./desktop-failure.js";
 import {
@@ -73,12 +75,13 @@ export interface BridgeRequest {
 
 export function officialBoardChannels(
     directory: string,
-    events?: { confirmation(revision: number): void; recordsChanged(): void },
+    events?: { confirmation(revision: number): void; recordsChanged(): void; updateReady?(): void },
     clientStartedAt?: number,
 ) {
     return {
         ...createBoardAuthority(directory, "official", events, clientStartedAt),
         pages: new Set<OfficialPage>(),
+        updateReady: events?.updateReady,
     };
 }
 
@@ -233,6 +236,9 @@ function receive(
         });
     if (request.method === "send") {
         switch (request.channel) {
+            case clientUpdateChannel:
+                if (request.args.length === 0) channels.updateReady?.();
+                break;
             case "codex-enhancer:proof":
                 page.proof?.();
                 break;
@@ -611,11 +617,13 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
         for (const page of channels.pages)
             void deliverBoardEvent(page, channel, value).catch(() => {});
     }
+    const update = desktopUpdates(launch.build);
     const channels = officialBoardChannels(
         directory,
         {
             confirmation: (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
             recordsChanged: () => publishBoardEvent(cloudRecordsChangedChannel, null),
+            updateReady: () => update?.ready(),
         },
         Date.parse(launch.startedAt),
     );
@@ -686,6 +694,7 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
         process.removeListener("SIGINT", stop);
         process.removeListener("SIGTERM", stop);
         await server?.close();
+        update?.retired(trace.reason);
     }
 }
 

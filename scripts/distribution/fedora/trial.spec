@@ -11,7 +11,7 @@ Release: 1
 Summary: Local session board launcher for verified Codex desktop builds (internal trial)
 License: LicenseRef-Internal-Trial
 ExclusiveArch: x86_64
-Requires: /usr/bin/bash, /usr/bin/zenity, /usr/bin/rpm, /usr/bin/ss, /usr/bin/getfattr
+Requires: /usr/bin/bash, /usr/bin/zenity, /usr/bin/notify-send, /usr/bin/rpm, /usr/bin/ss, /usr/bin/getfattr
 
 %description
 Current-user session board for use with a separately installed official desktop
