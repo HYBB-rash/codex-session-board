@@ -334,14 +334,8 @@ test("passive history and queued text cannot start or finish a turn", async (tes
     turn.id = "changed-id";
     turn.items.push({ id: "text", type: "agentMessage", phase: "commentary", text: "已完成" });
     await service.refresh();
-    assert.equal(
-        service.snapshot().sessions.some((c) => c.id === first),
-        false,
-    );
-    assert.equal(
-        service.snapshot().recoveringSessions.some((c) => c.id === first),
-        true,
-    );
+    const card = await expectCurrent(service, null);
+    assert.equal(card.canDefer, false);
     assert.equal(journal.record(first)?.version, previous.version);
     assert.equal(journal.record(first)?.note, "人工决定");
     assert.equal(journal.record(first)?.execution, undefined);
@@ -384,3 +378,77 @@ test("first native input advances the same revision before a save or a history s
     assert.ok(record?.inputKey);
     assert.equal(record.confirmedInputKey, record.inputKey);
 });
+
+async function expectCurrent(
+    service: BoardService,
+    state: "in_progress" | "blocked" | "review" | "deferred" | null,
+) {
+    const view = service.snapshot();
+    const matches = (row: { id: string }) => row.id === first;
+    assert.equal(view.recoveringSessions.some(matches), false);
+    assert.equal("scanningSessions" in view, false);
+    assert.deepEqual(
+        view.sessions.filter(matches).map((row) => row.state),
+        [state],
+    );
+    const opened: string[] = [];
+    await service.openBesideBoard(first, async (target) => {
+        opened.push(target.threadId);
+    });
+    assert.deepEqual(opened, [first]);
+    return phaseCard(service);
+}
+
+for (const expected of ["in_progress", "review", "blocked"] as const) {
+    test(`a replacement branch remains present and opens as ${expected} without the old turn`, async (testContext) => {
+        const { threads, reopen, journal } = fixture(testContext);
+        const row = phaseThread(threads);
+        const at = Date.now() / 1000;
+        row.path = "/fixture/history/original";
+        conclude(row, at);
+        const initial = reopen();
+        await initial.refresh();
+        const { id, version, inputVersion, sectionVersion } = phaseCard(initial);
+        await initial.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "defer",
+            note: "keep",
+            deferReason: "later",
+        });
+        const before = journal.record(first);
+        assert.equal(before?.decision, "defer");
+        row.name = "renamed";
+        const kept = reopen();
+        await kept.refresh();
+        assert.equal((await expectCurrent(kept, "deferred")).deferReason, "later");
+        assert.deepEqual(journal.record(first), before);
+        const original = structuredClone(row);
+        row.path = "/fixture/history/replacement";
+        running(row, "replacement", at + 1);
+        if (expected !== "in_progress") {
+            row.status = { type: "idle" };
+            row.turns = [
+                {
+                    id: "replacement",
+                    status: expected === "review" ? "completed" : "failed",
+                    items: [],
+                    completedAt: at + 2,
+                },
+            ];
+        }
+        const replaced = reopen();
+        await replaced.refresh();
+        const card = await expectCurrent(replaced, expected);
+        assert.equal(card.note, "keep");
+        assert.equal(card.canDefer, expected !== "in_progress");
+        assert.equal(journal.record(first)?.decision, undefined);
+        Object.assign(row, original);
+        const rolledBack = reopen();
+        await rolledBack.refresh();
+        await expectCurrent(rolledBack, "review");
+        assert.equal(journal.record(first)?.decision, undefined);
+    });
+}
