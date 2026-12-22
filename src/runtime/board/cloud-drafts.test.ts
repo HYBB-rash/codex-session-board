@@ -34,11 +34,16 @@ test("interrupted cloud saves offer the exact unconfirmed choice only for the sa
         else Reflect.deleteProperty(globalThis, "sessionStorage");
     });
     writeDraft(work, "unsaved");
-    assert.equal(readDraft({ ...work, sectionVersion: "other" }), null);
+    assert.equal(readDraft({ ...work, sectionVersion: "other" }), "unsaved");
+    assert.equal(readDraft({ ...work, cloudSource: "unknown" }), null);
+    assert.equal(readDraft({ ...work, accountScope: "another" }), null);
+    assert.equal(readDraft({ ...work, id: "other" }), null);
     const old = retainCloudPlacement(work, "deferred", "verify");
     const reopened = { ...work, sectionVersion: "new visit" };
     assert.equal(failedEdit(reopened)?.state, "deferred");
     assert.equal(failedEdit(reopened)?.deferReason, "verify");
+    assert.equal(failedEdit({ ...work, cloudSource: "unknown" }), undefined);
+    assert.equal(failedEdit({ ...work, id: "other" }), undefined);
     assert.equal(failedEdit({ ...work, accountScope: "another" }), undefined);
     assert.equal(failedEdit({ ...work, version: 2 }), undefined);
     assert.equal(failedEdit({ ...work, inputVersion: 2 }), undefined);

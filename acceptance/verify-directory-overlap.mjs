@@ -48,17 +48,20 @@ for (const [name, warm, pages] of [
     });
 }
 
-test("an origin conflict cannot suppress other unambiguous identities", async () => {
-    const chat = entry(first.threadId, "chat");
-    const added = entry(third.threadId, "chat");
-    const { client, snapshot } = clientDirectory(owner);
+test("a record without verified origin cannot suppress unambiguous Work rows across pages", async () => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    const old = { note: "private legacy note", version: 7, inputVersion: 1 };
+    client.records[key(first)] = structuredClone(old);
     client.pages = [
-        [chat, work],
-        [entry(chat.threadId, "work"), added],
+        [first, work],
+        [first, third],
     ];
     const result = await snapshot();
     const identities = activeIdentities(result, owner.accountScope);
-    assert.deepEqual(identities, new Set([key(work), key(added)]));
+    assert.deepEqual(identities, new Set([key(work), key(third)]));
+    assert(!JSON.stringify(result).includes(old.note));
+    await assert.rejects(board.verifyEdit(key(first)));
+    assert.deepEqual(client.records[key(first)], old);
     assert.match(result.cloudIssues.join(", "), /冲突/);
     assert.deepEqual(client.saves, []);
 });

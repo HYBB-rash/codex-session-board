@@ -14,7 +14,6 @@ const owner = workspace("one");
 const id = "00000000-0000-4000-8000-000000000011";
 const other = "00000000-0000-4000-8000-000000000012";
 const third = "00000000-0000-4000-8000-000000000013";
-const chat = entry(id, "chat");
 const primary = entry(id, "work");
 const work = entry(other, "work");
 const key = (thread, account = owner) => encodeCloudCardId(account.accountScope, thread);
@@ -239,16 +238,18 @@ test("overlap at any position keeps the latest client summary and a single card 
 test("foreign and malformed rows cannot mask a valid neighbor or reintroduce a conflicted ID", async () => {
     const { client, snapshot, board } = clientDirectory(owner);
     const ready = { ...work, asyncStatus: 3 };
+    const old = { note: "private legacy note", version: 7, inputVersion: 1 };
+    client.records[key(id)] = structuredClone(old);
     client.pages = [
-        [chat, { ...work, hostId: "chatgpt:other:user" }, { ...work, sourceKind: "codex" }],
+        [primary, { ...work, hostId: "chatgpt:other:user" }, { ...work, sourceKind: "codex" }],
         [
-            entry(id, "work"),
-            { ...chat, threadId: "local-chatgpt:unassigned" },
-            { ...chat, conversationOrigin: 2 },
+            primary,
+            { ...primary, threadId: "local-chatgpt:unassigned" },
+            { ...primary, conversationOrigin: 2 },
         ],
-        [chat, ready, { ...entry(third, "chat"), projectId: {} }],
+        [primary, ready, { ...entry(third, "work"), projectId: {} }],
     ];
-    client.queries = [runningDetail(work), runningDetail(chat)];
+    client.queries = [runningDetail(work), runningDetail(primary)];
     const result = await snapshot();
     assert.deepEqual(
         activeIdentities(result, owner.accountScope),
@@ -260,6 +261,9 @@ test("foreign and malformed rows cannot mask a valid neighbor or reintroduce a c
     );
     assert.deepEqual(client.saves, [key(other)]);
     assert.match(result.cloudIssues.join(", "), /跳过 4 条/);
+    assert.match(result.cloudIssues.join(", "), /来源.*冲突/);
+    assert(!JSON.stringify(result).includes(old.note));
+    assert.deepEqual(client.records[key(id)], old);
     await assert.rejects(board.verifyEdit(key(id)));
     await assert.rejects(board.verifyEdit(key(third)));
 });
@@ -363,12 +367,15 @@ test("continuous directory churn publishes summaries only and never retries inde
 });
 
 for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
-    test(`a different origin cannot take over a confirmed ID after ${reset}`, async () => {
+    test(`an unsupported origin cannot take over a confirmed Work ID after ${reset}`, async () => {
         const { client, board, snapshot } = clientDirectory(owner);
-        const original = { ...chat, asyncStatus: 3, displayTitle: "Chat only" };
+        const original = { ...primary, asyncStatus: 3, displayTitle: "Work only" };
         client.pages = [[original]];
         client.queries = [runningDetail(original)];
         const [saved] = (await snapshot()).sessions;
+        assert.equal(saved?.id, key(id));
+        assert.equal(saved.cloudSource, "work");
+        assert.equal(client.records[saved.id]?.cloudOrigin, "tpp");
         const ledger = structuredClone(client.records);
         if (reset === "reconnect") {
             client.online = false;
@@ -381,15 +388,19 @@ for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
             await snapshot();
             client.owner = owner;
         }
-        const collision = { ...entry(id, "work", "unrelated"), asyncStatus: 3 };
+        const collision = {
+            ...original,
+            conversationOrigin: "unsupported",
+            displayTitle: "unrelated",
+        };
         client.pages = [[collision, work], [work]];
-        client.queries = [runningDetail(collision)];
+        client.queries = [runningDetail(original)];
         const conflict = await snapshot();
         assert.deepEqual(
             conflict.sessions.map((row) => row.id),
             [key(other)],
         );
-        assert.match(conflict.cloudIssues.join(), /冲突/);
+        assert.match(conflict.cloudIssues.join(), /跳过 1 条/);
         assert(!JSON.stringify(conflict).includes("unrelated"));
         assert(activeIdentities(conflict, owner.accountScope).has(key(other)));
         await assert.rejects(board.verifyEdit(saved.id));
@@ -398,7 +409,7 @@ for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
         client.queries = [runningDetail(original)];
         const recovered = await snapshot();
         assert.deepEqual(recovered.cloudIssues, []);
-        assert.equal(recovered.sessions.find((row) => row.id === saved.id).cloudSource, "chat");
+        assert.equal(recovered.sessions.find((row) => row.id === saved.id).cloudSource, "work");
         assert.equal(recovered.sessions.find((row) => row.id === saved.id).version, saved.version);
         assert.deepEqual(client.saves, [saved.id]);
     });
@@ -476,25 +487,27 @@ test("a Work composer preference cannot establish a submission without a matchin
 
 test("neither a draft acknowledgement nor a stale detail overrides a conflicting client origin", async () => {
     const { client, board, snapshot } = clientDirectory(owner);
-    const draft = { mode: "chat", draftId: `local-chatgpt:${third}`, projectId: null };
+    const draft = { mode: "work", draftId: `local-chatgpt:${third}`, projectId: null };
     const generation = board.generation();
     assert.equal(board.followSubmission(generation, id, draft), true);
-    const collision = { ...entry(id, "work"), asyncStatus: 3 };
+    const original = { ...primary, asyncStatus: 3 };
+    const collision = { ...original, conversationOrigin: "unsupported" };
     client.pages = [[collision, work]];
-    client.queries = [runningDetail(collision)];
+    client.queries = [runningDetail(original)];
     const conflict = await snapshot();
     assert.deepEqual(
         conflict.sessions.map((row) => row.id),
         [key(other)],
     );
     assert.deepEqual(client.saves, []);
-    assert.equal(conflict.recoveringSessions.find((row) => row.id === key(id)).cloudSource, "chat");
-    const original = { ...chat, asyncStatus: 3 };
+    assert.equal(conflict.recoveringSessions.find((row) => row.id === key(id)).cloudSource, "work");
+    assert.match(conflict.cloudIssues.join(), /跳过 1 条/);
+    await assert.rejects(board.verifyEdit(key(id)));
     client.pages = [[original]];
     client.queries = [runningDetail(original)];
     assert.equal((await snapshot()).sessions[0].id, key(id));
     client.pages = [[collision]];
-    client.queries = [runningDetail(collision)];
+    client.queries = [runningDetail(original)];
     await assert.rejects(board.verifyEdit(key(id)));
 });
 
