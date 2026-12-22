@@ -1,6 +1,5 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { errorText } from "../error-text.js";
 import { IN_PLACE_ROOT } from "../installer/constants.js";
 import { assertSystemPath } from "../installer/in-place/target.js";
 import { assertSystemRegistrationClear } from "../installer/in-place/watcher.js";
@@ -11,6 +10,7 @@ import {
     requireIsolatedState,
 } from "../installer/official/control.js";
 import { desktopDialog } from "../installer/official/desktop-dialog.js";
+import { desktopFailure } from "../installer/official/desktop-failure.js";
 import { runDesktop } from "../installer/official/desktop-setup.js";
 import { checkDebugProfile } from "../installer/official/host-integrity.js";
 import { macVersions } from "../installer/official/mac-host.js";
@@ -70,38 +70,24 @@ async function main() {
         return;
     }
     if (!gui) throw new Error("无效的增强版启动参数");
-    await exclusiveControl("installation", () =>
-        runDesktop(
-            action,
-            {
-                version,
-                detect,
-                trusted: hasLocalDebugConsent,
-                consent: acknowledgeLocalDebug,
-                start: startOfficialWindow,
-                stop: async () => (await officialBoard()).stopOfficialBoard(),
-                dialog: desktopDialog,
-            },
-            platform,
-        ),
-    ).catch((error: unknown) => showFailure(error, version, targets));
-}
-
-function showFailure(error: unknown, version: string, targets: readonly string[]) {
-    const reason = errorText(error);
-    const notice = /ENOENT.*\/usr\/lib\/chatgpt/.test(reason)
-        ? "未找到官方 chatgpt RPM，请先从官方渠道安装并登录。"
-        : reason;
-    const title = action === "disable" ? "请确认增强已停用" : "未启动 Codex 增强版";
-    desktopDialog({
-        title,
-        text: [
-            notice,
-            `增强版 ${version} · 已登记的官方版本\n${targets.join("、")}`,
-            "如遇版本不兼容，请等待适配或安装新版增强程序。若官方客户端已打开，请先保存工作并完全退出，再从官方图标打开原版。",
-        ].join("\n\n"),
+    await runDesktop(
+        action,
+        {
+            version,
+            targets,
+            exclusive: (task) => exclusiveControl("installation", task),
+            detect,
+            trusted: hasLocalDebugConsent,
+            consent: acknowledgeLocalDebug,
+            start: startOfficialWindow,
+            stop: async () => (await officialBoard()).stopOfficialBoard(),
+            dialog: desktopDialog,
+        },
+        platform,
+    ).catch((error: unknown) => {
+        desktopDialog(desktopFailure(error, action, version, targets));
+        process.exitCode = 1;
     });
-    process.exitCode = 1;
 }
 
 void main().catch((error: unknown) => {

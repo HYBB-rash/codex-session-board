@@ -7,6 +7,8 @@ function trial(accepted = false, trusted = false) {
     const steps: string[] = [];
     const ports: DesktopPorts = {
         version: "1.0.0",
+        targets: ["26.1.2", "26.1.4"],
+        exclusive: (task) => task(),
         async detect() {
             steps.push("detect");
             return { version: "26.1.2", build: "first" };
@@ -40,11 +42,16 @@ test("first launch needs explicit consent after host verification, then checks t
 
 test("a replaced or unsupported client cannot prompt for consent on an unknown build or launch", async () => {
     const { steps, ports } = trial(true);
+    ports.exclusive = (task) => {
+        steps.push("lock");
+        return task();
+    };
     ports.detect = async () => {
         throw new Error("unknown");
     };
     await assert.rejects(runDesktop("start", ports, "linux"), /unknown/);
     assert.deepEqual(steps, []);
+    ports.exclusive = (task) => task();
     let seen = 0;
     ports.detect = async () => ({ build: String(++seen), version: "26.1.2" });
     await assert.rejects(runDesktop("start", ports, "linux"), /变更/);
@@ -76,4 +83,21 @@ test("desktop dialogs keep untrusted text in data and make consent opt-in", (t) 
     const script = Buffer.from(win.args.at(-1) ?? "", "base64").toString("utf16le");
     assert(script.includes("''Test''"));
     assert(script.includes("'Button2'"));
+});
+
+test("version advice does not claim support for intervening official builds", async () => {
+    const { ports, steps } = trial();
+    const screens: string[] = [];
+    ports.dialog = ({ text }) => {
+        screens.push(text);
+        return false;
+    };
+    await runDesktop("start", ports, "linux");
+    await runDesktop("status", ports, "linux");
+    assert(screens[0] && screens[1]);
+    assert.match(screens[0], /26\.1\.2.*1\.0\.0/);
+    assert.match(screens[0], /官方升级/);
+    assert.match(screens[1], /26\.1\.2、26\.1\.4/);
+    assert.doesNotMatch(screens[1], /26\.1\.3/);
+    assert.deepEqual(steps, ["detect", "detect"]);
 });

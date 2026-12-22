@@ -25,6 +25,7 @@ import {
     withOfficialAttachment,
 } from "./attach.js";
 import { requireIsolatedState, requireTrustedDevice } from "./control.js";
+import { boardUnavailable } from "./desktop-failure.js";
 import {
     afterTargetReads,
     findCodexPages,
@@ -767,7 +768,7 @@ async function startController(appPid: number, trace: BoardTrace) {
                       ? "controller-receipt"
                       : "launcher-timeout",
             });
-            throw new Error(`看板服务没有启动，请查看 ${boardLogPath}`);
+            throw boardUnavailable(`看板服务没有启动，请查看 ${boardLogPath}`);
         }
         trace.event("handoff-accepted", { childPid: service.pid });
         return service;
