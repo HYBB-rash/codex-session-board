@@ -96,15 +96,15 @@ test("an archive gesture cannot follow changed input, placement, access or termi
         data.sessions = [{ ...card, ...delta }];
         await actions.submitCard(card);
     }
-    const chat = { ...card, cloudSource: "chat", cloudArchiveTurn: turn };
+    const work = { ...card, cloudSource: "work", cloudArchiveTurn: turn };
     for (const change of [
         { turnId: "new" },
         { messageId: "other" },
         { state: "blocked" },
         { endedAt: 3 },
     ]) {
-        data.sessions = [{ ...chat, cloudArchiveTurn: { ...turn, ...change } }];
-        await actions.submitCard(chat);
+        data.sessions = [{ ...work, cloudArchiveTurn: { ...turn, ...change } }];
+        await actions.submitCard(work);
     }
     assert.deepEqual(writes, []);
 });

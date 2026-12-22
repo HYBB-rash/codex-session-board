@@ -2901,24 +2901,26 @@ test("manual recovery shows progress, reports a failure and leaves healthy sessi
     desktopBoardCheck(context, retryRecoveryFixture, [recoveryHost]));
 
 async function cloudArchiveReturnFixture(mount) {
-    const archived = ["chat", "work"].map((cloudSource) => ({
+    const archived = ["cached", "confirmed"].map((kind) => ({
         ...initialCard(),
-        id: `cloud-${cloudSource}`,
-        title: `Archived ${cloudSource}`,
+        id: `cloud-${kind}`,
+        threadId: crypto.randomUUID(),
+        hostId: undefined,
+        title: `Archived ${kind}`,
         updatedAt: 20,
         source: "cloud",
-        cloudSource,
+        cloudSource: "work",
         archived: true,
         canOpen: true,
         canRestore: true,
-        ...(cloudSource === "chat" && {
+        ...(kind === "cached" && {
             presence: "cachedUnknown",
             catalogCurrent: false,
             readOnly: true,
             canRestore: false,
             checkedAt: 90,
         }),
-        ...(cloudSource === "work" && { archiveConfirmedAt: 80 }),
+        ...(kind === "confirmed" && { archiveConfirmedAt: 80 }),
     }));
     let snapshot = {
         accountScope: "a".repeat(64),
@@ -2991,22 +2993,22 @@ async function cloudArchiveReturnFixture(mount) {
     snapshot = { ...snapshot, archivedSessions: archived.slice(0, 1), cloudArchiveStatus: "more" };
     head.resolve();
     let search = history.querySelector("input");
-    search.value = "Archived chat";
+    search.value = "Archived cached";
     search.dispatchEvent(new Event("input", { bubbles: true }));
-    const chat = () =>
-        history.querySelector('[data-archive-id="cloud-chat"] [data-side-chat-focus]');
-    const chatButton = await until(chat, "archived Chat row missing");
-    const chatRow = chatButton.closest("[data-archive-id]");
+    const cached = () =>
+        history.querySelector('[data-archive-id="cloud-cached"] [data-side-chat-focus]');
+    const cachedButton = await until(cached, "cached Work row missing");
+    const cachedRow = cachedButton.closest("[data-archive-id]");
     requireInBrowser(
-        !chatButton.disabled &&
-            chatRow.querySelector("button:last-child").disabled &&
-            chatRow.textContent.includes("客户端待核对"),
-        "cached archived Chat lost its read-only open action or its status",
+        !cachedButton.disabled &&
+            cachedRow.querySelector("button:last-child").disabled &&
+            cachedRow.textContent.includes("客户端待核对"),
+        "cached archived Work lost its read-only open action or its status",
     );
-    chatButton.click();
+    cachedButton.click();
     requireInBrowser(
-        history.open && transcripts[0]?.id === "cloud-chat",
-        "Chat did not open for reading",
+        history.open && transcripts[0]?.id === "cloud-cached",
+        "cached Work did not open for reading",
     );
     transcripts[0].reject(new Error("App 无法读取该会话"));
     await until(
@@ -3016,13 +3018,16 @@ async function cloudArchiveReturnFixture(mount) {
         "the reader did not show the App failure",
     );
     back().click();
-    await until(() => root.activeElement === chat(), "return did not restore focus to Chat");
+    await until(
+        () => root.activeElement === cached(),
+        "return did not restore focus to cached Work",
+    );
     search = history.querySelector("input");
     requireInBrowser(
-        search.value === "Archived chat" && root.activeElement === chat(),
+        search.value === "Archived cached" && root.activeElement === cached(),
         "search or focus was lost",
     );
-    search.value = "Archived work";
+    search.value = "Archived confirmed";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     const more = await until(
         () =>
@@ -3041,15 +3046,15 @@ async function cloudArchiveReturnFixture(mount) {
     );
     snapshot = { ...snapshot, archivedSessions: archived, cloudArchiveStatus: "complete" };
     tail.resolve();
-    const work = () =>
-        history.querySelector('[data-archive-id="cloud-work"] [data-side-chat-focus]');
+    const confirmed = () =>
+        history.querySelector('[data-archive-id="cloud-confirmed"] [data-side-chat-focus]');
     const olderWork = await until(
-        () => !more.isConnected && root.activeElement === search && work(),
+        () => !more.isConnected && root.activeElement === search && confirmed(),
         "older archived Work row missing or search lost keyboard focus",
     );
     olderWork.click();
     requireInBrowser(
-        history.open && transcripts[1]?.id === "cloud-work",
+        history.open && transcripts[1]?.id === "cloud-confirmed",
         "Work did not open for reading",
     );
     transcripts[1].resolve({
@@ -3067,11 +3072,14 @@ async function cloudArchiveReturnFixture(mount) {
     );
     back().click();
     await until(
-        () => history.open && root.activeElement === work(),
+        () => history.open && root.activeElement === confirmed(),
         "closing Work did not restore the archive row",
     );
     search = history.querySelector("input");
-    requireInBrowser(search.value === "Archived work", "closing Work cleared the archive search");
+    requireInBrowser(
+        search.value === "Archived confirmed",
+        "closing Work cleared the archive search",
+    );
     search.value = "";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await until(
@@ -3079,17 +3087,17 @@ async function cloudArchiveReturnFixture(mount) {
             Array.from(
                 history.querySelectorAll("[data-archive-id]"),
                 (row) => row.dataset.archiveId,
-            ).join() === "cloud-work,cloud-chat",
+            ).join() === "cloud-confirmed,cloud-cached",
         "the archive history did not show the confirmed Work archive first",
     );
     requireInBrowser(
-        work().closest("[data-archive-id]").textContent.includes("确认归档于") &&
-            chat().closest("[data-archive-id]").textContent.includes("归档时间未知"),
+        confirmed().closest("[data-archive-id]").textContent.includes("确认归档于") &&
+            cached().closest("[data-archive-id]").textContent.includes("归档时间未知"),
         "the history did not distinguish confirmed archive timing from older App metadata",
     );
-    work().click();
+    confirmed().click();
     requireInBrowser(
-        history.open && transcripts[2]?.id === "cloud-work",
+        history.open && transcripts[2]?.id === "cloud-confirmed",
         "archived Work could not reopen",
     );
     unmount();
@@ -3491,32 +3499,32 @@ test("desktop recent results reconcile, deduplicate and stay with the originatin
 async function cloudUndoFixture(mount, connect) {
     const host = recentFixture(mount, connect);
     const { sessions, writes, find, observeCloud, cloudTargets } = host;
-    const chat = initialCard();
-    Object.assign(chat, {
-        id: "chat-undo",
+    const work = initialCard();
+    Object.assign(work, {
+        id: "work-undo",
         source: "cloud",
         hostId: undefined,
-        cloudSource: "chat",
+        cloudSource: "work",
         threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         cloudArchiveTurn: { snapshot: "summary", version: 0 },
         canArchive: true,
     });
-    sessions.push(chat);
+    sessions.push(work);
     const close = host.open();
-    const button = () => find('[data-id="chat-undo"] [data-action="archive"]:enabled');
+    const button = () => find('[data-id="work-undo"] [data-action="archive"]:enabled');
     (await until(button, "missing summary archive")).click();
     const first = await until(() => writes[0], "missing archive action");
     first.resolve({ item: { status: "awaiting" } });
     await until(() => find("#feedback").textContent.includes("待核对"), "missing pending notice");
-    observeCloud(chat.id, false);
+    observeCloud(work.id, false);
     requireInBrowser(
-        cloudTargets().includes(chat.threadId),
+        cloudTargets().includes(work.threadId),
         "stale active list cleared pending archive",
     );
-    observeCloud(chat.id, false, "settled");
+    observeCloud(work.id, false, "settled");
     find("#refresh").click();
     requireInBrowser(
-        !cloudTargets().includes(chat.threadId),
+        !cloudTargets().includes(work.threadId),
         "confirmed Undo left a pending result",
     );
     (await until(button, "confirmed Undo did not unlock the card")).click();
@@ -3527,140 +3535,12 @@ async function cloudUndoFixture(mount, connect) {
             !find(".recent-bubble"),
         "replayed the old attempt or invented a success",
     );
-    second.resolve({ item: { id: chat.id, status: "archived" } });
+    second.resolve({ item: { id: work.id, status: "archived" } });
     close();
 }
 
 test("a verified native Undo releases both the pending card and its recent result", (context) =>
     desktopBoardCheck(context, cloudUndoFixture, [recentFixture]));
-
-async function cloudRecentFixture(mount, connect) {
-    const host = recentFixture(mount, connect);
-    const { sessions, writes, find, observeCloud } = host;
-    const chat = {
-        ...initialCard(),
-        id: "chat-recent",
-        title: "Chat result",
-        source: "cloud",
-        hostId: undefined,
-        cloudSource: "chat",
-        threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        cloudArchiveTurn: {
-            turnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-            endedAt: 125,
-            messageId: "reply",
-            state: "review",
-        },
-        canArchive: true,
-    };
-    const work = {
-        ...chat,
-        id: "work-recent",
-        title: "Work result",
-        cloudSource: "work",
-        threadId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-        archived: true,
-        canRestore: true,
-    };
-    sessions.push(chat, work);
-    let close = host.open();
-    (
-        await until(
-            () => find('[data-id="chat-recent"] [data-action="archive"]'),
-            "cloud archive missing",
-        )
-    ).click();
-    const archive = await until(() => writes[0], "cloud archive did not submit");
-    requireInBrowser(
-        archive.body.cloudArchiveTurn?.turnId === chat.cloudArchiveTurn.turnId &&
-            archive.body.cloudArchiveTurn.endedAt === chat.cloudArchiveTurn.endedAt &&
-            archive.body.cloudArchiveTurn.messageId === chat.cloudArchiveTurn.messageId &&
-            archive.body.cloudArchiveTurn.state === chat.cloudArchiveTurn.state &&
-            archive.body.sectionVersion === chat.sectionVersion,
-        "the archive click lost its card confirmation or terminal turn",
-    );
-    close();
-    chat.archived = true;
-    host.missingArchives.add(chat.id);
-    archive.resolve({ item: { id: chat.id, status: "archived" } });
-    await sleep(25);
-    close = host.open();
-    (await until(() => find("#recent-results-open"), "recent results missing")).click();
-    const chatResult = await until(() => find(".recent-row"), "late Chat result missing");
-    requireInBrowser(
-        chatResult.textContent.includes("ChatGPT Chat") && !find(".recent-bubble"),
-        "late Chat result lost its source or replayed the bubble",
-    );
-    chatResult.querySelector("button").click();
-    const lookup = await until(
-        () => host.archiveLookups[0],
-        "the archive result did not look up its missing conversation by ID",
-    );
-    requireInBrowser(
-        lookup.body.id === chat.id &&
-            lookup.body.accountScope === "first" &&
-            find(".archive-feedback").textContent.includes("正在从 App 读取"),
-        "the archive result changed its target or reported missing before the App answered",
-    );
-    host.missingArchives.delete(chat.id);
-    lookup.resolve("archived");
-    await until(
-        () =>
-            find(".archive-history[open]").getRootNode().activeElement?.closest("[data-archive-id]")
-                ?.dataset.archiveId === chat.id,
-        "the archived Chat was not located after the App read",
-    );
-    find(".archive-history").close();
-    find("#archive-history-open").click();
-    (
-        await until(
-            () => find('[data-archive-id="work-recent"] button:last-child'),
-            "Work restore missing",
-        )
-    ).click();
-    const restore = await until(() => writes[1], "Work restore did not submit");
-    requireInBrowser(
-        restore.body.sectionVersion === work.sectionVersion,
-        "the restore click lost its card confirmation",
-    );
-    restore.resolve({ pending: true });
-    await sleep(25);
-    requireInBrowser(
-        find(".archive-feedback").textContent.includes("恢复结果待核对") &&
-            !find("#feedback").textContent &&
-            !find(".recent-bubble"),
-        "unconfirmed restore must be pending inside history without recording success",
-    );
-    close();
-    host.reconnect();
-    requireInBrowser(
-        host.cloudTargets().includes(work.threadId),
-        "pending Work did not survive reconnect",
-    );
-    work.archived = false;
-    observeCloud(work.id, false);
-    observeCloud(work.id, false);
-    close = host.open();
-    (
-        await until(() => find("#recent-results-open"), "recent results missing after reconnect")
-    ).click();
-    const workResult = await until(
-        () => find(".recent-row"),
-        "Work readback did not record a result",
-    );
-    requireInBrowser(
-        workResult.textContent.includes("会话已恢复") &&
-            workResult.textContent.includes("ChatGPT Work") &&
-            find(".recent-rows").children.length === 2 &&
-            writes.length === 2 &&
-            !find(".recent-bubble"),
-        "Work result did not settle exactly once",
-    );
-    close();
-}
-
-test("cloud archive and restore retain only confirmed recent results after closing or reconnecting", (context) =>
-    desktopBoardCheck(context, cloudRecentFixture, [recentFixture]));
 
 test("standalone web displays unset and confirmed priorities without write controls", (context) =>
     isolatedWebCheck(context, standalonePriorityIsReadOnly));
@@ -3929,7 +3809,7 @@ async function rateLimitedCloudNote(host) {
 test("a cached cloud card stays read-only when verification encounters a limit", (context) =>
     isolatedWebCheck(context, rateLimitedCloudNote));
 
-async function confirmedCloudRename(host, source) {
+async function confirmedCloudRename(host, receipt) {
     const original = host.card.title;
     const desired = "提交的标题";
     const laterDraft = "后来输入的草稿";
@@ -3937,7 +3817,7 @@ async function confirmedCloudRename(host, source) {
     Object.assign(host.card, {
         accountScope: host.account.scope,
         source: "cloud",
-        cloudSource: source,
+        cloudSource: "work",
         canRename: true,
     });
     const find = (selector) => document.querySelector(selector);
@@ -3965,12 +3845,12 @@ async function confirmedCloudRename(host, source) {
         "rename lost its confirmed title or card confirmation",
     );
     Object.assign(host.card, { title: desired, confirmedCloudTitle: original, canRename: false });
-    if (source === "work") request.reject(new Error("App 回执连接已断开"));
+    if (receipt === "disconnected") request.reject(new Error("App 回执连接已断开"));
     else request.resolve({ status: "pending" });
     await until(() => !field().readOnly, "the title field stayed locked");
     requireInBrowser(!notice().includes("已保存"), "editor claimed an unconfirmed title was saved");
     requireInBrowser(field().value === desired, "editor discarded the submitted title");
-    if (source === "work") input(field(), laterDraft);
+    if (receipt === "disconnected") input(field(), laterDraft);
     delete host.card.confirmedCloudTitle;
     host.card.canRename = true;
     find("#refresh").click();
@@ -3980,7 +3860,7 @@ async function confirmedCloudRename(host, source) {
     );
     requireInBrowser(find("#editor #note").value === noteDraft, "readback replaced the note draft");
     requireInBrowser(host.renames.length === 1, "readback repeated the rename");
-    if (source === "work") {
+    if (receipt === "disconnected") {
         requireInBrowser(field().value === laterDraft, "readback replaced a newer title draft");
         requireInBrowser(
             !notice().includes("已保存") && !save().disabled,
@@ -3993,9 +3873,9 @@ async function confirmedCloudRename(host, source) {
         );
 }
 
-for (const source of ["chat", "work"])
-    test(`cloud ${source} rename stays unconfirmed until the actual title is read back`, (context) =>
-        isolatedWebCheck(context, confirmedCloudRename, source));
+for (const receipt of ["pending", "disconnected"])
+    test(`Work rename with a ${receipt} receipt stays unconfirmed until the title is read back`, (context) =>
+        isolatedWebCheck(context, confirmedCloudRename, receipt));
 
 async function sessionLinkCopiesWithoutOpeningCard(host) {
     const localUrl = `codex://threads/${host.card.threadId}`;
@@ -5096,16 +4976,14 @@ test("optimistic sorting and its receipt stay separate from published snapshots"
 test("a hidden desktop board withdraws revoked hosts and accounts before a blocked cloud read settles", (context) =>
     publicationCheck(context, "exerciseAccess", undefined, 12000));
 
-for (const origin of [null, "tpp"]) {
-    test(`sidebar ${origin ?? "chat"} archives with a live mount and no board route`, (context) =>
-        publicationCheck(
-            context,
-            "exerciseCloud",
-            origin,
-            8000,
-            "acceptance/board-interaction-sidebar.mjs",
-        ));
-}
+test("sidebar tpp archives with a live mount and no board route", (context) =>
+    publicationCheck(
+        context,
+        "exerciseCloud",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
 
 test("sidebar information is local and expires with access, gestures and drag state", (context) =>
     publicationCheck(

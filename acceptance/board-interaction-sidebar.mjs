@@ -21,12 +21,12 @@ async function until(read, description) {
     }
     throw new Error(description);
 }
-function conversation(origin) {
+function conversation() {
     return cloudConversation(
         {
             conversation_id: crypto.randomUUID(),
             title: "Same title",
-            conversation_origin: origin,
+            conversation_origin: "tpp",
             is_archived: false,
             update_time: 20,
             current_node: "reply",
@@ -52,9 +52,9 @@ function conversation(origin) {
     );
 }
 
-function fixture(origin) {
+function fixture() {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
-    const row = conversation(origin);
+    const row = conversation();
     const records = {};
     const calls = [];
     const writes = [];
@@ -178,8 +178,8 @@ function mount(native, cloud) {
     };
 }
 
-export async function exerciseCloud(origin) {
-    const { native, cloud, base, row, calls, writes } = fixture(origin);
+export async function exerciseCloud() {
+    const { native, cloud, base, row, calls, writes } = fixture();
     await cloud.snapshot(base, true, true);
     const { q, dispose, changes } = mount(native, cloud);
     try {
@@ -198,10 +198,7 @@ export async function exerciseCloud(origin) {
         info.click();
         await wait(270);
         const tip = q("[role=tooltip]:popover-open");
-        check(
-            tip && tip.innerText.includes(origin ? "ChatGPT Work" : "ChatGPT Chat"),
-            "missing source",
-        );
+        check(tip && tip.innerText.includes("ChatGPT Work"), "missing source");
         check(
             !/本机|private message/.test(tip.innerText) && count === calls.length,
             "detail fetched or leaked",
