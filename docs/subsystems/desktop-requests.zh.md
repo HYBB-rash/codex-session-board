@@ -18,7 +18,7 @@
 
 [归档](../../src/runtime/window-archive.ts)在确认前和派发前都要核对本次刷新的定时任务列表。侧栏按会话查找的结果可能暂时缺少刚创建的任务。影响变更时原确认失效。[回归](../../src/runtime/window-archive.test.ts)
 
-任务侧栏跟随本窗口实际显示的主会话。导航受理可能早于页面显示。Work 和 Work 沿用[看板的客户端数据](session-board.zh.md#client-data)，缺少对应卡片时不按 ID 补查。侧栏只提示待核对数量，恢复区保留在看板。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
+任务侧栏跟随本窗口实际显示的主会话。导航受理可能早于页面显示。Work 沿用[看板的客户端数据](session-board.zh.md#client-data)，缺少对应卡片时不按 ID 补查。侧栏只提示待核对数量，恢复区保留在看板。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
 
 <a id="instance-account"></a>
 

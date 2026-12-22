@@ -50,7 +50,7 @@ flowchart TD
 
 ## 看板状态的边界
 
-[会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Work / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
+[会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
 
 [原生操作资格](product-principles.zh.md)与管理状态分开。归档依赖客户端掌握的当前会话、定时任务、导航和撤销上下文。只发宿主写请求会跳过这些处理。由[窗口](../src/runtime/window-archive.ts)或[会话来源](../src/extensions/desktop/cloud-archive.ts)执行，管理层按结果核对投影。
 

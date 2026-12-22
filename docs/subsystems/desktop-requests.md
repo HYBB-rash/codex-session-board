@@ -18,7 +18,7 @@ Official `26.1209` RPM builds bind calls to the discovered [native client](../..
 
 [Archive](../../src/runtime/window-archive.ts) checks refreshed schedules twice. The sidebar selector can lag creation. Changed impact invalidates approval. [Regression](../../src/runtime/window-archive.test.ts)
 
-The sidebar follows the main conversation displayed in its window. Navigation can be accepted before display. Work use [the board’s client data](session-board.md#client-data) without fetching missing cards by ID. The sidebar shows the pending count and the board hosts recovery. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
+The sidebar follows the main conversation displayed in its window. Navigation can be accepted before display. Work uses [the board’s client data](session-board.md#client-data) without fetching missing cards by ID. The sidebar shows the pending count and the board hosts recovery. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
 
 <a id="instance-account"></a>
 

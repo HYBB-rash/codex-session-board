@@ -78,9 +78,9 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 [原生归档](../docs/product-principles.zh.md#archive)按来源复验。`bash acceptance/live/cloud-probe.sh --native-archive` 使用断网 RPM、临时资料、回环模型和专用本机会话，核对取消、停止、定时任务移除、归档、撤销、导航、草稿及恢复。`--obligations` 在原装渲染器内为 Chat 与 Work 注入会话和网络回执，点击官方撤销。两项均不能证明真实登录权限。历史报告中等待、移交或缺少终态一律禁归档的结论不再用作门槛。
 
 [Chat 和 Work 本地管理验收](cloud-management.zh.md)分别统计管理、执行和原生操作覆盖。
-[Chat 和 Work 终态修复与验收](chat-work-completion-fix-20261214.zh.md)记录请求绑定、后台核对和 34 轮断网回放。12 月 14 日四次复验涵盖连续候选与登录限制、重启与跨窗口纠正、缺省字段的原生成功判定、首次核对前的瞬时信号、回执恢复与双入口模拟派发。
-[Chat 和 Work 回复终态识别调查](chat-work-completion-detection-20261214.zh.md)对照真实分支、官方日志与账本，复现回复时间缺失、后台漏读和同轮失效，并列出最小修复的验证条件。
-[Chat 和 Work 被动管理覆盖调查](chat-work-coverage-20261213.zh.md)记录登录窗口的分层覆盖、原生后台分支、操作资格反例、隔离重启及方案取舍。
+[Chat 和 Work 终态修复与验收](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-fix-20261214.zh.md)记录请求绑定、后台核对和 34 轮断网回放。12 月 14 日四次复验涵盖连续候选与登录限制、重启与跨窗口纠正、缺省字段的原生成功判定、首次核对前的瞬时信号、回执恢复与双入口模拟派发。
+[Chat 和 Work 回复终态识别调查](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-detection-20261214.zh.md)对照真实分支、官方日志与账本，复现回复时间缺失、后台漏读和同轮失效，并列出最小修复的验证条件。
+[Chat 和 Work 被动管理覆盖调查](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-coverage-20261213.zh.md)记录登录窗口的分层覆盖、原生后台分支、操作资格反例、隔离重启及方案取舍。
 [Chat 和 Work 的客户端缓存探查](cloud-client-probe-20261212.zh.md)记录两份隔离构建的验证范围，以及真实登录窗口的本地目录、缓存覆盖和内存看板分列结果。
 
 ## 旧模型断言的处理

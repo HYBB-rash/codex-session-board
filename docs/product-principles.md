@@ -18,10 +18,10 @@ This bilingual contract alone defines target behavior for architecture, developm
 ## 2. Session identity and management ownership
 
 - Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Keep retired to-dos solely for [preservation, verification and migration](../scripts/session-retirement.md).
-- Verify Work, and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
+- Verify Work and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
 - The owning host is authoritative for each Codex session’s single lifecycle record. The local host can operate independently. Verify whether local, SSH, and Remote Control routes reach that record. Disable relevant management writes wherever ownership is unproven.
-- Work use one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
+- Work uses one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
 - Include every eligible accessible unarchived session per operation regardless of origin, project, age or prior viewing. Filters affect presentation only.
 - Discover every in-scope Codex session. Automatically manage eligible history, including sessions predating installation. Prefer official capabilities without requiring users to choose a range, open sessions or send messages. Apply the same rules to existing, native and Enhancer-created sessions. Never duplicate cards or state.
 

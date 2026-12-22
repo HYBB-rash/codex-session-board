@@ -18,7 +18,7 @@ A quick [native undo](../../src/runtime/window-archive.ts) can precede readback.
 
 Preserve input, placement, visit and connection. [Settle](../../src/installer/official/cloud-board.test.ts) definite failures under lock. Recheck uncertain outcomes.
 
-[Cloud writes](session-board.md#cloud-archive-recovery) persist [verified results](../../src/installer/official/cloud-board.test.ts) before releasing [exclusive conversation ownership](../../src/runtime/board/authority/cloud-write-journal.test.ts).
+[Work writes](session-board.md#cloud-archive-recovery) persist [verified results](../../src/installer/official/cloud-board.test.ts) before releasing [exclusive conversation ownership](../../src/runtime/board/authority/cloud-write-journal.test.ts).
 
 ## Restore and verification
 

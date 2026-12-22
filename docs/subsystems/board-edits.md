@@ -14,7 +14,7 @@ The ledgers share [lifecycle decisions](../../src/extensions/lifecycle.ts). Runt
 
 Codex flags identify phase kinds. Notifications trigger status and newest-first turn readback on the current connection. Deduplication compares consecutive confirmations. A different turn needs native history containing the prior turn. Conflicting reads or unknown order trigger recovery with the saved state.
 
-Codex retains historical display rules without creating completion records. Work require evidence beyond catalog time to establish completion. Unverified turns preserve placement. Native actions follow [recovery rules](../product-principles.md#connectivity-and-recovery). [Host phases](../../src/extensions/service.ts) · [Client projection](../../src/runtime/board/authority/cloud-board.ts)
+Codex retains historical display rules without creating completion records. Work requires evidence beyond catalog time to establish completion. Unverified turns preserve placement. Native actions follow [recovery rules](../product-principles.md#connectivity-and-recovery). [Host phases](../../src/extensions/service.ts) · [Client projection](../../src/runtime/board/authority/cloud-board.ts)
 
 Codex confirms termination from turn identity, native ordering, and readback. Confirmed outcomes and deferral eligibility stand even without `completedAt`. Only unverifiable facts require recovery. Late or duplicate observations preserve deferral until a new turn is confirmed. [Phase evidence](../../src/extensions/activity.ts) · [Timestamp regression](../../src/extensions/activity.test.ts) · [Lifecycle acceptance](../../acceptance/work-1-session-lifecycle.zh.md#原生等待期间的进程重启)
 

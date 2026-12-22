@@ -23,7 +23,7 @@
 |账本|`964b549b`、`0aa9b2be`。安装实例独占 `state/window-v2/session-board/`，控制回执在 `state/window-v2/official/`。任务和优先级使用主机 v2 目录。旧安装痕迹或相应 v1 账本会阻止接续。Windows 仅允许已核验的本机固定 NTFS 条件发布。|旧工具默认路径无法直接命中新目录。不能据此断言所有外部写端已经停用。旧的任务或归档迁移、SQLite 导入及独立待办保全有各自契约，均不承担本轮切换。|
 |发行与退役|`e5224fcf`、`1182d845`。[清单](../src/installer/release/manifest.ts)要求 `windowProtocol=2`、`sessionProtocol=1` 和窗口必需文件。Fedora 独立入口使用内容寻址的 Enhancer 发行目录。卸载保留状态及发行物。[现场门槛](release_gate.py)只收三平台的 `official-window`。|Windows 新增工程验收归档。三份 tar.gz 都不能证明平台签名或安装成功。旧原地协议只供历史核查。Mac、Windows 固定解包路径，跨版本原生安装和更新待 P3。|
 
-[原调查](../docs/research/unified-official-window-architecture-20261214.zh.md)作为决策依据保留。后续并入主线的会话交接、终态和归档修复按[对应记录](chat-work-completion-fix-20261214.zh.md)核对，不计入本次平台成功证据。
+[原调查](../docs/research/unified-official-window-architecture-20261214.zh.md)作为决策依据保留。后续并入主线的会话交接、终态和归档修复按[对应记录](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-fix-20261214.zh.md)核对，不计入本次平台成功证据。
 
 ## 回归与复现
 

@@ -1,6 +1,6 @@
 # Chat 和 Work 本地管理验收
 
-以[产品原则](../docs/product-principles.zh.md)为准。旧版[调查](chat-work-coverage-20261213.zh.md)与[断线回归](work-4b-recovery.zh.md)保留其受验版本的判定。
+以[产品原则](../docs/product-principles.zh.md)为准。旧版[调查](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-coverage-20261213.zh.md)与[断线回归](work-4b-recovery.zh.md)保留其受验版本的判定。
 
 ## 判定变化
 
@@ -20,7 +20,7 @@
 
 ### 真实登录窗口
 
-沿用[前序调查的分母](chat-work-coverage-20261213.zh.md#现场测量方法与分母)。两次快照没有逐 ID 配对。范围限于被客户端发现的活动会话，不能外推全部云端历史。
+沿用[前序调查的分母](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-coverage-20261213.zh.md#现场测量方法与分母)。两次快照没有逐 ID 配对。范围限于被客户端发现的活动会话，不能外推全部云端历史。
 
 | 采样时间 | 活动发现 / 规范身份 | 正常管理 | 可确认执行 | 恢复区 |
 | --- | ---: | ---: | ---: | ---: |
