@@ -77,7 +77,7 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 清单检查核对操作登记哈希、清单完整性、证据路径和测试名，并打印待核验项。真实宿主证据要从受测候选安装件复验并记录。Fedora 的原生移卡证据适用于记录中的检查点。
 
-[原生归档](../docs/product-principles.zh.md#archive)按来源复验。`bash acceptance/live/cloud-probe.sh --native-archive` 使用断网 RPM、临时资料、回环模型和专用本机会话，核对取消、停止、定时任务移除、归档、撤销、导航、草稿及恢复。`--obligations` 在原装渲染器内为 Chat 与 Work 注入会话和网络回执，点击官方撤销。两项均不能证明真实登录权限。历史报告中等待、移交或缺少终态一律禁归档的结论不再用作门槛。
+[原生归档](../docs/product-principles.zh.md#archive)按来源复验。`bash acceptance/live/cloud-probe.sh --native-archive` 使用断网 RPM、临时资料、回环模型和专用本机会话，核对取消、停止、定时任务移除、归档、撤销、导航、草稿及恢复。`--obligations` 在原装渲染器内模拟 Work 会话和网络回执，点击官方撤销。`--completion` 与 `--continuous` 核实 Work 回复的归属及完成时序。隔离回放不能证明真实登录权限。历史报告中等待、移交或缺少终态一律禁归档的结论不再用作门槛。
 
 [Work 本地管理验收](cloud-management.zh.md)分别统计管理、执行和原生操作覆盖。下列双来源记录仅用于追溯当时的受验版本。
 [Chat 和 Work 终态修复与验收](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-fix-20261214.zh.md)记录请求绑定、后台核对和 34 轮断网回放。12 月 14 日四次复验涵盖连续候选与登录限制、重启与跨窗口纠正、缺省字段的原生成功判定、首次核对前的瞬时信号、回执恢复与双入口模拟派发。
