@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { sha256File } from "../../../dist/installer/file-hash.js";
 import { preparePayload } from "../payload.mjs";
 
-const tools = [
+export const macSources = [
     "scripts/build-mac-listener.sh",
     "src/installer/official/mac-listener.c",
     "src/installer/official/mac-listener.test.c",
@@ -71,7 +71,7 @@ function remoteWorkspace(host) {
 async function remotePackage(work, version, output, alias) {
     const remote = remoteWorkspace(alias);
     try {
-        remote.upload(join(work, "tools.tgz"), ".", tools);
+        remote.upload(join(work, "tools.tgz"), ".", macSources);
         const helper = join(work, "mac-listener-arm64");
         remote.run(
             "/bin/sh scripts/build-mac-listener.sh bin >&2; /bin/cat bin/mac-listener-arm64",
@@ -97,8 +97,8 @@ export async function macPackage(work, version, output, alias) {
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid macOS package version");
     if (alias) return remotePackage(work, version, output, requireBuilder(alias));
     const payload = join(work, "payload");
-    execFileSync("/bin/sh", [tools[0], work], { stdio: "inherit" });
+    execFileSync("/bin/sh", [macSources[0], work], { stdio: "inherit" });
     const manifest = await preparePayload(payload, "macos-arm64", join(work, "mac-listener-arm64"));
-    execFileSync("/bin/sh", [tools.at(-1), payload, version, output], { stdio: "inherit" });
+    execFileSync("/bin/sh", [macSources.at(-1), payload, version, output], { stdio: "inherit" });
     return manifest;
 }

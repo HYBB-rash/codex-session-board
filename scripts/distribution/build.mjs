@@ -20,6 +20,7 @@ import {
 import { fedoraPackage } from "./fedora/build.mjs";
 import { signTrial } from "./fedora/sign.mjs";
 import { macPackage, requireBuilder } from "./macos/package.mjs";
+import { prepareMac } from "./macos/prepare.mjs";
 import { preparePayload } from "./payload.mjs";
 import { windowsPackage } from "./windows/build.mjs";
 
@@ -37,13 +38,13 @@ function sourceState() {
     }
 }
 
-function targets(mode) {
+export function targetPlan(mode, local, host) {
     if (mode === "core") return [];
-    const local = releasePlatform();
     if (mode === "local") return [local];
-    if (mode !== "all") throw new Error("Use npm run build, build:all or build:core");
+    if (!["all", "stage"].includes(mode)) throw new Error("Expected local, all, core or stage");
     if (local !== "linux-x86_64") throw new Error("Start the combined build from Fedora x86_64");
-    requireBuilder(process.env.CODEX_ENHANCER_MAC_BUILDER);
+    if (mode === "stage") return releasePlatforms.filter((p) => p !== "macos-arm64");
+    requireBuilder(host);
     return releasePlatforms;
 }
 
@@ -81,7 +82,7 @@ async function buildOne(platform, version, directory) {
     }
 }
 
-function saveReport(stage, version, source, installers) {
+function saveReport(stage, version, source, installers, macInput) {
     const report = {
         version,
         source,
@@ -89,18 +90,20 @@ function saveReport(stage, version, source, installers) {
         publisherSigned: false,
         releaseReady: false,
         installers,
+        macInput,
     };
     writeFileSync(join(stage, "trial.json"), `${JSON.stringify(report, null, 2)}\n`);
     const lines = installers
         .flatMap((entry) => (entry.testKey ? [entry, entry.testKey] : [entry]))
         .map(({ file, sha256 }) => `${sha256}  ${file}\n`);
+    if (macInput) lines.push(`${macInput.sha256}  ${macInput.file}\n`);
     lines.push(`${sha256File(join(stage, "trial.json"))}  trial.json\n`);
     writeFileSync(join(stage, "SHA256SUMS"), lines.join(""));
 }
 
 export async function assemble(mode) {
-    const list = targets(mode);
-    if (!list.length) return;
+    if (mode === "core") return;
+    const list = targetPlan(mode, releasePlatform(), process.env.CODEX_ENHANCER_MAC_BUILDER);
     const source = sourceState();
     const { version } = JSON.parse(readFileSync("package.json", "utf8"));
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected version X.Y.Z");
@@ -110,13 +113,15 @@ export async function assemble(mode) {
         throw new Error("Refusing a linked installer directory");
     const stage = mkdtempSync(join(directory, ".build-"));
     try {
+        const macInput = mode === "stage" ? await prepareMac(stage, version) : undefined;
         const installers = [];
         for (const platform of list) installers.push(await buildOne(platform, version, stage));
         if (JSON.stringify(source) !== JSON.stringify(sourceState()))
             throw new Error("Source changed during packaging");
-        saveReport(stage, version, source, installers);
+        saveReport(stage, version, source, installers, macInput);
         const destination = join(directory, `${version}-${basename(stage).slice(7)}`);
         renameSync(stage, destination);
+        if (macInput) console.log("Mac 离线制包材料已就绪，仍需在 Apple Silicon Mac 上生成 PKG。");
         console.log(`内部试装包已生成，尚未通过正式发布验收。\n${destination}`);
         return destination;
     } finally {
@@ -126,7 +131,7 @@ export async function assemble(mode) {
 
 if (import.meta.main) {
     const args = process.argv.slice(2);
-    if (args.length > 1 || (args.length && !["--local", "--all"].includes(args[0])))
-        throw new Error("Expected --local or --all");
+    if (args.length > 1 || (args.length && !["--local", "--all", "--stage"].includes(args[0])))
+        throw new Error("Expected --local, --all or --stage");
     await assemble(args[0]?.slice(2) ?? process.env.CODEX_ENHANCER_BUILD ?? "local");
 }
