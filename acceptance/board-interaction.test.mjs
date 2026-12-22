@@ -2523,7 +2523,11 @@ async function cardBindings(host) {
     requireInBrowser(!find('[data-action="todo-edit"]'), "draft editor rebounded to a session");
 }
 
-async function isolatedWebCheck(context, scenario, ...args) {
+function isolatedWebCheck(context, scenario, ...args) {
+    return webScenarioCheck(context, scenario, [], ...args);
+}
+
+async function webScenarioCheck(context, scenario, helpers, ...args) {
     const browser = browserFixture(context);
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script, worker] = await Promise.all([
@@ -2532,7 +2536,7 @@ async function isolatedWebCheck(context, scenario, ...args) {
         readFile(new URL("sw.js", assets)),
     ]);
     const setup = `
-        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, priorityFixtureCards, readOnlyPriority, choices, chooseOption, choiceValues, scenario].join("\n")}
+        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, priorityFixtureCards, readOnlyPriority, choices, chooseOption, choiceValues, ...helpers, scenario].join("\n")}
         const host = isolatedWebHost();
         addEventListener("DOMContentLoaded", () => ${scenario.name}(host, ...${JSON.stringify(args)}).then(
             () => document.querySelector("output").textContent = "passed",
@@ -5380,3 +5384,341 @@ test("sidebar information is local and expires with access, gestures and drag st
         8500,
         "acceptance/board-interaction-sidebar.mjs",
     ));
+
+function workResultCard(title, archived) {
+    const threadId = crypto.randomUUID();
+    return {
+        ...initialCard(),
+        id: JSON.stringify(["chatgpt", "first", threadId]),
+        threadId,
+        title,
+        source: "cloud",
+        cloudSource: "work",
+        hostId: undefined,
+        sectionVersion: crypto.randomUUID(),
+        archived,
+        canArchive: !archived,
+        canRestore: archived,
+        cloudArchiveTurn: {
+            turnId: crypto.randomUUID(),
+            endedAt: 125,
+            messageId: "reply",
+            state: "review",
+        },
+    };
+}
+
+async function lateWorkArchive(host, card) {
+    const { open, find, writes, missingArchives } = host;
+    const close = open();
+    const action = `[data-id="${CSS.escape(card.id)}"] [data-action="archive"]`;
+    (await until(() => find(action), "missing Work archive action")).click();
+    const archive = await until(() => writes[0], "missing Work archive request");
+    const { id, sectionVersion, cloudArchiveTurn } = archive.body;
+    const matches = ([key, value]) => cloudArchiveTurn?.[key] === value;
+    requireInBrowser(
+        id === card.id &&
+            sectionVersion === card.sectionVersion &&
+            Object.entries(card.cloudArchiveTurn).every(matches),
+        "Work archive lost its selected session or turn",
+    );
+    close();
+    card.archived = true;
+    missingArchives.add(id);
+    archive.resolve({ item: { id, status: "archived" } });
+    await sleep(25);
+    const unmount = open();
+    (await until(() => find("#recent-results-open"), "missing recent results")).click();
+    const row = await until(() => find(".recent-row"), "late Work archive missing");
+    const labels = ["ChatGPT Work", card.title, "已归档会话"];
+    requireInBrowser(
+        labels.every((label) => row.textContent.includes(label)) && !find(".recent-bubble"),
+        "late archive lost its Work identity or repeated a notification",
+    );
+    row.querySelector("button").click();
+    const lookup = await until(() => host.archiveLookups[0], "missing Work lookup");
+    requireInBrowser(
+        lookup.body.id === id &&
+            lookup.body.accountScope === "first" &&
+            find(".archive-feedback").textContent.includes("正在从 App 读取"),
+        "late archive looked up the wrong account or session",
+    );
+    missingArchives.delete(id);
+    lookup.resolve("archived");
+    const focused = () => row.getRootNode().activeElement?.closest("[data-archive-id]");
+    await until(() => focused()?.dataset.archiveId === id, "archive focused the wrong Work row");
+    find(".archive-history").close();
+    return unmount;
+}
+
+async function pendingWorkRestore({ find, writes }, card) {
+    find("#archive-history-open").click();
+    const selector = `[data-archive-id="${CSS.escape(card.id)}"] button:last-child`;
+    (await until(() => find(selector), "missing Work restore action")).click();
+    const restore = await until(() => writes[1], "missing Work restore request");
+    requireInBrowser(
+        restore.body.id === card.id && restore.body.sectionVersion === card.sectionVersion,
+        "restore reused another Work session",
+    );
+    restore.resolve({ pending: true });
+    await until(
+        () => find(".archive-feedback").textContent.includes("恢复结果待核对"),
+        "pending Work restore was not shown in history",
+    );
+    requireInBrowser(
+        !find("#feedback").textContent &&
+            !find(".recent-bubble") &&
+            find(".recent-rows").children.length === 1,
+        "pending Work restore was reported as confirmed",
+    );
+}
+
+async function recentWorkReceipts(mount, connect) {
+    const host = recentFixture(mount, connect);
+    const { find, writes, sessions, observeCloud } = host;
+    const active = workResultCard("第一条会话", false);
+    const archived = workResultCard("第二条会话", true);
+    sessions.push(active, archived);
+    const close = await lateWorkArchive(host, active);
+    await pendingWorkRestore(host, archived);
+    close();
+    host.reconnect();
+    requireInBrowser(host.cloudTargets().includes(archived.threadId), "lost pending Work restore");
+    archived.archived = false;
+    observeCloud(archived.id, false);
+    observeCloud(archived.id, false);
+    const unmount = host.open();
+    (await until(() => find("#recent-results-open"), "missing reconnected results")).click();
+    await until(() => find(".recent-rows")?.children.length === 2, "Work receipts did not settle");
+    const [latest, prior] = find(".recent-rows").children;
+    requireInBrowser(
+        latest.textContent.includes("会话已恢复") &&
+            latest.textContent.includes("ChatGPT Work") &&
+            latest.textContent.includes(archived.title) &&
+            prior.textContent.includes(active.title) &&
+            !find(".recent-bubble") &&
+            writes.length === 2,
+        "duplicate readback changed the Work result or repeated the write",
+    );
+    unmount();
+}
+
+test("Work archive and restore keep separate identities across late receipts and reconnect", (context) =>
+    desktopBoardCheck(context, recentWorkReceipts, [
+        recentFixture,
+        workResultCard,
+        lateWorkArchive,
+        pendingWorkRestore,
+    ]));
+
+function workDirectory(host) {
+    const find = (selector) => document.querySelector(selector);
+    const filter = () => find("#project-filter");
+    const choose = (id) => chooseOption(filter(), id);
+    const loading = () =>
+        [...document.querySelectorAll('main [role="status"]')].some(
+            (row) =>
+                row.checkVisibility() &&
+                row.textContent.includes("正在核对客户端已加载的 Work 会话"),
+        );
+    const refresh = (change) => {
+        Object.assign(host.cloud, change);
+        find("#refresh").click();
+    };
+    const first = { id: "g-p-one", title: "同名项目" };
+    const other = { id: "g-p-two", title: "同名项目" };
+    const key = (project) => JSON.stringify(["chatgpt", project.id]);
+    const selected = `project:${key(first)}`;
+    return { find, filter, choose, loading, refresh, first, other, key, selected };
+}
+
+function workProjectCards(host, { first, other, key }) {
+    const card = (id, project) => ({
+        ...host.card,
+        id,
+        threadId: crypto.randomUUID(),
+        title: id,
+        source: "cloud",
+        cloudSource: "work",
+        hostId: undefined,
+        projectId: project ? key(project) : null,
+    });
+    const unassigned = {
+        ...card("default-work"),
+        presence: "cachedUnknown",
+        catalogCurrent: false,
+        readOnly: true,
+        canOpen: false,
+    };
+    return [card("first-work", first), card("other-work", other), unassigned];
+}
+
+async function selectWorkProject(host, directory) {
+    const { find, filter, choose, refresh, first, other, selected } = directory;
+    const visible = (id) => find(`article[data-id="${id}"]`);
+    const source = (mode) => chooseOption(find("#source-filter"), mode);
+    const local = () => visible(host.card.id);
+    const unassigned = () => visible("default-work");
+    const onlyFirst = () =>
+        visible("first-work") && !visible("other-work") && !unassigned() && !local();
+    const recovering = [first, other].map((project) => ({
+        id: crypto.randomUUID(),
+        title: `pending-${project.id}`,
+        cloudSource: "work",
+        hostLabel: "ChatGPT Work",
+        projectId: directory.key(project),
+        reason: "等待会话核对",
+    }));
+    refresh({ enabled: true, projects: [first, other], recovering });
+    const ready = () => choiceValues(filter()).includes(selected) && unassigned();
+    await until(ready, "missing Work projects");
+    requireInBrowser(
+        !unassigned().querySelector('[data-action="open-conversation"]:enabled'),
+        "unverified Work session exposed an open action",
+    );
+    const options = choices(filter()).filter((item) =>
+        item.dataset.optionId.startsWith("project:"),
+    );
+    requireInBrowser(
+        new Set(options.map((item) => item.textContent)).size === 2,
+        "duplicate project labels",
+    );
+    source("work");
+    const both = () => visible("first-work") && visible("other-work") && !local();
+    await until(both, "Work filter hid a project or included Codex");
+    choose(selected);
+    await until(onlyFirst, "Work project filter ignored the project ID");
+    const pending = find("#session-recovery")?.textContent;
+    requireInBrowser(
+        pending?.includes(recovering[0].title) && !pending.includes(recovering[1].title),
+        "recovery did not follow the selected Work project",
+    );
+    return { visible, source, local, unassigned, onlyFirst };
+}
+
+async function workProjectScope(host) {
+    const directory = workDirectory(host);
+    const { filter, choose, refresh, loading, other, selected } = directory;
+    const cards = workProjectCards(host, directory);
+    host.sessions.push(...cards);
+    const { visible, source, local, unassigned, onlyFirst } = await selectWorkProject(
+        host,
+        directory,
+    );
+    host.sessions.splice(1);
+    refresh({ projects: undefined, loading: true });
+    await until(loading, "missing Work directory progress");
+    requireInBrowser(filter().dataset.value === selected && !local(), "loading reset Work scope");
+    host.sessions.push(...cards);
+    refresh({ loading: false, projects: [other], coverage: "incomplete" });
+    const retained = () => filter().textContent.includes("资料暂不可读") && onlyFirst();
+    await until(retained, "partial Work directory widened scope");
+    requireInBrowser(filter().dataset.value === selected, "partial directory changed project ID");
+    refresh({ coverage: "complete" });
+    await until(() => filter().dataset.value === "all" && unassigned(), "stale project scope");
+    choose("cloud-default");
+    const onlyDefault = () => unassigned() && !visible("first-work") && !visible("other-work");
+    await until(onlyDefault, "default Work scope included project cards");
+    source("codex");
+    await until(
+        () => local() && !unassigned() && !choiceValues(filter()).includes("cloud-default"),
+        "Codex kept the Work scope",
+    );
+}
+
+test("Work project filters retain the selected ID through partial reads and release it for Codex", (context) =>
+    webScenarioCheck(context, workProjectScope, [
+        workDirectory,
+        workProjectCards,
+        selectWorkProject,
+    ]));
+
+function workPicker(host, { find }) {
+    const project = () => find("#new-project");
+    const selected = () => project().dataset.value;
+    const options = () => choiceValues(project());
+    const closed = () => !find("#new-target[open]");
+    async function open() {
+        (await until(() => find("#new-session:enabled"), "new session disabled")).click();
+        const source = await until(() => find("#new-target[open] #new-source"), "missing picker");
+        requireInBrowser(
+            source.dataset.value === "codex" && find("#new-host").dataset.value === "local",
+            "new session did not default to local Codex",
+        );
+        chooseOption(source, "work");
+        const ready = () => source.dataset.value === "work" && project().checkVisibility();
+        await until(ready, "missing Work target");
+    }
+    async function submit(index, target) {
+        find("#new-target-open").click();
+        const request = await until(() => host.cloud.drafts[index], "missing Work draft");
+        requireInBrowser(
+            request.mode === "work" &&
+                request.projectId === target &&
+                host.cloud.drafts.length === index + 1 &&
+                !host.newSessions.length,
+            "wrong or duplicate Work draft request",
+        );
+    }
+    async function select(id) {
+        chooseOption(project(), id);
+        await until(() => selected() === id, "wrong selected Work project");
+    }
+    return { open, submit, select, options, selected, closed };
+}
+
+async function workCachedDraft(host) {
+    const directory = workDirectory(host);
+    const { refresh, loading, first, other, filter, choose, selected } = directory;
+    const picker = workPicker(host, directory);
+    refresh({ enabled: true, loading: true, projects: [first, other] });
+    await until(loading, "Work directory was not loading");
+    choose(selected);
+    await until(() => filter().dataset.value === selected, "missing cached Work project");
+    await picker.open();
+    requireInBrowser(
+        loading() && picker.selected() === first.id,
+        "Work did not inherit the visible project during loading",
+    );
+    await picker.submit(0, first.id);
+    await picker.open();
+    requireInBrowser(picker.selected() === first.id, "reopened picker lost Work project");
+    await picker.select(other.id);
+    await picker.submit(1, other.id);
+}
+
+async function workLoadingDraft(host) {
+    const directory = workDirectory(host);
+    const { refresh, loading, first, other } = directory;
+    const { open, submit, select, options, selected, closed } = workPicker(host, directory);
+    refresh({ enabled: true, loading: true });
+    await until(loading, "Work directory was not loading");
+    await open();
+    requireInBrowser(
+        loading() && selected() === "" && options().length === 1,
+        "default Work target unavailable during loading",
+    );
+    await submit(0, null);
+    await open();
+    refresh({ projects: [first] });
+    await until(() => options().includes(first.id), "open picker missed first Work project");
+    requireInBrowser(loading() && selected() === "", "directory replaced the default Work target");
+    await select(first.id);
+    refresh({ projects: [first, other] });
+    await until(() => options().includes(other.id), "open Work picker missed the next page");
+    requireInBrowser(selected() === first.id, "refresh changed the chosen Work project");
+    refresh({ loading: false, projects: [other] });
+    await until(closed, "removed Work project left an active draft target");
+    await open();
+    refresh({ enabled: false, projects: undefined });
+    await until(closed, "Work stayed active after disabling the workspace");
+    requireInBrowser(
+        host.cloud.drafts.length === 1 && !host.newSessions.length,
+        "closing the Work picker resubmitted a draft",
+    );
+}
+
+test("Work inherits a cached project during loading and each new picker defaults to local Codex", (context) =>
+    webScenarioCheck(context, workCachedDraft, [workDirectory, workPicker]));
+test("Work opens its default draft during loading and keeps project choices current without resubmitting", (context) =>
+    webScenarioCheck(context, workLoadingDraft, [workDirectory, workPicker]));
