@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { windowArchive } from "../../dist/runtime/window-archive.js";
-import { windowRpc } from "../../dist/runtime/window-rpc.js";
+import { windowRpcSource } from "../../dist/runtime/window-rpc.js";
 import { navigate } from "./cloud-scenarios.mjs";
 import {
     connect,
@@ -15,9 +15,7 @@ import {
 
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 const call = (request) =>
-    app.evaluate(
-        `(${windowRpc.toString()})(${JSON.stringify(request)},undefined,undefined,${windowArchive.toString()})`,
-    );
+    app.evaluate(windowRpcSource(request, undefined, undefined, windowArchive));
 const editor =
     '[...document.querySelectorAll(".ProseMirror[contenteditable=true]")].findLast(x => x.checkVisibility())';
 async function enterDraft(threadId) {

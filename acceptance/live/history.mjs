@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { boardStorageChannels } from "../../dist/runtime/board/authority/storage.js";
 import { windowArchive } from "../../dist/runtime/window-archive.js";
-import { windowRpc } from "../../dist/runtime/window-rpc.js";
+import { windowRpcSource } from "../../dist/runtime/window-rpc.js";
 import { boardLab, totals } from "../history/board.mjs";
 import {
     connect,
@@ -18,9 +18,7 @@ import {
 
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 const call = (request) =>
-    app.evaluate(
-        `(${windowRpc.toString()})(${JSON.stringify(request)},undefined,undefined,${windowArchive.toString()})`,
-    );
+    app.evaluate(windowRpcSource(request, undefined, undefined, windowArchive));
 async function probe() {
     const owner = await seedIdentity(app);
     await seedWindowPlatform(app);
