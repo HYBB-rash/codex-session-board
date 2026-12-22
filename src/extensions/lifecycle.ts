@@ -11,7 +11,7 @@ import {
     validCloudRetry,
 } from "./cloud-activity.js";
 import { additionalRequests, answersRequests, validRequests } from "./cloud-requests.js";
-import { isUuid } from "./desktop/identity.js";
+import { hostId, isUuid } from "./desktop/identity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 import { type CloudState, isCloudState, type SessionIntent } from "./session-intent.js";
@@ -107,21 +107,44 @@ function staleCloudExecution(phase: Phase, activity: CloudActivity, before: Card
     return previous.at !== null && (phase.at === null || phase.at < previous.at);
 }
 
+function scopedHostPhase(phase: Phase, previous?: Phase) {
+    const origin = phase.observedOn;
+    const saved = previous?.observedOn;
+    return !!(
+        origin &&
+        /^[0-9a-f]{64}$/.test(origin.scope) &&
+        isUuid(origin.ledger) &&
+        isUuid(origin.thread) &&
+        isUuid(origin.visit) &&
+        isUuid(origin.epoch) &&
+        hostId(origin.route) &&
+        (!saved ||
+            (origin.scope === saved.scope &&
+                origin.ledger === saved.ledger &&
+                origin.thread === saved.thread))
+    );
+}
+
 export function canUseHostPhase(
     phase: Phase,
     current: CardRecord,
     orderedTurns: readonly string[],
+    currentHead = false,
 ) {
     if (
         orderedTurns[0] !== phase.turnId ||
         (phase.terminal && !phase.termination) ||
+        (currentHead === true &&
+            (!isExecutionPhase(phase) || !scopedHostPhase(phase, current.execution))) ||
         new Set(orderedTurns).size !== orderedTurns.length
     )
         return false;
     const previous = current.execution;
-    if (!previous) return !phase.terminal || current.decision !== "defer";
-    if (previous.turnId === phase.turnId) return compatiblePhase(current, previous, phase);
-    return orderedTurns.indexOf(previous.turnId) > 0;
+    if (previous?.turnId === phase.turnId) return compatiblePhase(current, previous, phase);
+    if (currentHead === true) return true;
+    return previous
+        ? orderedTurns.indexOf(previous.turnId) > 0
+        : !phase.terminal || current.decision !== "defer";
 }
 
 function compatiblePhase(current: CardRecord, previous: Phase, phase: Phase) {
@@ -156,6 +179,32 @@ export function observeHostPhase(
 }
 
 export type LifecycleState = Phase["state"] | "deferred";
+
+function hostDeferral(record: CardRecord) {
+    return record.decision === "defer" || record.legacyPlacement === "deferred";
+}
+
+function deferredTurn(record: CardRecord) {
+    if (record.execution?.terminal === false) return;
+    return record.execution?.turnId ?? record.manualTurnId;
+}
+
+export function hostAttention(record: CardRecord, phase: Phase): LifecycleState {
+    if (phase.terminal && hostDeferral(record) && deferredTurn(record) === phase.turnId)
+        return "deferred";
+    return phase.state;
+}
+
+function observeHostHead(current: CardRecord, phase: Phase, orderedTurns: readonly string[]) {
+    if (!canUseHostPhase(phase, current, orderedTurns, true)) return current;
+    const anchor = deferredTurn(current);
+    const takeover = hostDeferral(current) && (anchor ? anchor !== phase.turnId : !phase.terminal);
+    const stop = phase.termination === "user-stop" && current.execution?.key !== phase.key;
+    if (!takeover && !stop) return current;
+    const next = { ...current, phaseKey: phase.key, execution: phase };
+    if (hostDeferral(current) && anchor === phase.turnId) return next;
+    return executionRecord(next, phase);
+}
 
 export function lifecycleState(record: CardRecord, historical = false): LifecycleState | null {
     const execution = record.execution?.state;
@@ -248,12 +297,13 @@ export function sameLifecycle(left: CardRecord, right: CardRecord) {
 }
 
 export type HostLifecycleWrite =
-    | { kind: "observe"; phase: Phase; orderedTurns: readonly string[] }
+    | { kind: "observe"; phase: Phase; orderedTurns: readonly string[]; currentHead?: boolean }
     | {
           kind: "intent";
           intent: SessionIntent;
           evidence: EditEvidence;
           orderedTurns: readonly string[];
+          currentHead?: boolean;
           scope: string;
           reason?: string;
           at: number;
@@ -261,27 +311,40 @@ export type HostLifecycleWrite =
     | { kind: "import"; placement: BoardState | null; defer?: CardRecord["deferred"] }
     | { kind: "migrate-archive" };
 
+function hostIntentEvidence(
+    before: CardRecord,
+    change: Extract<HostLifecycleWrite, { kind: "intent" }>,
+): EditEvidence {
+    const { intent, evidence, orderedTurns, currentHead } = change;
+    if (typeof evidence !== "object") return evidence;
+    if (
+        !isExecutionPhase(evidence) ||
+        !canUseHostPhase(evidence, before, orderedTurns, currentHead)
+    )
+        return "unverified";
+    if (intent === "defer" && evidence.termination === "interrupted")
+        throw new Error("尚未确认中断原因，不能搁置会话");
+    return evidence;
+}
+
 export function decideHostWrite(before: CardRecord, change?: HostLifecycleWrite): CardRecord {
     switch (change?.kind) {
         case undefined:
             return before;
         case "observe":
             if (!isExecutionPhase(change.phase)) break;
+            if (change.currentHead === true)
+                return observeHostHead(before, change.phase, change.orderedTurns);
             return observeHostPhase(before, change.phase, change.orderedTurns) ?? before;
-        case "intent": {
-            const { evidence, orderedTurns } = change;
-            const verified =
-                typeof evidence !== "object" ||
-                (isExecutionPhase(evidence) && canUseHostPhase(evidence, before, orderedTurns));
+        case "intent":
             return applySessionIntent(
                 before,
                 change.intent,
-                verified ? evidence : "unverified",
+                hostIntentEvidence(before, change),
                 change.scope,
                 change.reason,
                 change.at,
             );
-        }
         case "import":
             if (before.version !== 0 || lifecycleState(before)) break;
             return {

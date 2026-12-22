@@ -169,6 +169,13 @@ function requireEditResult(edit: HostEditOperation, record: CardRecord) {
     if (
         (edit.note !== undefined && edit.note !== record.note) ||
         (edit.intent === "defer" && record.decision !== "defer") ||
+        (edit.intent === "resume-automatic" &&
+            (!record.execution ||
+                record.execution.key !== record.phaseKey ||
+                record.decision ||
+                record.manual ||
+                record.deferred ||
+                record.legacyPlacement === "deferred")) ||
         (edit.deferReason !== undefined && edit.deferReason !== record.deferred?.reason)
     )
         throw taskConflict("同版本的宿主任务读回与原操作不符，请重新核对");
