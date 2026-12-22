@@ -10,11 +10,14 @@ const titles = new Map<string, ProductMode>([
 const labels = [...titles.keys(), "Enhancer"];
 const inactive = '[hidden], [aria-hidden="true"], [data-app-shell-active-page="false"]';
 
+export function modeTitle(button: HTMLButtonElement) {
+    const text = button.textContent?.trim();
+    return [...titles.keys()].find((name) => text === name || text === name + name);
+}
+
 function triggerMode(button: HTMLButtonElement) {
-    const title = button.textContent?.trim();
-    const mode =
-        (title && titles.get(title)) ??
-        (title && [...titles].find(([name]) => title === `${name}${name}`)?.[1]);
+    const title = modeTitle(button);
+    const mode = title && titles.get(title);
     if (!mode || !button.id || !["true", "false"].includes(button.ariaExpanded ?? "")) return;
     const label = button.ariaLabel;
     if (!label) return;
@@ -42,7 +45,7 @@ export function rowLabels(row: HTMLElement) {
     } catch {}
     if (labels.length) return labels;
     return [...row.querySelectorAll<HTMLElement>("span")].filter(
-        (node) => node.textContent?.trim() && !node.closest("svg"),
+        (node) => !node.childElementCount && node.textContent?.trim() && !node.closest("svg"),
     );
 }
 
@@ -114,19 +117,7 @@ export function modeBinding(button: HTMLButtonElement, native: ProductMode | und
     if (!native || triggerMode(button) !== native) return;
     if (button.ariaExpanded !== "true") return { button, native, popup: undefined };
     const popup = modePopup(button, native);
-    if (popup) return { button, native, popup };
-    if (button.textContent?.trim() !== "ChatGPTChatGPT") return;
-    const menu = document.querySelector<HTMLElement>(
-        `[role="menu"][aria-labelledby="${CSS.escape(button.id)}"]`,
-    );
-    const rows = menu
-        ? [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
-              (row) => !row.hasAttribute("data-codex-enhancer-choice"),
-          )
-        : [];
-    const selected = rows.find(selectedRow) ?? rows[0];
-    if (!menu || !selected || rows.length !== 2) return;
-    return { button, native, popup: { menu, rows, selected } };
+    return popup && { button, native, popup };
 }
 
 export function currentModeBinding(covered = false) {
@@ -140,7 +131,7 @@ export function currentModeBinding(covered = false) {
             button.isConnected &&
             !button.disabled &&
             button.ariaDisabled !== "true" &&
-            (triggerMode(button) || (button.textContent?.trim() === "ChatGPTChatGPT" && "work")) &&
+            triggerMode(button) &&
             !button.closest(inactive) &&
             (covered || !button.closest("[inert]")),
     );
@@ -155,17 +146,5 @@ export function currentModeBinding(covered = false) {
 }
 
 export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
-    const binding = currentModeBinding(covered);
-    if (binding) return binding.button;
-    const knownModernRenderer =
-        window.__officialPlatform === "linux" &&
-        [...document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')].some(
-            (script) => new URL(script.src).pathname === "/assets/348410.7f40cae9d5.js",
-        );
-    if (!knownModernRenderer) return;
-    return [
-        ...document.querySelectorAll<HTMLButtonElement>(
-            '[data-sidebar-navigation-root="true"] button[aria-haspopup="menu"]',
-        ),
-    ].find((button) => button.textContent?.trim() === "ChatGPTChatGPT");
+    return currentModeBinding(covered)?.button;
 }

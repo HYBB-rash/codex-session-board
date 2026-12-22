@@ -426,6 +426,22 @@ test("total visits cannot hide an untested keyboard route into Codex", () => {
     assert.throws(() => check());
 });
 
+test("a verified window opens in Enhancer while retaining the underlying native mode", () => {
+    const { check } = fixture();
+    check();
+    for (const change of [
+        { native: "codex" },
+        { label: "Switch mode, current mode: ChatGPT Work" },
+        { label: "Switch mode, current mode: Codex" },
+    ])
+        assert.throws(() =>
+            check(0, false, "", (rows) => {
+                Object.assign(rows.find((row) => row.phase === "mode-dismiss").value, change);
+                return rows;
+            }),
+        );
+});
+
 test("a mode visit requires trusted menu input, dismissal and verified selection receipts", () => {
     const { check } = fixture();
     for (const phase of ["mode-dismiss", "mode-selection", "mode-reselect"])

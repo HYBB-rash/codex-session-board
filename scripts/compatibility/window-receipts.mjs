@@ -238,8 +238,9 @@ function menuEvents(events, { state, continuity }, translate) {
         assert.equal(proof.label, pattern.join(translate(choice)));
         return proof;
     }
+    const initial = continuity ? "Enhancer" : "ChatGPT Work";
     for (let i = 0; i < (continuity ? 1 : 2); i++) {
-        const { focused, actions } = take("mode-dismiss", "ChatGPT Work", state.mode);
+        const { focused, actions } = take("mode-dismiss", initial, state.mode);
         assert.equal(focused, true);
         assert.deepEqual(actions, [
             { action: "pointerdown", target: "trigger", trusted: true, owned: true },

@@ -531,6 +531,8 @@ function startSessionServices(
     relay(board, signal);
     observeDesktop(desktop, board, sends, stop, () => cloud.observeInBackground("timer"), signal);
     return {
+        ...(window.__officialBridgeInstalled === true &&
+            typeof window.__officialBridgeSend === "function" && { modeSelection: {} }),
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),
         subscribe(listener, uiSignal) {
             listen(uiSignal, "codex-enhancer:ui-items", listener);

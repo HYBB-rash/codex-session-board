@@ -39,6 +39,88 @@ function verifyReselection(surface, button, toggles, permit) {
     }
 }
 
+function startupSurface(native) {
+    const root = document.createElement("aside");
+    const title = native === "work" ? "ChatGPT" : "Codex";
+    const extra = native === "work" ? "<svg><title>ChatGPT</title></svg>" : "";
+    root.setAttribute("data-sidebar-navigation-root", "true");
+    root.innerHTML = `<nav>
+        <button id="launch" aria-haspopup="menu" aria-expanded="true" aria-controls="launch-menu" aria-label="Switch mode: ${title}"><span class="sr-only">${title}</span>${extra}</button>
+        <style>#launch-menu span > span { display:block; line-height:16px }</style>
+        <div id="launch-menu" role="menu" aria-labelledby="launch">
+            <div role="menuitem"><span><span>ChatGPT</span><span>Explore</span></span></div>
+            <div role="menuitem"><span><span>Codex</span><span>Build</span></span></div>
+        </div>
+    </nav>`;
+    document.body.append(root);
+    const button = root.querySelector("button");
+    const popup = root.querySelector('[role="menu"]');
+    const selected = popup.children[native === "work" ? 0 : 1];
+    selected.insertAdjacentHTML("beforeend", '<svg style="position:absolute"></svg>');
+    return { root, button, popup, selected, title };
+}
+
+function verifyChoice(popup, selected, choice) {
+    const expected = navigator.language.startsWith("zh")
+        ? "按状态浏览会话，打开看板"
+        : "Organize sessions by status";
+    const [name, description] = choice?.querySelectorAll("span > span") ?? [];
+    if (
+        popup.children.length !== 3 ||
+        name?.textContent !== "Enhancer" ||
+        description?.textContent !== expected ||
+        description.getBoundingClientRect().top < name.getBoundingClientRect().bottom ||
+        choice.offsetHeight !== selected.offsetHeight
+    )
+        throw Error("inconsistent Enhancer menu copy or row height");
+}
+
+function verifyModeStartup({ nativeModeControl }, { createModeMenu }, surface, confirmChoice) {
+    for (const native of ["work", "codex"]) {
+        const selection = {};
+        const { root, button, popup, selected, title } = surface(native);
+        const toggles = [];
+        const record = (active) => toggles.push(active);
+        const mount = () => createModeMenu(() => true, record, selection);
+        let mode = mount();
+        const sync = () => mode.reconcile(root, nativeModeControl());
+        const attribute = "data-codex-enhancer-product-mode";
+        if (sync() || toggles.length) throw Error("startup guessed an unconfirmed native mode");
+        root.setAttribute(attribute, native);
+        const verify = (active) => {
+            if (!sync()) throw Error(`verified startup mode was not bound: ${native}`);
+            const choice = popup.querySelector("[data-codex-enhancer-choice]");
+            confirmChoice(popup, selected, choice);
+            if (
+                button.ariaLabel !== `Switch mode: ${active ? "Enhancer" : title}` ||
+                !!choice.querySelector("svg") !== active ||
+                selected.hasAttribute("data-codex-enhancer-selected") !== active ||
+                root.getAttribute(attribute) !== native
+            )
+                throw Error(`incorrect Enhancer selection or native mode: ${native}`);
+            return choice;
+        };
+        verify(true);
+        sync();
+        if (toggles.join() !== "true") throw Error("startup did not select Enhancer exactly once");
+        selected.click();
+        verify(false);
+        root.removeAttribute(attribute);
+        sync();
+        root.setAttribute(attribute, native);
+        verify(false);
+        mode.stop();
+        mode = mount();
+        if (toggles.join() !== "true,false") throw Error("remount overrode a native choice");
+        verify(false).click();
+        verify(true);
+        mode.stop();
+        if (button.ariaLabel !== `Switch mode: ${title}` || popup.children.length !== 2)
+            throw Error("stopping the startup menu left a modified native control");
+        root.remove();
+    }
+}
+
 function verifyModeDecoy({ nativeModeControl }, { createModeMenu }) {
     const surface = document.createElement("div");
     surface.setAttribute("data-sidebar-navigation-root", "true");
@@ -57,6 +139,7 @@ function verifyModeDecoy({ nativeModeControl }, { createModeMenu }) {
         () => {
             throw Error("settings changed the mode");
         },
+        {},
     );
     const bound = menu.reconcile(surface, nativeModeControl());
     if (surface.querySelector("[data-codex-enhancer-choice]"))
@@ -259,6 +342,8 @@ function verifyModeCaption(button, popup) {
     const visible = (node) => getComputedStyle(node).display !== "none";
     const enhanced = () =>
         getComputedStyle(logo.parentElement, "::after").content.includes("Enhancer");
+    if (!button.ariaLabel.includes("Enhancer") || !enhanced())
+        throw Error("the enhanced window did not start with the Enhancer caption");
     popup.querySelector("[data-codex-enhancer-choice]").click();
     if (!button.ariaLabel.includes("Enhancer") || !enhanced() || visible(logo) || !visible(arrow))
         throw Error("Enhancer label did not follow the native wordmark");
@@ -417,6 +502,7 @@ const fixture = `<!doctype html>
     const menus = requireFrom("./host.js")("./mode-menu.js");
     (${verifyMenuIntegration})(menus, ${verifyReselection});
     (${verifyModeDecoy})(controls, menus);
+    (${verifyModeStartup})(controls, menus, ${startupSurface}, ${verifyChoice});
     (${verifyPopupOwnership})(controls, menus, ${verifyPopupLifetime});
     popupBuild.remove();
     const runtime = {};
@@ -1440,6 +1526,7 @@ const fixture = `<!doctype html>
     const diagnostics = [];
     let releases = 0;
     const taskHost = runtime.startUiHost({
+      modeSelection: {},
       async fetchState() { return {items: [], autoOpen: false}; },
       subscribe() {},
       proof(stage, detail) { if (stage === "task-sidebar-surface") diagnostics.push(detail); },

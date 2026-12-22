@@ -2,6 +2,9 @@ export const productModeAttribute = "data-codex-enhancer-product-mode";
 
 export type ProductMode = "work" | "codex";
 export type WindowMode = { native: ProductMode; enhancer: boolean };
+export interface WindowModeSelection {
+    current?: WindowMode;
+}
 
 export function readProductMode(value: unknown): ProductMode | undefined {
     return value === "work" || value === "codex" ? value : undefined;

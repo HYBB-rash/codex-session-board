@@ -122,6 +122,14 @@ function turnEvents(continuity, lines, mark, clean) {
     ]);
 }
 
+function dismissals(mark, result) {
+    const { mode, rows } = result.state;
+    const initial = result.continuity ? "Enhancer" : choices[0];
+    for (let i = 0; i < (result.continuity ? 1 : 2); i++) {
+        input(mark, "mode-dismiss", mode, rows, initial, [pointer, ["Escape", "menu"]]);
+    }
+}
+
 export function receiptLog(result, rpm, rpc) {
     const lines = [];
     function mark(phase, value) {
@@ -167,10 +175,7 @@ export function receiptLog(result, rpm, rpc) {
     const locale = result.locale ?? "en-US";
     const translate = (name) => (locale === "zh-CN" && name === choices[0] ? "ChatGPT 工作" : name);
     mark("native-locale", { browser: locale, document: locale, title: translate(choices[0]) });
-    for (let i = 0; i < (result.continuity ? 1 : 2); i++) {
-        const { mode, rows } = result.state;
-        input(mark, "mode-dismiss", mode, rows, choices[0], [pointer, ["Escape", "menu"]]);
-    }
+    dismissals(mark, result);
     if (result.continuity) turnEvents(result.continuity, lines, mark, clean);
     if (locale === "zh-CN") {
         for (const { phase, value } of lines) {

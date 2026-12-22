@@ -115,7 +115,13 @@ async function menuState(ui, keyboard = false) {
         "native menu",
     );
     await delay(250);
-    const labels = await ev(`${items}.map(el=>el.innerText.split("\\n")[0])`);
+    const entries = await ev(`${items}.map(el=>el.innerText.split("\\n"))`);
+    const labels = entries.map(([title]) => title);
+    if (labels.includes("Enhancer"))
+        assert.deepEqual(entries.at(-1), [
+            "Enhancer",
+            chinese ? "按状态浏览会话，打开看板" : "Organize sessions by status",
+        ]);
     const rows = choices.filter((_, i) => labels.includes(translated[i]));
     assert.equal(labels.length, rows.length, "unrecognized or repeated native mode");
     assert.deepEqual(rows.slice(0, 2), choices.slice(0, 2));
@@ -152,9 +158,13 @@ async function preflight(ui) {
         { browser: process.env.APP_LOCALE, document: process.env.APP_LOCALE, title: words.work },
         "official UI locale mismatch",
     );
+    const ready = await ui.ev(
+        `${button}.ariaLabel.includes("Enhancer") && ${enabled} && !${drawer}`,
+    );
     const state = await dismiss(ui, true);
     if (state.mode === "work" && state.commands && state.rows.length === 3) {
         assert.deepEqual(state.rows, choices);
+        assert(ready, "Enhancer sidebar and closed drawer before opening the menu");
         return { status: "pass", state };
     }
     await delay(1200);

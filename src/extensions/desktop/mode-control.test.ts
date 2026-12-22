@@ -55,6 +55,16 @@ test("presentation changes cannot reassign the native trigger to a different men
     }
     nodes[1] = { ...control, textContent: "Codex", ariaLabel: "切换模式，当前：Codex" };
     assert.equal(nativeModeControl(), nodes[1]);
+    nodes[1] = {
+        ...control,
+        textContent: "ChatGPTChatGPT",
+        ariaLabel: "切换模式，当前模式：ChatGPT",
+    };
+    assert.equal(nativeModeControl(), nodes[1]);
+    for (const ariaLabel of ["ChatGPT settings", "Current: Codex", "Current: ChatGPT / Codex"]) {
+        nodes[1] = { ...control, textContent: "ChatGPTChatGPT", ariaLabel };
+        assert.equal(nativeModeControl(), undefined);
+    }
     nodes[1] = control;
     nodes.push({ ...control });
     assert.equal(nativeModeControl(), undefined);

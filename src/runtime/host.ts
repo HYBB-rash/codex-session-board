@@ -10,7 +10,10 @@ import {
 } from "../extensions/desktop/conversation-route.js";
 import { renderedCloudPage } from "../extensions/desktop/main-conversation.js";
 import { currentModeBinding } from "../extensions/desktop/mode-control.js";
-import { productModeAttribute } from "../extensions/desktop/product-mode.js";
+import {
+    productModeAttribute,
+    type WindowModeSelection,
+} from "../extensions/desktop/product-mode.js";
 import type {
     ConversationTarget,
     LocalConversationTarget,
@@ -40,6 +43,7 @@ export interface UiHost {
 }
 
 export interface UiHostOptions {
+    modeSelection?: WindowModeSelection;
     fetchState(): Promise<unknown>;
     subscribe(listener: (payload: unknown) => void, signal: AbortSignal): void;
     proof(stage: string, extra?: Record<string, unknown>): void;
@@ -1431,6 +1435,7 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
                 if (!active && host.page?.drawer) collapseBoard(host);
                 host.tasks?.show(active);
             },
+            options.modeSelection,
         );
         host.tasks = taskSidebarSurface(
             (surface) =>

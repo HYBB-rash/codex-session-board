@@ -110,9 +110,11 @@ export async function selectMode(client, target, { key, clickControl, enhanced }
         () => client.evaluate(`${trigger}.ariaExpanded === 'true' && ${menu}?.role === 'menu'`),
         "official menu",
     );
-    const choices = await client.evaluate(`${rows}.map(item => item.innerText.split('\\n')[0])`);
+    const entries = await client.evaluate(`${rows}.map(item => item.innerText.split('\\n'))`);
+    const choices = entries.map(([title]) => title);
     mark("mode-choices", { target, choices });
     assert.deepEqual(choices, enhanced ? [...nativeChoices, "Enhancer"] : nativeChoices);
+    if (enhanced) assert.deepEqual(entries[2], ["Enhancer", "Organize sessions by status"]);
     if (enhanced && target === "Enhancer" && !keyboard) await captureWindow(client, "mode-menu");
     const option = `${rows}[${choices.indexOf(target)}]`;
     if (!keyboard) await clickControl(client, option);
