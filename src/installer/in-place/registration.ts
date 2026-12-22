@@ -18,12 +18,7 @@ const watcher = systemWatcherFiles({
     watch: path.dirname(path.join(IN_PLACE_APP, IN_PLACE_ARCHIVE)),
 });
 
-export function assertSystemRegistrationClear(): void {
-    for (const file of [...watcher.keys(), ...systemWatcherLinks().keys()]) {
-        if (fs.lstatSync(file, { throwIfNoEntry: false }))
-            throw new Error(`已有同名的升级检查器登记：${file}`);
-    }
-}
+export { assertSystemRegistrationClear } from "./watcher.js";
 
 export function needsControlUpgrade() {
     if (!fs.lstatSync(control, { throwIfNoEntry: false })) return true;

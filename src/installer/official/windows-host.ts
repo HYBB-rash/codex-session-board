@@ -70,6 +70,8 @@ const releases = [
     },
 ] as const;
 
+export const windowsVersions = releases.map(({ version }) => version);
+
 export const registrationProbe = String.raw`
 $packages = @(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main)
 $registration = $null
@@ -121,8 +123,11 @@ export function supportedWindowsPackage(registration: WindowsRegistration) {
 
 export function windowsBuild(registration: WindowsRegistration | null) {
     const release = registration && registeredRelease(registration);
-    if (!registration || !release)
-        throw new Error("Windows 官方 Codex 注册、签名或版本不匹配，请从官方图标启动。");
+    if (!registration || !release) {
+        const version = registration?.version ?? "";
+        const label = /^[0-9.]{1,30}$/.test(version) ? version : "";
+        throw new Error(`Windows 官方 Codex ${label} 注册、签名或版本不匹配，请从官方图标启动。`);
+    }
     const { appDir, dataDir, alias } = registration;
     const { packageName, fingerprints } = release;
     const files = fingerprints.map(([name]) => win32.join(appDir, name));

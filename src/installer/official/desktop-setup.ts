@@ -15,7 +15,7 @@ const retirement = "请保存工作并完全退出官方客户端，以关闭调
 const revokeHint = {
     linux: "如需撤销，请在增强版图标的右键菜单选择“停用增强”。",
     darwin: "如需撤销，请按住 Option 打开增强版。",
-    win32: "如需撤销，请在开始菜单选择“停用增强”。",
+    win32: "如需撤销，请在开始菜单选择“停用 Codex 增强版”。",
 };
 
 export function consentText(host: string, enhancer: string, platform: keyof typeof revokeHint) {

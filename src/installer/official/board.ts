@@ -13,8 +13,9 @@ import {
     cloudRecordsChangedChannel,
 } from "../../runtime/board/cloud-confirmation.js";
 import { createWindowWatches, fileWatchChannel } from "../../runtime/board/file-watches.js";
-import { logs, outputDir, windowStateDir } from "../paths.js";
-import { sessionProtocol } from "../release/manifest.js";
+import { sha256File } from "../file-hash.js";
+import { bundledDesktop, logs, outputDir, windowStateDir } from "../paths.js";
+import { releaseManifestPath, sessionProtocol } from "../release/manifest.js";
 import { boardUpdateStatus } from "../release/store.js";
 import {
     attachOfficial,
@@ -51,6 +52,7 @@ import { windowsProcessCreated } from "./windows.js";
 export { logBoard };
 
 export interface BoardService {
+    installedRelease?: string;
     sessionProtocol?: number;
     pid: number;
     appPid: number;
@@ -91,6 +93,9 @@ type OfficialPage = {
 type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
 
 const item = boardSidebarItem();
+const installedRelease = bundledDesktop
+    ? sha256File(releaseManifestPath(path.dirname(outputDir)))
+    : undefined;
 const mountedHost =
     "window.__officialBridgeInstalled === true && window.__officialBridgeHost && window.__officialBridgeHost === window.__codexEnhancerHost && window.__officialBridgeHost.sidebarMounted?.() === true";
 
@@ -651,6 +656,7 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
         if (!ready) {
             writeBoard({
                 sessionProtocol,
+                ...(installedRelease && { installedRelease }),
                 pid: process.pid,
                 appPid: launch.pid,
                 port: boundPort,
@@ -702,6 +708,7 @@ function currentService(appPid: number) {
     if (!service || !isRunning(service.pid)) return;
     if (
         service.sessionProtocol !== sessionProtocol ||
+        service.installedRelease !== installedRelease ||
         !boardRunning(service) ||
         service.appPid !== appPid ||
         service.hostStartedAt !== readLaunch()?.startedAt

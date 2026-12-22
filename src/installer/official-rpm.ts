@@ -73,6 +73,8 @@ const builds = [
     },
 ] as const;
 
+export const fedoraVersions = [...builds, ...fedoraProfiles].map(({ version }) => version);
+
 export function requireCompatibleBuild(version: string) {
     const build = builds.find((candidate) => candidate.version === version);
     const profiles = fedoraProfiles.filter((entry) => entry.version === version);

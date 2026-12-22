@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { sha256 } from "../file-hash.js";
 import { atomicWrite } from "../system-files.js";
@@ -69,6 +69,14 @@ export function systemWatcherLinks(): ReadonlyMap<string, string> {
             ]),
         ),
     );
+}
+
+export function assertSystemRegistrationClear(): void {
+    const files = Object.keys(targets).map((unit) => join(systemUserUnits, unit));
+    for (const file of [...files, ...systemWatcherLinks().keys()]) {
+        if (lstatSync(file, { throwIfNoEntry: false }))
+            throw new Error(`已有同名的升级检查器登记：${file}`);
+    }
 }
 
 export interface InPlaceUpgradeNotice {

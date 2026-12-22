@@ -27,6 +27,8 @@ const candidates = [
     },
 ] as const;
 
+export const macVersions = candidates.map(({ version }) => version);
+
 export function matchesMacBuild(version: string, code: string, archive: string, renderer: string) {
     return candidates.some(
         (candidate) =>
@@ -89,8 +91,10 @@ function macBuild(appDir: string, binary: string) {
                 sha256File(archive),
                 sha256File(renderer),
             )
-        )
-            throw new Error("此 macOS 构建未通过完整性或兼容性检查，请从官方图标启动。");
+        ) {
+            const label = /^[0-9.]{1,30}$/.test(version) ? version : "";
+            throw new Error(`此 macOS 构建 ${label} 未通过完整性或兼容性检查，请从官方图标启动。`);
+        }
         return version;
     });
 }

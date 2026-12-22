@@ -17,7 +17,13 @@ import {
 import * as path from "node:path";
 import { isSha256, sha256File } from "../file-hash.js";
 import { assertSystemPath } from "../in-place/target.js";
-import { inPlaceReleaseStore, inPlaceRuntime, outputDir, stateDir } from "../paths.js";
+import {
+    bundledDesktop,
+    inPlaceReleaseStore,
+    inPlaceRuntime,
+    outputDir,
+    stateDir,
+} from "../paths.js";
 import { assertRemovalSafe } from "../protected-data.js";
 import {
     allowErrno,
@@ -278,6 +284,7 @@ export function runningVersion(manifest = runtimeManifest): string {
 function updateStatus(start: boolean): UpdateStatus {
     const running = runningVersion();
     const status = { available: false, runningVersion: running };
+    if (bundledDesktop) return status;
     if (inPlaceRuntime) {
         const installed = activeRelease();
         if (!installed || sha256File(runtimeManifest) === releasePointer(releaseStore())?.current)
