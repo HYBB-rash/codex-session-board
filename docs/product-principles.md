@@ -94,7 +94,7 @@ Each active Codex session has one lifecycle state. This table governs automatic 
 
 ## 7. Interaction continuity
 
-- Enhancer mode replaces only the sidebar. On first entry, leave the board closed. On subsequent entries, the drawer defaults to collapsed. Mode changes preserve the main content and the current native session.
+- The enhanced launcher defaults to the Enhancer sidebar after verifying the mode control. Preserve later choices across remounts in that window. Enter with the drawer closed and keep the current conversation and main content.
 - Prioritize single-line sidebar titles. Hover reveals snapshot details without requests. Offer direct archive only when eligible, recheck the original target before dispatch and preserve native navigation afterwards.
 - The board is an overlay drawer. Its unobtrusive handle is always visible, vertically centered on the sidebar's right edge. Close it with the handle or Escape. Clicking outside leaves it open. While open, freeze interaction beneath it and preserve mounted content and agent execution.
 - Reuse the existing session overlay, focus mode, and open and close animations. Keep interactions consistent and reuse native session content within each source’s verified capabilities. Only one session overlay may be open at a time. While an overlay or focus mode is open, prevent mode changes and closing the underlying drawer with either mouse or keyboard. Preserve the return path, filters, sort order, scroll position, and view state.
