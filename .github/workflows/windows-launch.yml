@@ -15,7 +15,7 @@ jobs:
                   node-version: 24
                   cache: npm
             - run: npm ci
-            - run: npm run build
+            - run: npm run build:core
             - name: Check native Windows controls, shortcuts and NTFS conditional commits
               run: >-
                   node --test dist/installer/official/launch.test.js

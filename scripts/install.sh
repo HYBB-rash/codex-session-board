@@ -12,7 +12,7 @@ if [[ -f release.json ]]; then
 fi
 
 case "$(uname -sm)" in
-    Darwin\ *) npm run build --silent && exec node dist/bin/codex-enhancer.js install ;;
+    Darwin\ *) npm run build:core --silent && exec node dist/bin/codex-enhancer.js install ;;
     Linux\ x86_64) ;;
     *) printf '%s\n' 'npm run install 支持 macOS 和 Fedora x86_64。' >&2; exit 1 ;;
 esac

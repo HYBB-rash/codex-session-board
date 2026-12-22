@@ -21,7 +21,9 @@ export function build(run, folder, phase) {
         "--no-audit",
         "--prefer-offline",
     ]);
-    run.command(`${phase}-build`, folder, "npm", ["run", "build"]);
+    run.command(`${phase}-build`, folder, "npm", ["run", "build"], {
+        env: { ...process.env, CODEX_ENHANCER_BUILD: "core" },
+    });
 }
 
 export function scan(run, context, side, expected = expectedBuild(run.record, side)) {

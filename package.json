@@ -1,15 +1,17 @@
 {
     "name": "codex-enhancer",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "private": true,
     "description": "Controlled launcher and session management runtime for verified official Codex Desktop windows.",
     "bin": {
         "codex-enhancer": "./dist/bin/codex-enhancer.js"
     },
     "scripts": {
-        "build": "node scripts/build.mjs",
+        "build": "node scripts/build.mjs && node scripts/distribution/build.mjs",
+        "build:core": "node scripts/build.mjs",
+        "build:all": "npm run build -- --all",
         "typecheck": "vue-tsc -p tsconfig.json && tsc -p scripts/compatibility",
-        "enhancer": "npm run build --silent && node dist/bin/codex-enhancer.js",
+        "enhancer": "npm run build:core --silent && node dist/bin/codex-enhancer.js",
         "install": "node scripts/npm-install.mjs",
         "lint": "biome check . && node scripts/format-tsx.mjs && npm run --silent lint:vue && node scripts/check-comments.mjs && node scripts/check-tsx-render.mjs && node scripts/check-composer-boundary.mjs && node scripts/check-navigation-boundary.mjs && node scripts/check-session-boundary.mjs && node scripts/check-dropdown-boundary.mjs",
         "lint:vue": "eslint \"src/**/*.vue\"",
