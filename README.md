@@ -22,7 +22,8 @@ Mac 暂时离线时，已取得[核验助手](scripts/build-mac-listener.sh)的 
 
 - Fedora 需要 `rpm-build`、`rpm-sign`、GnuPG、`desktop-file-utils` 和 `bsdtar`。Mac 需要 Apple 命令行开发工具。Windows 打包需要支持 amd64 Unicode 的 NSIS，已测 3.12，`MAKENSIS` 可指定编译器。Fedora 也可使用[锁定的工具 RPM](scripts/distribution/fedora/tools.mjs)放入 `state/installer-cache/`，每次核验签名和摘要后临时解包。
 - 找不到匹配的官方 Node 时，构建用 curl 下载[指定运行环境](scripts/distribution/runtime.mjs)。离线构建可将三个完整压缩包放在同一目录，用 `CODEX_ENHANCER_NODE_CACHE` 指向该目录。macOS、Linux 需要 tar 支持 xz，Windows 需要 tar 支持 ZIP。
-- RPM 使用每次构建独立生成的测试签名，公钥随包提供。只在可丢弃的测试环境核对公钥指纹和包签名。切勿把它加为日常系统的信任根。Mac 未用 Developer ID 签名和公证，Windows 未做发行签名。系统拒绝时停止试装，保留安全检查。
+- Fedora 的[签名程序](scripts/distribution/fedora/sign.mjs)使用专用 GnuPG 目录 `~/.local/share/codex-enhancer/rpm-signing`（权限 `0700`），其中 `fingerprint` 文件只写签名主密钥的完整 40 位指纹。私钥用口令保护，另行安全备份私钥和吊销证书。目录存在时签名或验签失败会停止构建。目录不存在时只生成一次性测试签名，`.test-only.asc` 仅供隔离环境核验。
+- 项目签名公钥随 RPM 以 `.rpm.asc` 提供，构建只用临时 RPM 密钥库验签。新设备应通过独立可信渠道核对指纹。系统安装许可、发布者信任和首次增强授权各自独立。Mac 未用 Developer ID 签名和公证，Windows 未做发行签名。系统拒绝时停止试装，保留安全检查。
 
 ### 试装、授权和移除
 
@@ -140,7 +141,9 @@ On Fedora x86_64, set `CODEX_ENHANCER_MAC_BUILDER` to a verified Apple Silicon S
 
 When the Mac is offline, point `CODEX_ENHANCER_MAC_LISTENER` at the pinned helper built on Apple Silicon and run `npm run build -- --stage` on Fedora. This creates an RPM, a Windows installer and a separate Mac build kit. Verify the kit independently before extracting it on a trusted Mac. Run `Build.command` in the extracted directory to generate the PKG and checksum.
 
-Use disposable, trusted test environments only. The RPM key is unique to a trial build. Keep it out of the daily system keyring. The macOS package lacks Developer ID signing and notarization. The Windows installer lacks publisher signing. If system policy blocks installation, stop. The trial checks the official build before asking to connect. Local programs can access the debugging port. Revoke consent from the Fedora launcher actions, by holding Option while opening the Mac app, or from the Windows Start menu. Fully quit the client to close the port before uninstalling. Preserve user data. Official updates remain under user and OS control.
+The [Fedora signer](scripts/distribution/fedora/sign.mjs) uses a dedicated GnuPG home at `~/.local/share/codex-enhancer/rpm-signing` (mode `0700`). Store only the full 40-digit primary signing key fingerprint in its `fingerprint` file. Protect the private key with a passphrase and keep a separate secure backup of the key and revocation certificate. Signing or verification errors stop the build. An absent directory selects a disposable test key. Keep `.test-only.asc` confined to disposable test environments.
+
+Use disposable, trusted test environments only. The project public key ships as `.rpm.asc`. Builds verify signatures in a temporary RPM keyring. Verify the fingerprint independently on each new device. Publisher trust, OS installation approval and permission to connect to Codex are separate decisions. The macOS package lacks Developer ID signing and notarization. The Windows installer lacks publisher signing. If system policy blocks installation, stop. The trial checks the official build before asking to connect. Local programs can access the debugging port. Revoke consent from the Fedora launcher actions, by holding Option while opening the Mac app, or from the Windows Start menu. Fully quit the client to close the port before uninstalling. Preserve user data. Official updates remain under user and OS control.
 
 ### Engineering installation, verification and removal
 
