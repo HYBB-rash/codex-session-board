@@ -2094,7 +2094,7 @@ test("legacy working sections do not prove that migrated sessions are still runn
     }
 });
 
-test("host history starts in review without declaring that a turn completed", async (context) => {
+test("a host keeps the original session available until it can confirm the first turn", async (context) => {
     const { native, service, settings } = fixture(context);
     const directory = await taskFilesFixture(context, native);
     await mkdir(join(directory, "one"));
@@ -2110,11 +2110,12 @@ test("host history starts in review without declaring that a turn completed", as
     const { sessions, recoveringSessions } = service.snapshot();
     assert.deepEqual(
         sessions.map(({ id, state, version }) => ({ id, state, version })),
-        [{ id: first, state: "review", version: 0 }],
+        [first, second].map((id) => ({ id, state: null, version: 0 })),
     );
     assert.equal(sessions[0]?.reason, undefined);
-    assert.equal(recoveringSessions[0]?.id, second);
-    await assert.rejects(service.request("/api/open", { id: second }), /核对/);
+    assert.deepEqual(recoveringSessions, []);
+    assert.ok(sessions.every((card) => card.canOpen && !card.canDefer));
+    await verifyOpening(service, second, localHostId);
     const files = await readdir(directory, { recursive: true });
     assert.ok(!files.some((file) => file.endsWith(".json")));
     assert(sessions[0]);
@@ -2129,11 +2130,8 @@ test("host history starts in review without declaring that a turn completed", as
     });
     historical.status = { type: "active" };
     await service.refresh();
-    assert.equal(service.snapshot().sessions.length, 0);
-    assert.equal(
-        service.snapshot().recoveringSessions.find((card) => card.id === first)?.lastState,
-        "review",
-    );
+    assert.equal(unclassifiedCard(service.snapshot(), first).note, "Keep");
+    unclassifiedCard(service.snapshot(), second);
     const startedAt = Date.now() / 1000;
     native.history = (id) =>
         id === first ? [{ id: "confirmed-turn", status: "inProgress", startedAt, items: [] }] : [];
@@ -2143,11 +2141,8 @@ test("host history starts in review without declaring that a turn completed", as
     assert.equal(restored?.note, "Keep");
     historical.status = { type: "idle" };
     await service.refresh();
-    assert.equal(service.snapshot().sessions.length, 0);
-    assert.equal(
-        service.snapshot().recoveringSessions.find((card) => card.id === first)?.lastState,
-        "in_progress",
-    );
+    assert.equal(unclassifiedCard(service.snapshot(), first).version, restored.version);
+    unclassifiedCard(service.snapshot(), second);
     const completedAt = Date.now() / 1000;
     native.history = (id) =>
         id === first
@@ -2157,6 +2152,7 @@ test("host history starts in review without declaring that a turn completed", as
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.state, "review");
     assert.match(service.snapshot().sessions[0]?.reason ?? "", /审阅/);
+    assert.equal(service.snapshot().sessions[0]?.version, version + 1);
 });
 
 test("a confirmed interruption without an attributed cause becomes terminally blocked", async (context) => {
@@ -2185,39 +2181,44 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     await service.refresh();
     const blocked = service.snapshot().sessions[0];
     assert.equal(blocked?.state, "blocked");
-    assert.equal(blocked?.version, (running?.version ?? 0) + 1);
-    assert.ok(blocked?.canDefer);
+    assert.equal(blocked.version, running.version);
+    assert.equal(blocked.canDefer, false);
     assert.ok(blocked?.canArchive);
     assert.match(blocked.codexStatus ?? "", /中断/);
 
-    assert(blocked);
-    const deferred = await service.update({
-        id: blocked.id,
-        version: blocked.version,
-        inputVersion: blocked.inputVersion,
-        sectionVersion: blocked.sectionVersion,
-        intent: "defer",
-    });
-    assert.equal(deferred.session.state, "deferred");
-    const deferredVersion = deferred.session.version;
+    const defer = () =>
+        service.update({
+            id: blocked.id,
+            version: blocked.version,
+            inputVersion: blocked.inputVersion,
+            sectionVersion: blocked.sectionVersion,
+            intent: "defer",
+        });
+    await assert.rejects(defer(), /中断原因/);
 
     service.notice(localHostId, first);
     await service.refresh();
-    assert.equal(service.snapshot().sessions[0]?.state, "deferred");
-    assert.equal(service.snapshot().sessions[0]?.version, deferredVersion);
+    assert.equal(service.snapshot().sessions[0]?.state, "blocked");
+    assert.equal(service.snapshot().sessions[0]?.version, blocked.version);
 
     turn = { ...turn, error: { message: "late attribution", codexErrorInfo: "other" } };
     service.notice(localHostId, first);
     await service.refresh();
-    assert.equal(service.snapshot().sessions[0]?.state, "deferred");
-    assert.equal(service.snapshot().sessions[0]?.version, deferredVersion);
+    const repeated = availableCard(service.snapshot(), first);
+    assert.equal(repeated.state, "blocked");
+    assert.equal(repeated.canDefer, false);
+    assert.equal(repeated.version, blocked.version);
+    await assert.rejects(defer(), /中断原因/);
+    assert.ok(
+        !(await readdir(directory, { recursive: true })).some((path) => path.endsWith(".json")),
+    );
 });
 
 for (const [kind, status] of [
     ["failure", "failed"],
     ["unattributed interruption", "interrupted"],
 ] as const) {
-    test(`a terminal ${kind} can be deferred and archived`, async (context) => {
+    test(`a terminal ${kind} retains native archive independently of deferral`, async (context) => {
         const { native, service, settings } = fixture(context);
         const directory = await taskFilesFixture(context, native);
         await mkdir(join(directory, "one"));
@@ -2250,16 +2251,17 @@ for (const [kind, status] of [
         const initial = service.snapshot().sessions.find(({ id }) => id === second);
         assert(initial);
         assert.equal(initial.state, "blocked");
-        assert.equal(initial.canDefer, true);
+        assert.equal(initial.canDefer, status === "failed");
         assert.equal(initial.canArchive, true);
-        const deferred = await service.update({
+        const choice = service.update({
             id: initial.id,
             version: initial.version,
             inputVersion: initial.inputVersion,
             sectionVersion: initial.sectionVersion,
             intent: "defer",
         });
-        assert.equal(deferred.session.state, "deferred");
+        if (status === "failed") assert.equal((await choice).session.state, "deferred");
+        else await assert.rejects(choice, /中断原因/);
 
         const current = service.snapshot().sessions.find(({ id }) => id === second);
         assert(current);
@@ -2389,7 +2391,14 @@ test("host deferral requires evidence that execution stopped", async (testContex
     await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
     assert.equal(service.snapshot().sessions[0]?.version, version);
     native.history = completedHistory;
-    assert.equal((await service.update(edit)).session.state, "deferred");
+    await assert.rejects(service.update(edit), /位置或输入已更新/);
+    await service.refresh();
+    const current = availableCard(service.snapshot(), id);
+    assert.equal(current.state, "review");
+    assert.equal(current.version, version);
+    assert.notEqual(current.sectionVersion, sectionVersion);
+    const confirmed = await service.update({ ...edit, sectionVersion: current.sectionVersion });
+    assert.equal(confirmed.session.state, "deferred");
 });
 
 test("a late host phase cannot undo a manual deferral made on that turn", async (testContext) => {
@@ -2516,14 +2525,15 @@ test("a current readback can confirm repeated identical waits within one turn", 
         input,
         running,
     ];
-    for (const [position, [flags, state]] of sequence.entries()) {
+    for (const [flags, state] of sequence) {
         session.status = { type: "active", activeFlags: [...flags] };
         for (let replay = 0; replay < 2; replay++) {
             service.notice(localHostId, first);
             await service.refresh();
             const [card] = service.snapshot().sessions;
             assert.equal(card?.state, state);
-            assert.equal(card?.version, position + 1);
+            assert.equal(card.version, 0);
+            assert.equal(card.canDefer, false);
         }
     }
 });
@@ -2556,6 +2566,14 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
     };
     await service.refresh();
     const deferred = (await service.update({ ...revision(), intent: "defer" })).session;
+    const decision = join(
+        directory,
+        "one",
+        `enhancer-tasks-v2-${deferred.accountScope}`,
+        `${first}.${deferred.version}.json`,
+    );
+    const original = await readFile(decision);
+    assert.equal(JSON.parse(original.toString()).session.decision, "defer");
     const paused = pauseRead(native);
     const retired = assert.rejects(
         service.update({ ...revision(), intent: "resume-automatic" }),
@@ -2575,8 +2593,10 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
         service.update({ ...revision(), intent: "resume-automatic" }),
         /尚未确认当前轮次/,
     );
-    assert.equal(service.snapshot().recoveringSessions[0]?.lastState, "deferred");
-    assert.deepEqual(service.snapshot().sessions, []);
+    const waiting = unclassifiedCard(service.snapshot(), first);
+    assert.equal(waiting.manual, false);
+    assert.equal(waiting.version, deferred.version);
+    assert.deepEqual(await readFile(decision), original);
     history = [previous];
     await service.request("/api/refresh");
     const [stale] = service.snapshot().sessions;
@@ -2691,7 +2711,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
     }
 });
 
-test("a reopened host checks the native turn order and keeps repeated recovery idempotent", async (context) => {
+test("a reopened host follows the verified branch without reviving a superseded deferral", async (context) => {
     const writer = fixture(context);
     const directory = await taskFilesFixture(context, writer.native);
     await mkdir(join(directory, "one"));
@@ -2704,7 +2724,9 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
         nextCursor: null,
     });
     writer.native.read = () => session;
+    const cursors: (string | null)[] = [];
     writer.native.historyPage = ({ cursor, limit }) => {
+        cursors.push(cursor);
         const offset = cursor ? Number(cursor) : 0;
         const end = offset + limit;
         return {
@@ -2735,11 +2757,16 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
     assert.equal(confirmed?.version, (deferred?.version ?? 0) + 1);
     history = [previous];
     await reader.service.refresh();
-    assert.equal(reader.service.snapshot().recoveringSessions[0]?.lastState, "review");
+    const returned = availableCard(reader.service.snapshot(), first);
+    assert.equal(returned.archiveTurnId, previous.id);
+    assert.equal(returned.state, "review");
+    assert.equal(returned.manual, false);
+    assert.equal(returned.version, confirmed.version);
     history = recoveredHistory;
     await reader.service.refresh();
     await reader.service.refresh();
     assert.equal(reader.service.snapshot().sessions[0]?.version, confirmed?.version);
+    assert.ok(cursors.length && cursors.every((cursor) => cursor === null));
 });
 
 test("a replacement service rejects stale note and archive requests", async (context) => {
@@ -2841,7 +2868,7 @@ for (const operation of ["note", "archive"] as const) {
             });
             assert.equal(
                 (result as { item: { sectionVersion: string } }).item.sectionVersion,
-                JSON.stringify(JSON.parse(current.sectionVersion ?? "[]").slice(0, 2)),
+                JSON.stringify(JSON.parse(current.sectionVersion ?? "[]").slice(0, 3)),
             );
             reconnectLocal(desktop);
             await service.refresh();
@@ -3074,11 +3101,9 @@ test("a saved deferral waits for turn readback at startup and after reconnect", 
         const refreshing = service.refresh();
         try {
             await started.promise;
-            const { sessions, recoveringSessions, scanningSessions } = service.snapshot();
-            assert.ok(!sessions.some((card) => card.id === id));
-            assert.deepEqual(recoveringSessions, []);
-            assert.ok(scanningSessions?.some((card) => card.id === id));
-            await assert.rejects(service.request("/api/open", { id }), /正在核对/);
+            const pending = unclassifiedCard(service.snapshot(), id);
+            assert.equal(pending.canArchive, true);
+            await verifyOpening(service, id, localHostId);
         } finally {
             read.resolve();
             await refreshing;
@@ -4463,7 +4488,7 @@ test("a restore that might have been sent across an account switch is recovered 
 });
 
 test("archive migration is read-only in preview and continues once for a reconnected owning host", async (testContext) => {
-    const { native, service, desktop, records, ledgers } = fixture(testContext);
+    const { native, service, desktop, records, ledgers, hostRecord } = fixture(testContext);
     const local = localHostId;
     const remote = hostId(remoteName);
     assert.ok(remote);
@@ -4499,8 +4524,8 @@ test("archive migration is read-only in preview and continues once for a reconne
         version: 3,
         inputVersion: 1,
         manual: true,
-        inputKey: "[2]",
-        confirmedInputKey: "[1]",
+        inputKey: '["previous",["later","original"]]',
+        confirmedInputKey: '["previous",["original"]]',
     };
     const offlineId = encodeCardId(remote, second);
     const completed = {
@@ -4544,6 +4569,8 @@ test("archive migration is read-only in preview and continues once for a reconne
     assert.deepEqual(moves, [local, remote]);
     assert.ok(service.snapshot().sessions.every(({ state }) => state === "review"));
     assert.equal(service.snapshot().sessions.find(({ hostId }) => hostId === local)?.note, "备注");
+    assert.equal(hostRecord(first)?.inputKey, records[first].inputKey);
+    assert.equal(hostRecord(first)?.confirmedInputKey, records[first].confirmedInputKey);
     assert.equal(
         service.snapshot().sessions.find(({ hostId }) => hostId === local)?.followUp,
         true,
@@ -5314,6 +5341,7 @@ test("historical read failures rotate and old interrupted turns do not change na
             : [row(first), row(second), row(active, { status: { type: "active" } })],
         nextCursor: null,
     });
+    native.read = (_host, id) => row(id);
     native.history = (id) => {
         attempts.push(id);
         if (id === first) throw new Error("fixture history unavailable");
@@ -5323,14 +5351,12 @@ test("historical read failures rotate and old interrupted turns do not change na
     await service.refresh();
     assert.deepEqual(attempts, [active, first]);
     const byId = (id: ThreadId) => service.snapshot().sessions.find((card) => card.id === id);
-    assert.equal(byId(first), undefined);
-    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
+    assert.ok(unclassifiedCard(service.snapshot(), first).canArchive);
     assert.equal(service.snapshot().health.runtimeVerified, true);
     assert.match(service.snapshot().health.historyError ?? "", /历史暂不可读/);
     await service.refresh();
-    assert.deepEqual(attempts, [active, first, active, first, second]);
-    assert.equal(byId(second), undefined);
-    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
+    assert.deepEqual(attempts, [active, first, active, first, second, second]);
+    assert.ok(unclassifiedCard(service.snapshot(), second).canArchive);
     assert.equal(records[first], undefined);
     desktop.receive({
         type: "codex-app-server-connection-changed",
@@ -5381,8 +5407,9 @@ test("recent observation counts only writable sessions and keeps dirty sessions 
     assert.equal(records[deferred]?.deferred?.reason, "fixture");
 });
 
-test("an old final reply suggests review without issuing a move or changing the current state", async (testContext) => {
-    const { native, service, records } = fixture(testContext);
+test("a verified historical answer can be previewed without moving or writing a task", async (testContext) => {
+    const { native, service, records, hostRecord } = fixture(testContext);
+    native.read = (_host, id) => row(id);
     native.list = (_host, { archived }) => ({
         data: archived ? [] : [row(first)],
         nextCursor: null,
@@ -5400,7 +5427,13 @@ test("an old final reply suggests review without issuing a move or changing the 
     assert.equal(card?.state, "review");
     assert.equal(card?.manual, false);
     assert.equal(card?.previewTurnId, "old-answer");
-    assert.match(card?.observationWarning ?? "", /可归入待审阅/);
+    assert.equal(card.archiveTurnId, "old-answer");
+    assert.deepEqual(await service.request("/api/preview-reply", { id: first }), {
+        turnId: "old-answer",
+        html: "<p>完成</p>\n",
+        inProgress: false,
+    });
+    assert.equal(hostRecord(first), undefined);
     assert.equal(records[first]?.phaseKey, undefined);
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.version, card?.version);
@@ -5449,7 +5482,7 @@ test("a paginated scan retains concurrent confirmed writes and leaves other miss
     assert.equal(find(first)?.presence, "present");
     assert.equal(find(second), undefined);
     assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
-    await assert.rejects(service.request("/api/open", { id: second }), /正在恢复/);
+    await assert.rejects(service.request("/api/open", { id: second }), /无法确认会话来源/);
 });
 
 test("an incomplete discovery retains partial discoveries and leaves missing cards read-only", async (testContext) => {
@@ -5475,7 +5508,7 @@ test("an incomplete discovery retains partial discoveries and leaves missing car
     assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
     assert.equal(records[first].note, "保留备注");
     assert.equal(records[first].version, 4);
-    await assert.rejects(service.request("/api/open", { id: first }), /正在恢复/);
+    await assert.rejects(service.request("/api/open", { id: first }), /无法确认会话来源/);
 });
 
 test("a returning remote client cannot re-expose cached sessions until successful discovery", async (testContext) => {

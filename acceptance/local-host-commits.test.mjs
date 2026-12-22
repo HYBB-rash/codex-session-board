@@ -301,7 +301,12 @@ if (process.argv[2] === "--worker") {
         await writeFile(path, JSON.stringify(saved));
         await assert.rejects(service.update(edit), /同版本/);
         await service.refresh();
-        assert.equal(service.snapshot().recoveringSessions[0]?.id, thread.id);
+        const active = service.snapshot().sessions.find((card) => card.id === thread.id);
+        assert.ok(active?.canOpen);
+        assert.equal(active.readOnly, true);
+        assert.equal(active.canDefer, false);
+        assert.equal(active.canArchive, false);
+        assert.notEqual(active.note, "substitution");
         assert.equal(JSON.parse(await readFile(path, "utf8")).session.note, "substitution");
     });
 
