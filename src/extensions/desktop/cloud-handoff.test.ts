@@ -288,7 +288,7 @@ test("a fresh request can continue a closed wait only after its matched response
 });
 
 for (const origin of ["tpp"]) {
-    test(`${origin ?? "work"} observes in-place corrections after close only while the selected attempt matches`, () => {
+    test(`${origin} observes in-place corrections after close only while the selected attempt matches`, () => {
         const trial = scenario(origin, 20);
         const { atoms, detail, bound, scope, signal } = trial;
         const id = detail().id;
@@ -341,7 +341,6 @@ function cancelledResponse(
     change: string,
 ) {
     const turn = atoms.fY.value.promptMessageId;
-    const origin = atoms.uh.value;
     atoms.H.value = atoms.xG.value = false;
     atoms.F1.value = "idle";
     atoms.LT.value = null;
@@ -351,7 +350,6 @@ function cancelledResponse(
     };
     const stoppedResponse = {
         leafId: change === "leaf" ? turn : answer.id,
-        ...(origin === null && { promptMessageId: turn }),
     };
     atoms.i4.value = {
         result: change === "success" ? "completed" : "cancelled",
@@ -388,7 +386,7 @@ function stopped(origin: string | null, change = "", pressed = true) {
     return row.activity;
 }
 for (const origin of ["tpp"])
-    test(`${origin ?? "work"} stop needs the current trusted request, both receipts and a dated interruption on the selected path`, () => {
+    test(`${origin} stop needs the current trusted request, both receipts and a dated interruption on the selected path`, () => {
         const verified = stopped(origin);
         assert.equal(verified?.phase?.termination, "user-stop");
         assert.equal(verified?.phase?.state, "review");

@@ -79,21 +79,18 @@ const restrictedRows = [
     },
 ];
 
-for (const origin of ["tpp"] as const) {
-    for (const { value, reason, status } of restrictedRows) {
-        test(`${origin === null ? "Work" : "Work"} rejects stale rename after ${status}`, async () => {
-            const row = { ...value, origin };
-            const result = await confirmCloudMutation(rename, {
-                read: async () => row,
-                send: async () => assert.fail("a restricted conversation sent a write"),
-                current() {},
-                pause: async () => {},
-            });
-            assert.equal(result.status, "rejected");
-            assert.match(result.message, reason);
-            assert.equal(result.row, row);
+for (const { value: row, reason, status } of restrictedRows) {
+    test(`Work rejects stale rename after ${status}`, async () => {
+        const result = await confirmCloudMutation(rename, {
+            read: async () => row,
+            send: async () => assert.fail("a restricted conversation sent a write"),
+            current() {},
+            pause: async () => {},
         });
-    }
+        assert.equal(result.status, "rejected");
+        assert.match(result.message, reason);
+        assert.equal(result.row, row);
+    });
 }
 
 const archivePrechecks = [

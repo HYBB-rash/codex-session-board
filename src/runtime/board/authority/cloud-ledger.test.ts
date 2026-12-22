@@ -1070,7 +1070,7 @@ for (const [name, origin] of views) {
     });
 }
 
-function pairedObservers(t: TestContext, origin: "tpp" | "tpp") {
+function pairedObservers(t: TestContext, origin: "tpp") {
     const root = installation(t);
     saveCloudWorkspace(root, current.scope, true);
     let publications = 0,

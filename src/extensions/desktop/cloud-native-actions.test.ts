@@ -123,7 +123,7 @@ test("user actions use the native client and require an explicit archive receipt
 });
 
 for (const origin of ["tpp"]) {
-    test(`${origin ?? "work"} only dispatches the selected dated message through the native archive action`, async (t) => {
+    test(`${origin} only dispatches the selected dated message through the native archive action`, async (t) => {
         const original = Object.getOwnPropertyDescriptor(globalThis, "document");
         const boardRoute = crypto.randomUUID(),
             generation = crypto.randomUUID();
@@ -239,7 +239,7 @@ test("the sidebar capability cannot authorize other cloud paths, retries, mixed 
 });
 
 for (const origin of ["tpp"] as const) {
-    test(`${origin ?? "work"} requires the same mounted sidebar, identity and terminal message before and after native dispatch`, async (t) => {
+    test(`${origin} requires the same mounted sidebar, identity and terminal message before and after native dispatch`, async (t) => {
         const original = Object.getOwnPropertyDescriptor(globalThis, "document");
         const container = Object.assign(new EventTarget(), {
             isConnected: true,

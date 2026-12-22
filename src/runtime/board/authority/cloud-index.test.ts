@@ -91,7 +91,7 @@ test("a damaged installation catalog cannot be silently replaced by a partial pa
     assert.equal(store.snapshot("b".repeat(64))?.conversations.length, 1);
 });
 
-test("unbound installation rows survive neighboring writes without attaching to a same-ID Work or Work", (t) => {
+test("unbound installation rows survive neighboring writes without attaching to Work by ID alone", (t) => {
     const root = mkdtempSync(join(tmpdir(), "unbound-index-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const store = cloudCatalogueStore(root);
@@ -113,22 +113,16 @@ test("unbound installation rows survive neighboring writes without attaching to 
         conversation_origin: "tpp",
         is_archived: false,
     });
-    for (const origin of ["tpp"] as const) {
-        store.merge(
-            scope,
-            { conversations: [sibling, { ...row, origin }], checkedAt: 2, projects: [] },
-            true,
-        );
-        const fresh = cloudCatalogueStore(root).snapshot(scope);
-        assert.deepEqual(fresh?.conversations, [sibling]);
-        assert.deepEqual(fresh?.conflicts, [row.id]);
-        const saved = JSON.parse(readFileSync(file, "utf8"));
-        assert.deepEqual(
-            saved.conversations.filter(({ id }: { id: string }) => id === row.id),
-            [legacy],
-        );
-        assert.equal(saved.confirmedAt[row.id], 1);
-    }
+    store.merge(scope, { conversations: [sibling, row], checkedAt: 2, projects: [] }, true);
+    const fresh = cloudCatalogueStore(root).snapshot(scope);
+    assert.deepEqual(fresh?.conversations, [sibling]);
+    assert.deepEqual(fresh?.conflicts, [row.id]);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(
+        saved.conversations.filter(({ id }: { id: string }) => id === row.id),
+        [legacy],
+    );
+    assert.equal(saved.confirmedAt[row.id], 1);
 });
 
 test("archive receipts and observations never cross a Work origin conflict for the same identifier", (t) => {
