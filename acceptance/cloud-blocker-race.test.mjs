@@ -210,28 +210,33 @@ for (const source of ["chat", "work"]) {
     });
 }
 
+async function verifyBlockerBinding(t, source) {
+    const observed = [];
+    const { window, calls } = installation(t, source, undefined, {
+        read({ action }, value) {
+            if (action === "observed-blocker") observed.push(value);
+        },
+    });
+    const view = window(),
+        peer = view.peer();
+    const initial = await view.read(live());
+    await view.notify();
+    assert.deepEqual(observed, [null]);
+    const message = reply({ ...question, trigger_async_ux: true });
+    view.present({ ...live(message), R1: crypto.randomUUID() });
+    assert.equal(view.observer.handedOff(session, turn), undefined);
+    await view.notify();
+    assert.deepEqual(observed, [null, null]);
+    assert.deepEqual(await peer.saved(), initial.record);
+    const done = await peer.read(frame([reply()]));
+    assert.deepEqual(facts(done), complete);
+    await peer.archive("board", done);
+    assert.deepEqual(calls, [session]);
+}
+
 test("only a verified bound output can create a cross-window blocker", async (t) => {
-    for (const source of ["chat", "work"]) {
-        const observed = [];
-        const { window, calls } = installation(t, source, undefined, {
-            read({ action }, value) {
-                if (action === "observed-blocker") observed.push(value);
-            },
-        });
-        const view = window(),
-            peer = view.peer();
-        const initial = await view.read(live());
-        await view.notify();
-        assert.deepEqual(observed, [null]);
-        const message = reply({ ...question, trigger_async_ux: true });
-        view.present({ ...live(message), R1: crypto.randomUUID() });
-        assert.equal(view.observer.handedOff(session, turn), undefined);
-        await view.notify();
-        assert.deepEqual(observed, [null, null]);
-        assert.deepEqual(await peer.saved(), initial.record);
-        const done = await peer.read(frame([reply()]));
-        assert.deepEqual(facts(done), complete);
-        await peer.archive("board", done);
-        assert.deepEqual(calls, [session]);
-    }
+    for (const source of ["chat", "work"]) await verifyBlockerBinding(t, source);
 });
+
+test("work rejects a mismatched attempt before it can block another window", (t) =>
+    verifyBlockerBinding(t, "work"));

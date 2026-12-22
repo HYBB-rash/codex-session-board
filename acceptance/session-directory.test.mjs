@@ -15,6 +15,7 @@ const id = "00000000-0000-4000-8000-000000000011";
 const other = "00000000-0000-4000-8000-000000000012";
 const third = "00000000-0000-4000-8000-000000000013";
 const chat = entry(id, "chat");
+const primary = entry(id, "work");
 const work = entry(other, "work");
 const key = (thread, account = owner) => encodeCloudCardId(account.accountScope, thread);
 
@@ -32,7 +33,7 @@ test("the current window keeps Codex and client identities separate across page 
         id: encodeCardId("local", threadId),
         threadId,
         hostId: "local",
-        title: chat.displayTitle,
+        title: primary.displayTitle,
     }));
     client.queries = [
         loaded(["chatgpt-project-conversations", project.projectId, 20], {
@@ -41,8 +42,8 @@ test("the current window keeps Codex and client identities separate across page 
     ];
     const expected = new Set([id, other, key(id), key(other)]);
     for (const pages of [
-        [[chat], [project]],
-        [[project], [chat]],
+        [[primary], [project]],
+        [[project], [primary]],
     ]) {
         client.pages = pages;
         const result = await snapshot(true, codex);
@@ -54,7 +55,7 @@ test("the current window keeps Codex and client identities separate across page 
         assert.deepEqual(
             new Map(sources),
             new Map([
-                [key(id), "chat"],
+                [key(id), "work"],
                 [key(other), "work"],
             ]),
         );
@@ -71,7 +72,7 @@ test("returning to the first workspace cannot admit its retired second page", as
     const late = Promise.withResolvers();
     const requested = Promise.withResolvers();
     client.pages = [
-        [chat],
+        [primary],
         () => {
             requested.resolve();
             return late.promise;
@@ -82,7 +83,7 @@ test("returning to the first workspace cannot admit its retired second page", as
     await requested.promise;
     for (const account of [workspace("two"), workspace("one", "next-user"), owner]) {
         client.owner = account;
-        client.pages = [[entry(id, "chat", "current")]];
+        client.pages = [[entry(id, "work", "current")]];
         const result = await snapshot();
         assert.deepEqual(
             activeIdentities(result, account.accountScope),
@@ -218,8 +219,8 @@ for (const [mode, row] of [
 
 test("overlap at any position keeps the latest client summary and a single card across refreshes", async () => {
     const { client, snapshot } = clientDirectory(owner);
-    const latest = { ...chat, sourceUpdatedAt: 30, displayTitle: "latest" };
-    const rows = [chat, work, entry(third, "work"), latest, work];
+    const latest = { ...primary, sourceUpdatedAt: 30, displayTitle: "latest" };
+    const rows = [primary, work, entry(third, "work"), latest, work];
     for (const size of [1, 2, 3, rows.length]) {
         for (let start = 0; start < rows.length; start++) {
             const ordered = [...rows.slice(start), ...rows.slice(0, start)];
@@ -268,12 +269,12 @@ test("foreign and malformed rows cannot mask a valid neighbor or reintroduce a c
 for (const failure of ["repeated cursor", "read error"]) {
     test(`${failure} preserves returned identities, reports the gap and verifies a missing session later`, async () => {
         const { client, board, snapshot } = clientDirectory(owner);
-        const ready = { ...chat, asyncStatus: 3 };
+        const ready = { ...primary, asyncStatus: 3 };
         client.pages = [[ready]];
-        client.queries = [runningDetail(chat)];
+        client.queries = [runningDetail(primary)];
         const [before] = (await snapshot()).sessions;
         assert.equal(before.id, key(id));
-        const added = entry(third, "chat");
+        const added = entry(third, "work");
         client.pages = [[work], [added]];
         if (failure === "read error")
             client.pages.push(() => {
@@ -308,9 +309,9 @@ for (const failure of ["repeated cursor", "read error"]) {
 
 test("a changed client revision restarts at the head once and distinguishes rows absent from the stable pass", async () => {
     const { client, snapshot } = clientDirectory(owner);
-    const ready = { ...chat, asyncStatus: 3 };
+    const ready = { ...primary, asyncStatus: 3 };
     const stale = { ...work, asyncStatus: 3 };
-    client.queries = [runningDetail(chat), runningDetail(work)];
+    client.queries = [runningDetail(primary), runningDetail(work)];
     client.pages = [
         () => {
             if (client.revision === 1) {
@@ -319,7 +320,7 @@ test("a changed client revision restarts at the head once and distinguishes rows
             }
             return [ready];
         },
-        [entry(third, "chat")],
+        [entry(third, "work")],
     ];
     const result = await snapshot();
     assert.deepEqual(
@@ -340,8 +341,8 @@ test("a changed client revision restarts at the head once and distinguishes rows
 
 test("continuous directory churn publishes summaries only and never retries indefinitely", async () => {
     const { client, board, snapshot } = clientDirectory(owner);
-    const ready = { ...chat, asyncStatus: 3 };
-    client.queries = [runningDetail(chat)];
+    const ready = { ...primary, asyncStatus: 3 };
+    client.queries = [runningDetail(primary)];
     client.pages = [
         () => {
             client.revision++;
@@ -405,13 +406,7 @@ for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
     });
 }
 
-test("a native send can assign a different source than the composer preference", async (context) => {
-    const { client, board, snapshot } = clientDirectory(owner);
-    await snapshot();
-    const generation = board.generation();
-    const { open, publications, settle } = openDraft(context, "chat", generation);
-    await open();
-    const draftId = `local-chatgpt:${third}`;
+function verifiedAssignment(draftId) {
     const selected = crypto.randomUUID();
     const node = { id: selected, message: { id: selected } };
     const atoms = {
@@ -446,8 +441,26 @@ test("a native send can assign a different source than the composer preference",
     }
     alias = { ...formal };
     assert.equal(assignedCloudDraft(reader, atoms, draftId, "g-p-other"), undefined);
-    assert.deepEqual(assignment(), { id, mode: "work" });
-    settle(assignment());
+    for (const origin of [null, undefined, "unsupported"]) {
+        formal.origin = alias.origin = origin;
+        assert.equal(assignment(), undefined);
+    }
+    formal.origin = alias.origin = "tpp";
+    const verified = assignment();
+    assert.deepEqual(verified, { id, mode: "work" });
+    return verified;
+}
+
+test("a Work composer preference cannot establish a submission without a matching native source", async (context) => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    await snapshot();
+    const generation = board.generation();
+    const { open, publications, settle } = openDraft(context, "work", generation);
+    await open();
+    const draftId = `local-chatgpt:${third}`;
+    const assignment = verifiedAssignment(draftId);
+    assert.deepEqual(publications, []);
+    settle(assignment);
     assert.equal(publications.length, 1);
     const { mode, projectId } = publications[0];
     assert.equal(mode, "work");
@@ -461,8 +474,6 @@ test("a native send can assign a different source than the composer preference",
     assert.equal(confirmed.sessions[0].state, "in_progress");
     assert.deepEqual(confirmed.recoveringSessions, []);
     assert.deepEqual(client.saves, [key(id)]);
-    formal.origin = alias.origin = null;
-    assert.deepEqual(assignment(), { id, mode: "chat" });
 });
 
 test("neither a draft acknowledgement nor a stale detail overrides a conflicting client origin", async () => {
@@ -491,7 +502,7 @@ test("neither a draft acknowledgement nor a stale detail overrides a conflicting
 
 test("a confirmation arriving between pages updates only its own row", async () => {
     const { client, board, snapshot } = clientDirectory(owner);
-    const ready = { ...chat, asyncStatus: 3 };
+    const ready = { ...primary, asyncStatus: 3 };
     client.pages = [[ready]];
     client.queries = [runningDetail(ready)];
     await snapshot();
@@ -501,7 +512,7 @@ test("a confirmation arriving between pages updates only its own row", async () 
             id,
             title: "confirmed",
             archived: false,
-            origin: null,
+            origin: "tpp",
             projectId: null,
             updatedAt: 30,
         },

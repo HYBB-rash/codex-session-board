@@ -135,28 +135,35 @@ test("an older Undo and stale active reads cannot authorize another archive", as
     assert.deepEqual(await peer.pending(), []);
 });
 
-for (const lost of [true, false])
-    test(`native Undo precedes an ${lost ? "absent" : "overdue"} archive receipt`, async (t) => {
-        const released = Promise.withResolvers();
-        const started = Promise.withResolvers();
-        const sample = await prepare(t, "chat", async (undo) => {
-            undo();
-            started.resolve();
-            await released.promise;
-            if (lost) lostReceipt();
-        });
-        const { view, selection } = sample;
-        const result = view.archive("board", selection);
-        await started.promise;
-        const peer = view.peer();
-        peer.present("summary");
-        assert.equal((await peer.snapshot()).sessions.length, 0);
-        assert.equal((await peer.pending()).length, 1);
-        released.resolve();
-        assert.equal((await result).item.status, "rejected");
-        assert.deepEqual(await view.pending(), []);
-        await verifyReopened(t, sample);
+async function undoBeforeReceipt(t, source, lost) {
+    const released = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const sample = await prepare(t, source, async (undo) => {
+        undo();
+        started.resolve();
+        await released.promise;
+        if (lost) lostReceipt();
     });
+    const { view, selection } = sample;
+    const result = view.archive("board", selection);
+    await started.promise;
+    const peer = view.peer();
+    peer.present("summary");
+    assert.equal((await peer.snapshot()).sessions.length, 0);
+    assert.equal((await peer.pending()).length, 1);
+    released.resolve();
+    assert.equal((await result).item.status, "rejected");
+    assert.deepEqual(await view.pending(), []);
+    await verifyReopened(t, sample);
+}
+
+for (const lost of [true, false]) {
+    const receipt = lost ? "absent" : "overdue";
+    test(`native Undo precedes an ${receipt} archive receipt`, (t) =>
+        undoBeforeReceipt(t, "chat", lost));
+    test(`work native Undo precedes an ${receipt} archive receipt`, (t) =>
+        undoBeforeReceipt(t, "work", lost));
+}
 
 test("a peer holding the lost intent unlocks on the matching native Undo revision without another list scan", async (t) => {
     const revisions = [];

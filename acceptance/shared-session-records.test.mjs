@@ -28,7 +28,7 @@ function observation(turnId) {
     const record = observeCloudRecord(undefined, activity, 0);
     assert(record);
     return {
-        record: { ...record, cloudOrigin: null },
+        record: { ...record, cloudOrigin: "tpp" },
         lifecycle: { kind: "observe", activity, since: 0 },
     };
 }
@@ -86,10 +86,13 @@ if (process.argv[2] === "--commit") {
         const missingOrigin = observation("unbound");
         delete missingOrigin.record.cloudOrigin;
         const writer = boardStorageChannels(directory, "official").get(`codex-enhancer:${channel}`);
-        assert.throws(
-            () => writer({ account: scope, id: key(1), expected: 0, ...missingOrigin }),
-            /无效的会话生命周期提交/,
-        );
+        for (const source of [{}, { cloudOrigin: null }, { cloudOrigin: "unsupported" }]) {
+            const record = { ...missingOrigin.record, ...source };
+            assert.throws(
+                () => writer({ account: scope, id: key(1), expected: 0, ...missingOrigin, record }),
+                /无效的会话生命周期提交/,
+            );
+        }
         const outcome = await Promise.all([
             commit(key(1), "first"),
             commit(key(1), "second"),
