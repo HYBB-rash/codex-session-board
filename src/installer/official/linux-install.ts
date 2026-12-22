@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { linuxUserRoot } from "../desktop-layout.js";
 import { inPlaceStatus } from "../in-place/index.js";
 import { requireCompatibleRpm } from "../in-place/target.js";
 import { officialBinary } from "../official-rpm.js";
@@ -24,7 +25,7 @@ import { linuxDesktopProcesses } from "./linux-process.js";
 
 const { XDG_DATA_HOME: xdg } = process.env;
 const data = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".local/share");
-export const linuxOfficialRoot = join(data, "codex-enhancer", "official");
+export const linuxOfficialRoot = linuxUserRoot();
 const applications = join(data, "applications");
 const state = join(linuxOfficialRoot, "state");
 const store = join(state, "releases");
