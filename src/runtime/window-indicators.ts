@@ -9,11 +9,15 @@ export function withNativeIndicators(
     hostId: string,
     method: string,
     result: unknown,
+    observe?: ErrorWatch["watch"],
 ) {
-    function read(id: string, property: string, key: string | object) {
+    function selector(id: string, property: string) {
         const loaded = modules?.[id];
         if (loaded?.id !== id || !Object.hasOwn(loaded.exports, property)) return;
-        const atom = loaded.exports[property];
+        return loaded.exports[property];
+    }
+    function read(id: string, property: string, key: string | object) {
+        const atom = selector(id, property);
         return atom == null ? undefined : scope.get(atom, key);
     }
 
@@ -27,6 +31,13 @@ export function withNativeIndicators(
                   hasUnreadTurn?: unknown;
               }
             | undefined;
+    }
+
+    function sideError(threadId: string) {
+        const side = read("Ioto", "S", threadId) as { error?: unknown } | null | undefined;
+        if (side?.error === true) observe?.(selector("Ioto", "S"), threadId);
+        if (side === null) return false;
+        return side?.error;
     }
 
     function indicators(threadId: string) {
@@ -43,12 +54,10 @@ export function withNativeIndicators(
                       | undefined)
                 : undefined;
         const unread = aggregate?.hasUnread ?? root;
-        const side = read("Ioto", "S", threadId) as { error?: unknown } | null | undefined;
+        const error = sideError(threadId);
         return {
             ...(typeof unread === "boolean" && { hasUnreadTurn: unread }),
-            ...(side === null || typeof side?.error === "boolean"
-                ? { hasSideChatError: side?.error === true }
-                : {}),
+            ...(typeof error === "boolean" && { hasSideChatError: error }),
         };
     }
 
@@ -72,4 +81,54 @@ export function withNativeIndicators(
     if (method === "thread/list" && "data" in result && Array.isArray(result.data))
         return { ...result, data: result.data.map(withIndicators) };
     return result;
+}
+
+type WatchScope = Store & { watch?(observer: (reader: Store) => void): () => void };
+interface ErrorWatch {
+    owner: string;
+    source: AbortSignal;
+    watch(selector: unknown, thread: string): void;
+    release(): void;
+}
+declare global {
+    interface Window {
+        __codexEnhancerSideErrors?: ErrorWatch;
+    }
+}
+
+export function bindIndicatorChanges(owner: string, source: AbortSignal, scope: WatchScope) {
+    const old = window.__codexEnhancerSideErrors;
+    if (old?.owner === owner && old.source === source) return;
+    old?.release();
+    if (source.aborted || !scope.watch) return;
+    const active = new Map<string, () => void>();
+    function watch(selector: unknown, thread: string) {
+        if (source.aborted || active.has(thread) || !selector || !scope.watch) return;
+        const unsubscribe = scope.watch((reader) => {
+            const flags = reader.get(selector, thread) as { error?: unknown } | null | undefined;
+            if (flags !== null && flags?.error !== false) return;
+            queueMicrotask(() => invalidate(thread, unsubscribe));
+        });
+        active.set(thread, unsubscribe);
+    }
+    function invalidate(thread: string, unsubscribe: () => void) {
+        if (active.get(thread) !== unsubscribe) return;
+        active.delete(thread);
+        unsubscribe();
+        if (!source.aborted && window.__codexEnhancerSideErrors?.release === release)
+            window.dispatchEvent(
+                new CustomEvent("codex-enhancer:side-indicator", { detail: thread }),
+            );
+    }
+    function release() {
+        source.removeEventListener("abort", release);
+        window.removeEventListener("pagehide", release);
+        for (const unsubscribe of active.values()) unsubscribe();
+        active.clear();
+        if (window.__codexEnhancerSideErrors?.release === release)
+            delete window.__codexEnhancerSideErrors;
+    }
+    window.__codexEnhancerSideErrors = { owner, source, watch, release };
+    source.addEventListener("abort", release, { once: true });
+    window.addEventListener("pagehide", release, { once: true });
 }

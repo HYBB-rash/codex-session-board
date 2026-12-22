@@ -11,7 +11,12 @@ const executionNotification =
 type NativeNotification = NonNullable<ReturnType<DesktopConnection["receive"]>>;
 type Observer = Pick<
     BoardService,
-    "taskChanged" | "notice" | "replyNotice" | "reconcile" | "directoryChanged"
+    | "taskChanged"
+    | "notice"
+    | "replyNotice"
+    | "reconcile"
+    | "directoryChanged"
+    | "sideIndicatorChanged"
 >;
 
 export function observeBoardChanges(
@@ -61,5 +66,8 @@ export function observeBoardChanges(
             wake();
         }
     }
-    return { changed, tick: () => collect(true) };
+    function sideIndicatorChanged(thread: string) {
+        if (!signal.aborted && isThreadId(thread) && board.sideIndicatorChanged(thread)) wake();
+    }
+    return { changed, sideIndicatorChanged, tick: () => collect(true) };
 }

@@ -21,6 +21,11 @@ test("the current renderer coalesces native wakes, understands nested IDs and re
             replyNotice() {
                 events.push("reply");
             },
+            sideIndicatorChanged(thread) {
+                assert.equal(thread, id);
+                events.push("hint");
+                return true;
+            },
             taskChanged(_host, key) {
                 return key === "watch";
             },
@@ -60,6 +65,8 @@ test("the current renderer coalesces native wakes, understands nested IDs and re
     changed("fs/changed", { watchId: "old", changedPaths: ["a"] });
     context.mock.timers.tick(100);
     assert.deepEqual(events, []);
+    observer.sideIndicatorChanged("invalid");
+    observer.sideIndicatorChanged(id);
     changed("fs/changed", { watchId: "watch", changedPaths: ["a"] });
     context.mock.timers.tick(60);
     observer.tick();
@@ -68,5 +75,6 @@ test("the current renderer coalesces native wakes, understands nested IDs and re
     changed("turn/started");
     observer.tick();
     context.mock.timers.tick(100);
-    assert.deepEqual(events, ["wake", "tick", "side"]);
+    observer.sideIndicatorChanged(id);
+    assert.deepEqual(events, ["hint", "wake", "tick", "side"]);
 });

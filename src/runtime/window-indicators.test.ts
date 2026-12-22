@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withNativeIndicators } from "./window-indicators.js";
+import { bindIndicatorChanges, withNativeIndicators } from "./window-indicators.js";
 
 const loaded = {
     Biv6: { id: "Biv6", exports: { hO: "row", af: "summary", s: "host" } },
@@ -83,4 +83,72 @@ test("ambiguous scoped summaries and missing selectors cannot supply an indicato
         undefined,
     );
     assert.deepEqual(main.nativeIndicators, { hasSideChatError: true });
+});
+
+test("a closing side chat requests one read and discards a retired window's callback", async (context) => {
+    const page = new EventTarget();
+    const old = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: page });
+    context.after(() => {
+        if (old) Object.defineProperty(globalThis, "window", old);
+        else Reflect.deleteProperty(globalThis, "window");
+    });
+    const observed: string[] = [];
+    page.addEventListener("codex-enhancer:side-indicator", (event) =>
+        observed.push((event as CustomEvent<string>).detail),
+    );
+    const changes = new Set<() => void>();
+    let side: { error: boolean } | null | undefined = { error: true };
+    const scope = {
+        get: (atom: unknown) => (atom === "side" ? side : atom === "summary" ? correct : undefined),
+        watch(update: (reader: { get(atom: unknown): unknown }) => void) {
+            const wake = () => update(scope);
+            changes.add(wake);
+            wake();
+            return () => {
+                changes.delete(wake);
+            };
+        },
+    };
+    const source = new AbortController();
+    const apply = () =>
+        withNativeIndicators(
+            loaded,
+            scope,
+            ["local"],
+            "local",
+            "thread/read",
+            { thread: main },
+            window.__codexEnhancerSideErrors?.watch,
+        );
+    bindIndicatorChanges("first", source.signal, scope);
+    apply();
+    apply();
+    assert.equal(changes.size, 1);
+    side = undefined;
+    for (const wake of changes) wake();
+    await Promise.resolve();
+    assert.deepEqual(observed, []);
+    side = null;
+    for (const wake of changes) {
+        wake();
+        wake();
+    }
+    await Promise.resolve();
+    assert.deepEqual(observed, [main.id]);
+    assert.equal(changes.size, 0);
+    side = { error: true };
+    apply();
+    side = { error: false };
+    for (const wake of changes) wake();
+    bindIndicatorChanges("replacement", source.signal, scope);
+    await Promise.resolve();
+    assert.deepEqual(observed, [main.id]);
+    assert.equal(changes.size, 0);
+    side = { error: true };
+    apply();
+    assert.equal(changes.size, 1);
+    source.abort();
+    assert.equal(changes.size, 0);
+    assert.equal(window.__codexEnhancerSideErrors, undefined);
 });

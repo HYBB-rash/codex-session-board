@@ -5,7 +5,11 @@ import type { WindowRequest } from "../extensions/desktop/connection.js";
 import { fedoraEntries } from "../extensions/desktop/renderer.js";
 import type { WindowStopRead } from "./board/window-stop.js";
 import type { UndoReceipts, windowArchive } from "./window-archive.js";
-import { type WindowModules, withNativeIndicators } from "./window-indicators.js";
+import {
+    bindIndicatorChanges,
+    type WindowModules,
+    withNativeIndicators,
+} from "./window-indicators.js";
 import type { bindWindowStop } from "./window-stop-marker.js";
 
 declare global {
@@ -66,6 +70,7 @@ export function windowRpcSource(
         ["thread/list", "thread/read"].includes(request.method)
             ? withNativeIndicators.toString()
             : undefined,
+        !request && owner ? bindIndicatorChanges.toString() : undefined,
     ];
     return `(${windowRpc.toString()})(${args.map((x) => x ?? "undefined").join(",")})`;
 }
@@ -77,11 +82,14 @@ export async function windowRpc(
     archive?: typeof windowArchive,
     reviewed: readonly string[] = [],
     decorate?: typeof withNativeIndicators,
+    bindIndicators?: typeof bindIndicatorChanges,
 ) {
     function release() {
         if (window.__codexEnhancerStopOwner === stopOwner) delete window.__codexEnhancerStopOwner;
         const old = window.__codexEnhancerLocalStop;
         if (old?.owner === stopOwner) old?.release();
+        const hints = window.__codexEnhancerSideErrors;
+        if (hints?.owner === stopOwner) hints?.release();
     }
     if (request === "release-user-stop") return release();
     if (!request && stopOwner) window.__codexEnhancerStopOwner = stopOwner;
@@ -173,9 +181,14 @@ export async function windowRpc(
     const ready = readyHosts();
     window.__codexEnhancerClients ??= new WeakMap<object, string>();
     const clients = window.__codexEnhancerClients;
-    if (!request) {
-        if (platform !== "win32" && stopOwner && stopOwner === window.__codexEnhancerStopOwner)
+    function observeCurrentWindow() {
+        if (platform !== "win32" && stopOwner && stopOwner === window.__codexEnhancerStopOwner) {
             bind?.(stopOwner, binding.abortController.signal, localStop);
+            if (nativeHints) bindIndicators?.(stopOwner, binding.abortController.signal, scope);
+        }
+    }
+    if (!request) {
+        observeCurrentWindow();
         return ready.map((hostId: string) => {
             const native = connectedHost(hostId, undefined).client;
             const client = clients.get(native) ?? crypto.randomUUID();
@@ -243,9 +256,16 @@ export async function windowRpc(
     const result = await route.sendRequest(method, params, { timeoutMs });
     assertBound();
     if (!nativeHints || !decorate) return result;
-    const projected = decorate(modules.c, scope, ready, hostId, method, result);
+    const projected = decorate(modules.c, scope, ready, hostId, method, result, currentSideWatch());
     assertBound();
     return projected;
+
+    function currentSideWatch() {
+        const hints = window.__codexEnhancerSideErrors;
+        return hints?.owner === stopOwner && hints?.source === binding.abortController.signal
+            ? hints.watch
+            : undefined;
+    }
 
     function stopAtoms() {
         const threads = modules("Biv6");

@@ -1802,6 +1802,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return connection;
     }
 
+    function sideIndicatorChanged(thread: ThreadId) {
+        let scheduled = false;
+        for (const [route, host] of runtime.hosts) {
+            if (
+                !host.currentActive.has(thread) ||
+                !host.active.get(thread)?.nativeIndicators?.hasSideChatError
+            )
+                continue;
+            if (queueThread(route, thread, true)) scheduled = true;
+        }
+        return scheduled;
+    }
+
     function replyNotice(hostId: HostId, threadId: ThreadId) {
         if (!runtime.settings.recentReplySort || hostManagementError(hostId)) return;
         const connection = runtime.hosts.get(hostId)?.connection;
@@ -5522,6 +5535,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         refresh,
         reconcile,
         sideChatConnectionChanged,
+        sideIndicatorChanged,
         directoryChanged,
         replyNotice,
         opened,

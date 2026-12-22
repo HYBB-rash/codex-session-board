@@ -62,7 +62,7 @@ import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
 import { windowArchive } from "./window-archive.js";
-import { withNativeIndicators } from "./window-indicators.js";
+import { bindIndicatorChanges, withNativeIndicators } from "./window-indicators.js";
 import { type WindowRead, windowRpc, windowRpcSource } from "./window-rpc.js";
 import { bindWindowStop } from "./window-stop-marker.js";
 
@@ -75,6 +75,7 @@ async function nativeRpc(request?: WindowRead, owner?: string): Promise<unknown>
             windowArchive,
             fedoraEntries,
             withNativeIndicators,
+            bindIndicatorChanges,
         );
     const archive =
         typeof request === "object" && "kind" in request && request.kind === "archive"
@@ -133,6 +134,14 @@ function observeDesktop(
 ): void {
     const observation = observeBoardChanges(board, signal, (error) =>
         proof("board-observation-failed", { error: String(error) }),
+    );
+    window.addEventListener(
+        "codex-enhancer:side-indicator",
+        (event) => {
+            const id = (event as CustomEvent<unknown>).detail;
+            if (typeof id === "string") observation.sideIndicatorChanged(id);
+        },
+        { signal },
     );
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
