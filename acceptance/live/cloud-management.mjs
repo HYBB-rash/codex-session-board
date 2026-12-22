@@ -56,7 +56,6 @@ function coverage(view, scope) {
     return {
         discovered: all.length,
         canonical: keys.size,
-        chat: count((row) => row.cloudSource === "chat"),
         work: count((row) => row.cloudSource === "work"),
         managed: count(
             (row) => row.cloudManaged && !row.readOnly && row.priorityRevision && row.canDefer,

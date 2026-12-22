@@ -22,11 +22,10 @@ const base = {
     archivedSessions: [],
     recoveringSessions: [],
 };
-function detail(mode, kind) {
-    const origin = mode === "work" ? "tpp" : null;
+function detail(kind) {
     const raw = {
         conversation_id: id,
-        conversation_origin: origin,
+        conversation_origin: "tpp",
         create_time: 10,
         update_time: 20,
         is_archived: false,
@@ -85,7 +84,7 @@ import { createBoardAuthority } from "../dist/runtime/board/authority/ports/host
 import { saveCloudWorkspace } from "../dist/runtime/board/authority/storage.js";
 
 const channel = "codex-enhancer:cloud-board-records";
-function session(root, mode) {
+function session(root) {
     const { cloud, storage } = createBoardAuthority(root, "official"),
         doc = {},
         records = storage.get(channel),
@@ -103,9 +102,9 @@ function session(root, mode) {
                 async (script) => {
                     if (cmd.kind === "context" || script.endsWith('({"kind":"context"});})()'))
                         return owner;
-                    const v = detail(mode, state.kind);
+                    const v = detail(state.kind);
                     const row = {
-                        ...entry(id, mode),
+                        ...entry(id, "work"),
                         hostId,
                         sourceUpdatedAt: v.update_time,
                         asyncStatus: v.async_status,
@@ -144,7 +143,7 @@ function session(root, mode) {
                         () => true,
                         () =>
                             state.kind === "page"
-                                ? { id, activity: cloudActivity(detail(mode, "next"), true) }
+                                ? { id, activity: cloudActivity(detail("next"), true) }
                                 : undefined,
                     );
                 },
@@ -204,11 +203,11 @@ async function attempt(board, op, latest, old) {
         }
     }
 }
-async function verifyAction(mode, event, op) {
+async function verifyAction(event, op) {
     const dir = mkdtempSync(join(tmpdir(), "client-actions-"));
     try {
         saveCloudWorkspace(dir, scope, true);
-        const { board, step, state, read } = session(dir, mode);
+        const { board, step, state, read } = session(dir);
         const old = await step("review");
         const latest = await step(["missing", "current"].includes(event) ? "next" : event);
         const current = await step(
@@ -219,7 +218,7 @@ async function verifyAction(mode, event, op) {
         assert.equal(current.projection, event === "finish" ? "review" : "in_progress");
         const initial = await read();
         await attempt(board, op, latest.card, old.card);
-        const saved = await session(dir, mode).read();
+        const saved = await session(dir).read();
         assert.deepEqual(saved.execution, initial.execution);
         assert.equal(state.dispatch, op === "open" ? 1 : 0);
         assert.equal(
@@ -233,35 +232,31 @@ async function verifyAction(mode, event, op) {
         rmSync(dir, { recursive: true, force: true });
     }
 }
-for (const mode of ["chat", "work"]) {
-    for (const event of ["page", "missing", "next", "finish", "current"]) {
-        test(`${mode} preserves local management and rejects stale native forms after ${event}`, async () => {
-            for (const op of actions) {
-                await verifyAction(mode, event, op);
-            }
-        });
-    }
-}
-
-for (const mode of ["chat", "work"]) {
-    test(`${mode} cannot regain a contradicted archive receipt by replaying its cached terminal after restart`, async (t) => {
-        const dir = mkdtempSync(join(tmpdir(), "client-busy-"));
-        t.after(() => rmSync(dir, { recursive: true, force: true }));
-        saveCloudWorkspace(dir, scope, true);
-        const original = session(dir, mode);
-        const old = (await original.step("review")).card;
-        assert.ok(old.canArchive);
-        const busy = (await original.step("busy")).card;
-        assert.equal(busy.canArchive, true);
-        await attempt(original.board, "note", busy, old);
-        const reopened = session(dir, mode);
-        const replay = (await reopened.step("review")).card;
-        assert.equal(replay.note, "synthetic");
-        assert.equal(replay.cloudExecution, undefined);
-        assert.equal(replay.canArchive, true);
-        await attempt(reopened.board, "archive", replay, old);
-        assert.equal(reopened.state.dispatch, 0);
-        const fresh = (await reopened.step("finish")).card;
-        assert.equal(fresh.canArchive, true);
+for (const event of ["page", "missing", "next", "finish", "current"]) {
+    test(`work preserves local management and rejects stale native forms after ${event}`, async () => {
+        for (const op of actions) {
+            await verifyAction(event, op);
+        }
     });
 }
+
+test("work cannot regain a contradicted archive receipt by replaying its cached terminal after restart", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "client-busy-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    saveCloudWorkspace(dir, scope, true);
+    const original = session(dir);
+    const old = (await original.step("review")).card;
+    assert.ok(old.canArchive);
+    const busy = (await original.step("busy")).card;
+    assert.equal(busy.canArchive, true);
+    await attempt(original.board, "note", busy, old);
+    const reopened = session(dir);
+    const replay = (await reopened.step("review")).card;
+    assert.equal(replay.note, "synthetic");
+    assert.equal(replay.cloudExecution, undefined);
+    assert.equal(replay.canArchive, true);
+    await attempt(reopened.board, "archive", replay, old);
+    assert.equal(reopened.state.dispatch, 0);
+    const fresh = (await reopened.step("finish")).card;
+    assert.equal(fresh.canArchive, true);
+});
