@@ -18,6 +18,7 @@ import {
     releasePlatforms,
 } from "../../dist/installer/release/manifest.js";
 import { fedoraPackage } from "./fedora/build.mjs";
+import { signTrial } from "./fedora/sign.mjs";
 import { macPackage, requireBuilder } from "./macos/package.mjs";
 import { preparePayload } from "./payload.mjs";
 import { windowsPackage } from "./windows/build.mjs";
@@ -52,6 +53,7 @@ async function buildOne(platform, version, directory) {
         const file = `codex-enhancer-${version}-${platform}-trial.${suffix[platform]}`;
         const output = join(directory, file);
         const payload = join(work, "payload");
+        let testKey;
         console.log(`Preparing ${file}`);
         if (platform === "macos-arm64") {
             const builder =
@@ -61,11 +63,14 @@ async function buildOne(platform, version, directory) {
             await macPackage(work, version, output, builder);
         } else {
             await preparePayload(payload, platform);
-            if (platform === "linux-x86_64") fedoraPackage(payload, version, output);
-            else windowsPackage(payload, version, output);
+            if (platform === "linux-x86_64") {
+                fedoraPackage(payload, version, output);
+                testKey = signTrial(output, work);
+            } else windowsPackage(payload, version, output, work);
         }
         return {
             platform,
+            testKey,
             file,
             bytes: statSync(output).size,
             sha256: sha256File(output),
@@ -86,7 +91,9 @@ function saveReport(stage, version, source, installers) {
         installers,
     };
     writeFileSync(join(stage, "trial.json"), `${JSON.stringify(report, null, 2)}\n`);
-    const lines = installers.map(({ file, sha256 }) => `${sha256}  ${file}\n`);
+    const lines = installers
+        .flatMap((entry) => (entry.testKey ? [entry, entry.testKey] : [entry]))
+        .map(({ file, sha256 }) => `${sha256}  ${file}\n`);
     lines.push(`${sha256File(join(stage, "trial.json"))}  trial.json\n`);
     writeFileSync(join(stage, "SHA256SUMS"), lines.join(""));
 }

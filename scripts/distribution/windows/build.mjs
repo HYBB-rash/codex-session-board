@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 
+import { fedoraTool } from "../fedora/tools.mjs";
+
 function checkSetup(file) {
     const descriptor = openSync(file, "r");
     try {
@@ -20,7 +22,7 @@ function checkSetup(file) {
     }
 }
 
-export function windowsPackage(payload, version, output) {
+export function windowsPackage(payload, version, output, work) {
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid Windows package version");
     const flag = process.platform === "win32" ? "/" : "-";
     const args = [
@@ -30,10 +32,12 @@ export function windowsPackage(payload, version, output) {
         `DPAYLOAD=${payload}`,
         `DOUTPUT=${output}`,
     ].map((arg) => flag + arg);
-    execFileSync(
-        process.env.MAKENSIS || "makensis",
-        [...args, join(import.meta.dirname, "setup.nsi")],
-        { stdio: "inherit" },
-    );
+    const { program, nsis } = process.env.MAKENSIS
+        ? { program: process.env.MAKENSIS }
+        : fedoraTool("makensis", work);
+    execFileSync(program, [`${flag}NOCONFIG`, ...args, join(import.meta.dirname, "setup.nsi")], {
+        env: nsis ? { ...process.env, NSISDIR: nsis } : process.env,
+        stdio: "inherit",
+    });
     checkSetup(output);
 }
