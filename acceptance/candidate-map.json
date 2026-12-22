@@ -134,13 +134,45 @@
             "file": "src/installer/official/control.test.ts",
             "test": "two independent entry processes cannot acquire the same controller and a crash releases the lock"
         },
+        "host-observation-only": {
+            "file": "src/extensions/host-attention.test.ts",
+            "test": "passive host activity changes the projection without publishing phase history"
+        },
+        "host-verified-branch": {
+            "file": "src/extensions/host-attention.test.ts",
+            "test": "only a scoped, verified current head can replace a decision after a branch change"
+        },
+        "host-late-stop": {
+            "file": "src/extensions/host-attention.test.ts",
+            "test": "a late stop receipt upgrades an interruption once and never reopens its turn"
+        },
+        "host-stale-choice": {
+            "file": "src/extensions/title-sync.test.ts",
+            "test": "an old deferral cannot apply to a different turn without user input items"
+        },
+        "host-input-projection": {
+            "file": "src/extensions/host-input.test.ts",
+            "test": "a cached reminder preserves a badge but never acknowledges or supplies an archive input"
+        },
+        "host-receipt-replay": {
+            "file": "src/extensions/session-authority/task-store.test.ts",
+            "test": "a cancellation receipt checks its committed choice independently of later deferrals"
+        },
+        "native-side-effects": {
+            "file": "src/runtime/window-indicators.test.ts",
+            "test": "native aggregate can report only a side chat unread or failed without blocking the main turn"
+        },
+        "native-side-disposal": {
+            "file": "src/runtime/window-indicators.test.ts",
+            "test": "a closing side chat requests one read and discards a retired window's callback"
+        },
         "history-rotation": {
             "file": "src/extensions/discovery.test.ts",
             "test": "historical read failures rotate and old interrupted turns do not change native placement"
         },
         "history-review-suggestion": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "an old final reply suggests review without issuing a move or changing the current state"
+            "test": "a verified historical answer can be previewed without moving or writing a task"
         },
         "runtime-real-stages": {
             "file": "src/extensions/discovery.test.ts",
@@ -163,8 +195,8 @@
             "test": "a reopened batch reconciles uncached submitted cards on connected hosts independently"
         },
         "runtime-manual-selection": {
-            "file": "src/extensions/discovery.test.ts",
-            "test": "a reopened host checks the native turn order and keeps repeated recovery idempotent"
+            "file": "src/extensions/host-attention.test.ts",
+            "test": "known terminal failures and stops can be deferred, unknown interruptions cannot"
         },
         "host-manual-live-phase": {
             "file": "src/extensions/discovery.test.ts",
@@ -172,7 +204,7 @@
         },
         "host-manual-completion": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "a reopened host checks the native turn order and keeps repeated recovery idempotent"
+            "test": "a reopened host follows the verified branch without reviving a superseded deferral"
         },
         "host-manual-late-phase": {
             "file": "src/extensions/discovery.test.ts",
@@ -774,6 +806,13 @@
             "evidence": [
                 "runtime-real-stages",
                 "host-manual-completion",
+                "runtime-manual-selection",
+                "host-observation-only",
+                "host-verified-branch",
+                "host-late-stop",
+                "host-stale-choice",
+                "host-input-projection",
+                "host-receipt-replay",
                 "host-manual-late-phase",
                 "archive-latest",
                 "terminal-failure",
@@ -783,7 +822,7 @@
                 "archive-without-turn",
                 "archive-recovery-target"
             ],
-            "remaining": "在当前候选验回新建、首发、等待、终止、搁置、恢复自动、归档与恢复，核对主机四态、真实原生结果和不变的用户分区。"
+            "remaining": "在正式安装件复验主会话执行、批准、问答、停止和失败。两处拖放只开放合格的搁置或取消。编辑重发、回退、重启、归档撤销后核实唯一可打开的会话、备注和优先级。"
         },
         "execution-observation": {
             "status": "partial",
@@ -798,10 +837,12 @@
                 "verified-exec",
                 "native-stop",
                 "native-stop-dispose",
+                "native-side-effects",
+                "native-side-disposal",
                 "history-repair",
                 "changed-listing"
             ],
-            "remaining": "在两个官方执行进程验回弱观察、退出和停止者归因，回放旧记录并核实并发保护。对照六轮读取、漏报补偿与重启。"
+            "remaining": "用当前窗口验证执行、中断与主动停止，独立观察只作对照。核实未读与旁聊互不混淆、冷历史、漏报、跨路由未决接管和重启。"
         },
         "client-withdrawal": {
             "status": "partial",

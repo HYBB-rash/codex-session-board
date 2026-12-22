@@ -60,7 +60,7 @@ ACCEPTANCE_TEST_FILES = {
         "mcp-inline-app-resources": "the MCP resource bundles its SDK and styles without linked scripts or frames",
         "manual-follow-up-recovery": "new-input notices survive incomplete observations and clear only on manual confirmation",
         "manual-change-history": "manual confirmations append durable change records and rejected saves leave them alone",
-        "automatic-change-history": "verified phases append once while legacy sections and stored notes remain intact",
+        "automatic-change-history": "passive phase changes leave legacy sections and stored notes intact",
         "disabled-titles-preserve-save": "disabling title sync still saves state and never renames",
         "launcher-passes-arguments-directly": "the client launcher passes the argument array without a shell",
         "loopback-token-rejects-untrusted-writes": "only loopback and same-origin token-authorized writes reach the board",
@@ -79,6 +79,9 @@ ACCEPTANCE_TEST_FILES = {
         **{f"published-{issues}": (
             f"the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with {issues} independent failures"
         ) for issues in (0, 3)},
+        **{f"attention-{view}": (
+            f"{view} follows confirmed Codex attention and preserves Work moves and failed edits"
+        ) for view in ("board", "sidebar")},
         "title-drag-control-isolation": "dragging the card title suppresses preview and navigation without disabling nearby controls",
     },
 }
@@ -105,10 +108,15 @@ def acceptance_scope_at(root):
             continue
         need(name not in node_tests, f"自动检查重复 {name}")
         node_tests[name] = reference
-    for mode in ("notice", "directory", "failed publication"):
+    for mode in ("notice", "directory", "failed publication", "rollback after failure"):
         node_tests[f"placement-{mode.replace(' ', '-')}"] = {
             "file": "src/extensions/discovery.test.ts",
-            "test": f"confirmed placement survives a phase transition until host readback: {mode}",
+            "test": f"a confirmed turn waits for takeover readback before allowing new writes: {mode}",
+        }
+    for state in ("in_progress", "review", "blocked"):
+        node_tests[f"replacement-branch-{state}"] = {
+            "file": "src/extensions/title-sync.test.ts",
+            "test": f"a replacement branch remains present and opens as {state} without the old turn",
         }
     for version in (2, 4, 7, 8):
         node_tests[f"historical-v{version}"] = {
