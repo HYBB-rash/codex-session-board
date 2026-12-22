@@ -151,7 +151,10 @@ async function navigation(client, threadId) {
         () => client.evaluate(`Boolean(${row} && !${row}.disabled)`),
         "task sidebar target",
     );
-    await client.evaluate(`(${row}).closest('details').open = true`);
+    await client.evaluate(`(() => {
+        const group = (${row}).closest('details');
+        if (group) group.open = true;
+    })()`);
     await client.evaluate(`${row}.click()`);
     const identity = await until(
         () => client.evaluate(`${current}?.threadId === ${JSON.stringify(threadId)} && ${current}`),
@@ -478,7 +481,15 @@ async function verifyHostDecision(client, id, unaffected) {
     );
     const { version, inputVersion, sectionVersion } = before;
     const revision = { id, version, inputVersion, sectionVersion };
-    await assert.rejects(request("/api/state", { ...revision, state: "blocked" }), /参数无效/);
+    await assert.rejects(
+        request("/api/state", {
+            ...revision,
+            intent: "save-note",
+            note: "forged state",
+            state: "blocked",
+        }),
+        /参数无效/,
+    );
     assert.equal((await get()).version, version);
     const note = "host ledger proof";
     const receipt = await request("/api/state", { ...revision, intent: "defer", note });
@@ -522,6 +533,20 @@ async function verifyVisibleHostDecision(client, { id, state, title }) {
     mark("native-host-visual-projection", { state, titlePreserved: true });
 }
 
+function readOnlyTask(snapshot, card) {
+    const matches = snapshot.sessions.filter(({ id }) => id === card.id);
+    assert.equal(matches.length, 1);
+    const [row] = matches;
+    assert.equal(row.accountScope, card.accountScope);
+    assert.equal(row.threadId, card.threadId);
+    assert.ok(row.canOpen && row.readOnly);
+    assert.equal(row.canDefer, false);
+    assert.equal(row.canArchive, false);
+    assert.equal(row.priorityRevision, undefined);
+    assert(!snapshot.recoveringSessions.some(({ id }) => id === card.id));
+    return row;
+}
+
 async function verifyHostRecovery(client, request, card, unaffected) {
     const { accountScope, id, version, inputVersion, sectionVersion } = card;
     assert.match(accountScope, /^[a-f0-9]{64}$/);
@@ -536,18 +561,37 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     await writeFile(nextFile, "damaged fixture revision", { flag: "wx" });
     const blocked = await request("/api/refresh", {});
     assert.ok(blocked.sessions.some((row) => row.id === unaffected && !row.readOnly));
-    assert.ok(!blocked.sessions.some((row) => row.id === id));
-    const recovery = blocked.recoveringSessions.find((row) => row.id === id);
-    assert.equal(recovery?.lastState, "deferred");
-    const oldEdit = { id, version, inputVersion, sectionVersion, intent: "save-note" };
-    await assert.rejects(request("/api/state", oldEdit), /正在恢复/);
-    await assert.rejects(request("/api/open", { id }), /正在恢复/);
+    const visible = readOnlyTask(blocked, card);
+    assert.equal(visible.state, "deferred");
+    assert.equal(visible.version, card.version);
+    assert.equal(visible.note, card.note);
+    const oldEdit = {
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "save-note",
+        note: "must not save",
+    };
+    await assert.rejects(request("/api/state", oldEdit), /只读|核对/);
+    assert.deepEqual(await request("/api/open", { id }), { ok: true });
+    await until(async () => (await visibleThread(client)) === id, "open verified read-only task");
+    assert.deepEqual(await request("/api/open", { id: unaffected }), { ok: true });
+    await until(async () => (await visibleThread(client)) === unaffected, "return to other task");
 
     await openDrawer(client);
-    const entry = `${boardRoot}?.getElementById('session-recovery')`;
+    const target = `${boardRoot}?.querySelector('.card[data-id="${id}"]')`;
     await until(
-        () => client.evaluate(`${entry}?.textContent.includes('恢复中 · 1')`),
-        "native recovery entry",
+        () =>
+            client.evaluate(`(() => {
+            const card = ${target};
+            return card?.checkVisibility() && !card.draggable &&
+                !!card.querySelector('.card-title:enabled') &&
+                !!card.querySelector('[data-action="archive"]:disabled') &&
+                !!card.querySelector('[data-action="adjust"]:disabled') &&
+                !${boardRoot}.querySelector('#session-recovery, #session-scan');
+        })()`),
+        "verified read-only task remains visible without a recovery area",
     );
     const note = "verified task after recovery";
     await writeFile(
@@ -558,18 +602,29 @@ async function verifyHostRecovery(client, request, card, unaffected) {
             session: { ...prior.session, note, version: version + 1 },
         }),
     );
-    await client.evaluate(`(${entry}).open = true; (${entry}).querySelector('button').click()`);
+    await until(
+        () => client.evaluate(`${boardRoot}.getElementById('refresh')?.ariaDisabled !== 'true'`),
+        "ordinary board refresh available",
+    );
+    await client.evaluate(`${boardRoot}.getElementById('refresh').click()`);
     await until(
         () =>
-            client.evaluate(
-                `!${entry} && ${boardRoot}?.getElementById('column-deferred')?.textContent.includes(${JSON.stringify(note)})`,
-            ),
-        "native recovery returns task to its column",
+            client.evaluate(`(() => {
+            const card = ${target};
+            return card?.closest('.column')?.dataset.state === 'deferred' &&
+                !!card.querySelector('[data-action="adjust"]:enabled') &&
+                card.textContent.includes(${JSON.stringify(note)});
+        })()`),
+        "refresh restores task editing and the newer note",
     );
     await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
     const refreshed = await request("/api/refresh", {});
-    assert.ok(refreshed.sessions.some((row) => row.id === id && row.canOpen && row.note === note));
-    mark("native-host-recovery", { id, unaffected, lastState: recovery.lastState, restored: true });
+    const restored = refreshed.sessions.find((row) => row.id === id);
+    assert.ok(restored?.canOpen && !restored.readOnly);
+    assert.equal(restored.version, version + 1);
+    assert.equal(restored.note, note);
+    assert.equal(restored.state, "deferred");
+    mark("native-host-recovery", { id, unaffected, lastState: visible.state, restored: true });
 }
 
 async function verifyHostLedgerIdentity(request, card, ledger, nextFile) {
@@ -587,11 +642,11 @@ async function verifyHostLedgerIdentity(request, card, ledger, nextFile) {
                 intent: "save-note",
                 note: "wrong ledger",
             }),
-            /账本归属已变更|正在恢复/,
+            /账本归属已变更|只读/,
         );
         await assert.rejects(readFile(nextFile), { code: "ENOENT" });
         const blocked = await request("/api/refresh", {});
-        assert.ok(blocked.recoveringSessions.some((row) => row.id === id));
+        readOnlyTask(blocked, card);
     } finally {
         await writeFile(identity, original);
     }
@@ -614,7 +669,9 @@ async function verifyNativeStop(client, trusted) {
     const { request } = await connectBoard("state/session-board");
     const running = await until(async () => {
         const { sessions } = await request("/api/refresh", {});
-        return sessions.find((card) => card.id === id && card.state === "in_progress");
+        return sessions.find(
+            (card) => card.id === id && card.state === "in_progress" && card.archiveTurnId,
+        );
     }, "host readback was active");
     const stop = `[...document.querySelectorAll('button')].find(b => b.checkVisibility() && /^(Stop|Stop response|Interrupt)$/i.test(b.getAttribute('aria-label') ?? ''))`;
     await until(() => client.evaluate(`Boolean(${stop})`), "native stop button");
@@ -638,27 +695,37 @@ async function verifyNativeStop(client, trusted) {
         return snapshot.sessions.find((card) => card.id === id && card.state === expected);
     }, `native stop reaches ${expected}`);
     assert.equal(pending.archiveTurnId, running.archiveTurnId);
+    assert.equal(pending.canDefer, trusted);
+    assert.equal(pending.canArchive, true);
+    assert.equal(pending.automaticState, expected);
     const file = join(
         "state",
         "codex-home",
         `enhancer-tasks-v2-${pending.accountScope}`,
-        `${id}.${pending.version}.json`,
+        `${id}.${running.version + 1}.json`,
     );
-    const { schemaVersion, session } = JSON.parse(await readFile(file, "utf8"));
-    assert.equal(schemaVersion, 2);
-    assert.equal(session.execution.termination, trusted ? "user-stop" : "interrupted");
-    assert.equal(session.execution.turnId, running.archiveTurnId);
-    assert.equal(pending.canDefer, true);
-    assert.equal(pending.canArchive, true);
-    const deferred = await request("/api/state", {
-        id: pending.id,
-        version: pending.version,
-        inputVersion: pending.inputVersion,
-        sectionVersion: pending.sectionVersion,
-        intent: "defer",
-    });
-    assert.equal(deferred.session.state, "deferred");
+    const defer = () =>
+        request("/api/state", {
+            id: pending.id,
+            version: pending.version,
+            inputVersion: pending.inputVersion,
+            sectionVersion: pending.sectionVersion,
+            intent: "defer",
+        });
+    if (trusted) {
+        assert.equal(pending.version, running.version + 1);
+        const { schemaVersion, session } = JSON.parse(await readFile(file, "utf8"));
+        assert.equal(schemaVersion, 2);
+        assert.equal(session.execution.termination, "user-stop");
+        assert.equal(session.execution.turnId, running.archiveTurnId);
+        assert.equal((await defer()).session.state, "deferred");
+    } else {
+        assert.equal(pending.version, running.version);
+        await assert.rejects(defer(), /中断原因/);
+        await assert.rejects(readFile(file), { code: "ENOENT" });
+    }
     const current = (await request("/api/refresh", {})).sessions.find((card) => card.id === id);
+    assert.equal(current?.state, trusted ? "deferred" : "blocked");
     assert(current?.canArchive);
     const archived = await request("/api/archive", {
         id: current.id,
@@ -675,7 +742,7 @@ async function verifyNativeStop(client, trusted) {
         id,
         previousState: running.state,
         state: pending.state,
-        deferred: deferred.session.state,
+        deferred: trusted ? current.state : null,
         archived: archived.item.status,
     });
 }

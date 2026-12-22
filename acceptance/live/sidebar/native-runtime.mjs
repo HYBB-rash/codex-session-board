@@ -14,14 +14,15 @@ const client = connect(await until(async () => (await targets())[0], "Desktop wi
 async function observeFile(generation) {
     await seedIdentity(client);
     const { request } = await connectBoard("state/session-board");
-    await until(async () => {
-        const { health } = await request("/api/sessions");
-        return health.connected && health.scanComplete;
+    const { accountScope } = await until(async () => {
+        const current = await request("/api/sessions");
+        return current.health.connected && current.health.scanComplete && current;
     }, "background scan with the board closed");
+    assert.match(accountScope, /^[a-f0-9]{64}$/);
     const stores = (await readdir("state/codex-home")).filter((name) =>
-        name.startsWith("enhancer-tasks-v1-"),
+        name.startsWith("enhancer-tasks-v2-"),
     );
-    assert.equal(stores.length, 1);
+    assert.deepEqual(stores, [`enhancer-tasks-v2-${accountScope}`]);
     const file = `${randomUUID()}.txt`;
     await client.call((name) => {
         window.watchReceipts = [];

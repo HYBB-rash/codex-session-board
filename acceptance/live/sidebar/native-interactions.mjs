@@ -343,7 +343,7 @@ async function holdNotePublication({ id, version }) {
             method === "command/exec" &&
             params.command?.[3] === "enhancer-ledger-publication" &&
             params.command[6] === `${id}.${version + 1}.json` &&
-            /\/enhancer-tasks-v1-[a-f0-9]+$/.test(params.cwd)
+            /\/enhancer-tasks-v2-[a-f0-9]{64}$/.test(params.cwd)
         ) {
             state.attempts++;
             await gate.promise;

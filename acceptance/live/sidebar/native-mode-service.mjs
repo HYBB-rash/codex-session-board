@@ -7,11 +7,11 @@ import { mark, until } from "./native-composer-cdp.mjs";
 
 const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
 
-async function probeWatch(client) {
+async function probeWatch(client, accountScope) {
     const roots = (await readdir("state/codex-home")).filter((name) =>
-        name.startsWith("enhancer-tasks-v1-"),
+        name.startsWith("enhancer-tasks-v2-"),
     );
-    assert.equal(roots.length, 1);
+    assert.deepEqual(roots, [`enhancer-tasks-v2-${accountScope}`]);
     const file = `mode-${randomUUID()}.txt`;
     await client.call((file) => {
         window.modeWatch?.abort();
@@ -83,15 +83,16 @@ export async function observeModes(client, id, turn) {
     assert.equal(active.current.hostId, "local");
     assert.match(active.current.accountScope, /^[a-f0-9]{64}$/);
     assert.ok(active.instance && active.pid && active.anchor);
-    const watch = await probeWatch(client);
+    const watch = await probeWatch(client, active.current.accountScope);
     mark("mode-service", active);
     return {
         async check(target) {
-            if (target === "Enhancer") assert.equal(await probeWatch(client), watch);
+            if (target === "Enhancer")
+                assert.equal(await probeWatch(client, active.current.accountScope), watch);
             assert.deepEqual(await snapshot(), active);
         },
         async completed() {
-            assert.equal(await probeWatch(client), watch);
+            assert.equal(await probeWatch(client, active.current.accountScope), watch);
             await until(async () => {
                 assert.deepEqual(await snapshot(), { ...active, state: "review" });
                 return true;

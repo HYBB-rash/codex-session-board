@@ -63,6 +63,7 @@ async function prepareSessions(desktop) {
         });
         assert.equal(session.state, intent === "defer" ? "deferred" : "review");
         assert.equal(session.note, noteFor(scenario));
+        entry.accountScope = session.accountScope;
         entry.saved = revisions(session);
     }
     return sessions;
@@ -135,11 +136,12 @@ async function runWhileStopped(desktop, sessions) {
     await assert.rejects(desktop.request("/api/sessions"));
 }
 
-async function waitForAutomaticReadback({ id, saved, nextTurn }) {
+async function waitForAutomaticReadback({ id, accountScope, saved, nextTurn }) {
+    assert.match(accountScope, /^[a-f0-9]{64}$/);
     const stores = (await readdir("state/codex-home")).filter((name) =>
-        name.startsWith("enhancer-tasks-v1-"),
+        name.startsWith("enhancer-tasks-v2-"),
     );
-    assert.equal(stores.length, 1);
+    assert.deepEqual(stores, [`enhancer-tasks-v2-${accountScope}`]);
     const version = saved.version + 1;
     const file = `state/codex-home/${stores[0]}/${id}.${version}.json`;
     const revision = await until(
@@ -151,6 +153,9 @@ async function waitForAutomaticReadback({ id, saved, nextTurn }) {
     assert.equal(revision.record, undefined);
     const record = revision.session;
     assert.equal(record.version, version);
+    assert.equal(record.decision, undefined);
+    assert.equal(record.execution.observedOn?.thread, id);
+    assert.equal(record.execution.observedOn?.scope, accountScope);
     assert.equal(record.execution.turnId, nextTurn);
     assert.equal(record.execution.state, "review");
     assert.equal(record.execution.termination, "completed");
@@ -176,12 +181,15 @@ async function confirmAfterRestart(desktop, sessions) {
             state: initialChanged.state,
             readOnly: initialChanged.readOnly,
         },
-        lastState: initial.recoveringSessions?.find(({ id }) => id === changed.id)?.lastState,
         archiveIsActive: Boolean(initialArchived),
     });
+    assert.ok(initialChanged?.canOpen, "the offline turn vanished while loading history");
+    assert.equal(initialChanged.accountScope, changed.accountScope);
+    assert.ok(!initial.recoveringSessions.some(({ id }) => id === changed.id));
     assert.ok(
-        !initialChanged || initialChanged.readOnly || initialChanged.state === "review",
-        "the first snapshot exposes the old decision as writable after an offline turn",
+        initialChanged.state === "review" ||
+            (initialChanged.state === null && !initialChanged.canDefer),
+        "the first snapshot projected an unsupported state after an offline turn",
     );
     assert.equal(initialArchived, undefined, "an external archive reappeared in the active list");
 
@@ -190,6 +198,10 @@ async function confirmAfterRestart(desktop, sessions) {
         return row?.state === "review" && row.version > changed.saved.version ? row : null;
     }, "the offline turn takes over from the old deferral");
     assert.equal(review.note, noteFor("new-turn"));
+    assert.equal(review.version, changed.saved.version + 1);
+    assert.equal(review.archiveTurnId, changed.nextTurn);
+    assert.equal(review.automaticState, "review");
+    assert.equal(review.manual, false);
     const keep = await until(async () => {
         const current = findActive(await request("/api/refresh", {}), unchanged.id);
         return current?.state === "deferred" && current;

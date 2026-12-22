@@ -90,6 +90,36 @@ function archiveRequest(request, card) {
     });
 }
 
+async function verifyResumeTarget(client, card, expected) {
+    assert.equal(card.automaticState, expected);
+    const available = await until(
+        () =>
+            client.call((id) => {
+                const root = document.querySelector("[data-codex-enhancer-tasks]")?.shadowRoot;
+                const source = root?.querySelector(
+                    `[data-task-state="deferred"] [data-task-id="${id}"]`,
+                );
+                if (!source?.draggable) return;
+                const dataTransfer = new DataTransfer();
+                const send = (element, type) =>
+                    element.dispatchEvent(
+                        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+                    );
+                if (!send(source, "dragstart")) return;
+                try {
+                    return [...root.querySelectorAll("[data-task-state]")]
+                        .filter((group) => !send(group, "dragover"))
+                        .map((group) => group.dataset.taskState);
+                } finally {
+                    send(source, "dragend");
+                }
+            }, card.id),
+        "deferred session is draggable in the sidebar",
+    );
+    assert.deepEqual(available, [expected]);
+    mark("native-resume-target", { id: card.id, available, synthetic: true });
+}
+
 async function confirmManagementLoop(client, request, before, turnId) {
     const { id, accountScope } = before;
     assert.match(id, /^[a-f0-9-]{36}$/);
@@ -126,7 +156,8 @@ async function confirmManagementLoop(client, request, before, turnId) {
     assert.ok(Object.hasOwn(original, "section"));
     assert.equal(before.state, "review");
     assert.ok(before.canDefer && before.canArchive);
-    await journal(before);
+    assert.equal(before.archiveTurnId, turnId);
+    assert.equal(before.automaticState, "review");
     const change = async ({ version, inputVersion, sectionVersion }, intent) => {
         const { session } = await request("/api/state", {
             id,
@@ -146,6 +177,7 @@ async function confirmManagementLoop(client, request, before, turnId) {
     const held = await change(before, "defer");
     assert.equal(held.state, "deferred");
     await journal(held, "defer");
+    await verifyResumeTarget(client, held, "review");
     const resumed = await change(held, "resume-automatic");
     assert.equal(resumed.state, "review");
     assert.ok(resumed.canArchive && !resumed.manual);
@@ -226,6 +258,7 @@ export async function verifyNativeWaiting(client, mode, start) {
     const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
     const { request } = await connectBoard("state/session-board");
     const sequence = [];
+    let expectedVersion = 0;
     const read = async (state, reason) => {
         const card = await until(
             async () => {
@@ -234,7 +267,9 @@ export async function verifyNativeWaiting(client, mode, start) {
                     (row) =>
                         row.id === id &&
                         row.state === state &&
-                        (!reason || reason.test(row.reason ?? "")),
+                        !row.readOnly &&
+                        row.archiveTurnId &&
+                        (!reason || reason.test(row.codexStatus ?? "")),
                 );
             },
             `${mode} native ${state}`,
@@ -242,7 +277,10 @@ export async function verifyNativeWaiting(client, mode, start) {
         );
         const turn = await latestNativeTurn(client, id);
         assert(turn?.id);
-        sequence.push({ state, version: card.version, turnId: turn.id, reason: card.reason });
+        assert.equal(card.archiveTurnId, turn.id);
+        assert.equal(card.automaticState, state);
+        if (state === "in_progress") assert.equal(card.canDefer, false);
+        sequence.push({ state, version: card.version, turnId: turn.id, reason: card.codexStatus });
         mark("native-lifecycle-phase", { mode, id, ...sequence.at(-1) });
         return card;
     };
@@ -258,6 +296,8 @@ export async function verifyNativeWaiting(client, mode, start) {
                 intent: "defer",
             });
             assert.equal(deferred.session.state, "deferred");
+            assert.equal(deferred.session.version, version + 1);
+            expectedVersion = deferred.session.version + 1;
             mark("native-lifecycle-deferral", {
                 id,
                 previous: version,
@@ -310,10 +350,13 @@ export async function verifyNativeWaiting(client, mode, start) {
             version: finalized.version,
             state: finalized.state,
         });
+        assert.deepEqual(
+            sequence.map(({ state }) => state),
+            ["in_progress", "blocked", "in_progress", "blocked", "in_progress", "review"],
+        );
         assert(
-            sequence.every(
-                (entry, index) => index === 0 || entry.version === sequence[index - 1].version + 1,
-            ),
+            sequence.every((entry) => entry.version === expectedVersion),
+            "waiting, resuming or finishing must not journal each phase",
         );
         assert.equal(new Set(sequence.map(({ turnId }) => turnId)).size, 1);
         mark("native-lifecycle-waits", { mode, id, sequence });
@@ -333,7 +376,7 @@ export async function verifyNativeFailure(client, start) {
     const failed = await until(async () => {
         const { sessions } = await request("/api/refresh", {});
         return sessions.find(
-            (row) => row.id === id && row.state === "blocked" && /失败|异常/.test(row.reason ?? ""),
+            (row) => row.id === id && row.state === "blocked" && /失败/.test(row.codexStatus ?? ""),
         );
     }, "native provider failure reaches Blocked");
     assert.equal(failed.canDefer, true);
@@ -345,8 +388,22 @@ export async function verifyNativeFailure(client, start) {
         sectionVersion: failed.sectionVersion,
         intent: "defer",
     });
-    assert.equal(deferred.session.state, "deferred");
+    const held = deferred.session;
+    assert.equal(held.state, "deferred");
+    await verifyResumeTarget(client, held, "blocked");
+    const { session: resumed } = await request("/api/state", {
+        id,
+        version: held.version,
+        inputVersion: held.inputVersion,
+        sectionVersion: held.sectionVersion,
+        intent: "resume-automatic",
+    });
+    assert.equal(resumed.state, "blocked");
+    assert.equal(resumed.version, held.version + 1);
+    assert.equal(resumed.note, held.note);
     const current = (await request("/api/refresh", {})).sessions.find((row) => row.id === id);
+    assert.equal(current?.state, "blocked");
+    assert.equal(current?.archiveTurnId, failed.archiveTurnId);
     assert(current?.canArchive);
     const archived = await archiveRequest(request, current);
     assert.equal(archived.item.status, "archived", archived.item.message);
@@ -355,7 +412,8 @@ export async function verifyNativeFailure(client, start) {
         state: failed.state,
         version: failed.version,
         reason: failed.reason,
-        deferred: deferred.session.state,
+        deferred: held.state,
+        resumed: resumed.state,
         archived: archived.item.status,
     });
 }

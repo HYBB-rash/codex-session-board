@@ -131,8 +131,8 @@ async function archiveInAnotherProcess(beforeArchive) {
                 content: [{ type: "output_text", text: "Reply from the peer session" }],
             }),
         ]);
-        await completeTurn(thread.id, prompt);
-        const before = await beforeArchive(thread.id);
+        const turn = await completeTurn(thread.id, prompt);
+        const before = await beforeArchive(thread.id, turn);
         await request("thread/archive", { threadId: thread.id });
         return { id: thread.id, before };
     });
@@ -144,11 +144,19 @@ async function verifyExternalArchive(client) {
         const { sessions } = await request("/api/sessions");
         return sessions.find((row) => row.id === id && !row.archived);
     };
-    const { id, before } = await archiveInAnotherProcess((id) =>
+    const { id, before } = await archiveInAnotherProcess((id, turn) =>
         until(async () => {
             await seedIdentity(client);
             const { sessions } = await request("/api/refresh", {});
-            return sessions.find((row) => row.id === id && !row.archived && !row.readOnly);
+            return sessions.find(
+                (row) =>
+                    row.id === id &&
+                    !row.archived &&
+                    !row.readOnly &&
+                    row.canOpen &&
+                    row.canArchive &&
+                    row.archiveTurnId === turn,
+            );
         }, "writable session before external archive"),
     );
     await seedIdentity(client);
@@ -162,6 +170,8 @@ async function verifyExternalArchive(client) {
         inputVersion,
         sectionVersion,
         updatedAt,
+        turnId: before.archiveTurnId,
+        inputKey: before.archiveInputKey,
         attemptId: crypto.randomUUID(),
     });
     assert.equal(archive.status, "rejected");
@@ -195,10 +205,17 @@ async function verifyExternalArchive(client) {
 }
 
 async function activeDirectory(request) {
-    const { sessions, recoveringSessions } = await request("/api/refresh", {});
-    return [...sessions.filter((session) => !session.archived), ...recoveringSessions]
-        .map(({ id }) => id)
-        .sort();
+    const { sessions, recoveringSessions, scanningSessions } = await request("/api/refresh", {});
+    assert.deepEqual(recoveringSessions, []);
+    assert.equal(scanningSessions?.length ?? 0, 0);
+    const active = sessions.filter((session) => !session.archived);
+    assert.ok(
+        active.every((session) => session.canOpen),
+        "visible native sessions must remain openable",
+    );
+    const ids = active.map(({ id }) => id).sort();
+    assert.equal(new Set(ids).size, ids.length);
+    return ids;
 }
 
 async function confirmFirstTurn(client, text, request, previous) {
@@ -230,6 +247,7 @@ async function confirmFirstTurn(client, text, request, previous) {
             return sessions.find(({ id, state }) => id === threadId && state === "in_progress");
         }, "verified first turn in progress");
         assert.ok(active.archiveTurnId);
+        assert.equal(active.canDefer, false);
         assert.deepEqual(await activeDirectory(request), [...previous, threadId].sort());
         assert.ok(
             await client.evaluate(
