@@ -1281,11 +1281,10 @@ function render(host: HostState): void {
     host.applying = true;
     try {
         if (host.page && !host.page.panel.isConnected) closePage(host, "target-changed");
-        host.tasks?.reconcile(!!host.page?.drawer);
-        const modes = host.modes?.reconcile(
-            host.tasks?.container,
-            nativeModeControl(!!host.page?.drawer),
-        );
+        const drawer = !!host.page?.drawer;
+        const selector = nativeModeControl(drawer);
+        host.tasks?.reconcile(drawer, selector?.ariaExpanded === "true");
+        const modes = host.modes?.reconcile(host.tasks?.container, selector);
         if (host.page?.drawer) {
             place(host);
             return;

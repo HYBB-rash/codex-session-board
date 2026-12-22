@@ -129,15 +129,17 @@ function handlePosition(client, trigger) {
         const bar = window.drawerProbe.sidebar.closest('aside').getBoundingClientRect();
         const rect = button.getBoundingClientRect();
         const scroll = window.drawerProbe.sidebar.parentElement;
-        const edge = Math.min(bar.right, scroll.getBoundingClientRect().left + scroll.clientLeft + scroll.clientWidth);
+        const tools = button.parentElement.getBoundingClientRect();
+        const view = scroll.getBoundingClientRect();
+        const anchor = Math.max(view.top, Math.min(view.bottom, tools.top + tools.height / 2));
         const root = button.getRootNode();
         const y = rect.top + rect.height / 2;
         const hits = Array.from({ length: Math.floor(rect.width) }, (_, x) =>
             root.elementFromPoint(rect.left + x + .5, y) === button);
         return {
             hit: rect.width >= 14 && hits.every(Boolean),
-            rightGap: edge - rect.right,
-            offset: rect.top + rect.height / 2 - bar.top - bar.height / 2,
+            rightGap: rect.left - bar.right,
+            offset: y - anchor,
         };
     })()`);
 }
@@ -420,7 +422,7 @@ async function checkReentry(client, actions, expected, trigger, visible) {
         await until(async () => {
             const { rightGap, offset, hit } = await handlePosition(client, trigger);
             return hit && Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2;
-        }, "centered launcher after re-entry");
+        }, "launcher at the project row after re-entry");
         await actions.clickControl(client, trigger);
         await until(() => client.evaluate(`!!${visible}`), "reopen after mode change");
         const view = await boardView(client, actions.boardRoot);
@@ -503,8 +505,14 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
     const geometry = await client.evaluate(`(() => {
         const panel = document.querySelector("${pageRoot}");
         const rect = panel.getBoundingClientRect();
+        const close = ${boardRoot}.getElementById('board-collapse');
+        const handle = close.getBoundingClientRect();
+        const y = handle.top + handle.height / 2;
+        const accessible = [.15, .5, .85].every(ratio =>
+            close.getRootNode().elementFromPoint(handle.left + handle.width * ratio, y) === close);
         window.drawerProbe.input.focus();
         return {
+            accessible, closeGap: rect.left + panel.clientWidth - handle.right, closeOffset: y - innerHeight / 2,
             top: rect.top, width: rect.width, height: rect.height,
             withinWindow: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
             frozen: document.activeElement !== window.drawerProbe.input,
@@ -513,6 +521,11 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
     assert.ok(geometry.withinWindow && geometry.width > 0 && geometry.height > 0);
     await captureWindow(client, `drawer-${width}`);
     assert.ok(geometry.frozen);
+    assert.ok(
+        geometry.accessible &&
+            Math.abs(geometry.closeGap) <= 2 &&
+            Math.abs(geometry.closeOffset) <= 2,
+    );
     assert.ok(geometry.top > 0);
     for (const type of ["mousePressed", "mouseReleased"])
         await client.send("Input.dispatchMouseEvent", {

@@ -4985,6 +4985,15 @@ test("sidebar tpp archives with a live mount and no board route", (context) =>
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("drawer handle follows the project row outside the native scroll clip", (context) =>
+    publicationCheck(
+        context,
+        "exerciseHandle",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("sidebar information is local and expires with access, gestures and drag state", (context) =>
     publicationCheck(
         context,

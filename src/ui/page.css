@@ -24,6 +24,7 @@ body {
 }
 .board-page {
     color-scheme: light dark;
+    container-type: inline-size;
     display: flow-root;
     height: var(--board-height, 100dvh);
     background: var(--bg);
@@ -67,13 +68,15 @@ button:hover,
 :is(#board-collapse, #board-expand).board-handle {
     position: fixed;
     z-index: 10;
-    inset: var(--drawer-middle, 50%) auto auto var(--drawer-edge, 0px);
+    inset: 50% max(0px, 100vw - 100cqw) auto auto;
     translate: 0 -50%;
+    margin: 0;
     width: 20px;
     height: 58px;
     padding: 0;
     border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-    border-radius: 0 10px 10px 0;
+    border-radius: 11px 0 0 11px;
+    border-right: 0;
     background: color-mix(in srgb, var(--bg) 92%, currentColor);
     color: var(--muted);
     font-size: 20px;
@@ -369,6 +372,7 @@ dialog textarea,
 }
 #session-link-status {
     position: absolute;
+    inset: 0 auto auto 0;
     width: 1px;
     height: 1px;
     overflow: hidden;

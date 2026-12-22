@@ -65,42 +65,86 @@ function sectionVisibilityStyle() {
     return style;
 }
 
+function observeSidebarLayout(place: () => void) {
+    const size = new ResizeObserver(place);
+    const children = new MutationObserver(([change]) => {
+        if (change?.target instanceof HTMLElement) {
+            observe(change.target);
+            place();
+        }
+    });
+    function observe(scroll: HTMLElement) {
+        size.disconnect();
+        const sidebar = scroll.closest("aside");
+        if (sidebar) size.observe(sidebar);
+        size.observe(scroll);
+        for (const child of scroll.children) size.observe(child);
+    }
+    return {
+        watch(scroll: HTMLElement) {
+            children.observe(scroll, { childList: true });
+            observe(scroll);
+        },
+        stop() {
+            children.disconnect();
+            size.disconnect();
+        },
+    };
+}
+
 function pinHandle(container: HTMLElement) {
     let sidebar: HTMLElement | null = null;
-    function place() {
-        const bounds = sidebar?.getBoundingClientRect();
-        const button = container.shadowRoot?.getElementById("board-expand");
-        if (!button || !bounds?.width) return;
-        const rect = button.getBoundingClientRect();
-        if (!rect.width) return;
-        const scroll = container.parentElement;
-        if (!scroll) return;
-        const viewport = scroll.getBoundingClientRect();
-        const contentRight = viewport.left + scroll.clientLeft + scroll.clientWidth;
-        const right = Math.min(bounds.right, contentRight) - 1;
-        const edge = button.offsetLeft + right - rect.right;
-        const outset = right - container.getBoundingClientRect().right;
-        const middle = button.offsetTop + bounds.top - rect.top + (bounds.height - rect.height) / 2;
-        button.style.setProperty("--drawer-outset", `${outset}px`);
-        container.style.setProperty("--drawer-edge", `${edge}px`);
-        container.style.setProperty("--drawer-middle", `${middle}px`);
+    let covered = false;
+    const handle = () => container.shadowRoot?.getElementById("board-expand");
+    function hide() {
+        const button = handle();
+        if (button?.matches(":popover-open")) button.hidePopover();
     }
-    const observer = new ResizeObserver(place);
+    function place() {
+        const button = handle();
+        const tools = button?.parentElement;
+        const scroll = container.parentElement;
+        if (
+            !button ||
+            !tools ||
+            !sidebar ||
+            !scroll ||
+            covered ||
+            !container.isConnected ||
+            !container.hasAttribute(taskView)
+        )
+            return hide();
+        const bounds = sidebar.getBoundingClientRect();
+        const row = tools.getBoundingClientRect();
+        const viewport = scroll.getBoundingClientRect();
+        if (!bounds.width || !row.height || !viewport.height) return hide();
+        if (!button.matches(":popover-open")) button.showPopover();
+        const half = button.offsetHeight / 2;
+        const top = Math.max(viewport.top, half);
+        const bottom = Math.min(viewport.bottom, innerHeight - half);
+        button.style.left = `${bounds.right}px`;
+        button.style.top = `${Math.max(top, Math.min(row.top + row.height / 2, bottom))}px`;
+    }
+    const observer = observeSidebarLayout(place);
     function stop() {
+        hide();
         container.dispatchEvent(new Event(sidebarDetached));
-        observer.disconnect();
+        observer.stop();
         sidebar?.removeEventListener("scroll", place, true);
+        sidebar = null;
     }
     return {
         place,
+        cover(next: boolean) {
+            if (covered === next) return;
+            covered = next;
+            place();
+        },
         attach() {
-            const current = container.closest("aside");
             stop();
-            sidebar = current;
+            sidebar = container.closest("aside");
             if (!sidebar) return;
-            observer.observe(sidebar);
-            observer.observe(container);
-            if (container.parentElement) observer.observe(container.parentElement);
+            if (container.parentElement) observer.watch(container.parentElement);
             sidebar.addEventListener("scroll", place, true);
             place();
         },
@@ -144,7 +188,9 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
                 return () => listeners.delete(listener);
             },
             setNativeSectionsHidden(hidden) {
-                if (!signal.aborted) container.toggleAttribute(taskView, hidden);
+                if (signal.aborted) return;
+                container.toggleAttribute(taskView, hidden);
+                handle.place();
             },
         });
         const stopInput = sidebarInputBoundary(container);
@@ -200,15 +246,18 @@ export function taskSidebarSurface(
         }
     }
 
-    function reconcile(suspended: boolean) {
-        if (lifetime.signal.aborted || suspended || document.readyState === "loading") return;
+    function reconcile(suspended: boolean, menuOpen = false) {
+        if (lifetime.signal.aborted || document.readyState === "loading") return;
+        if (suspended) return view?.handle.cover(true);
         binding ??= sidebarBuild();
         const { scroll, state, candidates } =
             binding === "ambiguous-renderer"
                 ? { state: "ambiguous", candidates: 0, scroll: undefined }
                 : locateScroll(binding !== "legacy");
-        if (scroll) attach(scroll);
-        else if (view?.container.parentElement) {
+        if (scroll) {
+            attach(scroll);
+            view?.handle.cover(menuOpen);
+        } else if (view?.container.parentElement) {
             view.handle.stop();
             view.container.remove();
         }

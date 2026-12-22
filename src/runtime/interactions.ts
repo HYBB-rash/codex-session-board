@@ -2,6 +2,7 @@ import { commandEvents, stopCommands } from "../extensions/desktop/mode-commands
 import { decideInteraction, type InteractionState } from "../navigation/interaction.js";
 
 const escapeBoundary = "data-codex-escape-boundary";
+const openPopup = ":popover-open:not(#board-expand)";
 const nativePopup = `dialog[open], [role=dialog][data-state=open], [role=menu][data-state=open],
     [role=listbox][data-state=open], [data-slot=popover-content][data-state=open]`;
 const nativeEditor = `[data-history-message-id] [${escapeBoundary}] [contenteditable=true],
@@ -27,7 +28,7 @@ export function interactionState(
         const dialog = root?.querySelector("dialog[open]");
         if (dialog) state.edit = dialog.ariaBusy === "true" ? "saving" : "editor";
     }
-    const popup = event?.key === "Escape" ? ":popover-open" : ":popover-open:not([role=tooltip])";
+    const popup = event?.key === "Escape" ? openPopup : `${openPopup}:not([role=tooltip])`;
     if (root?.querySelector(popup)) state.popup = "board-popup";
     else if (event?.key === "Escape") identifyPopup(state, event, root);
     return state;
@@ -181,7 +182,7 @@ export function sidebarInputBoundary(container: HTMLElement) {
                 if (!boundaries.signal.aborted)
                     container.toggleAttribute(
                         escapeBoundary,
-                        !!root.querySelector("dialog[open],:popover-open"),
+                        !!root.querySelector(`dialog[open],${openPopup}`),
                     );
             }),
         { capture: true, signal: boundaries.signal },

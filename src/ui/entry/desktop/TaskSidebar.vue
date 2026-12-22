@@ -4,7 +4,7 @@
     <div class="task-tools">
         <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
                    :selected="scope" :search="projectSearch" @choose="scope = $event" />
-        <button id="board-expand" type="button" class="board-handle" aria-expanded="false" aria-label="展开会话看板" title="展开会话看板"
+        <button id="board-expand" type="button" popover="manual" class="board-handle" aria-expanded="false" aria-label="展开会话看板" title="展开会话看板"
                 @click="closeInfo(); expand($event.currentTarget as HTMLElement)">›</button>
     </div>
     <p v-if="!model" class="task-hint" role="status">{{ loading }}</p>

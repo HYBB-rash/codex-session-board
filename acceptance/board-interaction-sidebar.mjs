@@ -5,6 +5,7 @@ import { createDesktopConnection } from "../src/extensions/desktop/connection.ts
 import { labels } from "../src/extensions/placement.ts";
 import { createCloudBoard } from "../src/runtime/board/authority/cloud-board.ts";
 import { createTaskSidebarBoard } from "../src/runtime/board/task-sidebar.ts";
+import { interactionState } from "../src/runtime/interactions.ts";
 import { taskSidebarSurface } from "../src/runtime/sidebar-tasks.ts";
 import { mountTaskSidebar } from "../src/ui/entry/desktop/tasks.ts";
 import { createSessionChanges } from "../src/ui/session-changes.ts";
@@ -169,6 +170,7 @@ function mount(native, cloud) {
     surface.reconcile(false);
     surface.show(true);
     return {
+        surface,
         changes,
         q: (selector) => surface.container.shadowRoot.querySelector(selector),
         dispose() {
@@ -322,6 +324,59 @@ function nativeFixture() {
     };
     const ui = mount(native, { subscribe: () => () => {}, owns: () => false });
     return { ...ui, update, calls };
+}
+
+export async function exerciseHandle() {
+    const { q, surface, dispose } = nativeFixture();
+    const host = surface.container;
+    const scroll = host.parentElement;
+    const sidebar = host.closest("aside");
+    try {
+        const button = await until(() => q("#board-expand"), "missing drawer handle");
+        const root = host.shadowRoot;
+        const header = document.createElement("div");
+        header.style.height = "150px";
+        scroll.prepend(header);
+        scroll.style.height = "240px";
+        host.style.minHeight = "600px";
+        function aligned() {
+            const box = button.getBoundingClientRect();
+            const tools = q(".task-tools").getBoundingClientRect();
+            const y = box.top + box.height / 2;
+            const edge = sidebar.getBoundingClientRect().right;
+            return (
+                Math.abs(box.left - edge) < 1 &&
+                Math.abs(y - tools.top - tools.height / 2) < 1 &&
+                root.elementFromPoint(box.left + box.width / 2, y) === button
+            );
+        }
+        await until(
+            aligned,
+            "handle must extend outside the clipped native sidebar at the project row",
+        );
+        check(!host.hasAttribute("data-codex-escape-boundary"), "handle trapped native escape");
+        check(!interactionState("native", root).popup, "handle blocked native shortcuts");
+        const later = document.createElement("div");
+        later.style.height = "35px";
+        scroll.prepend(later);
+        await until(aligned, "late native rows left the handle behind");
+        scroll.scrollTop = 60;
+        sidebar.style.width = "300px";
+        scroll.dispatchEvent(new Event("scroll"));
+        await until(aligned, "handle did not follow scrolling and resizing");
+        surface.reconcile(false, true);
+        check(!button.checkVisibility(), "handle covered the native menu");
+        surface.reconcile(false);
+        await until(aligned, "handle unavailable after menu dismissal");
+        surface.reconcile(true);
+        check(!button.matches(":popover-open"), "handle covered the drawer");
+        surface.reconcile(false);
+        await until(aligned, "handle unavailable after collapse");
+        surface.show(false);
+        await until(() => !button.matches(":popover-open"), "handle survived native selection");
+    } finally {
+        dispose();
+    }
 }
 
 export async function exerciseSidebar() {
