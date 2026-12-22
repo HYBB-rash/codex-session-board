@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardLab, historicalThread, page } from "./board.mjs";
+import { boardLab, historicalThread, page, unclassified } from "./board.mjs";
 
 function terminal(id) {
     return { id, status: "completed", itemsView: "summary", items: [{ type: "userMessage", id }] };
+}
+
+function verifyLatest(card, latest) {
+    assert.equal(card.archiveTurnId, latest.id);
+    assert.equal(card.state, latest.status === "failed" ? "blocked" : "review");
+    assert.equal(card.automaticState, card.state);
+    assert.equal(card.canDefer, true);
+    assert.equal(
+        card.archiveInputKey,
+        JSON.stringify([latest.id, latest.items.map((item) => item.id).sort()]),
+    );
+    assert.equal(card.version, 0);
 }
 
 for (const change of ["turn", "input", "phase", "empty"]) {
@@ -39,14 +51,12 @@ for (const change of ["turn", "input", "phase", "empty"]) {
         const states = [];
         service.subscribe((view) => states.push(...view.sessions.map((c) => c.state)));
         await service.refresh();
-        assert.deepEqual(states, []);
+        assert.ok(states.length && states.every((state) => state === null));
+        unclassified(service.snapshot(), thread.id);
         assert.equal(journal.record(thread.id), undefined);
         if (change === "empty") turns.push(terminal("new"));
         await service.reconcile(true);
-        const record = journal.record(thread.id);
-        assert.equal(record.version, 1);
-        assert.equal(record.execution.turnId, turns[0].id);
-        assert.equal(record.execution.termination, turns[0].status);
-        if (change === "input") assert.match(record.inputKey, /later/);
+        verifyLatest(service.snapshot().sessions[0], turns[0]);
+        assert.equal(journal.record(thread.id), undefined);
     });
 }

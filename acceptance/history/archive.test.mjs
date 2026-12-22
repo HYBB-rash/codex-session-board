@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardLab, historicalThread, page, remote } from "./board.mjs";
+import { boardLab, historicalThread, page, remote, unclassified } from "./board.mjs";
 
 function archiveCase(problem, host = "local") {
     const thread = historicalThread(1);
@@ -72,28 +72,40 @@ for (const host of ["local", remote]) {
         test(`explicit native archive of ${host} exec with ${problem} evidence`, async () => {
             const { service, state, journal } = archiveCase(problem, host);
             await service.refresh();
-            const [row] = service.snapshot().recoveringSessions;
-            assert.equal(row?.archiveTarget?.canArchive, true);
+            const card = unclassified(service.snapshot(), state.thread.id, host);
+            const opened = [];
+            await service.openBesideBoard(card.id, async (target) => opened.push(target));
+            assert.deepEqual(opened, [
+                { accountId: "fixture", userId: "user", hostId: host, threadId: state.thread.id },
+            ]);
             assert.equal(journal.record(state.thread.id), undefined);
             assert.deepEqual(state.writes, []);
-            assert.equal((await click(service, row.archiveTarget)).item.status, "archived");
+            assert.equal((await click(service, card)).item.status, "archived");
             assert.deepEqual(state.writes, [[state.thread.id, "archive"]]);
         });
     }
 }
 
 test("exec with contradictory persistent identity has no direct archive target", async () => {
-    const { service } = archiveCase("identity");
+    const { service, state, journal } = archiveCase("identity");
     await service.refresh();
-    assert.equal(service.snapshot().recoveringSessions[0].archiveTarget, undefined);
+    const { sessions, recoveringSessions } = service.snapshot();
+    assert.deepEqual(sessions, []);
+    assert.equal(recoveringSessions[0].archiveTarget, undefined);
+    const opened = [];
+    await assert.rejects(
+        service.openBesideBoard(state.thread.id, async (target) => opened.push(target)),
+    );
+    assert.deepEqual(opened, []);
+    assert.deepEqual(state.writes, []);
+    assert.equal(journal.record(state.thread.id), undefined);
 });
 
 for (const change of ["path", "sessionId", "turn"]) {
-    test(`recheck ${change} before archiving a recovery exec`, async () => {
+    test(`recheck ${change} before archiving an exec without verified input`, async () => {
         const { service, state } = archiveCase("input");
         await service.refresh();
-        const { archiveTarget } = service.snapshot().recoveringSessions[0];
-        assert.ok(archiveTarget);
+        const archiveTarget = unclassified(service.snapshot(), state.thread.id);
         if (change === "turn") state.turns.unshift({ id: "next", status: "completed", items: [] });
         else state.thread = state.detail = { ...state.thread, [change]: "changed" };
         assert.notEqual((await click(service, archiveTarget)).item.status, "archived");
@@ -104,7 +116,7 @@ for (const change of ["path", "sessionId", "turn"]) {
 test("the final exec detail read cannot hide a same-second change before dispatch", async () => {
     const { service, state } = archiveCase("input");
     await service.refresh();
-    const { archiveTarget } = service.snapshot().recoveringSessions[0];
+    const archiveTarget = unclassified(service.snapshot(), state.thread.id);
     let details = 0;
     state.onDetail = () => {
         if (++details === 2) state.turns = [{ id: "new", status: "completed", items: [] }];
@@ -116,7 +128,7 @@ test("the final exec detail read cannot hide a same-second change before dispatc
 test("a changed directory input invalidates an exec archive even without a readable turn", async () => {
     const { service, state } = archiveCase("unavailable");
     await service.refresh();
-    const { archiveTarget } = service.snapshot().recoveringSessions[0];
+    const archiveTarget = unclassified(service.snapshot(), state.thread.id);
     state.thread = { ...state.thread, preview: "different" };
     assert.equal((await click(service, archiveTarget)).item.status, "newInput");
     assert.deepEqual(state.writes, []);

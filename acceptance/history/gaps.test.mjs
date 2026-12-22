@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardLab, historicalThread, page } from "./board.mjs";
+import { boardLab, historicalThread, page, unclassified } from "./board.mjs";
 
 function history(context, problem, message = "private detail") {
     let now = Date.now();
@@ -60,26 +60,35 @@ function history(context, problem, message = "private detail") {
     };
 }
 
-for (const [problem, text, message] of [
-    ["end", /终止/],
-    ["review", /输入/],
-    ["empty", /首轮/],
-    ["index", /索引/],
-    [-32601, /不支持/],
-    [-32600, /未启用/, "thread/realtime/list requires experimentalApi capability"],
-    [-32602, /拒绝/],
-    [403, /拒绝/],
+for (const [problem, result, message] of [
+    ["end"],
+    ["review"],
+    ["empty"],
+    ["index", "ready"],
+    [-32601, "unsupported"],
+    [-32600, "disabled", "thread/realtime/list requires experimentalApi capability"],
+    [-32602, "rejected"],
+    [403, "rejected"],
 ]) {
     test(`stable ${problem} gap retains native access without polling or repeating repair`, async (context) => {
-        const { service, state, calls, advance, resume } = history(context, problem, message);
+        const { service, state, calls, advance, resume, indexResults, journal } = history(
+            context,
+            problem,
+            message,
+        );
         await service.refresh();
-        const [row] = service.snapshot().recoveringSessions;
-        assert.match(row.reason, text);
-        assert.equal(row.retryAt, undefined);
-        assert.ok(row.archiveTarget?.canArchive);
+        const card = unclassified(service.snapshot(), state.thread.id);
+        assert.deepEqual(indexResults, result ? [result] : []);
+        assert.equal(card.archiveTurnId, state.turns[0]?.id ?? null);
+        assert.equal(card.archiveInputKey, problem === "end" ? '["past",["u"]]' : null);
+        assert.equal(
+            calls.some((c) => c.method === "thread/timeline/list"),
+            problem === "end",
+        );
         const mark = calls.length;
         service.directoryChanged("local");
         await advance();
+        assert.equal(journal.record(state.thread.id), undefined);
         assert.deepEqual(
             calls.slice(mark).filter((c) => c.id === state.thread.id),
             [],
@@ -127,5 +136,5 @@ test("a legacy exec with input evidence and a confirmed empty history does not p
     await advance();
     assert.equal(calls.filter((c) => c.method === "thread/realtime/list").length, 0);
     assert.equal(calls.slice(start).filter((c) => c.method === "thread/turns/list").length, 0);
-    assert.match(service.snapshot().recoveringSessions[0]?.reason, /历史格式/);
+    unclassified(service.snapshot(), state.thread.id);
 });

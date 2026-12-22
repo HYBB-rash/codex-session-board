@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { createIndexGate } from "../../dist/extensions/history-index.js";
-import { boardLab, historicalThread, page, remote, totals } from "./board.mjs";
+import { boardLab, createIndexGate, historicalThread, page, remote, totals } from "./board.mjs";
 
 function samples(kind, count, mixedHosts) {
     const threads = Array.from({ length: count }, (_, i) => historicalThread(i + 1));
@@ -83,11 +82,22 @@ function sample(kind, count, mixedHosts) {
     });
 }
 
-function verify({ kind, count, stages, cost, stable, recoveringSessions }) {
+function verify({ kind, count, stages, cost, stable, sessions, journal }) {
     const cycles = Math.floor(count / 27);
     const expected = kind === "healthy" ? 0 : kind === "unprojected" ? count : cycles * 2;
-    assert.equal(recoveringSessions.length, expected);
-    assert.ok(stages.every(([, , n]) => n <= expected));
+    assert.equal(sessions.filter((card) => card.state === null).length, expected);
+    const blocked = ["raw", "indexed"].includes(kind) ? cycles * 3 : 0;
+    assert.equal(sessions.filter((card) => card.state === "blocked").length, blocked);
+    assert.equal(
+        sessions.filter((card) => card.state === "review").length,
+        count - expected - blocked,
+    );
+    assert.ok(stages.every(([, , n]) => n === 0));
+    for (const card of sessions) {
+        assert.ok(card.canOpen && card.canArchive);
+        assert.equal(card.canDefer, card.state === "review");
+        assert.equal(journal.record(card.threadId), undefined);
+    }
     assert.equal(cost.repair, ["raw", "unprojected"].includes(kind) ? count - cycles : 0);
     assert.equal(stable.repair + stable.detail, 0);
     if (kind === "unprojected") assert.equal(stable.turns, 0);
@@ -98,10 +108,14 @@ async function measure(kind, count, mixedHosts = false) {
     const start = clock();
     let elapsed = 0;
     Date.now = () => start + elapsed * 1000;
-    const { service, calls } = sample(kind, count, mixedHosts);
+    const { service, calls, journal } = sample(kind, count, mixedHosts);
     const stages = [];
-    const stop = service.subscribe(({ sessions, recoveringSessions, scanningSessions }) => {
-        const view = [sessions.length, recoveringSessions.length, scanningSessions?.length ?? 0];
+    const stop = service.subscribe(({ sessions, recoveringSessions }) => {
+        const view = [
+            sessions.length,
+            recoveringSessions.length,
+            sessions.filter((c) => c.state === null).length,
+        ];
         if (view.join() !== stages.at(-1)?.slice(1).join()) stages.push([elapsed, ...view]);
     });
     let stableAt, initial, initialWallMs;
@@ -116,7 +130,7 @@ async function measure(kind, count, mixedHosts = false) {
             const seen = new Set(
                 calls.filter((c) => c.method === "thread/turns/list").map((c) => c.id),
             );
-            if (stableAt === undefined && seen.size === count && !view.scanningSessions?.length) {
+            if (stableAt === undefined && seen.size === count && view.sessions.length === count) {
                 stableAt = elapsed;
                 initial = totals(calls);
                 initialWallMs = Math.round(performance.now() - begin);
@@ -124,7 +138,8 @@ async function measure(kind, count, mixedHosts = false) {
             times.push([elapsed, totals(calls.slice(before))]);
         }
         const { sessions, recoveringSessions } = service.snapshot();
-        assert.equal(sessions.length + recoveringSessions.length, count);
+        assert.equal(sessions.length, count);
+        assert.deepEqual(recoveringSessions, []);
         const cost = totals(calls);
         const stable = totals(calls.slice(initial.total));
         console.log(
@@ -142,7 +157,7 @@ async function measure(kind, count, mixedHosts = false) {
             }),
         );
         if (process.argv.includes("--verify"))
-            verify({ kind, count, stages, cost, stable, recoveringSessions });
+            verify({ kind, count, stages, cost, stable, sessions, journal });
     } finally {
         stop();
         Date.now = clock;

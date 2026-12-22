@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardLab, historicalThread, page, totals } from "./board.mjs";
+import { boardLab, historicalThread, page, totals, unclassified } from "./board.mjs";
 
 function fixture(context, count = 1) {
     let now = Date.now();
@@ -37,7 +37,7 @@ function fixture(context, count = 1) {
 }
 
 test("quiet overdue completions check one latest input per row, while events and writes revalidate", async (context) => {
-    const { service, calls, tick, rows } = fixture(context, 27);
+    const { service, calls, tick, rows, journal } = fixture(context, 27);
     await service.refresh();
     await tick();
     calls.length = 0;
@@ -52,14 +52,18 @@ test("quiet overdue completions check one latest input per row, while events and
     service.notice("local", rows[0].id);
     await service.reconcile();
     assert.equal(totals(calls).detail, 2);
+    for (const row of rows) assert.equal(journal.record(row.id), undefined);
     calls.length = 0;
     const { id, version, inputVersion, sectionVersion } = card;
     await service.update({ id, version, inputVersion, sectionVersion, intent: "defer" });
     assert.ok(totals(calls).turns >= 2 && totals(calls).detail >= 2);
+    assert.equal(journal.record(id)?.version, 1);
+    assert.equal(journal.record(id).decision, "defer");
+    assert.equal(journal.record(id).execution.turnId, "first");
 });
 for (const change of ["turn", "input", "phase", "disappearance"]) {
     test(`missed ${change} with identical catalog is discovered at the next due sample`, async (context) => {
-        const { service, turns, calls, tick } = fixture(context);
+        const { service, turns, calls, tick, journal, rows } = fixture(context);
         await service.refresh();
         calls.length = 0;
         if (change === "turn") turns.unshift({ ...turns[0], id: "second" });
@@ -69,10 +73,57 @@ for (const change of ["turn", "input", "phase", "disappearance"]) {
         await tick(8);
         assert.equal(totals(calls).turns, 0);
         await tick();
-        const { sessions, recoveringSessions } = service.snapshot();
-        if (change === "turn") assert.equal(sessions[0]?.archiveTurnId, "second");
-        if (change === "input") assert.equal(sessions[0]?.inputVersion, 2);
-        if (change === "phase") assert.ok(sessions[0]?.state !== "review");
-        if (change === "disappearance") assert.equal(recoveringSessions.length, 1);
+        const view = service.snapshot();
+        const [card] = view.sessions;
+        if (change === "turn") assert.equal(card.archiveTurnId, "second");
+        if (change === "input") {
+            assert.equal(card.inputVersion, 2);
+            assert.equal(card.archiveInputKey, '["first",["in","more"]]');
+        }
+        if (change === "phase" || change === "disappearance") unclassified(view, rows[0].id);
+        assert.equal(journal.record(rows[0].id), undefined);
     });
 }
+
+test("same-turn failure replays keep the user's deferral and never reinstate it after cancellation", async (context) => {
+    const { service, turns, journal } = fixture(context);
+    turns[0].status = "failed";
+    await service.refresh();
+    const [failed] = service.snapshot().sessions;
+    assert.equal(failed.state, "blocked");
+    assert.equal(failed.canDefer, true);
+    const { id, version, inputVersion, sectionVersion } = failed;
+    const edit = {
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "defer",
+        deferReason: "retry later",
+        note: "keep",
+    };
+    const { session } = await service.update(edit);
+    const saved = journal.record(id);
+    for (const message of ["first error", "late error", "late error"]) {
+        turns[0].error = { message, codexErrorInfo: "other" };
+        service.notice("local", id);
+        await service.reconcile();
+        const [current] = service.snapshot().sessions;
+        assert.equal(current.state, "deferred");
+        assert.equal(current.deferReason, "retry later");
+        assert.deepEqual(journal.record(id), saved);
+    }
+    const resumed = await service.update({
+        id,
+        version: session.version,
+        inputVersion: session.inputVersion,
+        sectionVersion: session.sectionVersion,
+        intent: "resume-automatic",
+    });
+    const replay = await service.update(edit);
+    assert.equal(resumed.session.state, "blocked");
+    assert.equal(replay.session.state, "blocked");
+    assert.equal(replay.session.note, "keep");
+    assert.equal(journal.record(id).version, saved.version + 1);
+    assert.equal(journal.record(id).decision, undefined);
+});

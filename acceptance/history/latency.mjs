@@ -20,7 +20,7 @@ async function observe(count) {
             ],
         ]),
     );
-    const { service, calls } = boardLab({
+    const { service, calls, journal } = boardLab({
         rpc(method, { archived, threadId, limit }) {
             if (method === "thread/list") return page(archived ? [] : structuredClone(rows));
             if (method === "thread/loaded/list") return page([]);
@@ -36,8 +36,12 @@ async function observe(count) {
         await service.reconcile(true);
     }
     await service.refresh();
-    while (service.snapshot().sessions.length < count && t <= 64) await tick();
-    assert.equal(service.snapshot().sessions.length, count);
+    const ready = () =>
+        service
+            .snapshot()
+            .sessions.filter((c) => c.archiveTurnId === "first" && c.state === "review").length;
+    while (ready() < count && t <= 64) await tick();
+    assert.equal(ready(), count);
     const silent = t;
     for (const list of turns.values()) list.unshift({ ...list[0], id: "second" });
     const arrivals = new Map();
@@ -63,6 +67,7 @@ async function observe(count) {
     await tick();
     assert.equal(card()?.state, "blocked");
     const eventMs = await activeEvents(service, row, list);
+    for (const thread of rows) assert.equal(journal.record(thread.id), undefined);
     console.log(
         JSON.stringify({
             count,

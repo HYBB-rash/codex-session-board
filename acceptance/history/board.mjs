@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 const load = createRequire(resolve(process.env.HISTORY_BUILD ?? ".", "dist/index.js"));
 export const { observeBoardChanges } = load("./runtime/board/observation.js");
+export const { createIndexGate } = load("./extensions/history-index.js");
 const { createBoardService } = load("./extensions/service.js");
 const { createDesktopConnection } = load("./extensions/desktop/connection.js");
 const { fixtureHost } = load("./extensions/fixture-host.js");
@@ -13,6 +14,21 @@ const { settleArchiveOperation } = load("./extensions/archive.js");
 
 export const remote = "remote-ssh-discovered:history";
 export const page = (data) => ({ data, nextCursor: null });
+
+export function unclassified(view, threadId, host = "local") {
+    const matches = (card) => card.hostId === host && card.threadId === threadId;
+    const cards = view.sessions.filter(matches);
+    assert.equal(cards.length, 1, threadId);
+    assert.equal(view.recoveringSessions.some(matches), false);
+    const [card] = cards;
+    assert.equal(card.state, null);
+    assert.equal(card.automaticState, undefined);
+    assert.equal(card.canDefer, false);
+    assert.equal(card.canOpen, true);
+    assert.equal(card.canArchive, true);
+    return card;
+}
+
 export function historicalThread(index) {
     const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
     return {
@@ -57,7 +73,7 @@ export function boardLab({
     hosts = ["local"],
     archive,
     nativeArchive,
-    indexGate,
+    indexGate = createIndexGate(),
     journal = fixtureHost(),
     settings = {},
     signal,
@@ -65,6 +81,7 @@ export function boardLab({
     globalThis.window ??= globalThis;
     let ledger = emptyLedger();
     const calls = [];
+    const indexResults = [];
     const count = (method, host, id) => calls.push({ method, host, id });
     const account = { accountId: "fixture", userId: "user", sections: [] };
     const desktop = createDesktopConnection({
@@ -100,7 +117,10 @@ export function boardLab({
         },
     });
     const ports = {
-        indexGate,
+        indexGate(owner, request) {
+            if (request.result !== undefined) indexResults.push(request.result);
+            return indexGate(owner, request);
+        },
         signal,
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         loadLedger: async () => ledger,
@@ -126,7 +146,7 @@ export function boardLab({
         };
     }
     const service = createBoardService(desktop, ports);
-    return { service, desktop, account, calls, journal };
+    return { service, desktop, account, calls, journal, indexResults };
 }
 
 export function totals(calls) {

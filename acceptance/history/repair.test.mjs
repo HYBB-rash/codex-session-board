@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardLab, historicalThread, page } from "./board.mjs";
+import { boardLab, createIndexGate, historicalThread, page, unclassified } from "./board.mjs";
 
 const completed = {
     id: "done",
@@ -71,7 +71,7 @@ for (const status of ["completed", "interrupted"]) {
         await service.request("/api/refresh", {});
         state.page = page([]);
         await service.request("/api/refresh", {});
-        assert.equal(service.snapshot().sessions.length, 0);
+        unclassified(service.snapshot(), state.thread.id);
         assert.equal(state.repairs, 1);
     });
 }
@@ -100,7 +100,12 @@ for (const issue of [
         if (issue === "loaded") state.detail = { ...state.thread, status: { type: "idle" } };
         await service.refresh();
         assert.equal(state.repairs, 0);
-        assert.equal(service.snapshot().sessions.length, 0);
+        const view = service.snapshot();
+        if (issue === "identity") {
+            assert.deepEqual(view.sessions, []);
+            assert.equal(view.recoveringSessions[0]?.id, state.thread.id);
+            assert.equal(view.recoveringSessions[0].archiveTarget, undefined);
+        } else unclassified(view, state.thread.id);
     });
 }
 for (const change of ["new turn", "archive", "disconnect", "account", "window"]) {
@@ -133,16 +138,16 @@ for (const change of ["new turn", "archive", "disconnect", "account", "window"])
     });
 }
 
-for (const [failure, match] of [
-    ["timeout", /超时/],
-    ["error", /请求失败/],
-    ["invalid", /回执无效/],
-    ["pending", /仍在处理/],
+for (const [failure, result] of [
+    ["timeout", "timeout"],
+    ["error", "failed"],
+    ["invalid", "invalid"],
+    ["pending", "pending"],
 ]) {
     test(`projection ${failure} backs off normal reads and discovers a late index`, async (context) => {
         let now = Date.now();
         context.mock.method(Date, "now", () => now);
-        const { service, calls, state } = setup({}, () => {
+        const { service, calls, state, indexResults } = setup({}, () => {
             if (failure === "invalid")
                 return { coverage: "ready", data: "private unrelated value" };
             if (failure === "pending") return { ...ready, coverage: "pending" };
@@ -152,9 +157,10 @@ for (const [failure, match] of [
         const start = calls.length;
         now += 4000;
         await service.reconcile(true);
-        const [row] = service.snapshot().recoveringSessions;
-        assert.ok(row.retryAt);
-        assert.match(row.reason, match);
+        unclassified(service.snapshot(), state.thread.id);
+        assert.deepEqual(indexResults, [result]);
+        now += 4000;
+        await service.reconcile(true);
         assert.doesNotMatch(JSON.stringify(service.snapshot()), /private unrelated/);
         assert.deepEqual(
             calls
@@ -164,7 +170,7 @@ for (const [failure, match] of [
             ["thread/turns/list"],
         );
         state.page = page([completed]);
-        now += 32000;
+        now += 28000;
         await service.reconcile(true);
         assert.equal(state.repairs, 1);
         assert.equal(service.snapshot().sessions[0].state, "review");
@@ -172,7 +178,6 @@ for (const [failure, match] of [
 }
 
 test("two windows sharing a ledger never race projection or publish a failure while waiting", async () => {
-    const { createIndexGate } = await import("../../dist/extensions/history-index.js");
     const indexGate = createIndexGate();
     const thread = historicalThread(1);
     const started = Promise.withResolvers(),
@@ -198,7 +203,8 @@ test("two windows sharing a ledger never race projection or publish a failure wh
     try {
         await second.service.refresh();
         assert.equal(calls, 1);
-        assert.equal(second.service.snapshot().scanningSessions?.length, 1);
+        unclassified(second.service.snapshot(), thread.id);
+        assert.deepEqual(second.indexResults, []);
         assert.deepEqual(second.service.snapshot().recoveringSessions, []);
     } finally {
         finish.resolve();
@@ -216,9 +222,13 @@ for (const userId of [null, "", 42]) {
             return ready;
         });
         await service.refresh();
-        assert.deepEqual(service.snapshot().sessions, []);
+        const card = unclassified(service.snapshot(), state.thread.id);
+        assert.equal(card.priorityRevision, undefined);
+        const { id, version, inputVersion, sectionVersion } = card;
+        await assert.rejects(
+            service.update({ id, version, inputVersion, sectionVersion, intent: "defer" }),
+        );
         assert.equal(journal.record(state.thread.id), undefined);
         assert.equal(state.repairs, 1);
-        assert.ok(service.snapshot().recoveringSessions[0]?.archiveTarget);
     });
 }

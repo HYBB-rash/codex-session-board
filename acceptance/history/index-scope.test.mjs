@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardLab, historicalThread, page, remote } from "./board.mjs";
+import { boardLab, historicalThread, page, remote, unclassified } from "./board.mjs";
 
 const disabled = "thread/realtime/list requires experimentalApi capability";
 const unsupported = {
@@ -17,7 +17,7 @@ function list(rows, archived, included) {
 
 function setup(threads, failure) {
     const visible = new Set();
-    const { service, desktop, calls } = boardLab({
+    const { service, desktop, calls, indexResults } = boardLab({
         hosts: [...threads.keys()],
         rpc(method, { archived, includedThreadIds, threadId }, host) {
             const rows = threads.get(host);
@@ -44,26 +44,23 @@ function setup(threads, failure) {
             return { ...page([]), coverage: "ready", snapshotEnd: 4, projectedThroughItemIndex: 4 };
         },
     });
-    return { service, desktop, verify: verifier(service, calls) };
+    return { service, desktop, indexResults, verify: verifier(service, calls) };
 }
 
 function verifier(service, calls) {
-    return (host, thread, repairs, reason) => {
-        const { sessions, recoveringSessions } = service.snapshot();
+    return (host, thread, repairs, unresolved = false) => {
+        const view = service.snapshot();
         const matches = (row) => row.hostId === host && row.threadId === thread.id;
-        const managed = sessions.filter(matches);
-        const gaps = recoveringSessions.filter(matches);
-        assert.deepEqual(
-            managed.map((c) => c.state),
-            reason ? [] : ["review"],
-            thread.id,
-        );
-        assert.equal(gaps.length, reason ? 1 : 0, thread.id);
-        if (reason) {
-            assert.match(gaps[0].reason, reason);
-            assert.ok(gaps[0].archiveTarget?.canArchive);
-            assert.equal(gaps[0].retryAt, undefined);
+        const managed = view.sessions.filter(matches);
+        assert.equal(view.recoveringSessions.some(matches), false);
+        if (unresolved) {
+            unclassified(view, thread.id, host);
         } else {
+            assert.deepEqual(
+                managed.map((c) => c.state),
+                ["review"],
+                thread.id,
+            );
             assert.ok(managed[0].canDefer && managed[0].canArchive);
             assert.equal(managed[0].archiveTurnId, `turn-${thread.id}`);
         }
@@ -82,7 +79,7 @@ for (const positions of [[1], [14], [27], [], [1, 7, 14, 25, 27]]) {
         const rows = Array.from({ length: 27 }, (_, i) => historicalThread(i + 1));
         const forks = new Set(positions.map((n) => rows[n - 1]));
         for (const fork of forks) fork.forkedFromId = historicalThread(99).id;
-        const { service, verify } = setup(
+        const { service, verify, indexResults } = setup(
             new Map([["local", rows]]),
             (thread) => forks.has(thread) && unsupported,
         );
@@ -91,10 +88,14 @@ for (const positions of [[1], [14], [27], [], [1, 7, 14, 25, 27]]) {
         function check() {
             const view = service.snapshot();
             assert.equal(view.scanningSessions?.length ?? 0, 0);
-            assert.equal(view.sessions.length, 27 - forks.size);
-            assert.equal(view.recoveringSessions.length, forks.size);
-            for (const row of rows)
-                verify("local", row, 1, forks.has(row) ? /会话.*不支持/ : undefined);
+            assert.equal(view.sessions.length, 27);
+            assert.equal(view.sessions.filter((c) => c.state === null).length, forks.size);
+            assert.deepEqual(view.recoveringSessions, []);
+            assert.deepEqual(
+                indexResults.toSorted(),
+                rows.map((row) => (forks.has(row) ? "threadUnsupported" : "ready")).sort(),
+            );
+            for (const row of rows) verify("local", row, 1, forks.has(row));
         }
         check();
         await service.refresh();
@@ -111,7 +112,7 @@ for (const [code, message] of [
         const rows = [historicalThread(1), historicalThread(2)];
         const peer = historicalThread(1);
         let unavailable = true;
-        const { service, desktop, verify } = setup(
+        const { service, desktop, verify, indexResults } = setup(
             new Map([
                 ["local", rows],
                 [remote, [peer]],
@@ -123,9 +124,10 @@ for (const [code, message] of [
         );
         await service.refresh();
         await service.request("/api/refresh", {});
-        const reason = code === -32601 ? /宿主.*不支持/ : /连接.*未启用/;
-        verify("local", rows[0], 1, reason);
-        verify("local", rows[1], 0, reason);
+        const reason = code === -32601 ? "unsupported" : "disabled";
+        assert.deepEqual(indexResults.toSorted(), [reason, "ready"].sort());
+        verify("local", rows[0], 1, true);
+        verify("local", rows[1], 0, true);
         verify(remote, peer, 1);
         unavailable = false;
         for (const state of ["disconnected", "connected"])
@@ -135,6 +137,7 @@ for (const [code, message] of [
                 state,
             });
         await service.refresh();
+        assert.deepEqual(indexResults.slice(2), ["ready", "ready"]);
         verify("local", rows[0], 2);
         verify("local", rows[1], 1);
         verify(remote, peer, 1);
@@ -144,13 +147,14 @@ for (const [code, message] of [
 for (const code of [-32600, -32602, 401, 403]) {
     test(`an individual rejection ${code} does not disable a peer`, async () => {
         const rows = [historicalThread(1), historicalThread(2)];
-        const { service, verify } = setup(new Map([["local", rows]]), (thread) => {
+        const { service, verify, indexResults } = setup(new Map([["local", rows]]), (thread) => {
             if (thread === rows[0]) throw Object.assign(new Error("private detail"), { code });
         });
         await service.refresh();
         await service.request("/api/refresh", {});
         verify("local", rows[1], 1);
-        verify("local", rows[0], 1, /拒绝/);
+        verify("local", rows[0], 1, true);
+        assert.deepEqual(indexResults.toSorted(), ["ready", "rejected"]);
         assert.doesNotMatch(JSON.stringify(service.snapshot()), /private detail/);
     });
 }

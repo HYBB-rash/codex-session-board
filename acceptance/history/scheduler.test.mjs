@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { boardLab, historicalThread, page } from "./board.mjs";
+import { boardLab, historicalThread, page, unclassified } from "./board.mjs";
 
 function schedule(rows, read, settings) {
     return boardLab({
@@ -34,13 +34,14 @@ test("a slow first history does not withhold a healthy peer or turn it into reco
     const visible = Promise.withResolvers();
     const { service } = schedule(rows, (t) => (t.id === rows[0].id ? gate.promise : turn(t)));
     service.subscribe((view) => {
-        if (view.sessions.some((c) => c.id === rows[1].id)) visible.resolve(view);
+        if (view.sessions.some((c) => c.id === rows[1].id && c.state === "review" && c.canDefer))
+            visible.resolve(view);
     });
     const work = service.refresh();
     try {
         const seen = await Promise.race([visible.promise, delay(200, null, { ref: false })]);
         assert.ok(seen);
-        assert.equal(seen.scanningSessions?.[0]?.id, rows[0].id);
+        unclassified(seen, rows[0].id);
         assert.equal(seen.recoveringSessions.length, 0);
     } finally {
         gate.resolve(turn(rows[0]));
