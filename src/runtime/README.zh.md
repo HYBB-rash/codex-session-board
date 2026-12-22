@@ -12,8 +12,10 @@
 
 [窗口观察器](board/window-stop.ts)仅在可信点击后取得同一连接、同一活动轮次的[新增原生回执](window-stop-marker.ts)时，才认定本机用户主动停止。主机独立核对终止事实。[现场边界](../../acceptance/official-window-fedora-20261214.zh.md)
 
+[未读与旁聊提示](window-indicators.ts)随窗口归属失效。旁聊变化只触发重读，提示不授予操作权限。
+
 官方窗口在心跳到期时[自主退役](../ui/entry/official/inject.ts)。
 
-取消时同步清除[超时定时器](requests.ts)。调用方仍需收回迟到的资源，包括尚未交付的[连接](../installer/official/attach.ts)。[回归](../installer/official/launch.test.ts)
+取消同步清除[超时](requests.ts)。调用方回收迟到资源和待交付的[连接](../installer/official/attach.ts)。[回归](../installer/official/launch.test.ts)
 
 [窗口归档](window-archive.ts)复用官方影响判断、确认框与撤销记录。无交互请求遇到确认要求时返回桌面提示。[Work 读回](../../docs/subsystems/session-board.zh.md#cloud-archive-recovery)
