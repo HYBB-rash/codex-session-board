@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeSync } from "node:fs";
 import { frame, installation, live, reply, requests, turn } from "./cloud-obligations.mjs";
 
-const [folder, session, source, kind, stage] = process.argv.slice(2);
+const [folder, session, kind, stage] = process.argv.slice(2);
 const message = kind === "handoff" ? reply({ trigger_async_ux: true }) : requests.question;
 let observed;
 function crash() {
@@ -15,7 +15,7 @@ function crash() {
     writeSync(1, JSON.stringify({ turn, snapshot: frame([reply()]) }));
     process.kill(process.pid, "SIGKILL");
 }
-const { window } = installation({ after() {} }, source, undefined, {
+const { window } = installation({ after() {} }, "work", undefined, {
     folder,
     session,
     read(command, value) {
