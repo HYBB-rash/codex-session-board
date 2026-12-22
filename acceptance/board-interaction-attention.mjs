@@ -266,6 +266,26 @@ async function checkDrag(view, { cards, writes }) {
     check(!writes.length && !view.find("#editor[open]"), "invalid drop forged a state");
 }
 
+function checkEditorSurface(view) {
+    const dialog = view.find("#editor[open]");
+    const surface = getComputedStyle(dialog).backgroundColor;
+    const ink = getComputedStyle(dialog).color;
+    check(
+        /^rgb\(/.test(surface) && surface !== ink,
+        "editor must fully cover the underlying conversation",
+    );
+    for (const field of ["#defer-reason", "#note", "#save"]) {
+        const style = getComputedStyle(dialog.querySelector(field));
+        check(
+            style.backgroundColor !== surface &&
+                style.backgroundColor !== style.color &&
+                !style.backgroundColor.startsWith("rgba(") &&
+                style.borderTopWidth !== "0px",
+            `editor control lost its visible background or border: ${field}`,
+        );
+    }
+}
+
 async function staleMove(view, fixture) {
     const { review } = fixture.cards;
     const drag = view.begin(review);
@@ -283,6 +303,7 @@ async function staleMove(view, fixture) {
         () => view.find("#editor[open] #save"),
         "eligible deferral did not open the editor",
     );
+    checkEditorSurface(view);
     review.canDefer = false;
     fixture.publish();
     await tick();
