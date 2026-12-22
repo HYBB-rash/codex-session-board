@@ -144,7 +144,7 @@ export async function readArchiveFact(
     if (
         !raw ||
         raw.conversation_id !== before.id ||
-        (raw.conversation_origin ?? "tpp") !== before.origin ||
+        raw.conversation_origin !== before.origin ||
         (raw.workspace_id != null && raw.workspace_id !== accountId) ||
         raw.is_deleted ||
         raw.is_accessible === false ||
@@ -263,7 +263,7 @@ function archiveCandidate(
         cached &&
         ((cached.conversation_id ?? cached.id) !== id ||
             (cached.workspace_id != null && cached.workspace_id !== owner.accountId) ||
-            (cached.conversation_origin ?? "tpp") !== origin ||
+            cached.conversation_origin !== origin ||
             (cached.gizmo_id ?? null) !== projectId ||
             cached.is_archived ||
             cached.is_deleted ||
