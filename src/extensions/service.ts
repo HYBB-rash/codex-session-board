@@ -783,6 +783,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         records: {} as Record<string, CardRecord>,
         migrationRecords: {} as Record<string, CardRecord>,
         taskCache: new Map<string, CachedCard>(),
+        savedCards: [] as CachedCard[],
         listeners: new Set<() => void>(),
         legacyCachedCards: [] as LegacyCachedCard[],
         preparing: undefined as Promise<SidebarContext> | undefined,
@@ -1311,10 +1312,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.replySort = createReplySort(desktop);
         runtime.migrationRecords = readLegacyTaskCandidates(records);
         runtime.records = {};
+        runtime.savedCards = (taskCache ?? []).filter((card) => card.accountScope === accountScope);
         runtime.taskCache = new Map(
-            (taskCache ?? [])
-                .filter((card) => card.accountScope === accountScope)
-                .map((card) => [card.id, { ...card, sideChatActivity: emptySideChatActivity }]),
+            runtime.savedCards.map((card) => [
+                card.id,
+                { ...card, sideChatActivity: emptySideChatActivity },
+            ]),
         );
         runtime.legacyCachedCards = legacyCachedCards;
         runtime.ledger = ledger;
@@ -1349,13 +1352,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectAssignmentRevision: _assignment,
             hasUnreadTurn: _unread,
             hasSideChatError: _sideError,
+            accessId: _access,
+            automaticState: _destination,
+            taskStateConfirmedAt: _checked,
+            archiveInputKey: _input,
             ...card
         } of hostCards(hostId, host, context)) {
             if (card.hostId === hostId && card.presence === "present" && confirmed(card))
                 runtime.taskCache.set(card.id, {
                     ...card,
                     ...pendingInputHint(card, host),
-                    sectionVersion: null,
+                    ...offlineCardAccess,
+                    canDefer: false,
+                    canRestore: false,
                     sideChatActivity: emptySideChatActivity,
                 });
         }
@@ -1365,8 +1374,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const account = accountKey(context);
         for (const [hostId, host] of runtime.hosts)
             if (canonicalSessionHost(hostId) === hostId) rememberHostTasks(hostId, host, context);
+        if (!ports.saveTaskCache) return;
+        const cards = [...runtime.taskCache.values()];
+        if (sameJsonValue(cards, runtime.savedCards)) return;
+        const visit = requireAccountVisit(context);
         try {
-            await ports.saveTaskCache?.(account, [...runtime.taskCache.values()]);
+            await ports.saveTaskCache(account, cards);
+            if (runtime.context?.[accountVisit] === visit) runtime.savedCards = cards;
         } catch (error) {
             taskCacheFailed(error);
         }

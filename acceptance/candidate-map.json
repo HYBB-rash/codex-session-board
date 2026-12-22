@@ -138,6 +138,10 @@
             "file": "src/extensions/host-attention.test.ts",
             "test": "passive host activity changes the projection without publishing phase history"
         },
+        "host-cache-reuse": {
+            "file": "src/extensions/title-sync.test.ts",
+            "test": "routine refreshes reuse a read-only cache and never persist live action credentials"
+        },
         "host-verified-branch": {
             "file": "src/extensions/host-attention.test.ts",
             "test": "only a scoped, verified current head can replace a decision after a branch change"
@@ -816,6 +820,7 @@
                 "host-manual-completion",
                 "runtime-manual-selection",
                 "host-observation-only",
+                "host-cache-reuse",
                 "host-verified-branch",
                 "host-late-stop",
                 "host-stale-choice",

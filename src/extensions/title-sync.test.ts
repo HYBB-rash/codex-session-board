@@ -15,7 +15,7 @@ import {
 import { fixtureHost } from "./fixture-host.js";
 import { emptyLedger } from "./ledger.js";
 import { createBoardRecords } from "./records.js";
-import { type BoardService, createBoardService } from "./service.js";
+import { type BoardService, type Card, createBoardService } from "./service.js";
 import { readSettings } from "./settings.js";
 
 const first = "00000000-0000-4000-8000-000000000001" as ThreadId;
@@ -145,6 +145,7 @@ function fixture(testContext: TestContext) {
     };
 
     const journal = fixtureHost();
+    const cache: Card[][] = [];
     function reopen() {
         const store = createBoardRecords(file);
         const desktop = desktopFixture(
@@ -161,6 +162,10 @@ function fixture(testContext: TestContext) {
         return createBoardService(desktop, {
             load: async (key) => ({ records: store.account(key), legacyCachedCards: [] }),
             loadLedger: async () => emptyLedger(),
+            loadTaskCache: async () => structuredClone(cache.at(-1) ?? []),
+            async saveTaskCache(_, cards) {
+                cache.push(JSON.parse(JSON.stringify(cards)));
+            },
             writeLedger: async () => assert.fail("Title must not touch the ledger"),
             settleLedger: async () => assert.fail("Title must not settle an archive"),
             settings: async () => readSettings({ syncTitles: true, taskState: "host" }),
@@ -181,7 +186,7 @@ function fixture(testContext: TestContext) {
         const saved = { ...records.account(account), [id]: record };
         writeFileSync(file, JSON.stringify({ [account]: saved }));
     };
-    return { reopen, names, threads, native, records, seed, file, journal };
+    return { reopen, names, threads, native, records, seed, file, journal, cache };
 }
 
 function save(service: BoardService, note: string) {
@@ -596,4 +601,32 @@ test("a historical deferral with a manual turn survives its own branch only once
         assert.equal(card.version, state === "deferred" ? 1 : 2);
         assert.deepEqual(journal.files("fs/readFile", { path }), { dataBase64: encoded });
     }
+});
+
+test("routine refreshes reuse a read-only cache and never persist live action credentials", async (context) => {
+    const { reopen, threads, cache, journal } = fixture(context);
+    threads.delete(second);
+    const row = phaseThread(threads);
+    conclude(row, Date.now() / 1000);
+    const view = reopen();
+    for (let poll = 0; poll < 5; poll++) await view.refresh();
+    assert.equal(cache.length, 1);
+    const cached = cache[0]?.[0];
+    assert(cached?.readOnly);
+    assert.equal(cached.accessId, undefined);
+    assert.equal(cached.sectionVersion, null);
+    assert.equal(cached.canDefer, false);
+    assert.equal(cached.canArchive, false);
+    assert.equal(cached.canOpen, false);
+    assert.equal(cached.priorityRevision, undefined);
+    const next = reopen();
+    await next.refresh();
+    assert.equal(cache.length, 1);
+    const current = await expectCurrent(next, "review");
+    assert(current.accessId && current.sectionVersion && current.canDefer);
+    row.name = "changed";
+    await next.refresh();
+    assert.equal(cache.length, 2);
+    assert.equal(cache.at(-1)?.[0]?.title, "changed");
+    assert.equal(journal.record(first), undefined);
 });
