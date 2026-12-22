@@ -120,7 +120,7 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
 
 type Identity = typeof current;
 
-function seedRecords(directory: string, cloudOrigin: "tpp" | "tpp") {
+function seedRecords(directory: string, cloudOrigin: "tpp") {
     const file = join(directory, "cloud-records.json");
     const seeded = [current, otherUser, otherWorkspace].map(({ scope, id }) => {
         saveCloudWorkspace(directory, scope, true);
@@ -145,7 +145,7 @@ function heldReply<T>() {
     return { result, release };
 }
 
-function detailRow(origin: "tpp" | "tpp") {
+function detailRow(origin: "tpp" | "unsupported") {
     return {
         id: thread,
         title: "Same title",
@@ -170,7 +170,7 @@ function detailRow(origin: "tpp" | "tpp") {
     };
 }
 
-function accessFixture(t: TestContext, origin: "tpp" | "tpp") {
+function accessFixture(t: TestContext, origin: "tpp") {
     const directory = installation(t);
     const { storage, cloud } = createBoardAuthority(directory, "desktop");
     const records = storage.get(channel);
@@ -349,7 +349,7 @@ test("a detail dispatched before a client summary cannot restore lost save acces
     await access(await edit(current), current.owner);
 });
 
-for (const change of [{ origin: "unsupported" }, { origin: "tpp" }, { running: true }]) {
+for (const change of [{ origin: "unsupported" }, { origin: null }, { running: true }]) {
     test(`a client row with ${JSON.stringify(change)} retires stale edit access for that turn`, async (t) => {
         const { read, edit, disk, access } = accessFixture(t, "tpp");
         const before = disk();
@@ -423,7 +423,7 @@ function simulatedDesktop(
 
 function ledgerView(
     { storage, cloud }: ReturnType<typeof createBoardAuthority>,
-    origin: "tpp" | "tpp",
+    origin: "tpp" | "unsupported",
     receipt?: () => Promise<void>,
     summaryOnly = false,
 ) {
@@ -601,13 +601,32 @@ test("a reused native ID cannot carry a saved note to another origin after resta
     const desktop = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
     const card = await desktop.show();
     await desktop.edit(card, { intent: "save-note", note: "Work only" });
-    const official = ledgerView(createBoardAuthority(directory, "official"), "tpp");
+    const official = ledgerView(createBoardAuthority(directory, "official"), "unsupported");
     const view = await official.snapshot();
     assert.deepEqual(view.sessions, []);
+    assert("cloudIssues" in view);
+    assert.deepEqual(view.cloudIssues, ["客户端会话缺少来源依据"]);
     assert(!JSON.stringify(view).includes("Work only"));
     await assert.rejects(official.board.verifyEdit(card.id));
     const reopened = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
     assert.equal((await reopened.show()).note, "Work only");
+});
+
+test("a current Work row cannot claim an unbound note after a restart", async (t) => {
+    const directory = installation(t);
+    saveCloudWorkspace(directory, current.scope, true);
+    const file = join(directory, "cloud-records.json");
+    const legacy = { note: "Unbound note", version: 1, inputVersion: 0 };
+    const before = JSON.stringify({ [current.scope]: { [current.id]: legacy } });
+    writeFileSync(file, before);
+    const official = ledgerView(createBoardAuthority(directory, "official"), "tpp");
+    const view = await official.snapshot();
+    assert.deepEqual(view.sessions, []);
+    assert("cloudIssues" in view);
+    assert.deepEqual(view.cloudIssues, ["客户端会话来源与已确认身份冲突，等待重新核对"]);
+    assert(!JSON.stringify(view).includes(legacy.note));
+    await assert.rejects(official.board.verifyEdit(current.id));
+    assert.equal(readFileSync(file, "utf8"), before);
 });
 
 test("a detail receipt cannot bind the opposite origin to a newly saved record", async (t) => {
@@ -615,10 +634,15 @@ test("a detail receipt cannot bind the opposite origin to a newly saved record",
     const before = disk();
     const write = await edit(current);
     await assert.rejects(
-        access({ ...write, record: { ...write.record, cloudOrigin: "tpp" } }, current.owner),
+        access(
+            { ...write, record: { ...write.record, cloudOrigin: "unsupported" } },
+            current.owner,
+        ),
         /来源/,
     );
     assert.equal(disk(), before);
+    await access(write, current.owner);
+    assert.deepEqual(JSON.parse(disk())[current.scope][current.id], write.record);
 });
 
 for (const [view, origin] of views) {

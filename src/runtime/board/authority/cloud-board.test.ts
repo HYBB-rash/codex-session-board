@@ -312,7 +312,7 @@ test("external archive changes move cards while keeping their board records", as
         cloudConversation({
             id: `00000000-0000-4000-8000-00000000004${index}`,
             is_archived: archived,
-            conversation_origin: archived ? "tpp" : null,
+            conversation_origin: "tpp",
         }),
     );
     const after = before.map((row) => ({ ...row, archived: !row.archived }));
@@ -336,7 +336,7 @@ test("external archive changes move cards while keeping their board records", as
             JSON.stringify(["chatgpt", owner.accountScope, row.id]),
             {
                 cloudOrigin: row.origin,
-                note: row.archived ? "Work note" : "Work note",
+                note: row.archived ? "Archived note" : "Active note",
                 legacyPlacement: "review",
                 version: 2,
                 inputVersion: 0,
@@ -358,18 +358,20 @@ test("external archive changes move cards while keeping their board records", as
     };
     const initial = await board.snapshot(base, true, true);
     assert.equal(initial.sessions[0]?.cloudSource, "work");
+    assert.equal(initial.sessions[0]?.note, "Active note");
+    assert.equal(initial.archivedSessions[0]?.note, "Archived note");
     await new Promise<void>((resolve) => setImmediate(resolve));
     clock += 8000;
     await board.observeInBackground();
     await new Promise<void>((resolve) => setImmediate(resolve));
     const current = await board.snapshot(base, false);
     assert.deepEqual(
-        current.sessions.map(({ cloudSource, note, state }) => [cloudSource, note, state]),
-        [["work", "Work note", "review"]],
+        current.sessions.map(({ id, cloudSource, note, state }) => [id, cloudSource, note, state]),
+        [[initial.archivedSessions[0]?.id, "work", "Archived note", "review"]],
     );
     assert.deepEqual(
-        current.archivedSessions.map(({ cloudSource, note }) => [cloudSource, note]),
-        [["work", "Work note"]],
+        current.archivedSessions.map(({ id, cloudSource, note }) => [id, cloudSource, note]),
+        [[initial.sessions[0]?.id, "work", "Active note"]],
     );
 });
 
@@ -435,7 +437,7 @@ for (const { change, archived } of lostWriteCases) {
         const before = cloudConversation({
             id: "00000000-0000-4000-8000-000000000050",
             title: "Original",
-            conversation_origin: archived ? "tpp" : null,
+            conversation_origin: "tpp",
             is_archived: archived,
         });
         const phase = {

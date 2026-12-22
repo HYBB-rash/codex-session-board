@@ -42,8 +42,7 @@ const worker = `
         };
     }
     const store = require(process.argv[1]).cloudCatalogueStore(directory);
-    const origin = role === "first" ? null : "tpp";
-    assert(store.confirm(scope, id, { id, title: id, archived: true, origin },
+    assert(store.confirm(scope, id, { id, title: role, archived: true, origin: "tpp" },
         { kind: "archive", archived: true, updatedAt: 0 }));
     if (role === "second") fs.writeFileSync(release, "");
 `;
@@ -73,8 +72,9 @@ test("cloud catalogue merges overlapping confirmations from separate processes",
     const rows = cloudCatalogueStore(directory).snapshot(scope)?.conversations ?? [];
     assert.deepEqual(rows.map(({ id }) => id).sort(), ids);
     assert(rows.every(({ archiveConfirmedAt }) => archiveConfirmedAt !== undefined));
-    assert.equal(rows.find((row) => row.id === first)?.origin, null);
-    assert.equal(rows.find((row) => row.id === second)?.origin, "tpp");
+    assert(rows.every(({ origin }) => origin === "tpp"));
+    assert.equal(rows.find((row) => row.id === first)?.title, "first");
+    assert.equal(rows.find((row) => row.id === second)?.title, "second");
 });
 
 test("the catalogue storage worker preserves confirmations without in-process SQLite", (t) => {
@@ -93,8 +93,23 @@ test("the catalogue storage worker preserves confirmations without in-process SQ
     assert.equal(saved?.conversations[0]?.id, id);
     assert.equal(saved?.conversations[0]?.origin, "tpp");
     assert.equal(
-        store.confirm(scope, id, { ...work, title: "Work", origin: "tpp" }, change),
-        undefined,
+        store.confirm(scope, id, work, change)?.archiveConfirmedAt,
+        saved?.conversations[0]?.archiveConfirmedAt,
     );
     assert.deepEqual(store.snapshot(scope), saved);
+    assert.throws(
+        () => store.confirm(scope, id, { ...work, origin: "unsupported" }, change),
+        /缺少来源/,
+    );
+    assert.deepEqual(store.snapshot(scope), saved);
+    store.merge(scope, {
+        conflicts: [id],
+        conversations: [],
+        projects: [],
+        checkedAt: Date.now() + 1,
+    });
+    const blocked = store.snapshot(scope);
+    assert.deepEqual(blocked?.conflicts, [id]);
+    assert.equal(store.confirm(scope, id, work, change), undefined);
+    assert.deepEqual(store.snapshot(scope), blocked);
 });

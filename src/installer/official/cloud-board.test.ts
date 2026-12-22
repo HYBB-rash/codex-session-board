@@ -76,7 +76,7 @@ const runningObservation = {
 } as const;
 const enableCloud = { accountScope: scope, enabled: true };
 
-function executionWrite(proof?: CloudRecordEvidence, cloudOrigin: null | "tpp" = null) {
+function executionWrite(proof?: CloudRecordEvidence) {
     const since = proof?.since ?? 0;
     const record = observeCloudRecord(undefined, runningObservation, since);
     assert(record);
@@ -84,7 +84,7 @@ function executionWrite(proof?: CloudRecordEvidence, cloudOrigin: null | "tpp" =
         account: scope,
         id: encodeCloudCardId(scope, boardId),
         expected: 0,
-        record: { ...record, cloudOrigin },
+        record: { ...record, cloudOrigin: "tpp" },
         evidence: proof?.id,
         lifecycle: { kind: "observe", activity: runningObservation, since },
     };
@@ -350,7 +350,7 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     await assert.rejects(request(desktop, { ...read, action: "sync-page" }), /Invalid App/);
     assert.equal(calls(), beforeInvalid);
     const id = JSON.stringify(["chatgpt", scope, boardId]);
-    const record = { cloudOrigin: null, note: "Keep", version: 1, inputVersion: 0 };
+    const record = { cloudOrigin: "tpp", note: "Keep", version: 1, inputVersion: 0 };
     const write = { account: scope, id, expected: 0, record };
     const other = { ...account, userId: "another-user" };
     native.push(other);
@@ -422,7 +422,7 @@ for (const unavailable of ["archived", "interrupted"] as const) {
             id: encodeCloudCardId(scope, boardId),
             expected: 0,
             record: {
-                cloudOrigin: null,
+                cloudOrigin: "tpp",
                 note: "Saved",
                 priority: "high",
                 version: 1,
@@ -834,7 +834,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     const renamed = { ...original, title: "Renamed" };
     const archivedAgain = { ...renamed, archived: true };
     const confirmed = { ...archivedAgain, archiveConfirmedAt: 2000 };
-    const restored = { ...original, archived: false };
+    const restored = { ...archived, archived: false };
     for (const [edit, row] of [
         [{ kind: "rename", previousTitle: original.title, title: renamed.title }, renamed],
         [{ kind: "archive", updatedAt: 0, archived: true, turn: initialSelection }, archivedAgain],
@@ -869,7 +869,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     const currentRead = {
         ...saved,
         checkedAt: Date.now() + 1,
-        conversations: [{ ...archived, title: "Newer App title" }, restored],
+        conversations: [{ ...archivedAgain, title: "Newer App title" }, restored],
     };
     cloudCatalogueStore(directory).merge(scope, currentRead);
     assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
@@ -1089,7 +1089,7 @@ test("a window's directory receipt can observe a client turn but cannot edit the
     })) as { conversations: CloudConversation[] };
     const proof = data.conversations[0]?.recordEvidence;
     assert(proof);
-    const update = executionWrite(proof, "tpp");
+    const update = executionWrite(proof);
     await assert.rejects(
         request(records, {
             ...update,
@@ -1164,7 +1164,8 @@ test("only the original native Undo and a fresh accessible row can settle an unc
         { storedOnly: true },
         { nativeReadOnly: true },
         { archived: true },
-        { origin: "tpp" },
+        { origin: "unsupported" },
+        { origin: null },
         { id: crypto.randomUUID() },
     ]) {
         native.push({ ...row, undoReceipt, ...wrong });

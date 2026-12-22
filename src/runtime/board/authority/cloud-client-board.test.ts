@@ -278,10 +278,20 @@ for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
 
 test("after client reconnect both sessions return and client summaries permit archive", async () => {
     const { snapshot, board, records, rows, offline } = fixture();
-    rows(complete);
+    const sibling = cloudConversation({
+        id: crypto.randomUUID(),
+        conversation_origin: "tpp",
+        title: "Other Work",
+        is_archived: false,
+    });
+    rows(complete, sibling);
     const before = await snapshot();
-    const work = before.sessions.find((item) => item.cloudSource === "work");
-    assert.ok(work);
+    const work = before.sessions.find((item) => item.threadId === complete.id);
+    const other = before.sessions.find((item) => item.threadId === sibling.id);
+    assert.ok(work && other);
+    assert.equal(work.cloudSource, "work");
+    assert.equal(other.cloudSource, "work");
+    assert.notEqual(work.id, other.id);
     const saved = structuredClone(records);
     offline();
     const disconnected = await snapshot();
@@ -291,6 +301,7 @@ test("after client reconnect both sessions return and client summaries permit ar
     assert.ok("cloudIssues" in disconnected);
     assert.deepEqual(disconnected.cloudIssues, ["客户端已离线"]);
     await assert.rejects(board.verifyEdit(work.id));
+    await assert.rejects(board.verifyEdit(other.id));
     rows(summary);
     const partial = await snapshot();
     assert.deepEqual(
@@ -298,12 +309,15 @@ test("after client reconnect both sessions return and client summaries permit ar
         [work.id],
     );
     assert.deepEqual(partial.recoveringSessions, []);
-    assert.equal(partial.sessions[1]?.canArchive, true);
+    assert.equal(partial.sessions.find((item) => item.id === work.id)?.canArchive, true);
+    await assert.rejects(board.verifyEdit(other.id));
     await board.verifyEdit(work.id);
-    rows(complete);
+    rows(sibling, complete);
     const current = await snapshot();
     assert.deepEqual(current.recoveringSessions, []);
-    assert.deepEqual(current.sessions.map((item) => item.id).sort(), [work.id].sort());
+    assert.deepEqual(current.sessions.map((item) => item.id).sort(), [work.id, other.id].sort());
+    assert.equal(current.sessions.find((item) => item.id === other.id)?.canArchive, true);
+    await board.verifyEdit(other.id);
     assert.deepEqual(records, saved);
 });
 
@@ -737,7 +751,7 @@ for (const order of [
         const draft = {
             mode: "work" as const,
             projectId: null,
-            draftId: `local-work:${crypto.randomUUID()}`,
+            draftId: `local-chatgpt:${crypto.randomUUID()}`,
         };
         const hint = () =>
             board.followTurn(
@@ -778,10 +792,11 @@ for (const order of [
         await assert.rejects(board.verifyEdit(card.id), /确认首发/);
         await assert.rejects(board.open(card.id), /确认首发/);
         assert.equal(live.recoveringSessions.length, 0);
-        rows({ ...summary, origin: "tpp" });
+        rows({ ...summary, origin: "unsupported" });
         const conflict = await snapshot();
         assert.equal(conflict.sessions.length, 0);
         assert.equal(conflict.recoveringSessions.length, 1);
+        await assert.rejects(board.verifyEdit(card.id));
         assert.equal(records[card.id]?.cloudOrigin, "tpp");
         rows({ ...summary, running: true, activity: running });
         const indexed = await snapshot();

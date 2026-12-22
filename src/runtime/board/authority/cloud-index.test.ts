@@ -4,16 +4,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cloudConversation } from "../../../extensions/cloud-directory.js";
+import { addClientRow } from "../../../extensions/desktop/cloud-client-catalog.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 
-const row = cloudConversation({
-    id: crypto.randomUUID(),
-    title: "old",
-    conversation_origin: "tpp",
-    is_archived: false,
-    update_time: 10,
-});
+const workRow = () =>
+    cloudConversation({
+        id: crypto.randomUUID(),
+        title: "old",
+        conversation_origin: "tpp",
+        is_archived: false,
+        update_time: 10,
+    });
+const row = workRow();
 const scope = "a".repeat(64);
+
+function conflictingDirectory(checkedAt: number) {
+    const batch = {
+        rows: new Map([[row.id, row]]),
+        conflicts: new Set<typeof row.id>(),
+    };
+    addClientRow(batch, { ...row, origin: "unsupported" });
+    return {
+        checkedAt,
+        conversations: [...batch.rows.values()],
+        conflicts: [...batch.conflicts],
+        projects: [],
+    };
+}
 
 test("directory batches preserve legacy and missing identities without replaying execution or crossing origins", (t) => {
     const root = mkdtempSync(join(tmpdir(), "index-"));
@@ -22,9 +39,7 @@ test("directory batches preserve legacy and missing identities without replaying
     const projects = [{ id: "g-p-abc", title: "Old project" }];
     store.merge(scope, { conversations: [row], projects, checkedAt: 1 });
     const other = {
-        ...row,
-        id: cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id,
-        origin: "tpp",
+        ...workRow(),
         running: true,
         recordEvidence: { id: "secret", at: 1, since: 1 },
     };
@@ -45,11 +60,13 @@ test("directory batches preserve legacy and missing identities without replaying
     });
     reopened.merge(scope, { conversations: [row], projects: [], checkedAt: 4 });
     assert.equal(reopened.snapshot(scope)?.conversations[0]?.title, "new");
-    reopened.merge(scope, {
-        conversations: [{ ...row, origin: "tpp" }],
-        projects: [],
-        checkedAt: 5,
-    });
+    assert.deepEqual(reopened.snapshot(scope)?.conflicts ?? [], []);
+    const mismatched = { ...row, origin: "unsupported" };
+    assert.throws(
+        () => reopened.merge(scope, { conversations: [mismatched], projects: [], checkedAt: 5 }),
+        /缺少来源/,
+    );
+    reopened.merge(scope, conflictingDirectory(5));
     assert.deepEqual(reopened.snapshot(scope)?.conflicts, [row.id]);
     reopened.merge(scope, {
         conversations: [{ ...row, archived: true, updatedAt: 60 }],
@@ -114,7 +131,7 @@ test("unbound installation rows survive neighboring writes without attaching to 
     }
 });
 
-test("archive receipts and observations never cross Work and Work with the same identifier", (t) => {
+test("archive receipts and observations never cross a Work origin conflict for the same identifier", (t) => {
     const root = mkdtempSync(join(tmpdir(), "mixed-index-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const store = cloudCatalogueStore(root);
@@ -128,10 +145,26 @@ test("archive receipts and observations never cross Work and Work with the same 
         /缺少来源/,
     );
     assert.deepEqual(store.snapshot(scope), prior);
-    const opposite = { ...archived, origin: "tpp" };
+    const opposite = { ...archived, origin: "unsupported" };
+    assert(store.includeArchiveConfirmation(scope)(archived).archiveConfirmedAt);
+    assert.equal(
+        store.includeArchiveConfirmation("b".repeat(64))(archived).archiveConfirmedAt,
+        undefined,
+    );
     assert.equal(store.includeArchiveConfirmation(scope)(opposite).archiveConfirmedAt, undefined);
-    store.observe(scope, row.id)?.(opposite);
+    const observe = store.observe(scope, row.id);
+    assert(observe);
+    assert.throws(() => observe(opposite), /缺少来源/);
+    assert.throws(() => store.confirm(scope, row.id, opposite, change), /缺少来源/);
     assert.deepEqual(store.snapshot(scope), prior);
+    store.merge(scope, conflictingDirectory(Date.now() + 1));
+    const blocked = store.snapshot(scope);
+    assert.deepEqual(blocked?.conflicts, [row.id]);
+    assert.equal(store.includeArchiveConfirmation(scope)(archived).archiveConfirmedAt, undefined);
+    const pending = store.observe(scope, row.id);
+    assert(pending);
+    pending({ ...archived, title: "Wrong owner" });
     assert.equal(store.confirm(scope, row.id, opposite, change), undefined);
-    assert.deepEqual(store.snapshot(scope), prior);
+    assert.equal(store.confirm(scope, row.id, archived, change), undefined);
+    assert.deepEqual(store.snapshot(scope), blocked);
 });

@@ -128,12 +128,16 @@ for (const surface of ["desktop", "official"] as const) {
         ).get(channel);
         assert(records);
         assert.deepEqual(records(account), {});
-        const record = { note: "Saved", version: 1, inputVersion: 0, cloudOrigin: null };
+        const record = { note: "Saved", version: 1, inputVersion: 0, cloudOrigin: "tpp" };
         const write = { account, id, expected: 0, record };
         const wrongWorkspace = JSON.stringify(["chatgpt", "f".repeat(64), thread]);
         assert.throws(
             () => records({ ...write, id: wrongWorkspace }),
             /Invalid cloud board record/,
+        );
+        assert.throws(
+            () => records({ ...write, record: { ...record, cloudOrigin: null } }),
+            /生命周期/,
         );
         assert.throws(
             () => records({ ...write, record: { ...record, state: "blocked" } }),
@@ -196,7 +200,7 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
     const id = JSON.stringify(["chatgpt", account, "00000000-0000-4000-8000-000000000001"]);
     const old = {
         note: "Saved",
-        cloudOrigin: null,
+        cloudOrigin: "tpp",
         state: "to_archive",
         version: 3,
         inputVersion: 1,
@@ -215,7 +219,7 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
         inputVersion: 1,
         manual: true,
         version: 4,
-        cloudOrigin: null,
+        cloudOrigin: "tpp",
         note: "New note",
     };
     const write = { account, id, expected: 3, record };
