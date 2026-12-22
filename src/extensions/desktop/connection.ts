@@ -58,6 +58,7 @@ export type SideChatLinks =
     | { kind: "unavailable"; reason: string };
 
 export interface Thread {
+    nativeIndicators?: { hasUnreadTurn?: boolean; hasSideChatError?: boolean };
     historyMode?: "legacy" | "paginated";
     sessionId?: string;
     forkedFromId?: string | null;

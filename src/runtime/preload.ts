@@ -62,11 +62,20 @@ import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
 import { windowArchive } from "./window-archive.js";
+import { withNativeIndicators } from "./window-indicators.js";
 import { type WindowRead, windowRpc, windowRpcSource } from "./window-rpc.js";
 import { bindWindowStop } from "./window-stop-marker.js";
 
 async function nativeRpc(request?: WindowRead, owner?: string): Promise<unknown> {
-    if (!webFrame) return windowRpc(request, owner, bindWindowStop, windowArchive, fedoraEntries);
+    if (!webFrame)
+        return windowRpc(
+            request,
+            owner,
+            bindWindowStop,
+            windowArchive,
+            fedoraEntries,
+            withNativeIndicators,
+        );
     const archive =
         typeof request === "object" && "kind" in request && request.kind === "archive"
             ? windowArchive

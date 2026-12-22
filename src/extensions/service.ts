@@ -1309,6 +1309,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const {
             priorityRevision: _priority,
             projectAssignmentRevision: _assignment,
+            hasUnreadTurn: _unread,
+            hasSideChatError: _sideError,
             ...card
         } of hostCards(hostId, host, context)) {
             if (card.hostId === hostId && card.presence === "present" && confirmed(card))
@@ -2524,6 +2526,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
+    function nativeFlags(thread: Thread, visible: boolean) {
+        if (!visible) return;
+        const { hasUnreadTurn, hasSideChatError } = thread.nativeIndicators ?? {};
+        return {
+            ...(hasUnreadTurn === true && { hasUnreadTurn: true }),
+            ...(hasSideChatError === true && { hasSideChatError: true }),
+        };
+    }
+
     function trustedIdentity(route: HostId, threadId: ThreadId, archived: boolean) {
         return (
             archived || !currentHistoryRead(route, encodeCardId(route, threadId))?.identityConflict
@@ -2544,8 +2555,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const state = hostLifecycleState(hostId, thread, record, id, archived);
         const taskRoute = route === hostId;
         const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute);
-        const activity =
-            live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
+        const currentActivity = live && taskRoute && !archived;
+        const activity = currentActivity
+            ? sideChats.activity(hostId, thread.id)
+            : emptySideChatActivity;
         const card: Card = {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
             manual: state === "deferred",
@@ -2569,6 +2582,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             updatedAt: thread.updatedAt,
             state,
             sideChatActivity: activity,
+            ...nativeFlags(thread, currentActivity),
             sectionVersion: scopedSectionVersion(
                 position,
                 id,

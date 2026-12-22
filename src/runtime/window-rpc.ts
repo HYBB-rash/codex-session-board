@@ -5,6 +5,7 @@ import type { WindowRequest } from "../extensions/desktop/connection.js";
 import { fedoraEntries } from "../extensions/desktop/renderer.js";
 import type { WindowStopRead } from "./board/window-stop.js";
 import type { UndoReceipts, windowArchive } from "./window-archive.js";
+import { type WindowModules, withNativeIndicators } from "./window-indicators.js";
 import type { bindWindowStop } from "./window-stop-marker.js";
 
 declare global {
@@ -30,10 +31,11 @@ type NativeHost = {
     client: { hostId?: string };
 };
 type NativeScope = {
-    get(atom: unknown, key?: string | { hostId: string; threadId: string }): unknown;
+    get(atom: unknown, key?: string | object): unknown;
 };
 type NativeBinding = { scope: NativeScope; abortController: AbortController };
 type NativeModules = {
+    c?: WindowModules;
     (key: "iDH4"): { lv(): NativeBinding | null; l(): NativeBinding | null };
     (key: "Dgwo"): { V(scope: NativeScope, host: string): NativeClient };
     (key: "Biv6"): { qX: unknown; ok: unknown; s: unknown; hO: unknown };
@@ -59,6 +61,11 @@ export function windowRpcSource(
         bind?.toString(),
         archive?.toString(),
         JSON.stringify(fedoraEntries),
+        typeof request === "object" &&
+        "method" in request &&
+        ["thread/list", "thread/read"].includes(request.method)
+            ? withNativeIndicators.toString()
+            : undefined,
     ];
     return `(${windowRpc.toString()})(${args.map((x) => x ?? "undefined").join(",")})`;
 }
@@ -69,6 +76,7 @@ export async function windowRpc(
     bind?: typeof bindWindowStop,
     archive?: typeof windowArchive,
     reviewed: readonly string[] = [],
+    decorate?: typeof withNativeIndicators,
 ) {
     function release() {
         if (window.__codexEnhancerStopOwner === stopOwner) delete window.__codexEnhancerStopOwner;
@@ -114,10 +122,14 @@ export async function windowRpc(
             throw new Error("无法确认 Linux 渲染入口");
         if (platform && window.__officialPlatform !== platform)
             throw new Error("无法确认官方窗口平台");
-        return { entry, platform };
+        const nativeHints =
+            platform === "linux" &&
+            reviewed.includes(path) &&
+            path === "/assets/348410.7f40cae9d5.js";
+        return { entry, platform, nativeHints };
     }
     async function load() {
-        const { entry, platform } = rendererEntry();
+        const { entry, platform, nativeHints } = rendererEntry();
         const updated = platform !== undefined;
         const modules: NativeModules = (await import(entry.src)).__webpack_require__;
         const currentBinding = () => (updated ? modules("iDH4").l() : modules("iDH4").lv());
@@ -128,9 +140,10 @@ export async function windowRpc(
         if (!hostAtom) throw new Error("原生主机连接不可用");
         const connection = platform === "linux" ? modules("l00C").V : undefined;
         if (platform === "linux" && !connection) throw new Error("原生主机状态不可用");
-        return { modules, platform, binding, hostAtom, currentBinding, connection };
+        return { modules, platform, binding, hostAtom, currentBinding, connection, nativeHints };
     }
-    const { modules, platform, binding, hostAtom, currentBinding, connection } = await load();
+    const { modules, platform, binding, hostAtom, currentBinding, connection, nativeHints } =
+        await load();
     const updated = platform !== undefined;
     const { scope } = binding;
     const state = (id: string) => scope.get(hostAtom, id) as NativeHost;
@@ -229,7 +242,10 @@ export async function windowRpc(
     assertBound();
     const result = await route.sendRequest(method, params, { timeoutMs });
     assertBound();
-    return result;
+    if (!nativeHints || !decorate) return result;
+    const projected = decorate(modules.c, scope, ready, hostId, method, result);
+    assertBound();
+    return projected;
 
     function stopAtoms() {
         const threads = modules("Biv6");
