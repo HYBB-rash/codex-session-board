@@ -108,6 +108,7 @@ import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
 import { useTaskArchive } from "./task-archive";
 import { sessionName, sessionOrigin, useTaskInfo } from "./task-info";
+import { useTaskMotion } from "./task-motion";
 
 const { board, changes, active, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: TaskSidebarBoard;
@@ -166,6 +167,8 @@ const groups = computed(() => {
         sessions: group.sessions.map((card) => ({card, ...archive.status(card)})),
     }));
 });
+
+useTaskMotion(taskList, groups);
 
 const currentSession = computed(() => currentSidebarSession(projected.value, mainConversation.value));
 const followedProject = computed(() => confirmedSidebarProject(currentSession.value));

@@ -5063,6 +5063,15 @@ test("sidebar tpp archives with a live mount and no board route", (context) =>
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("sidebar movement keeps session identity and excludes replacement access", (context) =>
+    publicationCheck(
+        context,
+        "exerciseTaskMotion",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("drawer handle follows the project row outside the native scroll clip", (context) =>
     publicationCheck(
         context,

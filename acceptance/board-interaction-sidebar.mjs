@@ -326,6 +326,38 @@ function nativeFixture() {
     return { ...ui, update, calls };
 }
 
+export async function exerciseTaskMotion() {
+    const { q, dispose, update } = nativeFixture();
+    const current = () => q('[data-task-id="local-session"]')?.closest("li");
+    const moves = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options);
+        if (animation.id === "session-settle") moves.push(this);
+        return animation;
+    };
+    try {
+        const first = await until(current, "missing original sidebar session");
+        check(!moves.length, "initial load animated the whole sidebar");
+        update({ state: "blocked" });
+        await until(
+            () => current()?.closest('[data-task-state="blocked"]'),
+            "sidebar move not applied",
+        );
+        check(!first.isConnected, "stale action target survived move");
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+            check(!moves.length, "sidebar ignored reduced motion");
+        else check(moves.includes(current()), "sidebar row did not settle into its new group");
+        moves.length = 0;
+        update({ state: "review", accessId: "replaced" });
+        await until(() => current()?.closest('[data-task-state="review"]'), "missing new access");
+        check(!moves.length, "sidebar animated an unrelated replacement as the old session");
+    } finally {
+        Element.prototype.animate = animate;
+        dispose();
+    }
+}
+
 export async function exerciseHandle() {
     const { q, surface, dispose } = nativeFixture();
     const host = surface.container;

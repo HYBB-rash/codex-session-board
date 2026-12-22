@@ -12,6 +12,7 @@
     color: var(--color-token-text-primary, inherit);
     --bg: var(--color-token-bg-primary, Canvas);
     --ink: var(--color-token-text-primary, CanvasText);
+    --blue: var(--color-token-text-link-foreground, light-dark(#336b96, #8ebde0));
     --muted: var(--task-muted);
     --subtle: var(--task-hover);
     --line: var(--color-token-border, color-mix(in srgb, currentColor 20%, transparent));
@@ -267,8 +268,11 @@ details[open] > .task-disclosure::after {
 .task-row {
     position: relative;
 }
+.task-row:has(.task-progress) {
+    background: var(--task-hover);
+}
 .task-progress {
-    color: var(--muted);
+    color: var(--blue);
     white-space: nowrap;
 }
 .task-archive {
