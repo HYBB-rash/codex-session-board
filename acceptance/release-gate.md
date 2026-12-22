@@ -75,7 +75,7 @@ python3 -B acceptance/release_gate.py \
 
 - 复核本机和 SSH 的执行证据、系统失败、停止归因、旧版 v2/v8/v7 更正和人工决定保护。等待期间复验来源客户端的归档资格。Codex 取消、影响变化和非交互确认均不得派发。冷启动、事件遗漏、同秒新轮、读取中再次通知和重连分别复验。
 - 以[官方归档说明](https://help.openai.com/en/articles/20001333-archiving-and-deleting-codex-chats-in-the-chatgpt-app)、[App Server](https://developers.openai.com/codex/app-server/) 和[工作树说明](https://developers.openai.com/codex/app/worktrees/)为核对线索。按构建区分静态调用链、合成回执、隔离窗口与真实登录证据。用专用会话核实定时任务刚创建即归档、确认期间任务变化、取消与恢复、子会话、受管工作树、当前页草稿及撤销。分别核实本机、SSH 与 Remote Control 归属和可用能力。无确认能力的入口不得代确认。
-- 用[八组撤销对照](archive-undo-receipt.test.mjs)交叉核对 Chat、Work、看板、侧栏和归档回执是否送达。检查恢复归列、再次管理、重开后持久化结清及写入次数。[历史同步回归](archive-reconciliation.test.mjs)覆盖旧凭据、恢复回执丢失、相反结果、写端占用、范围变化和迟到分页。`bash acceptance/live/cloud-probe.sh --obligations` 使用隔离官方渲染器和模拟云端请求。真实登录环境仍须用专用测试会话核对跨设备恢复与网络时序。
+- 用[Work 撤销对照](archive-undo-receipt.test.mjs)核对看板和侧栏的归档回执送达与丢失，并覆盖先撤销、后到达回执的时序。检查恢复归列、再次管理、重开后持久化结清及写入次数。[历史同步回归](archive-reconciliation.test.mjs)覆盖旧凭据、恢复回执丢失、相反结果、写端占用、范围变化和迟到分页。`bash acceptance/live/cloud-probe.sh --obligations` 使用隔离官方渲染器和模拟云端请求。真实登录环境仍须用专用测试会话核对跨设备恢复与网络时序。
 - 记录 33 条正常会话与另有 3 条异常时的全部发布及侧栏和看板节点。账号、单主机和隐藏阅读器撤权须含迟到结果。保留原生草稿。目录和通知触发的阶段切换都要在账本发布点暂停，核对上次归列、写入拒绝和失败后的恢复。
 - 以[数据保全步骤](../scripts/session-retirement.zh.md)核对每个范围、原件和逐条回执。在线副本只证明取样时可取回。缺连接、未停写、待处置或未核实的数据不得切换。旧 HTTP 请求必须明确失败。
 - 从同一归档分平台复验全新安装、旧补丁升级、未知构建拒绝、回退及卸载。旧写端不可打开新账本。模拟宿主不能满足正式进程所有权条件。
@@ -84,4 +84,4 @@ python3 -B acceptance/release_gate.py \
 
 [原候选结果](product-convergence-final-20261214.zh.md)只适用于 `87f5c676`。新窗口必须独立核对当前安装、文档代次、完整侧栏和授权范围。旧脚本的原地安装、关闭沙箱或复制宿主不得用于本轮实机复验。独立 Electron 和历史数据演练不能填入真机放行字段。
 
-[完成状态反例](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-detection-20261214.zh.md#repair)中的同键缺时已增加[回归](../src/extensions/cloud-management.test.ts)。只在当前终态、输入、消息与有效时间吻合时补齐缺失值，重复观察不得加版。[终态修复验收](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-fix-20261214.zh.md)覆盖已绑定分支、同请求无时间回执、等待与移交、冲突失效和归档复验。断网渲染器使用合成流和临时账本。`chat-work` 维持 `partial`，两平台仍须在专用登录空间分别核对真实请求与输入的绑定、连续两轮、前后台切换、关闭重开、重连、长轮、双窗口、等待、移交和迟到时间。归列、搁置和原生归档分开验证。无时间终态、等待和移交均须核实来源客户端的实际资格。旧点击遇到新输入、换消息或版本变化必须拒绝派发。连续候选只用于隔离验证，仍须在登录环境以独立任务结果核对 Work 可选字段缺省及切页漏报。
+[完成状态反例](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-detection-20261214.zh.md#repair)中的同键缺时已增加[回归](../src/extensions/cloud-management.test.ts)。只在当前终态、输入、消息与有效时间吻合时补齐缺失值，重复观察不得加版。[终态修复验收](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-completion-fix-20261214.zh.md)覆盖已绑定分支、同请求无时间回执、等待与移交、冲突失效和归档复验。断网渲染器使用合成流和临时账本。现场证据沿用 `chat-work` 标识，当前只验 Work，状态仍为 `partial`。各平台须在专用登录空间分别核对真实请求与输入的绑定、连续两轮、前后台切换、关闭重开、重连、长轮、双窗口、等待、移交和迟到时间。归列、搁置和原生归档分开验证。无时间终态、等待和移交均须核实来源客户端的实际资格。旧点击遇到新输入、换消息或版本变化必须拒绝派发。连续候选只用于隔离验证，仍须在登录环境以独立任务结果核对 Work 可选字段缺省及切页漏报。
