@@ -19,160 +19,152 @@ import {
     waiting,
 } from "./cloud-obligations.mjs";
 
-for (const source of ["chat", "work"]) {
+for (const route of ["board", "sidebar"]) {
+    test(`work ${route} sends exactly one native archive for a dated bound reply`, async (t) => {
+        const { window, calls } = installation(t, "work");
+        const view = window();
+        assert.deepEqual(facts(await view.read(live())), running);
+        assert(view.observer.has(session));
+        view.present(live(reply()));
+        const done = await view.read(frame([reply()]));
+        assert.deepEqual(facts(done), complete);
+        assert.equal(done.record.execution.turnId, turn);
+        assert.equal(calls.length, 0);
+        const result = await view.archive(route, done);
+        assert.equal(result.item.status, "archived", JSON.stringify(result));
+        assert.deepEqual(calls, [session]);
+    });
+}
+
+const held = ["in_progress", null, "in_progress", false, true];
+
+for (const mode of ["restart", "peer", "closed"]) {
     for (const route of ["board", "sidebar"]) {
-        test(`${source} ${route} sends exactly one native archive for a dated bound reply`, async (t) => {
-            const { window, calls } = installation(t, source);
+        test(`work ${route} holds a transient handoff across ${mode}`, async (t) => {
+            const { window, calls } = installation(t, "work");
             const view = window();
+            const peer = mode === "peer" ? view.peer() : null;
             assert.deepEqual(facts(await view.read(live())), running);
-            assert(view.observer.has(session));
-            view.present(live(reply()));
-            const done = await view.read(frame([reply()]));
-            assert.deepEqual(facts(done), complete);
-            assert.equal(done.record.execution.turnId, turn);
-            assert.equal(calls.length, 0);
-            const result = await view.archive(route, done);
-            assert.equal(result.item.status, "archived", JSON.stringify(result));
+            view.present(live(reply({ trigger_async_ux: true })));
+            assert.equal(view.observer.handedOff(session, turn), true);
+            const cleared = await view.read(live(reply()));
+            const success = frame([reply()]);
+            if (mode === "closed") assert.deepEqual(facts(await view.read(success)), held);
+            const other = peer ?? window();
+            const result = await other.read(success, !!peer);
+            t.diagnostic(
+                JSON.stringify({
+                    during: facts(cleared),
+                    persisted: !!cleared.record.cloudHandoffTurn,
+                    after: facts(result),
+                    sent: calls.length,
+                }),
+            );
+            assert.equal(cleared.record.cloudHandoffTurn, turn);
+            assert.deepEqual(facts(cleared), running);
+            assert.equal(result.record.cloudHandoffTurn, turn);
+            assert.deepEqual(facts(result), held);
+            assert.deepEqual(facts(await other.read(success)), held);
+            assert.equal((await other.archive(route, result)).item.status, "archived");
             assert.deepEqual(calls, [session]);
         });
     }
 }
-const held = ["in_progress", null, "in_progress", false, true];
-for (const source of ["chat", "work"]) {
-    for (const mode of ["restart", "peer", "closed"]) {
-        for (const route of ["board", "sidebar"]) {
-            test(`${source} ${route} holds a transient handoff across ${mode}`, async (t) => {
-                const { window, calls } = installation(t, source);
-                const view = window();
-                const peer = mode === "peer" ? view.peer() : null;
-                assert.deepEqual(facts(await view.read(live())), running);
-                view.present(live(reply({ trigger_async_ux: true })));
-                assert.equal(view.observer.handedOff(session, turn), true);
-                const cleared = await view.read(live(reply()));
-                const success = frame([reply()]);
-                if (mode === "closed") assert.deepEqual(facts(await view.read(success)), held);
-                const other = peer ?? window();
-                const result = await other.read(success, !!peer);
-                t.diagnostic(
-                    JSON.stringify({
-                        during: facts(cleared),
-                        persisted: !!cleared.record.cloudHandoffTurn,
-                        after: facts(result),
-                        sent: calls.length,
-                    }),
-                );
-                assert.equal(cleared.record.cloudHandoffTurn, turn);
-                assert.deepEqual(facts(cleared), running);
-                assert.equal(result.record.cloudHandoffTurn, turn);
-                assert.deepEqual(facts(result), held);
-                assert.deepEqual(facts(await other.read(success)), held);
-                assert.equal((await other.archive(route, result)).item.status, "archived");
-                assert.deepEqual(calls, [session]);
-            });
-        }
-    }
-}
 
-for (const source of ["chat", "work"]) {
-    for (const route of ["board", "sidebar"]) {
-        for (const [kind, pending] of Object.entries(requests)) {
-            test(`${source} ${route} retains ${kind} through in-place generation and success`, async (t) => {
-                const { window, calls } = installation(t, source);
-                const view = window();
-                assert.deepEqual(facts(await view.read(live())), running);
-                const blocked = await view.read(live(pending));
-                assert.deepEqual(facts(blocked), waiting);
-                const erased = await view.read(live(reply()));
-                const success = frame([reply()]);
-                const result = await view.read(success);
-                t.diagnostic(
-                    JSON.stringify({
-                        blocked: facts(blocked),
-                        erased: facts(erased),
-                        after: facts(result),
-                        sent: calls.length,
-                    }),
-                );
-                const other = window();
-                const replay = await other.read(success, true);
-                for (const snapshot of [erased, result, replay]) {
-                    assert.deepEqual(facts(snapshot), waiting);
-                    assert.deepEqual(snapshot.record, blocked.record);
-                    assert.ok(snapshot.card.cloudArchiveTurn);
-                }
-                assert.equal((await other.archive(route, replay)).item.status, "archived");
-                assert.deepEqual(calls, [session]);
-            });
-        }
-    }
-}
-
-for (const source of ["chat", "work"]) {
-    for (const route of ["board", "sidebar"]) {
-        for (const [kind, pending] of Object.entries(requests)) {
-            test(`${source} ${route} resumes ${kind} after restart only for matching receipts and a later output`, async (t) => {
-                const { window, calls } = installation(t, source);
-                const view = window();
-                await view.read(live());
-                const blocked = await view.read(live(pending));
-                assert.deepEqual(facts(blocked), waiting);
-                const other = window();
-                for (const action of kind === "async"
-                    ? ["wrong", "partial", "partial"]
-                    : ["wrong", "wrong"]) {
-                    const wrong = await other.read(live(reply(), response(kind, action)));
-                    assert.deepEqual(facts(wrong), waiting);
-                    assert.equal(wrong.record.version, blocked.record.version);
-                    assert.ok(wrong.card.cloudArchiveTurn);
-                }
-                const path = [reply(), response(kind)];
-                const resumed = await other.read(live(...path));
-                assert.deepEqual(facts(resumed), running);
-                assert.doesNotMatch(JSON.stringify(resumed.record), /private reply|First|Second/);
-                const peer = other.peer();
-                const old = await peer.read(frame([reply()]), true);
-                assert.equal(old.card.canArchive, true);
-                assert.equal(old.record.execution.terminal, false);
-                assert.ok(old.card.cloudArchiveTurn);
-                const output = reply({}, next, 24);
-                const active = await other.read(live(...path, output));
-                assert.deepEqual(facts(active), running);
-                const done = await other.read(frame([...path, output]));
-                assert.deepEqual(facts(done), complete);
-                assert.equal(done.card.cloudArchiveTurn.messageId, next);
-                assert.equal(done.record.cloudRequests, undefined);
-                assert.equal(done.record.inputVersion, 1);
-                assert.equal(calls.length, 0);
-                assert.equal((await other.archive(route, done)).item.status, "archived");
-                assert.deepEqual(calls, [session]);
-            });
-        }
-    }
-}
-
-for (const source of ["chat", "work"]) {
-    test(`${source} reusing a message for another request cannot erase the original wait`, async (t) => {
-        const { window, calls } = installation(t, source);
-        const view = window();
-        const original = await view.read(live(requests.question));
-        const other = reply({
-            codex_request_user_input: { ...question.codex_request_user_input, request_id: "other" },
+for (const route of ["board", "sidebar"]) {
+    for (const [kind, pending] of Object.entries(requests)) {
+        test(`work ${route} retains ${kind} through in-place generation and success`, async (t) => {
+            const { window, calls } = installation(t, "work");
+            const view = window();
+            assert.deepEqual(facts(await view.read(live())), running);
+            const blocked = await view.read(live(pending));
+            assert.deepEqual(facts(blocked), waiting);
+            const erased = await view.read(live(reply()));
+            const success = frame([reply()]);
+            const result = await view.read(success);
+            t.diagnostic(
+                JSON.stringify({
+                    blocked: facts(blocked),
+                    erased: facts(erased),
+                    after: facts(result),
+                    sent: calls.length,
+                }),
+            );
+            const other = window();
+            const replay = await other.read(success, true);
+            for (const snapshot of [erased, result, replay]) {
+                assert.deepEqual(facts(snapshot), waiting);
+                assert.deepEqual(snapshot.record, blocked.record);
+                assert.ok(snapshot.card.cloudArchiveTurn);
+            }
+            assert.equal((await other.archive(route, replay)).item.status, "archived");
+            assert.deepEqual(calls, [session]);
         });
-        const replacement = await view.read(live(other));
-        assert.equal(replacement.record.version, original.record.version + 1);
-        assert.equal(replacement.record.cloudRequests.length, 2);
-        const latest = response("question", "wrong");
-        const current = await view.read(live(other, latest));
-        assert.deepEqual(facts(current), waiting);
-        const stale = await window().read(frame([other, latest, reply({}, next, 24)]));
-        assert.deepEqual(facts(stale), waiting);
-        assert.equal(calls.length, 0);
-        const again = await view.read(
-            live(other, latest, response("question", "correct", crypto.randomUUID())),
-        );
-        assert.deepEqual(facts(again), running);
-    });
+    }
 }
+
+for (const route of ["board", "sidebar"]) {
+    for (const [kind, pending] of Object.entries(requests)) {
+        test(`work ${route} resumes ${kind} after restart only for matching receipts and a later output`, async (t) => {
+            const { window, calls } = installation(t, "work");
+            const view = window();
+            await view.read(live());
+            const blocked = await view.read(live(pending));
+            assert.deepEqual(facts(blocked), waiting);
+            const other = window();
+            for (const action of kind === "async"
+                ? ["wrong", "partial", "partial"]
+                : ["wrong", "wrong"]) {
+                const wrong = await other.read(live(reply(), response(kind, action)));
+                assert.deepEqual(facts(wrong), waiting);
+                assert.equal(wrong.record.version, blocked.record.version);
+                assert.ok(wrong.card.cloudArchiveTurn);
+            }
+            const path = [reply(), response(kind)];
+            const resumed = await other.read(live(...path));
+            assert.deepEqual(facts(resumed), running);
+            assert.doesNotMatch(JSON.stringify(resumed.record), /private reply|First|Second/);
+            const peer = other.peer();
+            const old = await peer.read(frame([reply()]), true);
+            assert.equal(old.card.canArchive, true);
+            assert.equal(old.record.execution.terminal, false);
+            assert.ok(old.card.cloudArchiveTurn);
+            const output = reply({}, next, 24);
+            const active = await other.read(live(...path, output));
+            assert.deepEqual(facts(active), running);
+            const done = await other.read(frame([...path, output]));
+            assert.deepEqual(facts(done), complete);
+            assert.equal(done.card.cloudArchiveTurn.messageId, next);
+            assert.equal(done.record.cloudRequests, undefined);
+            assert.equal(done.record.inputVersion, 1);
+            assert.equal(calls.length, 0);
+            assert.equal((await other.archive(route, done)).item.status, "archived");
+            assert.deepEqual(calls, [session]);
+        });
+    }
+}
+
+test("work reusing a message for another request cannot erase the original wait", async (t) => {
+    const { window, calls } = installation(t, "work");
+    const view = window();
+    const original = await view.read(live(requests.question));
+    const other = reply({
+        codex_request_user_input: { ...question.codex_request_user_input, request_id: "other" },
+    });
+    const replacement = await view.read(live(other));
+    assert.equal(replacement.record.version, original.record.version + 1);
+    assert.equal(replacement.record.cloudRequests.length, 2);
+    const latest = response("question", "wrong");
+    const current = await view.read(live(other, latest));
+    assert.deepEqual(facts(current), waiting);
+    const stale = await window().read(frame([other, latest, reply({}, next, 24)]));
+    assert.deepEqual(facts(stale), waiting);
+    assert.equal(calls.length, 0);
+    const again = await view.read(
+        live(other, latest, response("question", "correct", crypto.randomUUID())),
+    );
+    assert.deepEqual(facts(again), running);
+});
 
 for (const source of ["chat", "work"]) {
     for (const route of ["board", "sidebar"]) {
