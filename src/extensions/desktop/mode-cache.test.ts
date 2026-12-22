@@ -38,11 +38,23 @@ test("mode discovery cannot run an unloaded factory, inherit a cache slot or eva
 test("a complete command shape is required even for a uniquely matched cache entry", () => {
     const id = "q3HK";
     const source =
-        'work-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
+        'type:"chat-search-command-menu" "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
     assert.deepEqual(
         modeCommands(modules(id, source, { a: () => {}, Z: () => {}, z: () => {} })),
         {},
     );
     const candidate = modules(id, source, { z: null });
     assert.equal(modeExports(candidate, id, ["isActive:"], { zf: "z" }, true), undefined);
+    const a = (_command: string, _context: object) => true;
+    const Z = (_command: string) => false;
+    const z = (_command: string, _handler: unknown, _options: object) => () => {};
+    const cached = modules(id, source, { a, Z, z });
+    assert.deepEqual(modeCommands(cached), { aP: a, Zu: Z, zf: z });
+    const stale = { [id]: { id: "retired", exports: { a, Z, z } } };
+    for (const c of [{}, Object.create(cached.c), stale])
+        assert.deepEqual(modeCommands(Object.assign(modules(id, source, {}), { c })), {});
+    const getter = Object.defineProperty({ a, Z }, "z", {
+        get: () => assert.fail("must not evaluate a command getter"),
+    });
+    assert.deepEqual(modeCommands(modules(id, source, getter)), {});
 });

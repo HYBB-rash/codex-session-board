@@ -33,7 +33,7 @@ test("current and earlier modes use the native selection atom, never the menu la
 
 test("a partial command registry cannot mix generations", () => {
     const signature =
-        'work-search-command-menu "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
+        'type:"chat-search-command-menu" "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function';
     const a = (_command: string, _context: object) => true;
     const Z = (_command: string) => false;
     const z = (_command: string, _handler: unknown, _options: object) => () => {};
@@ -43,6 +43,14 @@ test("a partial command registry cannot mix generations", () => {
         zf: z,
     });
     assert.deepEqual(modeCommands(modules("q3HK", signature, { aP: a, Z, z })), {});
+    const legacy = 'type:"chat-search-command-menu" "keyboard_shortcut" aP:function zf:function';
+    const prior = { aP: a, Zu: Z, zf: z };
+    assert.deepEqual(modeCommands(modules("previous", legacy, prior)), prior);
+    for (const value of ["work-search-command-menu", "chat-search-command-menu-preview"]) {
+        const renamed = (text: string) => text.replace("chat-search-command-menu", value);
+        assert.deepEqual(modeCommands(modules("q3HK", renamed(signature), { a, Z, z })), {});
+        assert.deepEqual(modeCommands(modules("previous", renamed(legacy), prior)), {});
+    }
 });
 
 test("project selection, assigned draft and host-specific sidebar operations stay distinct", () => {
