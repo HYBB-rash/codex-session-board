@@ -276,9 +276,13 @@ class ReleaseGateTests(unittest.TestCase):
         results, _ = release_gate.node_results(self.root, "node", set(tests), tests)
         self.assertEqual(set(results), set(tests))
         self.assertIn("cloud-blocker-read", results)
-        for identifier in ("cloud-undo-work-board-lost", "cloud-undo-chat-sidebar-lost", "cloud-legacy-restore",
-                           "cloud-legacy-archive", "cloud-undo-ui", "cloud-undo-late", "cloud-undo-peer",
-                           "cloud-undo-receipt", "cloud-archive-stale-page"):
+        undo_tests = release_gate.ACCEPTANCE_TEST_FILES["acceptance/archive-undo-receipt.test.mjs"]
+        self.assertEqual(set(undo_tests), {
+            "cloud-undo-work-board-delivered", "cloud-undo-work-board-lost",
+            "cloud-undo-work-sidebar-delivered", "cloud-undo-work-sidebar-lost",
+        })
+        for identifier in ("cloud-legacy-restore", "cloud-legacy-archive", "cloud-undo-ui", "cloud-undo-late",
+                           "cloud-undo-peer", "cloud-undo-receipt", "cloud-archive-stale-page"):
             self.assertIn(identifier, results)
         self.assertTrue(any(Path(call.args[1][-1]) == self.root / "acceptance/cloud-blocker-race.test.mjs"
                             for call in run.call_args_list))

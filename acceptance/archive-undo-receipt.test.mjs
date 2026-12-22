@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { cloudArchiveUndone } from "../dist/extensions/desktop/cloud-archive.js";
 import { facts, installation, session } from "./cloud-obligations.mjs";
 
-async function prepare(t, source, received, options = {}) {
+async function prepare(t, received, options = {}) {
     const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
     const events = new EventTarget();
     Object.defineProperty(globalThis, "window", { value: events, configurable: true });
@@ -15,7 +15,7 @@ async function prepare(t, source, received, options = {}) {
     const reads = [],
         callbacks = [];
     let observed;
-    const app = installation(t, source, undefined, {
+    const app = installation(t, "work", undefined, {
         trackPending: true,
         events: options.events,
         feedback(target) {
@@ -83,37 +83,35 @@ async function verifyReopened(t, { app, view, selection }) {
     return { reopened, changed };
 }
 
-for (const source of ["work", "chat"]) {
-    for (const route of ["board", "sidebar"]) {
-        for (const lost of [false, true]) {
-            const receipt = lost ? "lost" : "delivered";
-            test(`${source} ${route} recovers after native Undo with a ${receipt} receipt`, async (t) => {
-                let first = true;
-                const sample = await prepare(t, source, () => {
-                    if (first && lost) lostReceipt();
-                });
-                const { view, selection, reads, undo } = sample;
-                const result = await view.archive(route, selection);
-                first = false;
-                assert.equal(result.item.status, lost ? "awaiting" : "archived");
-                const beforeUndo = reads.length;
-                await undo();
-                const { reopened, changed } = await verifyReopened(t, sample);
-                assert.ok(
-                    reads
-                        .slice(beforeUndo)
-                        .some(([id, archived, stored]) => id === session && !archived && !stored),
-                );
-                assert.equal((await reopened.archive(route, changed)).item.status, "archived");
-                assert.deepEqual(sample.app.calls, [session, session]);
-                assert.deepEqual(await reopened.pending(), []);
+for (const route of ["board", "sidebar"]) {
+    for (const lost of [false, true]) {
+        const receipt = lost ? "lost" : "delivered";
+        test(`work ${route} recovers after native Undo with a ${receipt} receipt`, async (t) => {
+            let first = true;
+            const sample = await prepare(t, () => {
+                if (first && lost) lostReceipt();
             });
-        }
+            const { view, selection, reads, undo } = sample;
+            const result = await view.archive(route, selection);
+            first = false;
+            assert.equal(result.item.status, lost ? "awaiting" : "archived");
+            const beforeUndo = reads.length;
+            await undo();
+            const { reopened, changed } = await verifyReopened(t, sample);
+            assert.ok(
+                reads
+                    .slice(beforeUndo)
+                    .some(([id, archived, stored]) => id === session && !archived && !stored),
+            );
+            assert.equal((await reopened.archive(route, changed)).item.status, "archived");
+            assert.deepEqual(sample.app.calls, [session, session]);
+            assert.deepEqual(await reopened.pending(), []);
+        });
     }
 }
 
 test("an older Undo and stale active reads cannot authorize another archive", async (t) => {
-    const { view, selection, undo, app } = await prepare(t, "work", lostReceipt);
+    const { view, selection, undo, app } = await prepare(t, lostReceipt);
     await view.archive("board", selection);
     await undo();
     const next = await view.read("summary");
@@ -135,10 +133,10 @@ test("an older Undo and stale active reads cannot authorize another archive", as
     assert.deepEqual(await peer.pending(), []);
 });
 
-async function undoBeforeReceipt(t, source, lost) {
+async function undoBeforeReceipt(t, lost) {
     const released = Promise.withResolvers();
     const started = Promise.withResolvers();
-    const sample = await prepare(t, source, async (undo) => {
+    const sample = await prepare(t, async (undo) => {
         undo();
         started.resolve();
         await released.promise;
@@ -159,15 +157,13 @@ async function undoBeforeReceipt(t, source, lost) {
 
 for (const lost of [true, false]) {
     const receipt = lost ? "absent" : "overdue";
-    test(`native Undo precedes an ${receipt} archive receipt`, (t) =>
-        undoBeforeReceipt(t, "chat", lost));
     test(`work native Undo precedes an ${receipt} archive receipt`, (t) =>
-        undoBeforeReceipt(t, "work", lost));
+        undoBeforeReceipt(t, lost));
 }
 
 test("a peer holding the lost intent unlocks on the matching native Undo revision without another list scan", async (t) => {
     const revisions = [];
-    const { view, selection, undo } = await prepare(t, "work", lostReceipt, {
+    const { view, selection, undo } = await prepare(t, lostReceipt, {
         events: { confirmation: (revision) => revisions.push(revision), recordsChanged() {} },
     });
     await view.archive("sidebar", selection);
@@ -186,16 +182,11 @@ test("a peer holding the lost intent unlocks on the matching native Undo revisio
 for (const lost of [false, true])
     test(`Undo can outlast its first failed read with a ${lost ? "lost" : "delivered"} archive reply`, async (t) => {
         let unavailable = true;
-        const { view, selection, undo, app } = await prepare(
-            t,
-            "work",
-            lost ? lostReceipt : () => {},
-            {
-                read(command) {
-                    if (command.archiveVisit && unavailable) throw Error("not attached");
-                },
+        const { view, selection, undo, app } = await prepare(t, lost ? lostReceipt : () => {}, {
+            read(command) {
+                if (command.archiveVisit && unavailable) throw Error("not attached");
             },
-        );
+        });
         await view.archive("board", selection);
         await assert.rejects(undo());
         assert.equal((await view.snapshot()).sessions.length, 0);

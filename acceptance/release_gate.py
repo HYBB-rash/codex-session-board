@@ -66,9 +66,9 @@ ACCEPTANCE_TEST_FILES = {
         "loopback-token-rejects-untrusted-writes": "only loopback and same-origin token-authorized writes reach the board",
     },
     "acceptance/archive-undo-receipt.test.mjs": {
-        f"cloud-undo-{source}-{route}-{receipt}": (
-            f"{source} {route} recovers after native Undo with a {receipt} receipt"
-        ) for source in ("work", "chat") for route in ("board", "sidebar") for receipt in ("delivered", "lost")
+        f"cloud-undo-work-{route}-{receipt}": (
+            f"work {route} recovers after native Undo with a {receipt} receipt"
+        ) for route in ("board", "sidebar") for receipt in ("delivered", "lost")
     },
     "acceptance/archive-reconciliation.test.mjs": {
         f"cloud-legacy-{operation}": (

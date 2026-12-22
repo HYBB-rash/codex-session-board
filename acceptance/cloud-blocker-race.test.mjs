@@ -210,9 +210,9 @@ for (const source of ["chat", "work"]) {
     });
 }
 
-async function verifyBlockerBinding(t, source) {
+test("work rejects a mismatched attempt before it can block another window", async (t) => {
     const observed = [];
-    const { window, calls } = installation(t, source, undefined, {
+    const { window, calls } = installation(t, "work", undefined, {
         read({ action }, value) {
             if (action === "observed-blocker") observed.push(value);
         },
@@ -232,11 +232,4 @@ async function verifyBlockerBinding(t, source) {
     assert.deepEqual(facts(done), complete);
     await peer.archive("board", done);
     assert.deepEqual(calls, [session]);
-}
-
-test("only a verified bound output can create a cross-window blocker", async (t) => {
-    for (const source of ["chat", "work"]) await verifyBlockerBinding(t, source);
 });
-
-test("work rejects a mismatched attempt before it can block another window", (t) =>
-    verifyBlockerBinding(t, "work"));

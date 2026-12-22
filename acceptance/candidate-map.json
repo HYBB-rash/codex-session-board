@@ -465,7 +465,7 @@
         },
         "cloud-blocker-read": {
             "file": "acceptance/cloud-blocker-race.test.mjs",
-            "test": "only a verified bound output can create a cross-window blocker"
+            "test": "work rejects a mismatched attempt before it can block another window"
         },
         "cloud-resolved-request": {
             "file": "src/extensions/desktop/cloud-requests.test.ts",
@@ -879,7 +879,7 @@
                 "cloud-undo-ui",
                 "cloud-archive-stale-page"
             ],
-            "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。分别补验短答、连续两轮、切页漏通知、重新生成、长轮与重连。核实尝试和请求归属、选中消息、独立任务结果、同键补时和归档前消息复验。验证 Work 缺字段、等待及异步移交后的恢复。"
+            "remaining": "在已授权工作区核对 Work 目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。分别补验短答、连续两轮、切页漏通知、重新生成、长轮与重连。核实尝试和请求归属、选中消息、独立任务结果、同键补时和归档前消息复验。验证 Work 缺字段、等待及异步移交后的恢复。"
         }
     }
 }
