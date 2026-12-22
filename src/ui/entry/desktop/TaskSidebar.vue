@@ -49,7 +49,9 @@
                         @dragstart="startDrag(card, $event)"
                         @dragend="endDrag()"
                         @click="open(card)">
+                        <UnreadTurn v-if="card.hasUnreadTurn" />
                         <span class="task-title-text">{{ card.title }}</span>
+                        <SideChatFailure v-if="card.hasSideChatError" />
                     </button>
                     <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
                     <button v-else-if="!blocked" class="task-action task-archive" type="button"
@@ -99,6 +101,7 @@ import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import { type BoardSession, canChooseSessionState, canMoveSession, sessionSummaries, sessionVisitKey } from "../../session";
 import { matchesSession, matchesSessionMove, type SessionChanges } from "../../session-changes";
+import { SideChatFailure, UnreadTurn } from "../../shared/card/details";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
@@ -159,9 +162,10 @@ const groups = computed(() => {
     const { columns, unplaced } = groupSessionColumns(snapshot, sessions);
     const other = unplaced.filter((card) => !card.cloudSource);
     const work = unplaced.filter((card) => card.cloudSource);
+    const onlyPlain = other.length && !work.length && columns.every((column) => !column.sessions.length);
     const ordered = [
         ...(other.length ? [{ state: "", label: "", sessions: other }] : []),
-        ...columns,
+        ...(onlyPlain ? [] : columns),
         ...(work.length ? [{ state: "", label: "未归列会话", sessions: work }] : []),
     ];
     return ordered.map((group) => ({

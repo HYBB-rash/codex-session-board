@@ -1,7 +1,7 @@
 import type { BoardControls, BoardModel } from "./columns";
 import { PriorityField } from "./priority";
 import { type BoardSession, canMoveSession, cloudSourceLabels } from "./session";
-import { CardNote, CardProject } from "./shared/card/details";
+import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
 import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
 
@@ -16,7 +16,10 @@ type SessionCardActions = SessionCardProps & { actions: CardActions };
 
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const messages = Object.entries({
-        followUp: session.followUp && (session.cloudSource ? "有新输入，待复核" : "有新输入"),
+        followUp:
+            !session.hasUnreadTurn &&
+            session.followUp &&
+            (session.cloudSource ? "有新输入，待复核" : "有新输入"),
         archive: actions.archiveMessage,
         readOnly: actions.readOnly && !session.canVerifyCloudEdit && "当前仅供查看",
         project: session.projectIssue && "项目归属待确认",
@@ -170,6 +173,7 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 title={`${preview ? "预览回复" : "打开会话"}：${session.title}`}
                 aria-controls={preview ? "reply-reader" : undefined}
                 aria-expanded={preview ? model.selectedId === session.id : undefined}>
+                {session.hasUnreadTurn && <UnreadTurn />}
                 {session.title}
             </button>
             <CardSessionLink session={session} model={model} dependencies={dependencies} />
@@ -233,6 +237,7 @@ export default function SessionCard(props: SessionCardProps) {
                     card={session}
                     save={dependencies.nativeConversation ? dependencies.savePriority : null}
                 />
+                {session.hasSideChatError && <SideChatFailure />}
                 {session.sideChatActivity && (
                     <SideChatActivity activity={session.sideChatActivity} />
                 )}

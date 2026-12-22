@@ -337,6 +337,24 @@ dialog textarea,
 :is(.project-info, .card-note) {
     white-space: pre-wrap;
 }
+.session-unread {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--blue);
+}
+.card-title .session-unread {
+    vertical-align: middle;
+    margin-inline-end: 6px;
+}
+.side-chat-failure {
+    color: var(--danger);
+    font-size: 12px;
+    white-space: nowrap;
+    align-self: center;
+}
 .card-title-row {
     display: flex;
     align-items: flex-start;
@@ -1232,8 +1250,21 @@ button.quiet:hover,
 }
 .session-index {
     flex: none;
-    max-height: min(30dvh, 300px);
+    max-height: min(24dvh, 200px);
     overflow-y: auto;
+}
+#board-workspace:has(.board[data-only-plain]) {
+    display: none;
+}
+.session-index:has(~ #board-workspace .board[data-only-plain]) {
+    flex: 1;
+    max-height: none;
+}
+.session-index .card {
+    padding: 8px 10px;
+}
+.session-index .card :is(.card-properties, .card-note, .card-footer) {
+    margin-top: 4px;
 }
 .session-index .cards:not(:has(.card)) {
     display: none;

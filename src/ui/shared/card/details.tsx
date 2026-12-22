@@ -1,5 +1,18 @@
 import { defineComponent, onBeforeUnmount, onMounted, onUpdated, ref } from "vue";
 
+export function UnreadTurn() {
+    return <span class="session-unread" role="img" aria-label="有未读回复" title="有未读回复" />;
+}
+
+export function SideChatFailure() {
+    const message = "旁聊失败，主会话状态不受影响";
+    return (
+        <span class="side-chat-failure" role="note" aria-label={message} title={message}>
+            旁聊失败
+        </span>
+    );
+}
+
 export interface ProjectTag {
     label: string;
     summary: string;
