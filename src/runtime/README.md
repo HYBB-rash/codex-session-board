@@ -16,4 +16,4 @@ The [renderer](../ui/entry/official/inject.ts) retires on heartbeat expiry.
 
 Abort clears the [timeout](requests.ts) synchronously. Callers still own late resources, including [connections](../installer/official/attach.ts) awaiting handoff. [Tests](../installer/official/launch.test.ts)
 
-[Window archive](window-archive.ts) uses native impact checks, confirmation and undo. Noninteractive callers defer required confirmation to Desktop. [Chat and Work readback](../../docs/subsystems/session-board.md#cloud-archive-recovery)
+[Window archive](window-archive.ts) uses native impact checks, confirmation and undo. Noninteractive callers defer required confirmation to Desktop. [Work readback](../../docs/subsystems/session-board.md#cloud-archive-recovery)
