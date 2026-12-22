@@ -324,6 +324,49 @@ test("the desktop board can display its verified workspace while native thread d
     }
 });
 
+type BoardView = ReturnType<ReturnType<typeof createBoardService>["snapshot"]>;
+
+function availableCard(view: BoardView, id: string) {
+    const cards = view.sessions.filter((card) => card.id === id);
+    assert.equal(cards.length, 1, id);
+    const [card] = cards;
+    assert.ok(card?.canOpen);
+    assert.equal(
+        view.recoveringSessions.some((entry) => entry.id === id),
+        false,
+    );
+    return card;
+}
+
+function unclassifiedCard(view: BoardView, id: string) {
+    const card = availableCard(view, id);
+    assert.equal(card.state, null);
+    assert.equal(card.canDefer, false);
+    return card;
+}
+
+function readOnlyCard(view: BoardView, id: string) {
+    const card = availableCard(view, id);
+    assert.equal(card.readOnly, true);
+    assert.equal(card.canArchive, false);
+    assert.equal(card.canDefer, false);
+    assert.equal(card.priorityRevision, undefined);
+    return card;
+}
+
+async function verifyOpening(
+    service: ReturnType<typeof createBoardService>,
+    id: string,
+    route: string,
+) {
+    const opened: string[] = [];
+    await service.openBesideBoard(id, async (target) => {
+        assert.equal(target.hostId, route);
+        opened.push(encodeCardId(target.hostId, target.threadId));
+    });
+    assert.deepEqual(opened, [id]);
+}
+
 test("verified Remote Control and SSH routes expose one project and the same session when SSH disconnects", async (context) => {
     const { native, service, settings } = fixture(context);
     const shared = { id: "shared", name: "Shared", roots: [{ path: "/work/project" }] };
@@ -359,8 +402,8 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     native.hosts = [localHostId, controlHost];
     await service.refresh();
     const unpaired = service.snapshot();
-    assert.equal(unpaired.sessions.length, 0);
-    assert.equal(unpaired.recoveringSessions[0]?.id, encodeCardId(controlHost, first));
+    assert.equal(unpaired.sessions.length, 1);
+    readOnlyCard(unpaired, encodeCardId(controlHost, first));
     await assert.rejects(service.request("/api/archive-restore", { id: card.id }));
     const [controlProject] = service.snapshot().projectCatalog.items;
     assert.equal(controlProject?.id, project.id);
@@ -524,7 +567,9 @@ test("independent boards share host writes and isolate equal IDs on other hosts"
     await Promise.all([service.refresh(), remoteBoard.service.refresh()]);
     const after = service.snapshot().sessions;
     const independent = after.find(({ hostId }) => hostId === independentHost);
-    assert.equal(independent?.state, "review");
+    assert.equal(independent?.state, null);
+    assert.equal(independent.canDefer, false);
+    assert.equal(independent.note, "");
     assert.equal(independent?.version, 0);
     const updated = [
         ...after.filter(({ hostId }) => hostId !== independentHost),
@@ -918,16 +963,15 @@ for (const paired of [false, true]) {
         turn.release();
         await refresh;
         const failed = service.snapshot();
-        assert.deepEqual(
-            [pending, failed].map((view) => view.sessions.map((card) => card.id)),
-            [[], []],
-        );
-        assert.deepEqual(
-            failed.recoveringSessions.map((item) => [item.id, item.lastState]),
-            [[id, prior.state]],
-        );
+        unclassifiedCard(pending, id);
+        if (paired) readOnlyCard(pending, encodeCardId(controlHost, first));
+        assert.equal(failed.sessions.length, 1);
+        const visible = unclassifiedCard(failed, id);
+        assert.equal(visible.note, prior.note);
+        assert.equal(visible.version, prior.version);
+        assert.equal(visible.canArchive, true);
         assert.equal(service.nativeSendTarget(route, first), undefined);
-        await assert.rejects(service.request("/api/open", { id }), /恢复|核对/);
+        await verifyOpening(service, id, remoteName);
         turn.recover();
         await service.request("/api/refresh");
         const current = service.snapshot();
@@ -939,7 +983,7 @@ for (const paired of [false, true]) {
     });
 }
 
-test("a running turn contradicting an idle SSH directory cannot restore access", async (context) => {
+test("a running turn contradicting an idle SSH directory cannot authorize a phase", async (context) => {
     const { native, service, desktop, id, save } = await sshWindow(context, false);
     await save();
     const route = hostId(remoteName);
@@ -949,16 +993,10 @@ test("a running turn contradicting an idle SSH directory cannot restore access",
     native.history = () => [{ id: "new", status: "inProgress", startedAt: 2, items: [] }];
     await service.refresh();
     const pending = service.snapshot();
-    assert.deepEqual(
-        pending.sessions.map((card) => card.id),
-        [],
-    );
-    assert.deepEqual(
-        pending.recoveringSessions.map((card) => card.id),
-        [id],
-    );
+    assert.equal(pending.sessions.length, 1);
+    assert.ok(unclassifiedCard(pending, id).canArchive);
     assert.equal(service.nativeSendTarget(route, first), undefined);
-    await assert.rejects(service.request("/api/open", { id }), /恢复|核对/);
+    await verifyOpening(service, id, remoteName);
     native.history = () => [{ id: "new", status: "failed", completedAt: 3, items: [] }];
     await service.request("/api/refresh");
     assert.deepEqual(
@@ -976,19 +1014,31 @@ test("a turn disappearing during SSH verification is not an empty history", asyn
     native.history = () =>
         ++reads === 1 ? [{ id: "new", status: "failed", completedAt: 3, items: [] }] : [];
     await service.refresh();
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    unclassifiedCard(service.snapshot(), id);
     await service.request("/api/refresh");
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    unclassifiedCard(service.snapshot(), id);
     native.history = () => [{ id: "new", status: "completed", items: [] }];
     await service.request("/api/refresh");
     assert.equal(service.snapshot().sessions[0]?.note, "confirmed");
 });
 
-test("the first observed SSH phase must reach the ledger before restoration", {
+test("a new SSH turn takes over an earlier deferral with one conditional publication", {
     timeout: 5000,
 }, async (context) => {
-    const { native, service, desktop, id, save } = await sshWindow(context, false);
+    const { native, service, desktop, id, save, directory } = await sshWindow(context, false);
     await save();
+    native.history = completedHistory;
+    await service.refresh();
+    const { version, inputVersion, sectionVersion } = availableCard(service.snapshot(), id);
+    const deferredCard = await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "defer",
+    });
+    assert.equal(deferredCard.session.state, "deferred");
+    const nextFile = join(directory, `${first}.${deferredCard.session.version + 1}.json`);
     for (const state of ["disconnected", "connected"])
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
     native.history = () => [{ id: "new", status: "failed", completedAt: 3, items: [] }];
@@ -1007,18 +1057,29 @@ test("the first observed SSH phase must reach the ledger before restoration", {
     };
     const refresh = service.refresh();
     await started.promise;
-    const pending = service.snapshot();
-    release.resolve();
-    await refresh;
-    assert.deepEqual(
-        pending.sessions.map((card) => card.id),
-        [],
-    );
-    assert.deepEqual(
-        pending.recoveringSessions.map((card) => card.id),
-        [id],
-    );
-    assert.equal(service.snapshot().sessions[0]?.state, "blocked");
+    try {
+        const pending = availableCard(service.snapshot(), id);
+        assert.equal(pending.version, deferredCard.session.version);
+        await assert.rejects(readFile(nextFile), { code: "ENOENT" });
+        await assert.rejects(
+            service.update({
+                id,
+                version: pending.version,
+                inputVersion: pending.inputVersion,
+                sectionVersion: pending.sectionVersion,
+                intent: "defer",
+            }),
+        );
+    } finally {
+        release.resolve();
+        await refresh;
+    }
+    const current = availableCard(service.snapshot(), id);
+    assert.equal(current.state, "blocked");
+    assert.equal(current.manual, false);
+    assert.equal(current.note, "confirmed");
+    assert.equal(current.version, deferredCard.session.version + 1);
+    assert.equal(JSON.parse(await readFile(nextFile, "utf8")).session.execution.turnId, "new");
 });
 
 test("repeated turn failures reduce automatic reads but allow immediate manual recovery", async (context) => {
@@ -1030,9 +1091,10 @@ test("repeated turn failures reduce automatic reads but allow immediate manual r
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
     for (let poll = 0; poll < 8; poll++) await service.refresh();
     assert.ok(turn.reads() > 0 && turn.reads() < 8, `reads across eight polls: ${turn.reads()}`);
-    const [waiting] = service.snapshot().recoveringSessions;
-    assert.equal(waiting?.id, id);
-    assert.ok(waiting?.retryAt && waiting.retryAt > Date.now() / 1000);
+    unclassifiedCard(service.snapshot(), id);
+    const reads = turn.reads();
+    await service.reconcile(true);
+    assert.equal(turn.reads(), reads);
     turn.recover();
     await service.request("/api/refresh");
     assert.equal(service.snapshot().sessions[0]?.state, "blocked");
@@ -1066,14 +1128,11 @@ type SshBoard = Awaited<ReturnType<typeof sshWindow>>["service"];
 
 async function saveHealthySibling(service: SshBoard, healthy: string) {
     const current = service.snapshot();
-    assert.deepEqual(
-        current.sessions.map((item) => item.id),
-        [healthy],
-    );
-    assert.equal(current.scanningSessions?.[0]?.id, encodeCardId(remoteName, first));
+    assert.equal(current.sessions.length, 2);
+    unclassifiedCard(current, encodeCardId(remoteName, first));
     assert.deepEqual(current.recoveringSessions, []);
-    const [sibling] = current.sessions;
-    assert.ok(sibling);
+    const sibling = availableCard(current, healthy);
+    assert.equal(sibling.readOnly, false);
     const { id, version, inputVersion, sectionVersion } = sibling;
     const saved = await service.update({
         id,
@@ -1144,7 +1203,7 @@ test("an SSH write cannot publish after the peer that proved its journal reconne
     };
     await assert.rejects(save(), /核对|连接/);
     assert.deepEqual(await readdir(directory), ["identity"]);
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    readOnlyCard(service.snapshot(), id);
     native.files = files;
     await service.refresh();
     assert.equal((await save()).session.note, "confirmed");
@@ -1161,8 +1220,8 @@ test("an SSH reconnect must re-read a previously confirmed version even under th
     for (const state of ["disconnected", "connected"])
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
     await service.refresh();
-    assert.deepEqual(service.snapshot().sessions, []);
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    assert.equal(readOnlyCard(service.snapshot(), id).note, "confirmed");
+    await verifyOpening(service, id, remoteName);
     await writeFile(path, original);
     for (const state of ["disconnected", "connected"])
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
@@ -1211,9 +1270,8 @@ test("a copied SSH marker pauses management before observation and cannot contam
     await service.refresh();
     const id = encodeCardId(remoteName, first);
     assert.deepEqual(await readdir(copy), ["identity"]);
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
-    assert.equal(service.snapshot().sessions[0]?.state, "review");
-    assert.equal(service.snapshot().sessions[0]?.readOnly, false);
+    readOnlyCard(service.snapshot(), id);
+    assert.equal(unclassifiedCard(service.snapshot(), first).readOnly, false);
     await assert.rejects(
         service.update({
             id,
@@ -1223,7 +1281,7 @@ test("a copied SSH marker pauses management before observation and cannot contam
             intent: "save-note",
             note: "copy",
         }),
-        /核对/,
+        /只读/,
     );
     copied = false;
     for (const state of ["disconnected", "connected"])
@@ -1281,13 +1339,12 @@ for (const evidence of ["shared", "copy", "different", "unavailable"] as const) 
         assert.ok(identityReads > 0);
         assert.equal(probes.length, evidence === "copy" || evidence === "shared" ? 1 : 0);
         for (const path of probes) await assert.rejects(readFile(path), { code: "ENOENT" });
-        const [card] = sessions;
-        assert.equal(sessions.length, 1);
+        const card = sessions.find((entry) => entry.hostId === remoteName);
+        assert.equal(sessions.length, evidence === "shared" ? 1 : 2);
         assert(card && card.hostId === remoteName && !card.readOnly);
-        assert.deepEqual(
-            recoveringSessions.map(({ hostId }) => hostId),
-            evidence === "shared" ? [] : [controlHost],
-        );
+        assert.deepEqual(recoveringSessions, []);
+        if (evidence !== "shared")
+            readOnlyCard(service.snapshot(), encodeCardId(controlHost, first));
         const { id, version, inputVersion, sectionVersion } = card;
         await service.update({
             id,
@@ -1326,16 +1383,21 @@ test("only live peers with a fresh proof can project the same Remote Control ses
         }
         return files(method, params, host);
     };
-    const pending = () =>
-        service
-            .snapshot()
-            .recoveringSessions.map((card) => card.id)
-            .sort();
+    const pending = () => {
+        const view = service.snapshot();
+        const controls = view.sessions.filter(
+            (card) => card.hostId === controlHost && !card.archived,
+        );
+        return controls.map(({ id }) => readOnlyCard(view, id).id).sort();
+    };
     const controlOnly = encodeCardId(controlHost, second);
     const unverified = [encodeCardId(controlHost, first), controlOnly].sort();
     await service.refresh();
     assert.deepEqual(
-        service.snapshot().sessions.map((card) => card.id),
+        service
+            .snapshot()
+            .sessions.filter((card) => !card.readOnly)
+            .map((card) => card.id),
         [first],
     );
     assert.deepEqual(pending(), [controlOnly]);
@@ -1380,7 +1442,7 @@ test("host writes stop when the ledger identity changes on a live route", async 
     await assert.rejects(service.update({ ...edit, note: "stale authority" }), /账本归属已变更/);
     assert.deepEqual(await readdir(ledger), ["identity"]);
     await service.refresh();
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    readOnlyCard(service.snapshot(), id);
     for (const state of ["disconnected", "connected"])
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
     await service.refresh();
@@ -1447,13 +1509,13 @@ test("a missing confirmed host revision blocks stale writes until readback recov
         /任务已在另一端更新/,
     );
     await service.refresh();
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, card.id);
+    assert.equal(readOnlyCard(service.snapshot(), card.id).note, "committed");
     assert.deepEqual(await readdir(ledger), ["identity"]);
     const substituted = JSON.parse(original.toString("utf8"));
     substituted.record.note = "same version, different contents";
     await writeFile(current, JSON.stringify(substituted));
     await service.refresh();
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, card.id);
+    assert.equal(readOnlyCard(service.snapshot(), card.id).note, "committed");
     const restored = JSON.parse(original.toString("utf8"));
     restored.record = Object.fromEntries(Object.entries(restored.record).reverse());
     await writeFile(current, JSON.stringify(restored));
@@ -1492,8 +1554,7 @@ test("an unreadable host task recovers separately from other sessions on the sam
     const nextFile = join(directory, dirname(file), `${first}.${nextVersion}.json`);
     const read = native.read;
     const paused = pauseRead(native);
-    native.open = () => assert.fail("Revoked session must not open");
-    const opening = assert.rejects(service.request("/api/open", { id: first }), /核对/);
+    const opening = verifyOpening(service, first, localHostId);
     await paused.started;
     await writeFile(nextFile, "damaged revision");
     const files = native.files;
@@ -1508,15 +1569,17 @@ test("an unreadable host task recovers separately from other sessions on the sam
     await opening;
     native.read = read;
     const snapshot = service.snapshot();
-    assert.deepEqual(
-        snapshot.sessions.map(({ id }) => id),
-        [second],
+    assert.equal(snapshot.sessions.length, 2);
+    assert.equal(availableCard(snapshot, second).readOnly, false);
+    const unavailable = readOnlyCard(snapshot, first);
+    assert.equal(unavailable.version, saved.session.version);
+    assert.equal(unavailable.note, "old");
+    assert.equal(unavailable.manual, true);
+    await assert.rejects(
+        service.update({ ...stale, intent: "save-note", note: "forged" }),
+        /只读|核对/,
     );
-    const recovering = snapshot.recoveringSessions;
-    assert.equal(recovering?.[0]?.id, first);
-    assert.equal(recovering[0]?.lastState, "deferred");
-    await assert.rejects(service.update({ ...stale, intent: "save-note", note: "forged" }), /核对/);
-    await assert.rejects(service.request("/api/open", { id: first }), /核对/);
+    await verifyOpening(service, first, localHostId);
     await assert.rejects(
         service.request("/api/priority", {
             accountScope: snapshot.accountScope,
@@ -1543,7 +1606,7 @@ test("an unreadable host task recovers separately from other sessions on the sam
     );
     await service.refresh();
     assert.equal(attempts, 1);
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, first);
+    readOnlyCard(service.snapshot(), first);
     await service.request("/api/refresh", {});
     assert.equal(attempts, 2);
     assert.deepEqual(service.snapshot().recoveringSessions, []);
@@ -1722,6 +1785,7 @@ for (const timing of ["before", "after"] as const) {
         await directory.started;
         const id = encodeCardId(controlHost, first);
         if (timing === "before") await page.deliver();
+        assert.ok(!service.snapshot().sessions.some((card) => card.title === "retired"));
         assert.ok(!service.snapshot().recoveringSessions.some((card) => card.title === "retired"));
         await assert.rejects(service.request("/api/open", { id }));
         directory.release();
@@ -1731,22 +1795,21 @@ for (const timing of ["before", "after"] as const) {
         assert.equal(fresh.accountScope, accountScope);
         assert.deepEqual(
             fresh.sessions.filter((card) => !card.archived).map((card) => card.id),
-            [first],
+            [first, id],
         );
-        assert.deepEqual(
-            fresh.recoveringSessions.map((card) => [card.id, card.title]),
-            [[id, "current"]],
-        );
+        assert.equal(readOnlyCard(fresh, id).title, "current");
         assert.deepEqual(writes, []);
     });
 }
 
-test("Remote Control disconnect immediately withdraws recovery and archive entries from subscribers", async (context) => {
+test("Remote Control disconnect immediately withdraws read-only and archive entries from subscribers", async (context) => {
     const { service, desktop } = await controlFixture(context, true);
     await service.refresh();
     const seen: ReturnType<typeof service.snapshot>[] = [];
     context.after(service.subscribe((snapshot) => seen.push(snapshot)));
-    assert.equal(seen.at(-1)?.recoveringSessions.length, 1);
+    const online = seen.at(-1);
+    assert.ok(online);
+    readOnlyCard(online, encodeCardId(controlHost, first));
     assert.equal(seen.at(-1)?.archivedSessions.length, 1);
     const packet = desktop.receive({
         type: "codex-app-server-connection-changed",
@@ -1769,10 +1832,8 @@ for (const projects of [false, true]) {
         const view = service.snapshot();
         const local = view.sessions.find((card) => card.id === first);
         assert.ok(local && !local.readOnly && local.canArchive);
-        assert.deepEqual(
-            view.recoveringSessions.map((card) => card.id),
-            [id],
-        );
+        const isolated = readOnlyCard(view, id);
+        await verifyOpening(service, id, controlHost);
         const control = hostId(controlHost);
         assert(control);
         assert.equal(service.nativeSendTarget(control, first), undefined);
@@ -1783,7 +1844,11 @@ for (const projects of [false, true]) {
         );
         await assert.rejects(
             service.request("/api/archive", { ...archiveClick(local), id }),
-            /核对/,
+            /位置或输入已更新/,
+        );
+        await assert.rejects(
+            service.request("/api/archive", archiveClick(isolated)),
+            /只读|尚未核对/,
         );
         await assert.rejects(
             service.request("/api/priority", {
@@ -1805,7 +1870,7 @@ for (const projects of [false, true]) {
         assert.equal(service.snapshot().recoveringSessions.length, 0);
         native.hosts.push(controlHost);
         await service.refresh();
-        assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+        readOnlyCard(service.snapshot(), id);
         assert.deepEqual(writes, []);
         assert.equal(ledgers.size, 0);
     });
@@ -1822,8 +1887,8 @@ test("an unverified Remote Control session stays isolated even without a project
     native.open = ({ hostId }) => assert.equal(hostId, controlHost);
     await service.refresh();
     const id = encodeCardId(controlHost, first);
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
-    await assert.rejects(service.request("/api/open", { id }), /正在恢复/);
+    readOnlyCard(service.snapshot(), id);
+    assert.deepEqual(await service.request("/api/open", { id }), { ok: true });
     await assert.rejects(
         service.update({
             id,
@@ -2008,7 +2073,7 @@ test("legacy working sections do not prove that migrated sessions are still runn
     const old = service.snapshot().sessions;
     assert.deepEqual(
         old.map(({ state, note, canDefer, canArchive }) => ({ state, note, canDefer, canArchive })),
-        legacy.map(([, note]) => ({ state: "review", note, canDefer: false, canArchive: true })),
+        legacy.map(([, note]) => ({ state: null, note, canDefer: false, canArchive: true })),
     );
     native.history = completedHistory;
     await service.request("/api/refresh");

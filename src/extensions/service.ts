@@ -4678,6 +4678,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             );
             if (card.archivePending || card.archiveRestorePending)
                 throw new Error("会话已有操作待核对，请稍后再试");
+            if (!card.canArchive) throw new Error(card.archiveReason ?? "此会话当前只读");
             return { card, connection, owner, sectionVersion };
         } catch (error) {
             throw new ArchivePreconditionError(errorText(error));
