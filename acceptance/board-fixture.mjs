@@ -154,6 +154,9 @@ export function createBoardFixture(directory, states, hooks = {}) {
         service = createBoardService(desktop, {
             load: async (key) => ({ records: records.account(key), legacyCachedCards: [] }),
             loadLedger: async (key) => ledger(key),
+            loadTaskCache: async (key) => storage.get("codex-enhancer:task-cache")(key),
+            saveTaskCache: async (key, cards) =>
+                storage.get("codex-enhancer:task-cache")(key, cards),
             writeLedger: async (key, update) => ledger(key, update),
             settleLedger: async (key, settlement) =>
                 storage.get("codex-enhancer:board-ledger-settlement")(key, settlement),

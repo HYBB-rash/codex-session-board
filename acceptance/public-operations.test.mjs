@@ -153,14 +153,16 @@ function changes(board) {
     assert.equal(files[0], null, "the old board record must remain untouched");
     const rows = taskJournal.filter((row) => row.startsWith("{")).map(JSON.parse);
     return rows
-        .sort((a, b) => a.session.version - b.session.version)
-        .map(({ schemaVersion, session, confirmedAt, operation }, index) => {
-            assert.equal(schemaVersion, 2);
+        .sort((a, b) => (a.session ?? a.record).version - (b.session ?? b.record).version)
+        .map(({ schemaVersion, session, record, confirmedAt, operation }, index) => {
+            const saved = session ?? record;
+            assert.equal(schemaVersion, saved.execution ? 2 : undefined);
+            assert.equal(saved.execution ? record : session, undefined);
             assert.ok(Number.isFinite(confirmedAt));
             assert.match(operation, /^[a-f\d-]{36}$/);
-            assert.equal(session.version, index + 1);
-            assert.equal(Object.hasOwn(session, "state"), false);
-            return { state: lifecycleState(session), note: session.note, version: session.version };
+            assert.equal(saved.version, index + 1);
+            assert.equal(Object.hasOwn(saved, "state"), false);
+            return { state: lifecycleState(saved), note: saved.note, version: saved.version };
         });
 }
 
@@ -501,7 +503,8 @@ test("MCP saves use the live state and input revisions across HTTP", async (cont
     board.controls.newInput = true;
     assertRejected(await mcpUpdate(outdatedInput));
     const after = board.card();
-    assert.equal(after.version, outdatedInput.version + 1);
+    assert.equal(after.version, outdatedInput.version);
+    assert.deepEqual(board.persisted().taskJournal, before.taskJournal);
     assert.equal(after.inputVersion, outdatedInput.inputVersion + 1);
     assert.equal(after.note, "saved");
     assert.equal(after.state, "in_progress");
@@ -626,7 +629,9 @@ test("new-input notices survive incomplete observations and clear only on manual
     board.controls.newInput = true;
     board.controls.laterTurn = true;
     await assert.rejects(client.request("/api/state", fresh), /卡片位置或输入已更新/);
-    assert.equal(board.service.snapshot().recoveringSessions.length, 1);
+    assert.equal(board.service.snapshot().recoveringSessions.length, 0);
+    assert.equal(board.card().state, "review");
+    assert.equal(board.card().followUp, true);
     await board.service.refresh();
     const pending = board.card();
     assert.equal(pending.inputVersion, session.inputVersion + 1);
@@ -748,9 +753,9 @@ test("manual confirmations append durable change records and rejected saves leav
     assert.equal(third.note, "");
     assert.deepEqual(changes(board), [
         ...baseline,
-        { state: "in_progress", note: "initial", version: first.version },
-        { state: "in_progress", note: "revised", version: second.session.version },
-        { state: "in_progress", note: "", version: third.version },
+        { state: null, note: "initial", version: first.version },
+        { state: null, note: "revised", version: second.session.version },
+        { state: null, note: "", version: third.version },
     ]);
     const committed = changes(board);
     assertRejected(await mcpUpdate({ ...stale, note: "stale" }));
@@ -769,23 +774,20 @@ test("manual confirmations append durable change records and rejected saves leav
     assert.deepEqual(changes(board), committed);
 });
 
-test("verified phases append once while legacy sections and stored notes remain intact", async (context) => {
+test("passive phase changes leave legacy sections and stored notes intact", async (context) => {
     const { board, client } = await liveBoard(context);
     await client.request("/api/state", board.edit("save-note", "keep"));
     const committed = changes(board);
     await board.step("input", 1010);
     assert.equal(board.card().state, "blocked");
     assert.equal(board.card().note, "keep");
-    assert.equal(board.card().version, 3);
-    const expected = [
-        ...committed,
-        { state: "blocked", note: "keep", version: board.card().version },
-    ];
-    assert.deepEqual(changes(board), expected);
+    assert.equal(board.card().version, 1);
+    assert.deepEqual(changes(board), committed);
     await board.step("input", 1011);
     board.reopen();
     await board.service.refresh();
-    assert.deepEqual(changes(board), expected);
+    assert.equal(board.card().state, "blocked");
+    assert.deepEqual(changes(board), committed);
     assert.equal(board.persisted().writes, 0);
 });
 

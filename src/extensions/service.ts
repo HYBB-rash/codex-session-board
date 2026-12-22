@@ -73,6 +73,16 @@ import {
     indexCandidate,
 } from "./history-index.js";
 import {
+    cachedInput,
+    differentHead,
+    type InputHint,
+    needsInputConfirmation,
+    type ObservedInput,
+    readInput,
+    saveInput,
+    visibleInputVersion,
+} from "./host-input.js";
+import {
     type BoardLedger,
     createLedgerTransactions,
     emptyLedger,
@@ -215,15 +225,14 @@ function observationHint(thread: Thread) {
     ]);
 }
 
-interface HistoryRead {
+type CachedCard = Card & { inputHint?: InputHint };
+
+interface HistoryRead extends ObservedInput {
     stable?: { hint: string; checkedAt: number; head: string; version: number };
     checkedAt?: number;
     sequence: number;
     epoch: HostConnection["epoch"];
     error?: string;
-    turnId?: string | null;
-    inputKey?: string | null;
-    inputVersion?: number;
     previewTurnId?: string;
     gap?: { hint: string; reason: string };
     indexResult?: IndexResult;
@@ -318,8 +327,6 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     title: string;
     titleFromPreview?: true;
     codexStatus?: string | undefined;
-    observationError?: string;
-    observationWarning?: string;
     cwd: string;
     projectId: string | null;
     projectIssue?: string | null;
@@ -559,39 +566,6 @@ function stableHead(
     return { checkedAt: Date.now(), hint: observationHint(thread), head: historyHead(turn) };
 }
 
-function visibleInputVersion(current: CardRecord, observed?: HistoryRead) {
-    return Math.max(current.inputVersion, observed?.inputVersion ?? 0);
-}
-
-function readInput(current: CardRecord, read: HistoryRead | undefined, turn?: Turn) {
-    const inputKey = turnInput(turn);
-    const previous =
-        read?.inputKey && (read.inputVersion ?? 0) >= current.inputVersion
-            ? read.inputKey
-            : current.inputKey;
-    const version = visibleInputVersion(current, read);
-    return { inputKey, inputVersion: inputKey && previous !== inputKey ? version + 1 : version };
-}
-
-function saveInput(
-    current: CardRecord,
-    read: HistoryRead | undefined,
-    latest: Turn | undefined,
-    confirm = false,
-) {
-    const { inputKey, inputVersion } = readInput(current, read, latest);
-    return inputKey
-        ? { inputKey, inputVersion, ...(confirm && { confirmedInputKey: inputKey }) }
-        : {};
-}
-
-function differentHead(observed: HistoryRead | undefined, latest?: Turn) {
-    return (
-        (observed?.turnId ?? null) !== (latest?.id ?? null) ||
-        (observed?.inputKey ?? null) !== turnInput(latest)
-    );
-}
-
 function savedDeferReason(record: CardRecord, position: Placement): string | null {
     return record.deferred?.sectionVersion === position.version ? record.deferred.reason : null;
 }
@@ -791,7 +765,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         accountScope: null as string | null,
         records: {} as Record<string, CardRecord>,
         migrationRecords: {} as Record<string, CardRecord>,
-        taskCache: new Map<string, Card>(),
+        taskCache: new Map<string, CachedCard>(),
         listeners: new Set<() => void>(),
         legacyCachedCards: [] as LegacyCachedCard[],
         preparing: undefined as Promise<SidebarContext> | undefined,
@@ -1291,6 +1265,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.accountScope = accountScope;
     }
 
+    function pendingInputHint(card: Card, host: HostSnapshot) {
+        const ledger = host.tasks?.store.id;
+        const key = currentHistoryRead(card.hostId, card.id)?.lastInput;
+        return ledger && key && card.followUp
+            ? { inputHint: { ledger, key, version: card.version, inputVersion: card.inputVersion } }
+            : {};
+    }
+
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
         if (!host.scanComplete || !isLive(host)) return;
         const confirmed = (card: Card) => {
@@ -1316,6 +1298,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (card.hostId === hostId && card.presence === "present" && confirmed(card))
                 runtime.taskCache.set(card.id, {
                     ...card,
+                    ...pendingInputHint(card, host),
                     sectionVersion: null,
                     sideChatActivity: emptySideChatActivity,
                 });
@@ -2488,8 +2471,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return;
     }
 
+    function observeInput(
+        { hostId }: HostConnection,
+        id: string,
+        previous: HistoryRead | undefined,
+        latest?: Turn,
+    ) {
+        const record = runtime.records[id] ?? emptyRecord;
+        const hint = runtime.taskCache.get(id)?.inputHint;
+        const ledger = runtime.hosts.get(hostId)?.tasks?.store.id;
+        return readInput(record, previous ?? cachedInput(hint, ledger, record, latest), latest);
+    }
+
     function rememberTurnRead(
-        { epoch }: HostConnection,
+        connection: HostConnection,
         id: string,
         latest: Turn | undefined,
         sequence: number,
@@ -2497,12 +2492,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         thread?: Thread,
         indexResult?: IndexResult,
     ) {
+        const { epoch } = connection;
         const stable = stableHead(thread, latest, phase);
         const terminal =
             phase === undefined && thread ? runtimePhase(thread.status, latest) : phase;
         const prior = runtime.historyReads.get(id);
         const previous = prior?.epoch === epoch ? prior : undefined;
-        const input = readInput(runtime.records[id] ?? emptyRecord, previous, latest);
+        const input = observeInput(connection, id, previous, latest);
         runtime.historyReads.set(id, {
             ...terminalGuard(previous, terminal),
             ...input,
@@ -2691,14 +2687,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     : "宿主尚未确认归档，重开或重连后会继续核对",
             }),
         };
-    }
-
-    function needsInputConfirmation(record: CardRecord, read?: HistoryRead) {
-        return Boolean(
-            read?.inputKey &&
-                record.confirmedInputKey &&
-                record.confirmedInputKey !== read.inputKey,
-        );
     }
 
     function canEditHostTasks(host: HostSnapshot | undefined, threadId: ThreadId) {
@@ -2983,8 +2971,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 canonicalSessionHost(card.hostId, card.threadId) !== card.hostId
             )
                 continue;
+            const { inputHint: _input, ...cached } = card;
             discovered.set(card.id, {
-                ...card,
+                ...cached,
                 state: activePlacement(migratedState(card.state)),
                 canRestore: false,
                 ...offlineCardAccess,
