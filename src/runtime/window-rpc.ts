@@ -54,27 +54,33 @@ export type WindowRead =
     | WindowStopRead
     | "release-user-stop"
     | (ArchiveOperation & { kind: "archive"; client: string });
-export function windowRpcSource(
+export function windowRpcArguments(
     request?: WindowRead,
     owner?: string,
     bind?: typeof bindWindowStop,
     archive?: typeof windowArchive,
-) {
-    const args = [
-        JSON.stringify(request),
-        JSON.stringify(owner),
-        bind?.toString(),
-        archive?.toString(),
-        JSON.stringify(fedoraEntries),
+): Parameters<typeof windowRpc> {
+    const decorate =
         typeof request === "object" &&
         "method" in request &&
-        ["thread/list", "thread/read"].includes(request.method)
-            ? withNativeIndicators.toString()
-            : undefined,
-        !request && owner ? bindIndicatorChanges.toString() : undefined,
-        JSON.stringify(fedoraWindowBindings),
+        ["thread/list", "thread/read"].includes(request.method);
+    return [
+        request,
+        owner,
+        bind,
+        archive,
+        fedoraEntries,
+        decorate ? withNativeIndicators : undefined,
+        !request && owner ? bindIndicatorChanges : undefined,
+        fedoraWindowBindings,
     ];
-    return `(${windowRpc.toString()})(${args.map((x) => x ?? "undefined").join(",")})`;
+}
+
+export function windowRpcSource(...input: Parameters<typeof windowRpcArguments>) {
+    const args = windowRpcArguments(...input).map((value) =>
+        typeof value === "function" ? value.toString() : (JSON.stringify(value) ?? "undefined"),
+    );
+    return `(${windowRpc.toString()})(${args.join(",")})`;
 }
 
 export async function windowRpc(

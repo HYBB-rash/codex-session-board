@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { fedoraWindowApis } from "../extensions/desktop/fedora-modules.js";
 import { hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import { nativeModeControl, usesWindowRpc } from "./sidebar-tasks.js";
-import { type WindowRead, windowRpc } from "./window-rpc.js";
+import { type WindowRead, windowRpc, windowRpcArguments, windowRpcSource } from "./window-rpc.js";
 
 const updated = "/assets/348410.05d7693a3f.js";
 const fedora = "/assets/348410.db75a7f5a0.js";
@@ -166,6 +166,21 @@ function fixture(asset = updated, platform = asset === fedora ? "linux" : "win32
     const discover = async () => (await request()) as { hostId: string; client: string }[];
     return { read, discover, state, controller, scripts, request };
 }
+
+test("direct and serialized preloads bind the same reviewed entries and observer", () => {
+    const args = windowRpcArguments(undefined, "observer");
+    const source = windowRpcSource(undefined, "observer");
+    const [, , , , reviewed, , observe, profiles] = args;
+    assert(reviewed?.length && profiles && observe);
+    assert(source.includes(JSON.stringify(reviewed)));
+    assert(source.includes(JSON.stringify(profiles)));
+    assert(source.includes(observe.toString()));
+    assert(Object.keys(profiles).length);
+    for (const [entry, binding] of Object.entries(profiles)) {
+        assert(reviewed.includes(entry));
+        assert([...fedoraWindowApis.values()].includes(binding));
+    }
+});
 
 for (const [version, api] of fedoraWindowApis) {
     test(`reviewed Fedora ${version} uses only the bound cache and retires stale modules`, async () => {
