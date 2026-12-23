@@ -130,9 +130,9 @@ function currentOperation(modules: DesktopModules, markers: string[]) {
                 "is_archived:!1",
                 "M:()=>",
                 "$6:()=>",
-                "W:()=>",
+                modules.ids ? "wt:async function({scope:" : "W:()=>",
             ],
-            { Ad: "A", Nw: "W", iG: "$6", V6: "m", oi: "o", tx: "M" },
+            { Ad: "A", Nw: modules.ids ? "wt" : "W", iG: "$6", V6: "m", oi: "o", tx: "M" },
         );
     if (markers === activeConversationMarkers)
         return mappedExports(

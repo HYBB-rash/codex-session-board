@@ -114,6 +114,30 @@ test("current cloud writes require the complete operation family and retain nati
             sfmI: "is_temporary_chat owner?.user_id e:",
         },
     });
+    const rename = async (_input: object) => {};
+    const api = { ...writes, W: () => assert.fail("unrelated method"), wt: rename };
+    const loader = Object.assign(() => assert.fail("factory"), {
+        m: {
+            DFdm:
+                modules.m.QmkR +
+                " wt:async function({scope:e,conversationId:t,previousTitle:n,title:r,expectedIdentity:a,assertRequestCurrent:o})",
+        },
+        c: { DFdm: { id: "DFdm", exports: api } },
+    });
+    const bound = desktopModulesForBuild(loader, "26.1218.51550");
+    assert.deepEqual(cloudOperation(bound, nativeCloudMarkers), {
+        Ad: writes.A,
+        Nw: rename,
+        tx: writes.M,
+        iG: writes.$6,
+        V6: writes.m,
+        oi: writes.o,
+    });
+    Reflect.deleteProperty(api, "wt");
+    assert.throws(() => cloudOperation(bound, nativeCloudMarkers));
+    loader.m.DFdm = modules.m.QmkR;
+    api.wt = rename;
+    assert.throws(() => cloudOperation(bound, nativeCloudMarkers));
     assert.deepEqual(cloudOperation(modules, nativeCloudMarkers), {
         Ad: writes.A,
         Nw: writes.W,
