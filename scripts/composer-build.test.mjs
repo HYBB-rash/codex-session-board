@@ -266,3 +266,15 @@ test("Work attempt discovery checks the exported atoms independently of dependen
     assert.equal(dynamic.unresolved[0].reason, "dynamic export name");
     assert.deepEqual(factories.find(({ id }) => id === "moved")?.dependencies, ["M8ny"]);
 });
+
+test("worker state alone cannot identify an unparsed Work module", async () => {
+    const { parseResource } = await import("./composer-build-syntax.mjs");
+    const worker = `
+        const a=m.b(m.u,e=>!1),b=m.b(m.u,e=>null);
+        function update(id,{get:t}){let k=t(b,id)??id;return null!=k&&t.set(a,k,true)}
+    `;
+    const parse = (source) => parseResource("worker.mjs", source, new Set(), false);
+    assert.deepEqual(parse(worker).unresolved, []);
+    const unrecognized = parse(worker + "n.d(t,{},{R:a,P:b});");
+    assert.equal(unrecognized.unresolved[0].reason, "no recognized __webpack_modules__ table");
+});

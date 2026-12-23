@@ -31,7 +31,7 @@ export const capabilityMarkers = {
         '"finished_successfully"',
     ],
     cloudMessages: ["generation:", "listed:", "latestMessageId:"],
-    cloudAttempts: [".u,", "{get:", "??", ".set(", "=>!1", "=>null", "null!="],
+    cloudAttempts: [".d(", ",{},{", ".u,", "{get:", "??", ".set(", "=>!1", "=>null", "null!="],
     cloudTrail: ["current_node:", "mapping:", "follow-up", "promptMessageId"],
     cloudRoute: ["temporary-chat", "fromChatGptFirstSend", "workTurnVisit"],
     cloudActions: [
