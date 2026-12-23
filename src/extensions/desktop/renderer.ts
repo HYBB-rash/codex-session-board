@@ -1,6 +1,8 @@
-import { fedoraWindowApis } from "./fedora-modules.js";
+import { fedora51550, fedoraWindowApis } from "./fedora-modules.js";
 import { fedoraProfiles } from "./fedora-profiles.js";
 import { consistentRenderer, fedoraBase } from "./fedora-renderers.js";
+
+import type { DesktopModules } from "./native-modules.js";
 
 const windowsStoreBuild = "26.1212.2500.0";
 const fedoraBuild = "26.1212.21740";
@@ -36,6 +38,15 @@ export const fedoraWindowBindings = Object.fromEntries(
         return api ? [[entry, api] as const] : [];
     }),
 );
+
+export function desktopModulesForBuild(loader: DesktopModules, build: string): DesktopModules {
+    if (build !== "26.1218.51550") return loader;
+    return Object.assign((id: string) => loader(id), {
+        ids: fedora51550,
+        m: loader.m,
+        c: loader.c ?? {},
+    });
+}
 
 function match(script: HTMLScriptElement) {
     const { origin, pathname, hash, search } = new URL(script.src);

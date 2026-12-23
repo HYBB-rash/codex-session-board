@@ -57,7 +57,6 @@ import { protectNativeModeCommands } from "./mode-commands.js";
 import {
     conversationHosts,
     type DesktopModules,
-    desktopModulesForBuild,
     draftAtoms,
     exported,
     hostMessages,
@@ -69,7 +68,7 @@ import {
     sideChatIndex,
 } from "./native-modules.js";
 import { productModeAttribute, readProductMode } from "./product-mode.js";
-import { recognizedEntry, sidebarBuild } from "./renderer.js";
+import { desktopModulesForBuild, recognizedEntry, sidebarBuild } from "./renderer.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";

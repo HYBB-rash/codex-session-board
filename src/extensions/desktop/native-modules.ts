@@ -1,19 +1,10 @@
-import { fedora51550 } from "./fedora-modules.js";
+import type { fedora51550 } from "./fedora-modules.js";
 
 export interface DesktopModules {
     (key: string): Record<string, unknown>;
     readonly ids?: typeof fedora51550;
     m: Record<string, { toString(): string }>;
     c?: Record<string, { exports?: Record<string, unknown> }>;
-}
-
-export function desktopModulesForBuild(loader: DesktopModules, build: string): DesktopModules {
-    if (build !== "26.1218.51550") return loader;
-    return Object.assign((id: string) => loader(id), {
-        ids: fedora51550,
-        m: loader.m,
-        c: loader.c ?? {},
-    });
 }
 
 export function dependency(modules: DesktopModules, id: keyof typeof fedora51550) {

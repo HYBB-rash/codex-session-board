@@ -9,7 +9,7 @@ import {
     loadedTrail,
 } from "./cloud-modules.js";
 import { nativeCloudMarkers } from "./cloud-native-actions.js";
-import { desktopModulesForBuild } from "./native-modules.js";
+import { desktopModulesForBuild } from "./renderer.js";
 
 function renderer() {
     const fields = "C f N Y a v cK R u S YK q4 i K Wf r W H d".split(" ");

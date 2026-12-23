@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    desktopModulesForBuild,
     draftAtoms,
     hostMessages,
     modeCommands,
@@ -10,6 +9,8 @@ import {
     sidebarMode,
     sidebarSections,
 } from "./native-modules.js";
+
+import { desktopModulesForBuild } from "./renderer.js";
 
 function modules(id: string, source: string, values: Record<string, unknown>) {
     return Object.assign(
