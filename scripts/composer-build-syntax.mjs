@@ -31,7 +31,7 @@ export const capabilityMarkers = {
         '"finished_successfully"',
     ],
     cloudMessages: ["generation:", "listed:", "latestMessageId:"],
-    cloudAttempts: ['"aFoA"', "??", ".set(", "=>!1", "=>null", "null!="],
+    cloudAttempts: [".u,", "{get:", "??", ".set(", "=>!1", "=>null", "null!="],
     cloudTrail: ["current_node:", "mapping:", "follow-up", "promptMessageId"],
     cloudRoute: ["temporary-chat", "fromChatGptFirstSend", "workTurnVisit"],
     cloudActions: [
@@ -266,6 +266,17 @@ function factoryNode(property) {
     if (["FunctionExpression", "ArrowFunctionExpression"].includes(value?.type)) return value;
 }
 
+function attemptAtoms({ exports, unresolved }) {
+    if (unresolved.length) return false;
+    return [
+        ["Mb", "PH", "R1", "Z6", "_X", "i4", "it", "yI"],
+        ["M", "P", "R", "U", "Z", "_", "i", "y"],
+        ["M", "N", "P", "R", "U", "Z", "_", "i", "y"],
+    ].some(
+        (names) => names.length === exports.length && names.every((key) => exports.includes(key)),
+    );
+}
+
 function indexTable(declaration, source, { knownIds, factories, unresolved }) {
     if (declaration.init?.type !== "ObjectExpression") {
         unresolved.push({
@@ -283,9 +294,11 @@ function indexTable(declaration, source, { knownIds, factories, unresolved }) {
             unresolved.push({ reason: "non-static module key or factory", start, end });
             continue;
         }
-        const roles = rolesFor(source.slice(start, end));
-        if (!roles.length && !knownIds.has(id)) continue;
+        const hints = rolesFor(source.slice(start, end));
+        if (!hints.length && !knownIds.has(id)) continue;
         const metadata = factoryMetadata(factory);
+        const roles = hints.filter((role) => role !== "cloudAttempts" || attemptAtoms(metadata));
+        if (!roles.length && !knownIds.has(id)) continue;
         factories.push({
             id,
             start,

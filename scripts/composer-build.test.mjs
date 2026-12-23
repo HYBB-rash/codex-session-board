@@ -228,3 +228,41 @@ test("an entry can own factories next to its startup script without executing th
     assert.deepEqual(ambiguous.factories, []);
     assert.ok(ambiguous.unresolved.length);
 });
+
+test("Work attempt discovery checks the exported atoms independently of dependency IDs", async () => {
+    const { parseResource } = await import("./composer-build-syntax.mjs");
+    const factory = (id, dependency, names) => `
+        ${id}(e,t,n){
+            const a=n("${dependency}"),b=a.b(a.u,e=>!1),c=a.b(a.u,e=>null);
+            const d=a.i(a.u,(e,{get:t})=>{let k=t(c,e)??e;return null!=k&&t(b,k)});
+            function write(e,t,n){e.set(b,t,n)}
+            n.d(t,{},{${names.map((name) => `${name}:d`).join(",")}});
+        }`;
+    const old = ["Mb", "PH", "R1", "Z6", "_X", "i4", "it", "yI"];
+    const current = ["M", "P", "R", "U", "Z", "_", "i", "y"];
+    const table = [
+        factory("legacy", "aFoA", old),
+        factory("client", "aFoA", current),
+        factory("moved", "M8ny", [...current, "N"]),
+        factory(
+            "missing",
+            "aFoA",
+            current.filter((name) => name !== "R"),
+        ),
+        factory("decoy", "M8ny", [...current, "unrelated"]),
+        factory("dynamic", "M8ny", [...current, "[key]"]),
+    ];
+    const source = `export const __webpack_modules__={${table.join(",")}};`;
+    const known = new Set(["missing", "dynamic"]);
+    const { factories, unresolved } = parseResource(chunk, source, known, false);
+    assert.deepEqual(unresolved, []);
+    assert.deepEqual(
+        factories.filter(({ roles }) => roles.includes("cloudAttempts")).map(({ id }) => id),
+        ["legacy", "client", "moved"],
+    );
+    assert.deepEqual(factories.find(({ id }) => id === "missing")?.roles, []);
+    const dynamic = factories.find(({ id }) => id === "dynamic");
+    assert.deepEqual(dynamic.roles, []);
+    assert.equal(dynamic.unresolved[0].reason, "dynamic export name");
+    assert.deepEqual(factories.find(({ id }) => id === "moved")?.dependencies, ["M8ny"]);
+});
