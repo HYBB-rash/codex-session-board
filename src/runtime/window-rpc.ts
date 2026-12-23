@@ -102,6 +102,7 @@ export async function windowRpc(
     }
     if (request === "release-user-stop") return release();
     if (!request && stopOwner) window.__codexEnhancerStopOwner = stopOwner;
+    const official = window.__officialPlatform;
     function rendererEntry() {
         const scripts = [
             ...document.querySelectorAll<HTMLScriptElement>("script[type=module][src]"),
@@ -129,7 +130,7 @@ export async function windowRpc(
         ]).get(path);
         if (
             !platform &&
-            window.__officialPlatform === "linux" &&
+            official === "linux" &&
             ![
                 "/assets/348410.f9b642d3b6.js",
                 "/assets/348410.4632351aa0.js",
@@ -137,8 +138,7 @@ export async function windowRpc(
             ].includes(path)
         )
             throw new Error("无法确认 Linux 渲染入口");
-        if (platform && window.__officialPlatform !== platform)
-            throw new Error("无法确认官方窗口平台");
+        if (platform && official !== platform) throw new Error("无法确认官方窗口平台");
         const api = platform === "linux" && reviewed.includes(path) ? profiles[path] : undefined;
         return { entry, platform, api };
     }
@@ -231,6 +231,10 @@ export async function windowRpc(
     const host = connectedHost(hostId, request.client);
     if ("kind" in request)
         return request.kind === "archive" ? dispatchArchive(request) : observeStop(request);
+    function scheduleMode() {
+        if (official !== "linux") return "legacy";
+        return api?.countedSchedules ? "counted" : "scoped";
+    }
     function dispatchArchive(request: Extract<WindowRead, { kind: "archive" }>) {
         if (platform === "win32" || !archive || /^remote-control[-:]/.test(hostId))
             return { status: "rejected", message: "请在官方会话菜单中归档" };
@@ -244,7 +248,7 @@ export async function windowRpc(
             binding.abortController.signal,
             platform === "linux",
             window.__codexEnhancerArchiveUndos,
-            api?.countedSchedules,
+            scheduleMode(),
         );
     }
     function observeStop(probe: WindowStopRead) {

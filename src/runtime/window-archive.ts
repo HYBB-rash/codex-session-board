@@ -106,10 +106,12 @@ export async function windowArchive(
     signal: AbortSignal,
     currentRenderer = false,
     receipts?: UndoReceipts,
-    countedSchedules = false,
+    scheduleMode: "legacy" | "scoped" | "counted" = currentRenderer ? "scoped" : "legacy",
 ): Promise<ArchiveReply> {
     const { hostId, threadId, accountId, userId } = request;
     const target = { hostId, threadId };
+    const scopedSchedules = scheduleMode !== "legacy";
+    const countedSchedules = scheduleMode === "counted";
     const unavailable = "请在该会话的官方菜单中归档，当前窗口无法核实归档影响";
     const rejected = (message: string): ArchiveReply => ({ status: "rejected", message });
     function check() {
@@ -132,7 +134,7 @@ export async function windowArchive(
         return { atom: queries.Pu, heartbeat: Qj8, canonicalId: JXB };
     }
     function sameHost(remoteHost: Schedule["remoteHost"]) {
-        if (!currentRenderer) return true;
+        if (!scopedSchedules) return true;
         if (remoteHost == null) return hostId === "local";
         if (typeof remoteHost.id !== "string" || !remoteHost.id) throw new Error(unavailable);
         return remoteHost.id === hostId;
@@ -142,7 +144,7 @@ export async function windowArchive(
         canonicalId: (id: string) => string,
     ): ArchiveTask | undefined {
         const { id, name, status, targetThreadId, remoteHost } = item;
-        if (status === "DELETED" || (!currentRenderer && status !== "ACTIVE")) return;
+        if (status === "DELETED" || (!scopedSchedules && status !== "ACTIVE")) return;
         if (typeof targetThreadId !== "string" || !targetThreadId) throw new Error(unavailable);
         if (canonicalId(targetThreadId) !== threadId || !sameHost(remoteHost)) return;
         if (
@@ -161,7 +163,7 @@ export async function windowArchive(
                 return task ? [task] : [];
             }
             if (
-                currentRenderer &&
+                scopedSchedules &&
                 (!item || typeof item !== "object" || !("kind" in item) || item.kind !== "cron")
             ) {
                 throw new Error(unavailable);
@@ -188,7 +190,7 @@ export async function windowArchive(
         const owner = query.data?.fetchedFor;
         const verified = owner
             ? owner.accountId === accountId && owner.userId === userId
-            : !currentRenderer;
+            : !scopedSchedules;
         if (
             query.status !== "success" ||
             query.isError ||

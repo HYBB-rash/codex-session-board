@@ -23,6 +23,7 @@ function fixture(
     receipts?: UndoReceipts,
     countedSchedules = false,
     subject = target,
+    scoped = currentRenderer,
 ) {
     const state = {
         live: true,
@@ -163,7 +164,7 @@ function fixture(
             abort.signal,
             currentRenderer,
             receipts,
-            countedSchedules,
+            countedSchedules ? "counted" : scoped ? "scoped" : "legacy",
         );
     const prepare = (interactive = true) =>
         run({ ...subject, action: "prepare", interactive, active: false });
@@ -311,15 +312,19 @@ for (const current of [false, true])
         assert.equal(state.writes.length, 5);
     });
 
-for (const counted of [false, true])
-    test(`current native archive checks paused schedules on the same host (counted=${counted})`, async () => {
+for (const [current, counted] of [
+    [false, false],
+    [true, false],
+    [true, true],
+] as const)
+    test(`Fedora archive checks the schedule owner and host (current=${current}, counted=${counted})`, async () => {
         const local = { ...target, hostId: "local" as HostId };
         const localTask = { ...task, remoteHost: null };
         for (const [subject, match, differentHost] of [
             [target, task, localTask],
             [local, localTask, task],
         ] as const) {
-            const { state, prepare, archive } = fixture(true, undefined, counted, subject);
+            const { state, prepare, archive } = fixture(current, undefined, counted, subject, true);
             state.tasks = [
                 differentHost,
                 { ...match, status: "DELETED" },
@@ -329,6 +334,10 @@ for (const counted of [false, true])
             const noTask = await prepare(false);
             assert(noTask.status === "approved");
             assert.deepEqual(noTask.impact.tasks, []);
+            state.query = { data: { items: [] } };
+            assert.equal((await prepare(false)).status, "rejected");
+            assert.equal((await archive(noTask.impact)).status, "rejected");
+            state.query = {};
             state.tasks.push({ ...match, status: "PAUSED" });
             assert.equal((await archive(noTask.impact)).status, "rejected");
             assert.equal((await prepare(false)).status, "rejected");
