@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { record } from "./trial.mjs";
 
-async function sample({ threadId, renderer, kind }) {
+async function sample({ threadId, renderer, kind, aliases }) {
     if (
         window !== window.top ||
         location.origin !== "app://-" ||
@@ -15,7 +15,8 @@ async function sample({ threadId, renderer, kind }) {
     });
     if (entries.length !== 1) throw Error("ambiguous native turn renderer");
     const { c } = (await import(entries[0].src)).__webpack_require__;
-    const cached = (id) => {
+    const cached = (key) => {
+        const id = aliases?.[key] ?? key;
         if (!Object.hasOwn(c, id) || c[id].id !== id) throw Error(`lost native module: ${id}`);
         return c[id].exports;
     };
@@ -62,6 +63,7 @@ export async function verifyNativeTurn(ui, connection, turn) {
         threadId: turn.threadId,
         renderer: roles.renderer,
         kind: rpc.kind,
+        aliases: rpc.aliases,
     });
     record("native-turn", observed);
     requireTurnBinding(observed, connection, turn);
