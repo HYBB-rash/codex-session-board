@@ -131,6 +131,8 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 核对官方仓库签名、发行身份、文件指纹和升级前后差异。[Fedora 现场记录](official-window-fedora-20261214.zh.md)包含只读命令、受控机器前提和待验项。
 
+[41732 与 51550 的适配验收](fedora-rpm-20261223.zh.md)记录同名导出含义变化、项目草稿与定时任务的反例，以及隔离窗口、启动检测和打包检查各自覆盖的范围。
+
 ### P1 原生模式与抽屉
 
 从干净的本地 main 运行[维护入口](../scripts/compatibility-maintenance.mjs)。保留已准入的升级前签名 RPM；`--baseline a455f0cb` 仅用于重演下述历史故障。
