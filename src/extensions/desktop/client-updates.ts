@@ -1,20 +1,38 @@
-import { fedoraUpdatesVersion } from "../client-updates.js";
+import { fedoraUpdateModules } from "../client-updates.js";
 import type { DesktopModules } from "./native-modules.js";
 import { recognizedEntry, sidebarBuild } from "./renderer.js";
 
-const markers = ["app-update-view.not-ready", "getRestartBlockers", "stateChanged(", ".delete("];
+const markers = ["app-update-view.not-ready", "getRestartBlockers", "stateChanged(", "N:()=>"];
 
-function subscription(modules: DesktopModules) {
-    const id = "Dlyg";
+function updateSource(modules: DesktopModules, id: string) {
     if (!Object.hasOwn(modules.m, id)) return;
     const source = modules.m[id]?.toString();
-    if (!source || !markers.every((marker) => source.includes(marker))) return;
-    if (!modules.c || !Object.hasOwn(modules.c, id)) return;
+    return source && markers.every((marker) => source.includes(marker)) ? source : undefined;
+}
+
+function matchesListeners(source: string, emitter: string | null) {
+    const direct = [".add(", ".delete("];
+    const emitted = [".subscribe(", ".emit("];
+    const contains = (marker: string) => source.includes(marker);
+    if (!emitter) return direct.every(contains) && !emitted.some(contains);
+    return emitted.every(contains) && !direct.some(contains) && contains(`("${emitter}")`);
+}
+
+function subscription(build: string, modules: DesktopModules) {
+    const contract = fedoraUpdateModules.get(build);
+    if (!contract) return;
+    const { id, emitter } = contract;
+    const source = updateSource(modules, id);
+    if (!source || !modules.c || !Object.hasOwn(modules.c, id)) return;
+    for (const other of fedoraUpdateModules.values()) {
+        if (other.id !== id && updateSource(modules, other.id)) return;
+    }
+    if (!matchesListeners(source, emitter)) return;
     const entry = modules.c[id];
     if (
         !entry ||
-        !("id" in entry) ||
-        entry.id !== id ||
+        Object.getOwnPropertyDescriptor(entry, "id")?.value !== id ||
+        !Object.hasOwn(entry, "exports") ||
         !entry.exports ||
         !Object.hasOwn(entry.exports, "N")
     )
@@ -25,7 +43,9 @@ function subscription(modules: DesktopModules) {
 }
 
 async function verifiedModules() {
-    if (window.__officialPlatform !== "linux" || sidebarBuild() !== fedoraUpdatesVersion) return;
+    if (window.__officialPlatform !== "linux") return;
+    const build = sidebarBuild();
+    if (!fedoraUpdateModules.has(build)) return;
     const script = recognizedEntry();
     if (!script) return;
     const address = script.src;
@@ -33,11 +53,12 @@ async function verifiedModules() {
         __webpack_require__?: DesktopModules;
     };
     if (
+        modules &&
         script === recognizedEntry() &&
         address === script.src &&
-        sidebarBuild() === fedoraUpdatesVersion
+        sidebarBuild() === build
     )
-        return modules;
+        return { build, modules };
     return undefined;
 }
 
@@ -57,9 +78,9 @@ export async function observeClientUpdates(
     notify: () => void,
     load = verifiedModules,
 ) {
-    const modules = await load();
-    if (signal.aborted || !modules) return;
-    const subscribe = subscription(modules);
+    const loaded = await load();
+    if (signal.aborted || !loaded) return;
+    const subscribe = subscription(loaded.build, loaded.modules);
     if (!subscribe) return;
     let active = false,
         sent = false,

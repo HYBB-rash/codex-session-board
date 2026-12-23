@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commandEvents, protectNativeModeCommands, stopCommands } from "./mode-commands.js";
+import * as renderer from "./renderer.js";
+
+const originalBuild = test.mock.method(renderer, "sidebarBuild", () => "26.1212.42035");
+test.after(() => originalBuild.mock.restore());
 
 test("only available native mode commands are intercepted while the owning overlay is open", () => {
     const context = { focus: "command-menu" };
@@ -42,6 +46,7 @@ test("only available native mode commands are intercepted while the owning overl
     assert.ok(release);
     assert.equal(protectNativeModeCommands(board as unknown as Element, registry), undefined);
     assert.equal(entries.get("switchToMode3")?.length, 2);
+    assert(!entries.has("switchToChatGpt"));
     assert.equal(execute(), true);
     assert.equal(called, 1);
 
@@ -151,6 +156,66 @@ test("only execution of an available command reselects the underlying native sid
     release?.();
     assert.equal(commands.size, 0);
 });
+
+test("unknown or ambiguous renderers keep the existing commands without a ChatGPT switch", (t) => {
+    let build = "legacy";
+    t.mock.method(renderer, "sidebarBuild", () => build);
+    for (build of ["legacy", "ambiguous-renderer", "26.1215.40051"]) {
+        const anchor = commandAnchor();
+        const commands = new Set<string>();
+        const release = protectNativeModeCommands(anchor as unknown as Element, {
+            aP: () => true,
+            zf(id) {
+                commands.add(id);
+                return () => commands.delete(id);
+            },
+        });
+        assert(commands.has("switchToMode3"));
+        assert(!commands.has("switchToChatGpt"));
+        release?.();
+        assert.equal(commands.size, 0);
+    }
+});
+
+for (const build of ["26.1215.41732", "26.1218.51550"]) {
+    test(`switchToChatGpt honors availability and mode locks and reselects Work on ${build}`, (t) => {
+        t.mock.method(renderer, "sidebarBuild", () => build);
+        const work = new EventTarget();
+        const anchor = Object.assign(commandAnchor(), {
+            querySelectorAll: (selector: string) =>
+                selector === 'button[data-codex-enhancer-mode="work"]' ? [work] : [],
+        });
+        let selections = 0;
+        work.addEventListener("codex-enhancer:reselect-native-mode", () => selections++);
+        const entries = new Map<string, RegisteredCommand>();
+        const context = {};
+        let enabled = false;
+        const release = protectNativeModeCommands(anchor as unknown as Element, {
+            aP: (id, value) => id === "switchToChatGpt" && value === context && enabled,
+            zf(id, run, { isActive }) {
+                entries.set(id, { run, isActive });
+                return () => entries.delete(id);
+            },
+        });
+        const command = entries.get("switchToChatGpt");
+        assert(command && release);
+        assert(!command.isActive(context));
+        enabled = true;
+        assert(!command.isActive({}));
+        assert(command.isActive(context));
+        assert.equal(selections, 0);
+        assert.equal(command.run("command_menu", undefined, context), false);
+        assert.equal(selections, 1);
+        anchor.addEventListener(commandEvents["switch-mode"], (event) => event.preventDefault());
+        assert(command.isActive(context));
+        assert.equal(command.run("keyboard_shortcut", undefined, context), true);
+        assert.equal(selections, 1);
+        enabled = false;
+        assert(!command.isActive(context));
+        release();
+        assert.equal(entries.size, 0);
+    });
+}
 
 test("one broken unregister cannot retain a live handler or prevent releasing the other commands", () => {
     const anchor = commandAnchor();

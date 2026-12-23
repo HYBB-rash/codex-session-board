@@ -1,7 +1,10 @@
+import { sidebarBuild } from "./renderer.js";
+
 const commands = {
     switchToMode1: "switch-mode",
     switchToMode2: "switch-mode",
     switchToMode3: "switch-mode",
+    switchToChatGpt: "switch-mode",
     toggleSidebar: "native-navigation",
     newTask: "native-navigation",
     navigateBack: "native-navigation",
@@ -29,6 +32,12 @@ interface NativeCommandRegistry {
         handle: (source?: unknown, key?: unknown, context?: unknown) => boolean,
         options: { isActive(context: unknown): boolean },
     ): () => void;
+}
+
+function windowCommands() {
+    const build = sidebarBuild();
+    const chatGpt = build === "26.1215.41732" || build === "26.1218.51550";
+    return (Object.keys(commands) as Command[]).filter((id) => id !== "switchToChatGpt" || chatGpt);
 }
 
 function selectedTarget(anchor: Element, command: Command) {
@@ -67,7 +76,7 @@ export function protectNativeModeCommands(anchor: Element, registry: NativeComma
         unregisterAll(anchor, releases.splice(0));
     };
     try {
-        for (const command of Object.keys(commands) as Command[]) {
+        for (const command of windowCommands()) {
             const type = commandEvents[commands[command]];
             let checkingNative = false;
             const allowed = () => anchor.dispatchEvent(new Event(type, { cancelable: true }));

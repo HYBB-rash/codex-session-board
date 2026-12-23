@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { fedoraUpdatesVersion } from "../../extensions/client-updates.js";
+import { fedoraUpdateModules } from "../../extensions/client-updates.js";
 import { fedoraVersions, officialLauncher } from "../official-rpm.js";
 import { bundledDesktop } from "../paths.js";
 import { officialEnvironment } from "./host-integrity.js";
@@ -51,7 +51,7 @@ export function clientUpdateNotice(
     let sent = false;
     return (source: "ready" | "retired") => {
         if (sent || !previous || !fedoraVersions.includes(previous)) return;
-        if (source === "ready" && previous !== fedoraUpdatesVersion) return;
+        if (source === "ready" && !fedoraUpdateModules.has(previous)) return;
         let current: string | undefined;
         try {
             current = version(read());

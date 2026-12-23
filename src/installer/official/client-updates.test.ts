@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fedoraUpdatesVersion } from "../../extensions/client-updates.js";
 import { officialPackage } from "../official-rpm.js";
 import { clientUpdateNotice } from "./client-updates.js";
 
-const original = officialPackage(fedoraUpdatesVersion);
+const original = officialPackage("26.1212.42035");
 const previous = officialPackage("26.1212.21740");
 const unknown = officialPackage("26.1215.40051");
 
@@ -22,7 +21,7 @@ test("a native ready signal cannot prescribe an unknown upgrade target or block 
         assert.equal(alerts.length, 1);
         assert.match(alerts.join(""), /目标尚无法确认/);
         assert.match(alerts.join(""), /仍可使用官方升级按钮/);
-        assert.doesNotMatch(alerts.join(""), /26\.1215/);
+        assert.doesNotMatch(alerts.join(""), /26\.1215\.40051/);
     }
 });
 
@@ -50,5 +49,22 @@ test("retiring a controller distinguishes a replaced RPM from loss of identity o
             alerts.join(""),
             target === unknown ? /26\.1215\.40051.*\n该版本尚未适配/ : /重新打开以核验/,
         );
+    }
+});
+
+test("a ready signal without a supported source never reads the installed package", () => {
+    for (const identity of [
+        undefined,
+        "",
+        previous,
+        unknown,
+        "26.1218.51550",
+        "unrecognized:identity",
+    ]) {
+        clientUpdateNotice(
+            identity,
+            () => assert.fail("unverified source"),
+            () => assert.fail("unexpected notice"),
+        )("ready");
     }
 });
