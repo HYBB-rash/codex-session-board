@@ -118,7 +118,7 @@ async function fixtureArchive(
         }
         return {
             status: "approved",
-            impact: { running: request.active, turn: null, task: null },
+            impact: { running: request.active, turn: null, tasks: [] },
         };
     }
     if (request.action === "read-undo") return { status: "pending" };

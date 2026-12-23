@@ -131,7 +131,10 @@ async function exercise(owner, host, { active, scheduled }) {
     const approved = await confirm(false);
     assert.equal(approved.status, "approved", JSON.stringify(approved));
     assert.equal(approved.impact.running, active);
-    assert.equal(approved.impact.task?.id ?? null, task);
+    assert.deepEqual(
+        approved.impact.tasks.map(({ id }) => id),
+        task ? [task] : [],
+    );
     const result = await action({
         action: "archive",
         approved: approved.impact,

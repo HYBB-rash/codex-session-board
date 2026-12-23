@@ -16,8 +16,14 @@ const task = {
     name: "Scheduled sample",
     status: "ACTIVE",
     targetThreadId: target.threadId,
+    remoteHost: { id: target.hostId },
 };
-function fixture(currentRenderer = false, receipts?: UndoReceipts) {
+function fixture(
+    currentRenderer = false,
+    receipts?: UndoReceipts,
+    countedSchedules = false,
+    subject = target,
+) {
     const state = {
         live: true,
         user: "u",
@@ -25,7 +31,10 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
         fallback: "idle",
         turn: "first",
         confirm: false,
-        task: null as typeof task | null,
+        tasks: [] as unknown[],
+        query: {} as object,
+        activity: "idle",
+        synced: () => Promise.resolve(),
         reads: 0,
         refresh: () => {},
         dialogs: [] as object[],
@@ -50,6 +59,7 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
                 props: {
                     isRunning: boolean;
                     heartbeatAutomationName: string | null;
+                    heartbeatAutomationCount?: number;
                     onConfirm(): void;
                     onOpenChange(open: boolean): void;
                 },
@@ -60,6 +70,9 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
                 state.dialogs.push({
                     running: props.isRunning,
                     name: props.heartbeatAutomationName,
+                    ...(props.heartbeatAutomationCount !== undefined && {
+                        count: props.heartbeatAutomationCount,
+                    }),
                 });
                 if (state.confirm) props.onConfirm();
                 else props.onOpenChange(false);
@@ -86,6 +99,7 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
                 state.undo = onUndoSuccess;
                 state.redo = onRedoStart;
                 onFeedback("history");
+                await state.synced();
             },
         },
         H4Rl: {
@@ -99,8 +113,7 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
         get(atom: unknown, key?: unknown) {
             if (atom === "account") return owner.accountId;
             if (atom === "user") return state.user;
-            if (atom === "open") return false;
-            if (atom === "task") return null;
+            if (atom === "open" || atom === "task") return null;
             if (atom === "query")
                 return {
                     status: "success",
@@ -110,25 +123,24 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
                         state.refresh();
                         return {
                             status: "success",
-                            data: { items: state.task ? [state.task] : [], fetchedFor: owner },
+                            data: { items: state.tasks, fetchedFor: owner },
+                            ...state.query,
                         };
                     },
                 };
-            assert.deepEqual(key, { hostId: target.hostId, threadId: target.threadId });
-            if (currentRenderer && atom === "summary")
-                return {
-                    summary: { threadRuntimeStatus: { type: state.fallback } },
-                    latestTurnId: state.turn,
-                };
-            return atom === "view"
-                ? { threadRuntimeStatus: { type: state.status } }
-                : { threadRuntimeStatus: { type: state.fallback }, latestTurnId: state.turn };
+            assert.deepEqual(key, { hostId: subject.hostId, threadId: subject.threadId });
+            if (atom === "activity") return { status: state.activity };
+            if (atom === "view") return { threadRuntimeStatus: { type: state.status } };
+            assert.equal(atom, "summary");
+            const summary = { threadRuntimeStatus: { type: state.fallback } };
+            return { ...(currentRenderer ? { summary } : summary), latestTurnId: state.turn };
         },
     };
     const current = {
         ...modules,
         Biv6: { Bt: "view", hO: "summary" },
         qKlE: { P: "query" },
+        nxKn: { y: "activity" },
         Y0tG: { F$: modules.meUz.Qj8, uL: modules.meUz.JXB },
         X6Vn: { v: "open", q: modules.X6Vn.qf, O: modules.X6Vn.Oo },
         ay73: { _: () => true },
@@ -151,25 +163,26 @@ function fixture(currentRenderer = false, receipts?: UndoReceipts) {
             abort.signal,
             currentRenderer,
             receipts,
+            countedSchedules,
         );
     const prepare = (interactive = true) =>
-        run({ ...target, action: "prepare", interactive, active: false });
+        run({ ...subject, action: "prepare", interactive, active: false });
     const archive = (approved: ArchiveImpact) =>
-        run({ ...target, action: "archive", approved, active: false, sideChat: true });
+        run({ ...subject, action: "archive", approved, active: false, sideChat: true });
     return {
         state,
         prepare,
         archive,
         run,
         abort,
-        restore: () => run({ ...target, action: "restore" }),
+        restore: () => run({ ...subject, action: "restore" }),
     };
 }
 
 for (const running of [false, true])
     test(`scheduled native archive with running=${running} requires confirmation and rechecks the original task on its SSH host`, async () => {
         const { state, prepare, archive } = fixture();
-        state.task = task;
+        state.tasks = [task];
         if (running) state.fallback = "active";
         assert.equal((await prepare(false)).status, "rejected");
         assert.deepEqual(state.dialogs, []);
@@ -179,7 +192,7 @@ for (const running of [false, true])
         const approved = await prepare();
         assert(approved.status === "approved");
         state.refresh = () => {
-            state.task = { ...task, id: "replaced" };
+            state.tasks = [{ ...task, id: "replaced" }];
         };
         assert.equal((await archive(approved.impact)).status, "rejected");
         assert.equal(state.reads, 4);
@@ -206,7 +219,7 @@ test("direct native archive rechecks active work, turn, schedule, account and co
     const initial = { ...state };
     for (const delta of [
         { turn: "second" },
-        { task },
+        { tasks: [task] },
         { status: "active" },
         { user: "other" },
         { live: false },
@@ -224,10 +237,10 @@ test("a fresh heartbeat must block a noninteractive archive while the derived si
         { ...task, kind: "cron" },
         { ...task, targetThreadId: crypto.randomUUID() as ThreadId },
     ]) {
-        state.task = ignored;
+        state.tasks = [ignored];
         assert.equal((await prepare(false)).status, "approved");
     }
-    state.task = task;
+    state.tasks = [task];
     assert.equal((await prepare(false)).status, "rejected");
     assert.deepEqual(state.writes, []);
 });
@@ -235,7 +248,7 @@ test("a fresh heartbeat must block a noninteractive archive while the derived si
 test("the current native list row nests runtime status but keeps the turn on the row", async () => {
     const { state, prepare, archive, restore } = fixture(true);
     state.fallback = "active";
-    state.task = task;
+    state.tasks = [task];
     assert.equal((await prepare(false)).status, "rejected");
     assert.equal((await prepare()).status, "rejected");
     assert.deepEqual(state.dialogs, [{ running: true, name: task.name }]);
@@ -244,9 +257,9 @@ test("the current native list row nests runtime status but keeps the turn on the
     const approved = await prepare();
     assert(approved.status === "approved");
     assert.equal(approved.impact.turn, state.turn);
-    state.task = null;
+    state.tasks = [];
     assert.equal((await archive(approved.impact)).status, "rejected");
-    state.task = task;
+    state.tasks = [task];
     assert.equal((await archive(approved.impact)).status, "done");
     assert.equal((await restore()).status, "done");
     assert.deepEqual(state.writes[1], { id: target.threadId, useAppServerPins: true });
@@ -297,3 +310,142 @@ for (const current of [false, true])
         assert.equal((await abandoned).status, "rejected");
         assert.equal(state.writes.length, 5);
     });
+
+for (const counted of [false, true])
+    test(`current native archive checks paused schedules on the same host (counted=${counted})`, async () => {
+        const local = { ...target, hostId: "local" as HostId };
+        const localTask = { ...task, remoteHost: null };
+        for (const [subject, match, differentHost] of [
+            [target, task, localTask],
+            [local, localTask, task],
+        ] as const) {
+            const { state, prepare, archive } = fixture(true, undefined, counted, subject);
+            state.tasks = [
+                differentHost,
+                { ...match, status: "DELETED" },
+                { ...match, kind: "cron" },
+                { ...match, targetThreadId: crypto.randomUUID() },
+            ];
+            const noTask = await prepare(false);
+            assert(noTask.status === "approved");
+            assert.deepEqual(noTask.impact.tasks, []);
+            state.tasks.push({ ...match, status: "PAUSED" });
+            assert.equal((await archive(noTask.impact)).status, "rejected");
+            assert.equal((await prepare(false)).status, "rejected");
+            state.confirm = true;
+            const approved = await prepare();
+            assert(approved.status === "approved");
+            assert.deepEqual(state.dialogs, [
+                { running: false, name: task.name, ...(counted && { count: 1 }) },
+            ]);
+            assert.deepEqual(approved.impact.tasks, [
+                { id: task.id, name: task.name, status: "PAUSED" },
+            ]);
+            state.tasks = [match];
+            assert.equal((await archive(approved.impact)).status, "rejected");
+            assert.deepEqual(state.writes, []);
+        }
+    });
+
+test("counted native archive checks the whole set, independent of list order", async () => {
+    const other = { ...task, id: "other", name: "Other", status: "PAUSED" };
+    const old = fixture(true);
+    old.state.tasks = [task, other];
+    const unsupported = await old.prepare();
+    assert(unsupported.status === "rejected");
+    assert.match(unsupported.message, /官方菜单/);
+    assert.deepEqual(old.state.dialogs, []);
+    const { state, prepare, archive } = fixture(true, undefined, true);
+    state.tasks = [task, other];
+    assert.equal((await prepare(false)).status, "rejected");
+    assert.equal((await prepare()).status, "rejected");
+    assert.deepEqual(state.dialogs, [{ running: false, name: null, count: 2 }]);
+    state.confirm = true;
+    const approved = await prepare();
+    assert(approved.status === "approved");
+    assert.equal(approved.impact.tasks.length, 2);
+    for (const tasks of [
+        [task],
+        [task, { ...other, id: "replacement" }],
+        [task, { ...other, name: "Changed" }],
+        [task, { ...other, status: "ACTIVE" }],
+        [task, { ...other, remoteHost: null }],
+    ]) {
+        state.tasks = tasks;
+        assert.equal((await archive(approved.impact)).status, "rejected");
+    }
+    assert.deepEqual(state.writes, []);
+    state.tasks = [other, task];
+    assert.equal((await archive(approved.impact)).status, "done");
+    assert.equal(state.writes.length, 1);
+});
+
+test("a loading native row requires confirmation even when the runtime is idle", async () => {
+    const { state, prepare, archive } = fixture(true, undefined, true);
+    const before = await prepare();
+    assert(before.status === "approved");
+    state.activity = "loading";
+    assert.equal((await archive(before.impact)).status, "rejected");
+    assert.equal((await prepare(false)).status, "rejected");
+    assert.equal((await prepare()).status, "rejected");
+    assert.deepEqual(state.dialogs, [{ running: true, name: null, count: 0 }]);
+    assert.deepEqual(state.writes, []);
+});
+
+test("unverifiable current tasks require the official menu before confirmation or dispatch", async () => {
+    const { state, prepare, archive } = fixture(true, undefined, true);
+    const before = await prepare();
+    assert(before.status === "approved");
+    state.confirm = true;
+    for (const query of [
+        { status: "error" },
+        { isError: true },
+        { data: { items: [] } },
+        { data: { items: [], fetchedFor: { ...owner, userId: "other" } } },
+        ...[
+            {},
+            { ...task, id: true },
+            { ...task, status: "OTHER" },
+            { ...task, remoteHost: {} },
+            task,
+        ].map((item) => ({ data: { items: [item, task], fetchedFor: owner } })),
+    ]) {
+        state.query = query;
+        for (const result of [await prepare(), await archive(before.impact)]) {
+            assert(result.status === "rejected");
+            assert.match(result.message, /官方菜单/);
+        }
+    }
+    assert.deepEqual(state.dialogs, []);
+    assert.deepEqual(state.writes, []);
+});
+
+test("native archive waits for sync and retains an early Undo only for an acknowledged write", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const receipts: UndoReceipts = new Map();
+    const { state, prepare, archive, run } = fixture(true, receipts, true);
+    const approved = await prepare();
+    assert(approved.status === "approved");
+    let finish!: () => void;
+    state.synced = () =>
+        new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+    const pending = archive(approved.impact);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    state.undo();
+    assert.equal(receipts.size, 0);
+    finish();
+    const reply = await pending;
+    assert(reply.status === "done" && reply.undoToken);
+    assert.equal(
+        (await run({ ...target, action: "read-undo", undoToken: reply.undoToken })).status,
+        "undone",
+    );
+    state.synced = async () => {
+        throw new Error("sync lost");
+    };
+    assert.equal((await archive(approved.impact)).status, "pending");
+    assert.equal(state.writes.length, 2);
+    assert.equal(receipts.size, 1);
+});

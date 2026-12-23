@@ -2,11 +2,18 @@ import type {
     ArchiveImpact,
     ArchiveOperation,
     ArchiveReply,
+    ArchiveTask,
 } from "../extensions/desktop/archive-operation.js";
 import type { DesktopAccount } from "../extensions/desktop/identity.js";
 
 type Scope = { get(atom: unknown, key?: string | { hostId: string; threadId: string }): unknown };
-type Schedule = { id: string; name: string; targetThreadId: string; status: string };
+type Schedule = {
+    id: unknown;
+    name: unknown;
+    status: unknown;
+    targetThreadId: unknown;
+    remoteHost?: { id: unknown } | null;
+};
 type ThreadView = {
     threadRuntimeStatus?: { type: string };
     latestTurnId?: string;
@@ -24,6 +31,7 @@ interface ArchiveModules {
         key: "SPnB",
     ): { chatGptAuthenticatedAccountId$: unknown; chatGptAuthenticatedUserId$: unknown };
     (key: "Biv6"): { M5: unknown; ok: unknown; Bt: unknown; hO: unknown };
+    (key: "nxKn"): { y: unknown };
     (key: "qKlE"): { Pu: unknown; P: unknown };
     (key: "Y0tG"): { F$(item: unknown): item is Schedule; uL(id: string): string };
     (key: "meUz"): { Qj8(item: unknown): item is Schedule; JXB(id: string): string };
@@ -80,6 +88,7 @@ interface ArchiveModules {
 
 type Schedules = {
     status: string;
+    isError?: boolean;
     data?: { items: unknown[]; fetchedFor?: DesktopAccount };
     refetch(options: { throwOnError: true }): Promise<Schedules>;
 };
@@ -97,6 +106,7 @@ export async function windowArchive(
     signal: AbortSignal,
     currentRenderer = false,
     receipts?: UndoReceipts,
+    countedSchedules = false,
 ): Promise<ArchiveReply> {
     const { hostId, threadId, accountId, userId } = request;
     const target = { hostId, threadId };
@@ -121,29 +131,83 @@ export async function windowArchive(
         const { Qj8, JXB } = load("meUz");
         return { atom: queries.Pu, heartbeat: Qj8, canonicalId: JXB };
     }
-    async function refreshSchedule() {
-        const { atom, heartbeat, canonicalId } = scheduleTools();
-        if (!atom || typeof heartbeat !== "function" || typeof canonicalId !== "function")
-            throw new Error(unavailable);
-        const query = await (scope.get(atom) as Schedules).refetch({ throwOnError: true });
-        check();
-        const owner = query.data?.fetchedFor;
+    function sameHost(remoteHost: Schedule["remoteHost"]) {
+        if (!currentRenderer) return true;
+        if (remoteHost == null) return hostId === "local";
+        if (typeof remoteHost.id !== "string" || !remoteHost.id) throw new Error(unavailable);
+        return remoteHost.id === hostId;
+    }
+    function attachedTask(
+        item: Schedule,
+        canonicalId: (id: string) => string,
+    ): ArchiveTask | undefined {
+        const { id, name, status, targetThreadId, remoteHost } = item;
+        if (status === "DELETED" || (!currentRenderer && status !== "ACTIVE")) return;
+        if (typeof targetThreadId !== "string" || !targetThreadId) throw new Error(unavailable);
+        if (canonicalId(targetThreadId) !== threadId || !sameHost(remoteHost)) return;
         if (
-            query.status !== "success" ||
-            !Array.isArray(query.data?.items) ||
-            (owner && (owner.accountId !== accountId || owner.userId !== userId))
+            (status !== "ACTIVE" && status !== "PAUSED") ||
+            typeof id !== "string" ||
+            !id ||
+            typeof name !== "string"
         )
             throw new Error(unavailable);
-        const task = query.data.items.find(
-            (item): item is Schedule =>
-                heartbeat(item) &&
-                item.status === "ACTIVE" &&
-                canonicalId(item.targetThreadId) === threadId,
-        );
-        if (task && (typeof task.name !== "string" || !task.id)) throw new Error(unavailable);
-        return task ? { id: task.id, name: task.name } : null;
+        return { id, name, status };
     }
-    function impact(active: boolean, task: ArchiveImpact["task"]): ArchiveImpact {
+    function scheduledTasks(items: unknown[], tools: ReturnType<typeof scheduleTools>) {
+        const tasks = items.flatMap((item) => {
+            if (tools.heartbeat(item)) {
+                const task = attachedTask(item, tools.canonicalId);
+                return task ? [task] : [];
+            }
+            if (
+                currentRenderer &&
+                (!item || typeof item !== "object" || !("kind" in item) || item.kind !== "cron")
+            ) {
+                throw new Error(unavailable);
+            }
+            return [];
+        });
+        if (
+            (!countedSchedules && tasks.length > 1) ||
+            new Set(tasks.map(({ id }) => id)).size !== tasks.length
+        )
+            throw new Error(unavailable);
+        return tasks.sort((a, b) => a.id.localeCompare(b.id));
+    }
+    async function refreshSchedule() {
+        const tools = scheduleTools();
+        if (
+            !tools.atom ||
+            typeof tools.heartbeat !== "function" ||
+            typeof tools.canonicalId !== "function"
+        )
+            throw new Error(unavailable);
+        const query = await (scope.get(tools.atom) as Schedules).refetch({ throwOnError: true });
+        check();
+        const owner = query.data?.fetchedFor;
+        const verified = owner
+            ? owner.accountId === accountId && owner.userId === userId
+            : !currentRenderer;
+        if (
+            query.status !== "success" ||
+            query.isError ||
+            !Array.isArray(query.data?.items) ||
+            !verified
+        )
+            throw new Error(unavailable);
+        return scheduledTasks(query.data.items, tools);
+    }
+    function loading() {
+        if (!countedSchedules) return false;
+        const activity = load("nxKn").y;
+        if (!activity) throw new Error(unavailable);
+        const { status } = scope.get(activity, target) as { status: unknown };
+        if (status === "loading") return true;
+        if (status === "idle" || status === "error") return false;
+        throw new Error(unavailable);
+    }
+    function impact(active: boolean, tasks: ArchiveImpact["tasks"]): ArchiveImpact {
         const threads = load("Biv6");
         const metadata = currentRenderer ? threads.Bt : threads.M5;
         const listState = currentRenderer ? threads.hO : threads.ok;
@@ -155,9 +219,9 @@ export async function windowArchive(
         const runtime =
             !status || status === "notLoaded" ? summary?.threadRuntimeStatus?.type : status;
         return {
-            running: active || runtime === "active",
+            running: active || runtime === "active" || loading(),
             turn: row?.latestTurnId ?? null,
-            task,
+            tasks,
         };
     }
     function confirm(effect: ArchiveImpact) {
@@ -178,7 +242,12 @@ export async function windowArchive(
                 {
                     open: true,
                     isRunning: effect.running,
-                    heartbeatAutomationName: effect.task?.name ?? null,
+                    heartbeatAutomationName:
+                        effect.tasks.length === 1 ? effect.tasks[0]?.name : null,
+                    ...(countedSchedules && {
+                        heartbeatAutomationCount: effect.tasks.length,
+                        scheduleUnknown: false,
+                    }),
                     onOpenChange: (open: boolean) => {
                         if (!open) close();
                     },
@@ -199,7 +268,7 @@ export async function windowArchive(
     }
     async function prepare(active: boolean, interactive: boolean): Promise<ArchiveReply> {
         const before = impact(active, await refreshSchedule());
-        if (before.running || before.task) {
+        if (before.running || before.tasks.length) {
             if (!interactive)
                 return rejected("此操作需要确认停止执行或移除定时任务，请在桌面客户端归档");
             if (!(await confirm(before))) return rejected("已取消归档");

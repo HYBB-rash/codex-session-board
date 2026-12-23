@@ -1,10 +1,12 @@
 import type { ThreadRef } from "./connection.js";
 import type { DesktopAccount } from "./identity.js";
 
+export type ArchiveTask = Readonly<{ id: string; name: string; status: "ACTIVE" | "PAUSED" }>;
+
 export type ArchiveImpact = {
-    running: boolean;
-    turn: string | null;
-    task: { id: string; name: string } | null;
+    readonly running: boolean;
+    readonly turn: string | null;
+    readonly tasks: readonly ArchiveTask[];
 };
 
 export type ArchiveOperation = DesktopAccount &

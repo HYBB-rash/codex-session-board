@@ -109,7 +109,7 @@ export function boardLab({
             if (operation.action === "prepare")
                 return {
                     status: "approved",
-                    impact: { running: operation.active, turn: null, task: null },
+                    impact: { running: operation.active, turn: null, tasks: [] },
                 };
             assert.ok(archive);
             await archive(operation);
