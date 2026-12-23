@@ -4,7 +4,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { build } from "esbuild";
 import { boardReader, prepare, reset, start } from "./cloud-completion.mjs";
 import { close, grade, navigate, reply, rounds, scenarios, transport } from "./cloud-scenarios.mjs";
-import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
+import {
+    connect,
+    model,
+    seedIdentity,
+    seedWindowPlatform,
+    targets,
+    until,
+} from "./composer/native-composer-cdp.mjs";
 
 function installLossFilter(scope, source) {
     const { atoms } = window.lab;
@@ -104,7 +111,8 @@ async function run(app, read, origin, mode) {
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 try {
     const owner = await seedIdentity(app);
-    await app.call(prepare, owner);
+    await seedWindowPlatform(app);
+    await prepare(app, owner);
     const read = boardReader(app, owner);
     const origin = "tpp";
     const initial = await app.call(reset, origin);

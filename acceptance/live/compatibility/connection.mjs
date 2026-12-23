@@ -226,7 +226,7 @@ async function session(roles, { target, initial: host, deadline }, client, start
     const context = await pinMainWorld(client, target, proof);
     record("committed-document", { ...proof, context });
     await configureLocale(client);
-    const identity = await seedIdentity(client, false, process.env.APP_LOCALE);
+    const identity = await seedIdentity(client, false, process.env.APP_LOCALE, { localTurn: true });
     assert(identity.userId && identity.accountId);
     await confirmDocument(client, target, proof);
     const factories = await cache(client, roles);

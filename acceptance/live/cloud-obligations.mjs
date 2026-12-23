@@ -9,7 +9,14 @@ import { archiveRecovery } from "./cloud-archive-recovery.mjs";
 import { boardReader, prepare, reset, start, supplyTime } from "./cloud-completion.mjs";
 import { close, heldQuestion } from "./cloud-scenarios.mjs";
 import { probeSignals } from "./cloud-signals.mjs";
-import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
+import {
+    connect,
+    model,
+    seedIdentity,
+    seedWindowPlatform,
+    targets,
+    until,
+} from "./composer/native-composer-cdp.mjs";
 
 function update({ mode, widget }) {
     const { lab } = window;
@@ -403,7 +410,8 @@ async function probeNativeArchive(app, owner, origin, mode) {
 const app = connect(await until(async () => (await targets())[0], "renderer"));
 try {
     const owner = await seedIdentity(app);
-    await app.call(prepare, owner);
+    await seedWindowPlatform(app);
+    await prepare(app, owner);
     const origin = "tpp";
     await probeRename(app, owner, origin);
     for (const mode of [

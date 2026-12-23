@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { windowArchive } from "../../dist/runtime/window-archive.js";
 import { windowRpcSource } from "../../dist/runtime/window-rpc.js";
+import { cloudFixture } from "./cloud-fixture.mjs";
 import { navigate } from "./cloud-scenarios.mjs";
 import {
     connect,
@@ -44,9 +45,7 @@ async function enterDraft(threadId) {
     };
 }
 
-async function automation({ threadId, create }) {
-    const script = document.querySelector('script[type="module"][src*="/assets/348410."]');
-    const load = (await import(script.src)).__webpack_require__;
+async function automation(load, { threadId, create }) {
     const api = load("GaA7").appServices.localAutomations;
     if (create) {
         const { item } = await api.create({
@@ -55,11 +54,11 @@ async function automation({ threadId, create }) {
             prompt: "Isolated archive test",
             targetThreadId: threadId,
             rrule: "FREQ=WEEKLY;BYDAY=SU;BYHOUR=1;BYMINUTE=19",
-            status: "ACTIVE",
+            status: create,
         });
-        if (item.targetThreadId !== threadId || item.status !== "ACTIVE")
+        if (item.targetThreadId !== threadId || item.status !== create)
             throw Error("wrong test schedule");
-        return item.id;
+        return { id: item.id, counted: load.countedSchedules };
     }
     return (await api.list()).items
         .filter((task) => task.targetThreadId === threadId)
@@ -81,20 +80,22 @@ async function undo() {
     );
 }
 
-async function choice(cancel, scheduled) {
+async function choice(cancel, count) {
     const button = "[data-archive-confirm-button]";
     await until(
         () => app.evaluate(`!!document.querySelector('${button}')`),
         "native archive confirmation",
     );
-    if (scheduled)
+    if (count === 1)
         assert(await app.evaluate(`document.body.innerText.includes('Isolated archive sample')`));
+    if (count === 2)
+        assert(await app.evaluate(`document.body.innerText.includes('2 scheduled tasks')`));
     await app.evaluate(
         `document.querySelector('${button}')${cancel ? ".form.querySelector('button[type=button]')" : ""}.click()`,
     );
 }
 
-async function exercise(owner, host, { active, scheduled }) {
+async function exercise(owner, host, { active, scheduled, paused = false }) {
     const rpc = (method, params) => call({ ...host, method, params, timeoutMs: 10000 });
     const {
         thread: { id: threadId },
@@ -110,13 +111,17 @@ async function exercise(owner, host, { active, scheduled }) {
         (await rpc("thread/list", { archived, limit: 100 })).data.some((t) => t.id === threadId);
     assert(await listed(false));
     const action = (options) => call({ ...owner, ...host, kind: "archive", threadId, ...options });
-    const task = scheduled ? await app.call(automation, { threadId, create: true }) : null;
-    const tasks = () => app.call(automation, { threadId });
+    const schedule = (create) =>
+        app.evaluate(cloudFixture(automation, JSON.stringify({ threadId, create })));
+    const scheduleStatus = paused ? "PAUSED" : "ACTIVE";
+    const task = scheduled ? await schedule(scheduleStatus) : null;
+    const expected = task ? [[task.id, scheduleStatus]] : [];
+    const tasks = () => schedule();
     const direct = !active && !scheduled;
     const draft = direct ? await enterDraft(threadId) : null;
     async function confirm(cancel) {
         const response = action({ action: "prepare", active, interactive: true });
-        if (!direct) await choice(cancel, scheduled);
+        if (!direct) await choice(cancel, expected.length);
         return response;
     }
     if (!direct) {
@@ -126,21 +131,34 @@ async function exercise(owner, host, { active, scheduled }) {
         assert.equal((await confirm(true)).message, "已取消归档");
         assert(await listed(false));
         assert.equal(await status(), initial);
-        if (scheduled) assert.deepEqual(await tasks(), [[task, "ACTIVE"]]);
+        if (scheduled) assert.deepEqual(await tasks(), expected);
     }
-    const approved = await confirm(false);
-    assert.equal(approved.status, "approved", JSON.stringify(approved));
-    assert.equal(approved.impact.running, active);
-    assert.deepEqual(
-        approved.impact.tasks.map(({ id }) => id),
-        task ? [task] : [],
-    );
-    const result = await action({
-        action: "archive",
-        approved: approved.impact,
-        active,
-        sideChat: false,
-    });
+    async function approve() {
+        const approved = await confirm(false);
+        assert.equal(approved.status, "approved", JSON.stringify(approved));
+        assert.equal(approved.impact.running, active);
+        assert.deepEqual(
+            approved.impact.tasks.map(({ id, status }) => [id, status]).sort(),
+            expected,
+        );
+        return approved.impact;
+    }
+    const submit = (approved) => action({ action: "archive", approved, active, sideChat: false });
+    async function currentApproval() {
+        const approval = await approve();
+        if (!paused || !task?.counted) return approval;
+        const second = await schedule("ACTIVE");
+        expected.push([second.id, "ACTIVE"]);
+        expected.sort();
+        const stale = await submit(approval);
+        assert.equal(stale.status, "rejected");
+        assert.match(stale.message, /重新确认/);
+        assert(await listed(false));
+        assert.deepEqual((await tasks()).sort(), expected);
+        return approve();
+    }
+    const approval = await currentApproval();
+    const result = await submit(approval);
     assert.equal(result.status, "done", JSON.stringify(result));
     await until(() => listed(true), "native archive directory");
     if (scheduled) await until(async () => !(await tasks()).length, "removed test heartbeat");
@@ -161,7 +179,8 @@ async function exercise(owner, host, { active, scheduled }) {
             local: "native-codex-archive",
             active,
             scheduled,
-            approval: approved.impact,
+            approval,
+            staleApprovalRejected: expected.length === 2,
             cancelChecked: !direct,
             noninteractiveRejected: !direct,
             archived: true,
@@ -183,6 +202,7 @@ try {
     );
     for (const scheduled of [false, true])
         for (const active of [false, true]) await exercise(owner, host, { active, scheduled });
+    await exercise(owner, host, { active: false, scheduled: true, paused: true });
 } finally {
     app.close();
     model.close();

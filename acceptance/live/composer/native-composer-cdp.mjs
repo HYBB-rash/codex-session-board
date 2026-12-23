@@ -179,7 +179,12 @@ await new Promise((resolve, reject) => {
     model.once("error", reject);
     model.listen(19741, "127.0.0.1", resolve);
 });
-async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
+async function seedIdentity(
+    client,
+    worktreePicker = false,
+    locale = "en-US",
+    { localTurn = false } = {},
+) {
     const { button, evaluate, call } = client;
     await until(
         async () => {
@@ -192,7 +197,7 @@ async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
     );
     const offlineNavigation =
         process.env.UI3_LIVE === "0" || process.env.MODE_SHORTCUT_LIVE === "1";
-    const seed = async ({ worktreePicker, offlineNavigation }) => {
+    const seed = async ({ worktreePicker, offlineNavigation, localTurn }) => {
         function scopeFromHooks(fiber) {
             for (let hook = fiber.memoizedState; hook; hook = hook.next) {
                 const { memoizedState: state } = hook;
@@ -209,16 +214,23 @@ async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
             }
             throw new Error("Missing native app scope");
         }
-        async function findLoader() {
-            for (const script of document.querySelectorAll("script[type=module][src]")) {
-                if (new URL(script.src).origin !== location.origin) continue;
-                const loader = (await import(script.src)).__webpack_require__;
-                if (loader?.m) return loader;
+        async function findRegistry() {
+            const scripts = document.querySelectorAll(
+                'script[type=module][src*="/assets/348410."]',
+            );
+            if (scripts.length !== 1 || new URL(scripts[0].src).origin !== location.origin)
+                throw Error("Missing or ambiguous native module registry");
+            const current = scripts[0].src === "app://-/assets/348410.31468bbfc6.js";
+            const loader = (await import(scripts[0].src)).__webpack_require__;
+            function cached(id) {
+                if (!Object.hasOwn(loader.c, id) || loader.c[id].id !== id)
+                    throw Error(`Missing fixture module ${id}`);
+                return loader.c[id].exports;
             }
-            throw new Error("Missing native module registry");
+            return { current, loader, cached };
         }
         function authState(module, id) {
-            const identity = module.PO ?? (id === "SPnB" && module.P);
+            const identity = module.PO ?? (id === (current ? "tIwb" : "SPnB") && module.P);
             if (!identity) throw new Error("Missing isolated native auth atom");
             const native = scope.get(identity);
             if (!native || !("authenticatedAccountId" in native) || !("userId" in native))
@@ -226,11 +238,11 @@ async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
             return { native, identity };
         }
         const scope = findScope();
-        const loader = await findLoader();
-        if (worktreePicker) {
+        const { current, loader, cached } = await findRegistry();
+        function enableWorktreePicker() {
             const gate = "505458";
-            const flags = loader("OMIV");
-            const client = scope.get(flags.M9);
+            const flags = cached(current ? "zEAl" : "OMIV");
+            const client = scope.get(flags.M9 ?? flags.M);
             const getFeatureGate = client.getFeatureGate.bind(client);
             client.getFeatureGate = (name, ...args) => {
                 const result = getFeatureGate(name, ...args);
@@ -242,8 +254,9 @@ async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
                       }
                     : result;
             };
-            scope.set(flags.JW, gate, true);
+            scope.set(flags.JW ?? flags.J, gate, true);
         }
+        if (worktreePicker) enableWorktreePicker();
         const candidates = Object.keys(loader.m).filter(
             (id) =>
                 loader.m[id].toString().includes("chatGptAuthenticatedAccountId$:()=>") &&
@@ -251,10 +264,10 @@ async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
         );
         if (candidates.length !== 1)
             throw Error(`ambiguous fixture auth atom: ${candidates.length}`);
-        const a = loader(candidates[0]);
+        const a = cached(candidates[0]);
         const accountId = "00000000-0000-0000-0000-000000000001";
         const userId = "offline-composer-fixture-user";
-        if (offlineNavigation) {
+        if (offlineNavigation || (localTurn && current)) {
             // A simulated sign-out at Send revokes the overlay. Keep native loopback dispatch on its API key.
             if (!window.restoreAcceptanceAccount) {
                 const read = scope.get;
@@ -283,7 +296,7 @@ async function seedIdentity(client, worktreePicker = false, locale = "en-US") {
             userId: scope.get(a.chatGptAuthenticatedUserId$),
         };
     };
-    return call(seed, { worktreePicker, offlineNavigation });
+    return call(seed, { worktreePicker, offlineNavigation, localTurn });
 }
 
 export { connect, mark, model, modelSeen, seedIdentity, targets, until };
@@ -304,7 +317,10 @@ export async function openNativeWindow() {
     }
     const script = document.querySelector('script[type=module][src*="/assets/348410."]');
     const loader = (await import(script.src)).__webpack_require__;
-    await loader("GaA7").appServices.desktopApplication.openInNewWindow({ path: "/" });
+    const id = script.src === "app://-/assets/348410.31468bbfc6.js" ? "J3me" : "GaA7";
+    if (!Object.hasOwn(loader.c, id) || loader.c[id].id !== id)
+        throw Error("Missing desktop application service");
+    await loader.c[id].exports.appServices.desktopApplication.openInNewWindow({ path: "/" });
 }
 
 export async function captureWindow(client, name) {

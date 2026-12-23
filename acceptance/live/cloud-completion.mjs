@@ -16,11 +16,21 @@ import {
     cloudWorkspaceScope,
     saveCloudWorkspace,
 } from "../../dist/runtime/board/authority/storage.js";
-import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
+import { cloudFixture } from "./cloud-fixture.mjs";
+import {
+    connect,
+    model,
+    seedIdentity,
+    seedWindowPlatform,
+    targets,
+    until,
+} from "./composer/native-composer-cdp.mjs";
 
-async function prepare(account) {
-    const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
-    const load = (await import(entry.src)).__webpack_require__;
+function prepare(app, account) {
+    return app.evaluate(cloudFixture(prepareRenderer, JSON.stringify(account)));
+}
+
+async function prepareRenderer(load, account) {
     const current = typeof load("iDH4").l === "function";
     const scope = (current ? load("iDH4").l() : load("iDH4").lv()).scope;
     const hostId = `chatgpt:${account.accountId}:${account.userId}`;
@@ -482,7 +492,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const app = connect(await until(async () => (await targets())[0], "renderer"));
     try {
         const owner = await seedIdentity(app);
-        await app.call(prepare, owner);
+        await seedWindowPlatform(app);
+        await prepare(app, owner);
         const read = boardReader(app, owner);
         for (const mode of [
             "sparse",

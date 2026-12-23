@@ -13,10 +13,9 @@ import {
     cloudWorkspaceScope,
     saveCloudWorkspace,
 } from "../../dist/runtime/board/authority/storage.js";
+import { cloudFixture } from "./cloud-fixture.mjs";
 
-async function observe(script) {
-    const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
-    const loader = (await import(entry.src)).__webpack_require__;
+async function observe(loader, script) {
     const binding = loader("iDH4");
     const cache = (binding.lv ?? binding.l)().scope.queryClient.getQueryCache();
     const fetches = { directory: 0, detail: 0, features: 0, other: 0 };
@@ -82,9 +81,9 @@ async function measure({ connection }) {
     const idle = [];
     let reads = 0;
     async function execute(script) {
-        const result = await evaluate(connection, `(${observe.toString()})(()=>(${script}))`);
+        const result = await evaluate(connection, cloudFixture(observe, `()=>(${script})`));
         fetches.push(result.fetches);
-        idle.push((await evaluate(connection, `(${observe.toString()})(()=>null)`)).fetches);
+        idle.push((await evaluate(connection, cloudFixture(observe, "()=>null"))).fetches);
         return result.result;
     }
     function open() {

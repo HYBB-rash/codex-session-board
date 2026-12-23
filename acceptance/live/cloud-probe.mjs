@@ -8,11 +8,17 @@ import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.j
 import { cloudCatalogueStore } from "../../dist/runtime/board/authority/cloud-catalog-store.js";
 import { createHistorySync } from "../../dist/runtime/board/authority/cloud-history-sync.js";
 import { cloudWorkspaceScope } from "../../dist/runtime/board/authority/storage.js";
-import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
+import { cloudFixture } from "./cloud-fixture.mjs";
+import {
+    connect,
+    model,
+    seedIdentity,
+    seedWindowPlatform,
+    targets,
+    until,
+} from "./composer/native-composer-cdp.mjs";
 
-async function inspectWindow() {
-    const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
-    const loader = (await import(entry.src)).__webpack_require__;
+async function inspectWindow(loader) {
     const host = loader("iDH4");
     const scope = (host.lv ?? host.l)().scope;
     const catalog = loader("GaA7").appServices.localThreadCatalog;
@@ -62,7 +68,7 @@ function seedDirectory({ account, markers, routes, id }) {
         markers.every((marker) => factory.toString().includes(marker)),
     );
     const methods = matches.length === 1 ? loader(matches[0][0]) : loader("QmkR");
-    const actions = matches.length === 1 ? ["Nw", "tx", "iG"] : ["W", "M", "$6"];
+    const actions = matches.length === 1 ? ["Nw", "tx", "iG"] : [loader.rename ?? "W", "M", "$6"];
     const hostId = `chatgpt:${account.accountId}:${account.userId}`;
     const entries = [
         {
@@ -362,7 +368,8 @@ async function verifyPages(client, read, directory, id) {
 
 async function run(client) {
     const account = await seedIdentity(client);
-    const local = await client.call(inspectWindow);
+    await seedWindowPlatform(client);
+    const local = await client.evaluate(cloudFixture(inspectWindow));
     assert.deepEqual(local, { localPage: true, cursor: true, hosts: true });
     const probe = () =>
         client.evaluate(desktopWorldSource({ kind: "cloud", action: "client-probe", ...account }));
