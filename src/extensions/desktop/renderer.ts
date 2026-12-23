@@ -1,3 +1,4 @@
+import { fedoraWindowApis } from "./fedora-modules.js";
 import { fedoraProfiles } from "./fedora-profiles.js";
 import { consistentRenderer, fedoraBase } from "./fedora-renderers.js";
 
@@ -26,6 +27,15 @@ export const fedoraEntries: readonly string[] = [
             .map((profile) => profile.renderer),
     ),
 ];
+
+export const fedoraWindowBindings = Object.fromEntries(
+    fedoraEntries.flatMap((entry) => {
+        const profiles = fedoraProfiles.filter((profile) => profile.renderer === entry);
+        const api =
+            profiles.length === 1 && profiles[0] && fedoraWindowApis.get(profiles[0].version);
+        return api ? [[entry, api] as const] : [];
+    }),
+);
 
 function match(script: HTMLScriptElement) {
     const { origin, pathname, hash, search } = new URL(script.src);

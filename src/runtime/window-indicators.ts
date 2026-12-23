@@ -10,9 +10,11 @@ export function withNativeIndicators(
     method: string,
     result: unknown,
     observe?: ErrorWatch["watch"],
+    ids: Readonly<Record<string, string>> = {},
 ) {
-    function selector(id: string, property: string) {
-        const loaded = modules?.[id];
+    function selector(key: string, property: string) {
+        const id = ids[key] ?? key;
+        const loaded = modules && Object.hasOwn(modules, id) ? modules[id] : undefined;
         if (loaded?.id !== id || !Object.hasOwn(loaded.exports, property)) return;
         return loaded.exports[property];
     }
@@ -101,6 +103,7 @@ export function bindIndicatorChanges(
     source: AbortSignal,
     scope: WatchScope,
     modules: WindowModules | undefined,
+    sideId = "Ioto",
 ) {
     const old = window.__codexEnhancerSideErrors;
     if (old?.owner === owner && old.source === source) return;
@@ -117,8 +120,8 @@ export function bindIndicatorChanges(
         )
             return;
         try {
-            const { Ioto: loaded } = modules ?? {};
-            if (loaded?.id !== "Ioto" || !Object.hasOwn(loaded.exports, "S")) return;
+            const loaded = modules && Object.hasOwn(modules, sideId) ? modules[sideId] : undefined;
+            if (loaded?.id !== sideId || !Object.hasOwn(loaded.exports, "S")) return;
             const { S: selector } = loaded.exports;
             if (selector == null) return;
             const unsubscribe = scope.watch((reader) => {

@@ -2,7 +2,8 @@
 
 import type { ArchiveOperation } from "../extensions/desktop/archive-operation.js";
 import type { WindowRequest } from "../extensions/desktop/connection.js";
-import { fedoraEntries } from "../extensions/desktop/renderer.js";
+import type { FedoraWindowApi } from "../extensions/desktop/fedora-modules.js";
+import { fedoraEntries, fedoraWindowBindings } from "../extensions/desktop/renderer.js";
 import type { WindowStopRead } from "./board/window-stop.js";
 import type { UndoReceipts, windowArchive } from "./window-archive.js";
 import {
@@ -71,6 +72,7 @@ export function windowRpcSource(
             ? withNativeIndicators.toString()
             : undefined,
         !request && owner ? bindIndicatorChanges.toString() : undefined,
+        JSON.stringify(fedoraWindowBindings),
     ];
     return `(${windowRpc.toString()})(${args.map((x) => x ?? "undefined").join(",")})`;
 }
@@ -83,6 +85,7 @@ export async function windowRpc(
     reviewed: readonly string[] = [],
     decorate?: typeof withNativeIndicators,
     bindIndicators?: typeof bindIndicatorChanges,
+    profiles: Readonly<Record<string, FedoraWindowApi>> = {},
 ) {
     function release() {
         if (window.__codexEnhancerStopOwner === stopOwner) delete window.__codexEnhancerStopOwner;
@@ -130,16 +133,22 @@ export async function windowRpc(
             throw new Error("无法确认 Linux 渲染入口");
         if (platform && window.__officialPlatform !== platform)
             throw new Error("无法确认官方窗口平台");
-        const nativeHints =
-            platform === "linux" &&
-            reviewed.includes(path) &&
-            path === "/assets/348410.7f40cae9d5.js";
-        return { entry, platform, nativeHints };
+        const api = platform === "linux" && reviewed.includes(path) ? profiles[path] : undefined;
+        return { entry, platform, api };
     }
     async function load() {
-        const { entry, platform, nativeHints } = rendererEntry();
+        const { entry, platform, api } = rendererEntry();
         const updated = platform !== undefined;
-        const modules: NativeModules = (await import(entry.src)).__webpack_require__;
+        const loader: NativeModules = (await import(entry.src)).__webpack_require__;
+        const cache = loader.c;
+        const ids: Readonly<Record<string, string>> = api?.ids ?? {};
+        function cached(key: string) {
+            const id = ids[key] ?? key;
+            const loaded = cache && Object.hasOwn(cache, id) ? cache[id] : undefined;
+            if (loaded?.id !== id || !loaded.exports) throw new Error("原生窗口模块尚未就绪");
+            return loaded.exports;
+        }
+        const modules = api ? (cached as NativeModules) : loader;
         const currentBinding = () => (updated ? modules("iDH4").l() : modules("iDH4").lv());
         const binding = currentBinding();
         if (!binding || binding.abortController.signal.aborted)
@@ -148,9 +157,9 @@ export async function windowRpc(
         if (!hostAtom) throw new Error("原生主机连接不可用");
         const connection = platform === "linux" ? modules("l00C").V : undefined;
         if (platform === "linux" && !connection) throw new Error("原生主机状态不可用");
-        return { modules, platform, binding, hostAtom, currentBinding, connection, nativeHints };
+        return { modules, cache, platform, binding, hostAtom, currentBinding, connection, api };
     }
-    const { modules, platform, binding, hostAtom, currentBinding, connection, nativeHints } =
+    const { modules, cache, platform, binding, hostAtom, currentBinding, connection, api } =
         await load();
     const updated = platform !== undefined;
     const { scope } = binding;
@@ -184,8 +193,14 @@ export async function windowRpc(
     function observeCurrentWindow() {
         if (platform !== "win32" && stopOwner && stopOwner === window.__codexEnhancerStopOwner) {
             bind?.(stopOwner, binding.abortController.signal, localStop);
-            if (nativeHints)
-                bindIndicators?.(stopOwner, binding.abortController.signal, scope, modules.c);
+            if (api)
+                bindIndicators?.(
+                    stopOwner,
+                    binding.abortController.signal,
+                    scope,
+                    cache,
+                    api.ids.Ioto,
+                );
         }
     }
     if (!request) {
@@ -223,6 +238,7 @@ export async function windowRpc(
             binding.abortController.signal,
             platform === "linux",
             window.__codexEnhancerArchiveUndos,
+            api?.countedSchedules,
         );
     }
     function observeStop(probe: WindowStopRead) {
@@ -256,8 +272,17 @@ export async function windowRpc(
     assertBound();
     const result = await route.sendRequest(method, params, { timeoutMs });
     assertBound();
-    if (!nativeHints || !decorate) return result;
-    const projected = decorate(modules.c, scope, ready, hostId, method, result, currentSideWatch());
+    if (!api || !decorate) return result;
+    const projected = decorate(
+        cache,
+        scope,
+        ready,
+        hostId,
+        method,
+        result,
+        currentSideWatch(),
+        api.ids,
+    );
     assertBound();
     return projected;
 

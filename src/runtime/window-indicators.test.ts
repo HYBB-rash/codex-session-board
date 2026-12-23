@@ -14,6 +14,39 @@ const main = {
 };
 const correct = { conversationId: main.id, hostId: "local", hasUnreadTurn: false };
 
+test("remapped indicators require the cached module to own its new identity", () => {
+    const modules = {
+        qFGj: { ...loaded.Biv6, id: "qFGj" },
+        lYCk: { ...loaded.Ioto, id: "lYCk" },
+    };
+    const rows: Record<string, unknown> = {
+        row: { summary: correct },
+        host: "local",
+        unread: { hasUnread: true },
+        side: { error: true },
+    };
+    function read() {
+        return withNativeIndicators(
+            modules,
+            { get: (atom) => rows[String(atom)] },
+            ["local"],
+            "local",
+            "thread/read",
+            { thread: main },
+            undefined,
+            { Biv6: "qFGj", Ioto: "lYCk" },
+        ) as { thread: typeof main };
+    }
+    assert.deepEqual(read().thread.nativeIndicators, {
+        hasUnreadTurn: true,
+        hasSideChatError: true,
+    });
+    modules.lYCk.id = "Ioto";
+    assert.deepEqual(read().thread.nativeIndicators, { hasUnreadTurn: false });
+    modules.qFGj.id = "Biv6";
+    assert.equal(read().thread.nativeIndicators, undefined);
+});
+
 function inspect(values: Record<string, unknown>, modules = loaded, hosts = ["local"]) {
     const scope = {
         get(atom: unknown, key: object | string) {

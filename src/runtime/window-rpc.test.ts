@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { fedoraWindowApis } from "../extensions/desktop/fedora-modules.js";
 import { hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import { nativeModeControl, usesWindowRpc } from "./sidebar-tasks.js";
-import { windowRpc } from "./window-rpc.js";
+import { type WindowRead, windowRpc } from "./window-rpc.js";
 
 const updated = "/assets/348410.05d7693a3f.js";
 const fedora = "/assets/348410.db75a7f5a0.js";
@@ -72,6 +73,7 @@ function pageRpc(
     platform: string,
     scripts: { src: string }[],
     registry: Record<string, unknown>,
+    cache?: Record<string, unknown>,
 ) {
     const origin = "app://-";
     const window = { __officialPlatform: platform };
@@ -88,7 +90,9 @@ function pageRpc(
         Set,
         loadPinnedEntry: async (path: string) => {
             assert.equal(path, origin + asset);
-            return { __webpack_require__: (id: string) => registry[id] };
+            return {
+                __webpack_require__: Object.assign((id: string) => registry[id], { c: cache }),
+            };
         },
     }) as typeof windowRpc;
     return request;
@@ -161,6 +165,56 @@ function fixture(asset = updated, platform = asset === fedora ? "linux" : "win32
         });
     const discover = async () => (await request()) as { hostId: string; client: string }[];
     return { read, discover, state, controller, scripts, request };
+}
+
+for (const [version, api] of fedoraWindowApis) {
+    test(`reviewed Fedora ${version} uses only the bound cache and retires stale modules`, async () => {
+        const asset = "/assets/348410.fixture.js";
+        const { registry, state } = nativeRegistry(asset);
+        const ids: Readonly<Record<string, string>> = api.ids;
+        const cached = Object.fromEntries(
+            Object.entries(registry).map(([key, exports]) => {
+                const id = ids[key] ?? key;
+                return [id, { id, exports }];
+            }),
+        );
+        const scripts = [{ src: "app://-" + asset }];
+        const request = pageRpc(asset, "linux", scripts, registry, cached);
+        let watch = "";
+        const invoke = (input?: WindowRead) =>
+            request(
+                input,
+                "owner",
+                undefined,
+                undefined,
+                [asset],
+                undefined,
+                (_owner, _signal, _scope, _cache, sideId = "Ioto") => {
+                    watch = sideId;
+                },
+                { [asset]: api },
+            );
+        const [host] = (await invoke()) as { client: string }[];
+        assert(host?.client);
+        assert.equal(watch, api.ids.Ioto ?? "Ioto");
+        const read = () =>
+            invoke({
+                hostId: localHostId,
+                client: host.client,
+                method: "thread/loaded/list",
+                params: { limit: 1 },
+                timeoutMs: 2500,
+            });
+        assert.equal(await read(), "served");
+        const route = api.ids.Dgwo ?? "Dgwo";
+        const row = cached[route];
+        assert(row);
+        row.id = "other";
+        await assert.rejects(read(), /原生窗口模块/);
+        delete cached[route];
+        await assert.rejects(read(), /原生窗口模块/);
+        assert.equal(state.sends, 1);
+    });
 }
 
 for (const asset of [updated, fedora, previous]) {
