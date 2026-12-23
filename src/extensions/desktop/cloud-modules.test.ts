@@ -9,6 +9,7 @@ import {
     loadedTrail,
 } from "./cloud-modules.js";
 import { nativeCloudMarkers } from "./cloud-native-actions.js";
+import { desktopModulesForBuild } from "./native-modules.js";
 
 function renderer() {
     const fields = "C f N Y a v cK R u S YK q4 i K Wf r W H d".split(" ");
@@ -49,6 +50,38 @@ test("current cloud selectors separate the live stream, error, busy state, reque
     Reflect.deleteProperty(Kktf, "Wf");
     assert.equal(cloudActivityAtoms(modules).H, undefined);
     assert.equal(draftServerAtom(modules)?.value, "C");
+});
+
+test("51550 reads Work branches, messages, attempts and paths only from verified cache entries", () => {
+    const { modules, Kktf } = renderer();
+    const trail = {};
+    const loader = Object.assign(() => assert.fail("factory"), {
+        m: {
+            mnex: '"ICEI" "XO2S" "aSxu" cK:()=> q4:()=> Wf:()=>',
+            XO2S: modules.m.p0Ph,
+            aSxu: '"M8ny" M: P: R: Z: i: _:function(',
+            Zhfg: '"mnex" current_node: mapping: follow-up P:()=>',
+            old: "Dm: MS: QJ: Zv: wb: f4: s6:",
+        },
+        c: {
+            mnex: { id: "mnex", exports: Kktf },
+            XO2S: { id: "XO2S", exports: modules("p0Ph") },
+            aSxu: { id: "aSxu", exports: modules("PFzG") },
+            Zhfg: { id: "Zhfg", exports: { P: trail } },
+        },
+    });
+    const bound = desktopModulesForBuild(loader, "26.1218.51550");
+    assert.deepEqual(cloudActivityAtoms(bound), cloudActivityAtoms(modules));
+    assert.equal(draftServerAtom(bound), draftServerAtom(modules));
+    assert.equal(loadedTrail(bound), trail);
+    loader.m.mnex = modules.m.Kktf;
+    loader.c.XO2S.id = "p0Ph";
+    loader.c.aSxu.id = "unknown";
+    Reflect.deleteProperty(loader.c, "Zhfg");
+    assert.equal(draftServerAtom(bound), undefined);
+    assert.equal(cloudActivityAtoms(bound).R1, undefined);
+    assert.equal(cloudActivityAtoms(bound).MS, undefined);
+    assert.equal(loadedTrail(bound), undefined);
 });
 
 test("the native branch path is read only after the client loads it", () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    desktopModulesForBuild,
     draftAtoms,
     hostMessages,
     modeCommands,
@@ -51,6 +52,45 @@ test("a partial command registry cannot mix generations", () => {
         assert.deepEqual(modeCommands(modules("q3HK", renamed(signature), { a, Z, z })), {});
         assert.deepEqual(modeCommands(modules("previous", renamed(legacy), prior)), {});
     }
+});
+
+test("51550 uses the loaded mode and command registry for that renderer only", () => {
+    const atom = { value: "work" };
+    const commands = {
+        a: (_command: string, _context: object) => true,
+        Z: (_command: string) => false,
+        z: (_command: string, _handler: unknown, _options: object) => () => {},
+    };
+    const source = '"LqAV" derived$( ?"work":"codex" {l:';
+    const loader = Object.assign(() => assert.fail("factory"), {
+        m: {
+            Kvdf: source,
+            AAfX: 'type:"chat-search-command-menu" "keyboard_shortcut" isActive: lastIndexOf( Z:function z:function a:function',
+            pasN: '"qixt" derived$( ?"work":"codex" {l:',
+            legacy: 'sidebarProductModeAccountKey: sidebarProductMode: lP: ?"work":"codex"',
+        },
+        c: {
+            Kvdf: { id: "Kvdf", exports: { l: atom } },
+            AAfX: { id: "AAfX", exports: commands },
+            pasN: { id: "pasN", exports: { l: {} } },
+            legacy: { id: "legacy", exports: { lP: {} } },
+        },
+    });
+    const bound = desktopModulesForBuild(loader, "26.1218.51550");
+    assert.deepEqual(sidebarMode(bound), { lP: atom });
+    assert.deepEqual(modeCommands(bound), { aP: commands.a, Zu: commands.Z, zf: commands.z });
+    for (const version of ["26.1215.41732", "26.1218.51551", "ambiguous-renderer", "legacy"]) {
+        const other = desktopModulesForBuild(loader, version);
+        assert.deepEqual(sidebarMode(other), { lP: loader.c.pasN.exports.l });
+        assert.deepEqual(modeCommands(other), {});
+    }
+    loader.m.Kvdf = loader.m.pasN;
+    assert.deepEqual(sidebarMode(bound), {});
+    loader.m.Kvdf = source;
+    loader.c.Kvdf.id = "pasN";
+    loader.c.AAfX.id = "q3HK";
+    assert.deepEqual(sidebarMode(bound), {});
+    assert.deepEqual(modeCommands(bound), {});
 });
 
 test("project selection, assigned draft and host-specific sidebar operations stay distinct", () => {

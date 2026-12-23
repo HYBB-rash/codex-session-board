@@ -1,19 +1,54 @@
+import { fedora51550 } from "./fedora-modules.js";
+
 export interface DesktopModules {
     (key: string): Record<string, unknown>;
+    readonly ids?: typeof fedora51550;
     m: Record<string, { toString(): string }>;
     c?: Record<string, { exports?: Record<string, unknown> }>;
 }
 
+export function desktopModulesForBuild(loader: DesktopModules, build: string): DesktopModules {
+    if (build !== "26.1218.51550") return loader;
+    return Object.assign((id: string) => loader(id), {
+        ids: fedora51550,
+        m: loader.m,
+        c: loader.c ?? {},
+    });
+}
+
+export function dependency(modules: DesktopModules, id: keyof typeof fedora51550) {
+    return JSON.stringify(modules.ids?.[id] ?? id);
+}
+
+function loadedExports(modules: DesktopModules, id: string) {
+    const cache = modules.c;
+    if (!cache || !Object.hasOwn(cache, id)) return;
+    const entry = cache[id];
+    if (
+        entry &&
+        Object.getOwnPropertyDescriptor(entry, "id")?.value === id &&
+        Object.hasOwn(entry, "exports")
+    )
+        return entry.exports;
+    return undefined;
+}
+
 export function mappedExports(
     modules: DesktopModules,
-    id: string,
+    key: keyof typeof fedora51550,
     markers: readonly string[],
     names: Record<string, string>,
     loadedOnly = false,
 ): Record<string, unknown> | undefined {
+    const id = modules.ids?.[key] ?? key;
+    if (!Object.hasOwn(modules.m, id)) return;
     const source = modules.m[id]?.toString();
     if (!source || !markers.every((marker) => source.includes(marker))) return;
-    const native = loadedOnly ? modules.c?.[id]?.exports : modules(id);
+    const native = modules.ids
+        ? loadedExports(modules, id)
+        : loadedOnly
+          ? modules.c?.[id]?.exports
+          : modules(id);
     if (!native) return;
     const result: Record<string, unknown> = {};
     for (const [key, name] of Object.entries(names)) {
@@ -74,7 +109,14 @@ export function exported(
     return modules(keys[0]);
 }
 
+export function legacyExports(modules: DesktopModules, markers: string[], required = true) {
+    if (!modules.ids) return exported(modules, markers, required);
+    if (required) throw new Error("官方窗口已加载的模块与所需操作不匹配");
+    return {};
+}
+
 function legacyBinding(modules: DesktopModules, markers: string[], names: Record<string, string>) {
+    if (modules.ids) return {};
     const ids = Object.keys(modules.m).filter((id) => {
         const source = modules.m[id]?.toString() ?? "";
         return markers.every((marker) => source.includes(marker));
@@ -87,8 +129,8 @@ export function sidebarMode(modules: DesktopModules) {
     return (
         modeExports(
             modules,
-            "pasN",
-            ['"qixt"', "derived$(", '?"work":"codex"', "{l:"],
+            modules.ids?.pasN ?? "pasN",
+            [dependency(modules, "qixt"), "derived$(", '?"work":"codex"', "{l:"],
             {
                 lP: "l",
             },
@@ -106,7 +148,7 @@ export function modeCommands(modules: DesktopModules) {
     return (
         modeExports(
             modules,
-            "q3HK",
+            modules.ids?.q3HK ?? "q3HK",
             [
                 'type:"chat-search-command-menu"',
                 '"keyboard_shortcut"',
@@ -140,7 +182,7 @@ export function projectAtoms(modules: DesktopModules) {
             "ndjw",
             [...projectKeys, "SELECTED_PROJECT", "G:()=>", "Z:()=>", "n:()=>"],
             { Gv: "G", Gt: "Z", n8: "n" },
-        ) ?? exported(modules, [...projectKeys, "n8:()=>"])
+        ) ?? legacyExports(modules, [...projectKeys, "n8:()=>"])
     );
 }
 
@@ -150,7 +192,7 @@ export function draftAtoms(modules: DesktopModules) {
         mappedExports(modules, "V3rO", [...draft, '"new-conversation"', "R:()=>", "T:()=>"], {
             RH: "R",
             Tl: "T",
-        }) ?? exported(modules, [...draft, "Tl:()=>"], false)
+        }) ?? legacyExports(modules, [...draft, "Tl:()=>"], false)
     );
 }
 
@@ -158,7 +200,7 @@ export function hostMessages(modules: DesktopModules) {
     const dispatch = ["dispatchHostMessage(e){", "mcp-request-delivery"];
     return (
         mappedExports(modules, "TL6G", [...dispatch, "O:"], { O1: "O" }) ??
-        exported(modules, dispatch)
+        legacyExports(modules, dispatch)
     );
 }
 
@@ -168,7 +210,7 @@ export function sidebarSections(modules: DesktopModules) {
         mappedExports(modules, "jFzS", [...sections, "Q:", "f:", "onPlacementSettled"], {
             QV: "Q",
             f2: "f",
-        }) ?? exported(modules, sections, false)
+        }) ?? legacyExports(modules, sections, false)
     );
 }
 
@@ -181,7 +223,7 @@ export function remoteConnections(modules: DesktopModules) {
     return (
         mappedExports(modules, "kx7U", [...remote, "remoteControlConnections:", "u:"], {
             u8: "u",
-        }) ?? exported(modules, [...remote, "u8:"], false)
+        }) ?? legacyExports(modules, [...remote, "u8:"], false)
     );
 }
 
@@ -196,7 +238,7 @@ export function sideChatIndex(modules: DesktopModules) {
             parents: "Is",
             children: "Bs",
         }) ??
-        exported(modules, ["Bs:", "O_:", "w1:", "new Map"], false)
+        legacyExports(modules, ["Bs:", "O_:", "w1:", "new Map"], false)
     );
 }
 
@@ -205,6 +247,6 @@ export function conversationHosts(modules: DesktopModules) {
     return (
         mappedExports(modules, "ds4y", [...selector, "conversationHostId", "q:", "s:"], {
             sb: "s",
-        }) ?? exported(modules, ["lG:", "qX:", "sb:", ...selector], false)
+        }) ?? legacyExports(modules, ["lG:", "qX:", "sb:", ...selector], false)
     );
 }

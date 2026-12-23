@@ -57,6 +57,7 @@ import { protectNativeModeCommands } from "./mode-commands.js";
 import {
     conversationHosts,
     type DesktopModules,
+    desktopModulesForBuild,
     draftAtoms,
     exported,
     hostMessages,
@@ -68,7 +69,7 @@ import {
     sideChatIndex,
 } from "./native-modules.js";
 import { productModeAttribute, readProductMode } from "./product-mode.js";
-import { recognizedEntry } from "./renderer.js";
+import { recognizedEntry, sidebarBuild } from "./renderer.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
@@ -624,6 +625,7 @@ async function navigate(command: Extract<DesktopCommand, { kind: "open" | "setti
 
 async function loadedModules(): Promise<DesktopModules> {
     const entry = recognizedEntry();
+    const build = sidebarBuild();
     const scripts = entry
         ? [entry]
         : document.querySelectorAll<HTMLScriptElement>("script[type=module][src]");
@@ -631,7 +633,10 @@ async function loadedModules(): Promise<DesktopModules> {
         const url = new URL(script.src);
         if (url.origin !== location.origin || !url.pathname.startsWith("/assets/")) continue;
         const module = (await import(url.href)) as { __webpack_require__?: DesktopModules };
-        if (module.__webpack_require__?.m) return module.__webpack_require__;
+        if (!module.__webpack_require__?.m) continue;
+        if (entry !== recognizedEntry() || script.src !== url.href || build !== sidebarBuild())
+            throw new Error("原生窗口入口已变化");
+        return desktopModulesForBuild(module.__webpack_require__, build);
     }
     throw new Error("Codex desktop module loader is unavailable");
 }
