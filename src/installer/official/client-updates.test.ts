@@ -52,6 +52,28 @@ test("retiring a controller distinguishes a replaced RPM from loss of identity o
     }
 });
 
+for (const version of ["26.1215.41732", "26.1218.51550"]) {
+    test(`update ready from ${version} reads the installed version once and advises on an unsupported target`, () => {
+        const alerts: string[] = [];
+        let reads = 0;
+        const check = clientUpdateNotice(
+            `${officialPackage(version)}:identity`,
+            () => {
+                reads++;
+                return unknown;
+            },
+            (message) => alerts.push(message),
+        );
+        check("ready");
+        check("ready");
+        check("retired");
+        assert.equal(reads, 1);
+        assert.equal(alerts.length, 1);
+        assert(alerts[0]?.includes(`从 ${version} 变为 26.1215.40051`));
+        assert.match(alerts.join(""), /该版本尚未适配/);
+    });
+}
+
 test("a ready signal without a supported source never reads the installed package", () => {
     for (const identity of [
         undefined,

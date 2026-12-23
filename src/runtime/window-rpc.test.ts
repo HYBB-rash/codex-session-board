@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { fedoraWindowApis } from "../extensions/desktop/fedora-modules.js";
+import { fedoraProfiles } from "../extensions/desktop/fedora-profiles.js";
 import { hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import { nativeModeControl, usesWindowRpc } from "./sidebar-tasks.js";
 import { type WindowRead, windowRpc, windowRpcArguments, windowRpcSource } from "./window-rpc.js";
@@ -175,10 +176,12 @@ test("direct and serialized preloads bind the same reviewed entries and observer
     assert(source.includes(JSON.stringify(reviewed)));
     assert(source.includes(JSON.stringify(profiles)));
     assert(source.includes(observe.toString()));
-    assert(Object.keys(profiles).length);
-    for (const [entry, binding] of Object.entries(profiles)) {
-        assert(reviewed.includes(entry));
-        assert([...fedoraWindowApis.values()].includes(binding));
+    for (const [version, api] of fedoraWindowApis) {
+        const entries = fedoraProfiles.filter((row) => row.version === version);
+        assert.equal(entries.length, 1, version);
+        const [entry] = entries;
+        assert(entry && reviewed.includes(entry.renderer));
+        assert.deepEqual(profiles[entry.renderer], api);
     }
 });
 
