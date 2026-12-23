@@ -196,8 +196,8 @@ async function seedIdentity(
         30000,
     );
     const offlineNavigation =
-        process.env.UI3_LIVE === "0" || process.env.MODE_SHORTCUT_LIVE === "1";
-    const seed = async ({ worktreePicker, offlineNavigation, localTurn }) => {
+        localTurn || process.env.UI3_LIVE === "0" || process.env.MODE_SHORTCUT_LIVE === "1";
+    const seed = async ({ worktreePicker, offlineNavigation }) => {
         function scopeFromHooks(fiber) {
             for (let hook = fiber.memoizedState; hook; hook = hook.next) {
                 const { memoizedState: state } = hook;
@@ -267,7 +267,7 @@ async function seedIdentity(
         const a = cached(candidates[0]);
         const accountId = "00000000-0000-0000-0000-000000000001";
         const userId = "offline-composer-fixture-user";
-        if (offlineNavigation || (localTurn && current)) {
+        if (offlineNavigation) {
             // A simulated sign-out at Send revokes the overlay. Keep native loopback dispatch on its API key.
             if (!window.restoreAcceptanceAccount) {
                 const read = scope.get;
@@ -296,7 +296,7 @@ async function seedIdentity(
             userId: scope.get(a.chatGptAuthenticatedUserId$),
         };
     };
-    return call(seed, { worktreePicker, offlineNavigation, localTurn });
+    return call(seed, { worktreePicker, offlineNavigation });
 }
 
 export { connect, mark, model, modelSeen, seedIdentity, targets, until };

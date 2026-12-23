@@ -167,12 +167,13 @@ export function modeCommands(modules: DesktopModules) {
 
 export function projectAtoms(modules: DesktopModules) {
     const projectKeys = ["THREAD_PROJECT_ASSIGNMENTS", "LOCAL_PROJECTS", "REMOTE_PROJECTS"];
+    const selection = modules.ids ? "q" : "Z";
     return (
         mappedExports(
             modules,
             "ndjw",
-            [...projectKeys, "SELECTED_PROJECT", "G:()=>", "Z:()=>", "n:()=>"],
-            { Gv: "G", Gt: "Z", n8: "n" },
+            [...projectKeys, "SELECTED_PROJECT", "G:()=>", `${selection}:()=>`, "n:()=>"],
+            { Gv: "G", Gt: selection, n8: "n" },
         ) ?? legacyExports(modules, [...projectKeys, "n8:()=>"])
     );
 }

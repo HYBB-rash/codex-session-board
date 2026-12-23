@@ -4,6 +4,7 @@ if [[ ${1:-} != --isolated ]]; then
     test_file=cloud-probe
     if [[ ${1:-} == --history ]]; then test_file=history; shift; fi
     if [[ ${1:-} == --native-archive ]]; then test_file=native-archive; shift; fi
+    if [[ ${1:-} == --project-draft ]]; then test_file=native-project-draft; shift; fi
     if [[ ${1:-} == --completion ]]; then test_file=cloud-completion; shift; fi
     if [[ ${1:-} == --obligations ]]; then test_file=cloud-obligations; shift; fi
     if [[ ${1:-} == --continuous ]]; then test_file=cloud-continuous; shift; fi
@@ -25,7 +26,7 @@ export CODEX_HOME="$HOME/codex" CODEX_ELECTRON_USER_DATA_PATH="$HOME/profile"
 export XDG_RUNTIME_DIR="$HOME/run" XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$CODEX_HOME"
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > "$CODEX_HOME/auth.json"
-if [[ $TEST_FILE == native-archive || $TEST_FILE == history ]]; then
+if [[ $TEST_FILE == native-archive || $TEST_FILE == native-project-draft || $TEST_FILE == history ]]; then
     cat > "$CODEX_HOME/config.toml" <<'CONFIG'
 model_provider = "fixture"
 [model_providers.fixture]

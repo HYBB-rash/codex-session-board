@@ -94,6 +94,18 @@ test("51550 uses the loaded mode and command registry for that renderer only", (
     assert.deepEqual(modeCommands(bound), {});
 });
 
+test("51550 selects the project object and never its per-project boolean predicate", () => {
+    const selection = { value: { type: "local", projectId: "isolated" } };
+    const exports = { G: {}, n: {}, Z: { value: false }, q: selection };
+    const source =
+        "THREAD_PROJECT_ASSIGNMENTS LOCAL_PROJECTS REMOTE_PROJECTS SELECTED_PROJECT G:()=> Z:()=> n:()=> q:()=>";
+    const loader = modules("wEbs", source, exports);
+    const bound = desktopModulesForBuild(loader, "26.1218.51550");
+    assert.deepEqual(projectAtoms(bound), { Gv: exports.G, Gt: selection, n8: exports.n });
+    Reflect.deleteProperty(exports, "q");
+    assert.throws(() => projectAtoms(bound));
+});
+
 test("project selection, assigned draft and host-specific sidebar operations stay distinct", () => {
     const native = { G: {}, Z: {}, n: {}, R: {}, T: {}, Q: {}, f: () => {}, O: {}, u: {} };
     const projects = modules(
