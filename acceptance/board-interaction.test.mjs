@@ -3992,10 +3992,10 @@ async function projectListReadLifetime(_host, staleFirst) {
         await until(() => busy() === "true", "project list did not show loading state");
         return request;
     }
-    function result(label) {
+    function result(id) {
         return Response.json({
             enabled: true,
-            hosts: [{ id: "local", label, canCreate: true }],
+            hosts: [{ id, label: "Fixture host", canCreate: true }],
             items: [],
         });
     }
@@ -4008,18 +4008,19 @@ async function projectListReadLifetime(_host, staleFirst) {
     );
     const current = await openRead();
     if (staleFirst) {
-        old.resolve(result("迟到的主机"));
+        old.resolve(result("remote-ssh:expired"));
         await sleep(50);
         requireInBrowser(
-            busy() === "true" && !manager().textContent.includes("迟到的主机"),
+            busy() === "true" && !choiceValues(find("#project-manager-host")).length,
             "a closed read replaced the new catalog or cleared its loading state",
         );
     }
-    current.resolve(result("当前主机"));
+    current.resolve(result("local"));
     await until(
         () =>
             busy() === "false" &&
-            choices(find("#project-manager-host"))[0]?.textContent === "当前主机",
+            choiceValues(find("#project-manager-host")).join() === "local" &&
+            find("#project-manager-host").dataset.value === "local",
         "the reopened catalog did not settle",
     );
     if (!staleFirst) {

@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "1.7.22",
+    "version": "1.7.23",
     "private": true,
     "description": "Controlled launcher and session management runtime for verified official Codex Desktop windows.",
     "bin": {
