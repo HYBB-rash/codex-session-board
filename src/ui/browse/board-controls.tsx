@@ -1,3 +1,5 @@
+import { common } from "../../i18n/common";
+import { languageGroup } from "../language";
 import { type MenuGroup, OptionsMenu } from "../shared/command-menu";
 import type { BoardFilters } from "./filters";
 import { BoardIcon } from "./icon";
@@ -38,18 +40,18 @@ export function BoardControls({
             </OptionsMenu>
             <OptionsMenu
                 id="view-open"
-                label="视图"
+                label={common("view")}
                 disabled={view.locked}
                 data-active={hidden || state.history === "cached" || undefined}
-                groups={filters.viewGroups()}
+                groups={[...filters.viewGroups(), languageGroup()]}
                 action={
                     visibility && {
                         id: "in-progress-visibility",
-                        name: hidden ? "显示进行中" : "隐藏进行中",
+                        name: common(hidden ? "showRunning" : "hideRunning"),
                         execute: () => visibility.toggle(),
                     }
                 }>
-                <BoardIcon name="view" /> <span class="action-label">视图</span>
+                <BoardIcon name="view" /> <span class="action-label">{common("view")}</span>
             </OptionsMenu>
         </>
     );

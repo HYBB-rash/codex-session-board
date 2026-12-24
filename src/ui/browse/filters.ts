@@ -1,5 +1,6 @@
 import { computed, nextTick, shallowReactive, shallowRef } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
+import { common } from "../../i18n/common";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import {
     type BoardSession,
@@ -32,9 +33,9 @@ export type BoardFilterMemory = Map<
     }
 >;
 
-const histories: Choice[] = [
-    { id: "active", name: "活动会话" },
-    { id: "cached", name: "历史缓存" },
+const histories = (): Choice[] => [
+    { id: "active", name: common("active") },
+    { id: "cached", name: common("cached") },
 ];
 
 const sources: Choice[] = [
@@ -416,7 +417,7 @@ export function createBoardFilters(
             group("host", "主机", view.hosts),
             ...(view.cloudEnabled ? [group("source", "来源", sources)] : []),
         ],
-        viewGroups: () => [group("history", "会话范围", histories)],
+        viewGroups: () => [group("history", common("sessionScope"), histories())],
         searchInput,
         toggle,
         search(value: string) {

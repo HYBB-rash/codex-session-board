@@ -777,6 +777,7 @@ export function start(
     mountBoard: MountBoard,
     mountTasks: MountTasks,
     connectResults: ConnectResults,
+    present: (signal: AbortSignal) => void,
 ): void {
     proof("preload-entered", { protocol: location.protocol, top: window.top === window });
     if (!isNativeDesktopWindow()) return;
@@ -812,6 +813,7 @@ export function start(
         window.__codexEnhancerHost?.stop();
         window.__codexEnhancerHost = host;
         window.addEventListener("pagehide", host.stop, { once: true, signal });
+        present(signal);
         services = startSessionServices(mountBoard, mountTasks, connectResults, signal);
         host.mountUi();
         void installAutomaticTitles(signal).catch(() => undefined);

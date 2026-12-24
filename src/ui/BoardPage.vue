@@ -1,5 +1,5 @@
 <template>
-<div class="board-page" ref="page">
+<div class="board-page" ref="page" :lang="getLocale()">
     <Teleport v-if="resultNotice" :to="resultNotice.destination ?? page" :disabled="!resultNotice.destination">
         <ResultBubble :key="resultNotice.key" floating :title="resultNotice.card?.title ?? ''" :message="resultNotice.message"
                       :duration="7000" @dismiss="board?.dismissNotice()" />
@@ -310,6 +310,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import { getLocale } from "../i18n/core";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import ResultBubble from "./archive/ResultBubble.vue";

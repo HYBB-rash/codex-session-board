@@ -1,5 +1,5 @@
 <template>
-<div ref="taskList" v-show="showEnhancer" class="tasks" :data-touch="touch || undefined" @pointercancel="archive.reset">
+<div ref="taskList" :lang="getLocale()" v-show="showEnhancer" class="tasks" :data-touch="touch || undefined" @pointercancel="archive.reset">
     <ResultBubble v-if="showEnhancer && failure && current(failure.card)" :key="failure.key" floating
                   :title="failure.card.title" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
     <div class="task-tools">
@@ -123,6 +123,7 @@ import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { type BoardState, labels } from "../../../extensions/placement";
+import { getLocale } from "../../../i18n/core";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
 import { BoardIcon } from "../../browse/icon";

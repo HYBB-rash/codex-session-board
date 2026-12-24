@@ -2,6 +2,7 @@ import { createApp, shallowRef } from "vue";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import type { MountTasks } from "../../../runtime/preload";
 import { scrollbarStyle, watchScrollbar } from "../../../sidebar/scrollbar";
+import { useLanguage } from "../../language";
 import boardStyles from "../../page.css?inline";
 import TaskSidebar from "./TaskSidebar.vue";
 import taskStyles from "./tasks.css?inline";
@@ -31,7 +32,10 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, 
         expand,
         setEnhancerVisible: (visible: boolean) => surface.setNativeSectionsHidden(visible),
     });
+    const lifetime = new AbortController();
+    useLanguage("desktop", lifetime.signal);
     const unmount = () => {
+        lifetime.abort();
         stopScrollbar();
         stopMode();
         stopWatch();

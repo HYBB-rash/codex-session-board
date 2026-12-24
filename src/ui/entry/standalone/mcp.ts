@@ -1,6 +1,7 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { privateResultField } from "../../../compat/mcp-result.js";
 import type { OperationMetadata } from "../../../compat/operation-registry.js";
+import { setMcpLocale } from "../../language";
 import { mountBoardPage } from "../../mount";
 
 const app = new App(
@@ -10,6 +11,7 @@ const app = new App(
 );
 
 function applyContext(context: McpUiHostContext | undefined): void {
+    if (context && "locale" in context) setMcpLocale(context.locale);
     if (context?.theme) applyDocumentTheme(context.theme);
     if (!context?.safeAreaInsets) return;
     for (const side of ["top", "right", "bottom", "left"] as const) {

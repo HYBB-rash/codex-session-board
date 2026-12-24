@@ -1726,7 +1726,16 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
         () => reopened("#column-review") && reopened("#in-progress-visibility"),
         "reopened board did not mount",
     );
-    requireInBrowser(toggle.textContent === "显示进行中", "reopen lost hidden state");
+    requireInBrowser(!reopened("#column-in_progress"), "reopen lost hidden state");
+    requireInBrowser(
+        reopened("#language-filter").dataset.value === "zh-CN" &&
+            toggle.textContent === "显示进行中",
+        "reopen lost language or visibility",
+    );
+    chooseOption(reopened("#language-filter"), "en-US");
+    await until(() => toggle.textContent === "Show In progress", "English hidden action missing");
+    chooseOption(reopened("#language-filter"), "auto");
+    await until(() => reopened("#language-filter").dataset.value === "auto", "follow failed");
     requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
     reopened("#view-open").click();
     toggle.focus();
@@ -1783,7 +1792,7 @@ async function visibilityFixture() {
     frame.src = "/board";
     const controls = pageControls(frame);
     const { find, drag } = controls;
-    const hidden = () => find("#in-progress-visibility")?.textContent === "显示进行中";
+    const hidden = () => !!find('#jump span[data-state="in_progress"]');
     try {
         const running = await until(() => find("#column-in_progress"), "default column missing");
         requireInBrowser(running.querySelector(".running-ring"), "running status missing");
@@ -1791,6 +1800,22 @@ async function visibilityFixture() {
         requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
         requireInBrowser(!find("#jump").offsetHeight, "redundant wide status counts");
         requireInBrowser(!find("#count").offsetHeight, "search total outside search");
+        const language = find("#language-filter");
+        requireInBrowser(language.dataset.value === "auto", "manual language on first load");
+        chooseOption(language, "en-US");
+        await until(
+            () => find("#in-progress-visibility").textContent === "Hide In progress",
+            "English action missing",
+        );
+        chooseOption(language, "zh-CN");
+        await until(
+            () => find("#in-progress-visibility").textContent === "隐藏进行中",
+            "Chinese action missing",
+        );
+        requireInBrowser(
+            find("#column-in_progress") === running && find("#language-filter") === language,
+            "changing language remounted the board or the menu",
+        );
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
         const draggable = find("#column-review .card-title");

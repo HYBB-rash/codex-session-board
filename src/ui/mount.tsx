@@ -8,6 +8,7 @@ import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controlle
 import type { OpenDictation } from "./edit/board-voice";
 import type { EditorPorts } from "./edit/edits";
 import type { BoardInstall } from "./install";
+import { useLanguage } from "./language";
 import sharedStyles from "./page.css?inline";
 import type { BoardSession } from "./session";
 import type { SessionChanges } from "./session-changes";
@@ -73,6 +74,7 @@ export function mountBoardPage(
     }
 
     const lifetime = new AbortController();
+    useLanguage(root === document.body ? (options.entry ?? "web") : "desktop", lifetime.signal);
     let suspended = false;
     const unmount = () => {
         if (lifetime.signal.aborted) return;
