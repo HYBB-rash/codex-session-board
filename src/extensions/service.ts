@@ -116,7 +116,7 @@ import {
     sectionBindings,
     visibleStates,
 } from "./placement.js";
-import { previewReply } from "./preview.js";
+import { previewReply, reviewExcerpt } from "./preview.js";
 import {
     type ProjectIdentityEvidence,
     type ProjectRouteAlias,
@@ -241,6 +241,7 @@ interface HistoryRead extends ObservedInput {
     epoch: HostConnection["epoch"];
     error?: string;
     previewTurnId?: string;
+    review?: { hint: string; text: string };
     gap?: { hint: string; reason: string };
     indexResult?: IndexResult;
     identityConflict?: boolean;
@@ -2057,13 +2058,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return age < tailReviewMs ? "fresh" : "due";
     }
 
+    let reviewRevision = 0;
+
     async function reuseHistoryHead(
         connection: HostConnection,
         thread: Thread,
-        latest: Turn | undefined,
+        page: { data: Turn[] },
         sequence: number,
         timeout: number,
     ) {
+        const [latest] = page.data;
         const host = runtime.hosts.get(connection.hostId);
         if (!host || stableRead(host, connection, thread) !== "due") return false;
         const read = currentHistoryRead(
@@ -2077,6 +2081,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             return false;
         if (!read.stable) return false;
+        if (
+            read.review &&
+            (page.data.length !== 1 || read.review.text !== reviewExcerpt(latest, latest))
+        ) {
+            delete read.review;
+            reviewRevision++;
+        }
         read.sequence = sequence;
         read.stable.checkedAt = Date.now();
         return true;
@@ -2553,7 +2564,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const read = page.data[0];
             if (
                 timeout !== undefined &&
-                (await reuseHistoryHead(connection, thread, read, sequence, timeout))
+                (await reuseHistoryHead(connection, thread, page, sequence, timeout))
             )
                 return;
             known ||= !!read;
@@ -2573,12 +2584,46 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     : undefined;
             requireAccountVisit(context);
             desktop.assertCurrent(connection);
-            return acceptHistory(connection, thread, id, sequence, read, inspected, check);
+            const accepted = acceptHistory(
+                connection,
+                thread,
+                id,
+                sequence,
+                read,
+                inspected,
+                check,
+            );
+            rememberReview(
+                previous,
+                currentHistoryRead(connection.hostId, id),
+                thread,
+                page,
+                inspected,
+            );
+            return accepted;
         } catch (error) {
             requireAccountVisit(context);
             failedHistory(connection, id, sequence, known, error);
             throw error;
         }
+    }
+
+    function rememberReview(
+        previous: HistoryRead | undefined,
+        observed: HistoryRead | undefined,
+        listed: Thread,
+        page: { data: Turn[] },
+        inspected: Awaited<ReturnType<typeof inspectLifecycle>> | undefined,
+    ) {
+        if (observed?.phase?.termination !== "completed") return;
+        const thread = inspected?.thread ?? listed;
+        const [read] = page.data;
+        const confirmed = inspected ? inspected.confirmed : read;
+        const text =
+            page.data.length === 1 && mainReplyThread(thread) && reviewExcerpt(read, confirmed);
+        if (text)
+            observed.review = { hint: observed.stable?.hint ?? observationHint(thread), text };
+        if (previous?.review?.text !== observed.review?.text) reviewRevision++;
     }
 
     function acceptHistory(
@@ -2904,11 +2949,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return pending;
     }
 
-    function snapshot(): ReturnType<typeof activeSnapshot> & {
+    function snapshot(destination?: "desktop-board"): ReturnType<typeof activeSnapshot> & {
         offline?: boolean;
         scanningSessions?: ScanningSession[];
     } {
-        if (runtime.context) return activeSnapshot();
+        if (runtime.context) return activeSnapshot(destination);
         return {
             offline: true,
             accountScope: "",
@@ -2996,7 +3041,40 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function activeSnapshot() {
+    function desktopReview(card: Card) {
+        if (
+            card.state !== "review" ||
+            card.automaticState !== "review" ||
+            card.readOnly ||
+            !card.canOpen ||
+            !card.accessId ||
+            card.archived ||
+            card.archivePending ||
+            card.archiveRestorePending
+        )
+            return;
+        const { id, hostId, threadId } = card;
+        const host = runtime.hosts.get(hostId);
+        const thread = host?.active.get(threadId);
+        const read = currentHistoryRead(hostId, id);
+        if (
+            !thread ||
+            !read?.review ||
+            read.review.hint !== observationHint(thread) ||
+            read.previewTurnId !== card.archiveTurnId ||
+            read.phase?.termination !== "completed" ||
+            thread.status.activeFlags?.length ||
+            host?.priorPlacement?.states.has(threadId) ||
+            runtime.editing.has(id) ||
+            runtime.runtimeDirty.get(hostId)?.ids.has(threadId) ||
+            (hostId === localHostId &&
+                sharedTaskExecution(threadId, runtime.records[id]?.execution?.turnId))
+        )
+            return;
+        return read.review.text;
+    }
+
+    function activeSnapshot(destination?: "desktop-board") {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
         const boardSessions: Card[] = [];
@@ -3005,7 +3083,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const card of visible) {
             const reason = recoveryReason(card);
             if (reason && !card.canOpen) recoveringSessions.push(recoverySummary(card, reason));
-            else boardSessions.push(snapshotSession((reason && checkingCard(card)) || card));
+            else {
+                const session = snapshotSession((reason && checkingCard(card)) || card);
+                const text = !reason && destination === "desktop-board" && desktopReview(session);
+                const displayed = text ? { ...session, reviewExcerpt: text } : session;
+                boardSessions.push(displayed);
+            }
         }
         const history = archiveHistory(runtime.ledger.batches);
         const remoteIds = new Set([
@@ -3337,7 +3420,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const end = await readBoundary(connection, id, latest, before.status, timeout);
         const boundary = end === "missing" ? undefined : end;
         const thread = await desktop.read(connection, id, false, timeout);
-        await confirmTurn(connection, id, latest, timeout);
+        const confirmed = await confirmTurn(connection, id, latest, timeout);
         assertObservation(connection, thread, observedOn);
         const first = hostEditEvidence(before.status, latest, boundary);
         const last = hostEditEvidence(thread.status, latest, boundary);
@@ -3354,7 +3437,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             evidence,
         );
         const missingEnd = end === "missing" && observationHint(before) === observationHint(thread);
-        return { thread, latest: ordered ? latest : undefined, phase, orderedTurns, missingEnd };
+        const head = ordered ? latest : undefined;
+        return { thread, latest: head, confirmed, phase, orderedTurns, missingEnd };
     }
 
     function assertObservation(
@@ -3469,8 +3553,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         latest: Turn | undefined,
         timeout?: number,
     ) {
-        const confirmed = (await desktop.turns(connection, id, "summary", null, timeout)).data[0];
-        if (sameTurn(latest, confirmed)) return;
+        const { data } = await desktop.turns(connection, id, "summary", null, timeout);
+        if (sameTurn(latest, data[0]))
+            return data.length === 1 && historyHead(latest) === historyHead(data[0])
+                ? data[0]
+                : undefined;
         notice(connection.hostId, id);
         throw new NewInputError("核对期间轮次、输入或执行状态已变更，请重新核对");
     }
@@ -5598,6 +5685,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {
             signal?.throwIfAborted();
             let previous: string | undefined;
+            let lastReview = reviewRevision;
             const update = () => {
                 if (!runtime.context && previous === undefined) return;
                 const next = snapshot();
@@ -5608,8 +5696,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                         ? undefined
                         : value,
                 );
-                if (key === previous) return;
+                if (key === previous && lastReview === reviewRevision) return;
                 previous = key;
+                lastReview = reviewRevision;
                 listener(next);
             };
             runtime.listeners.add(update);

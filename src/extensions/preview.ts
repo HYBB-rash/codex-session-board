@@ -23,6 +23,53 @@ markdown.validateLink = (input) => {
     }
 };
 
+function reviewAnswer(turn: Turn | undefined) {
+    if (!turn || turn.error || turn.itemsView === "notLoaded") return;
+    const last = turn.items.findLast(
+        ({ type }) => type === "agentMessage" || type === "userMessage",
+    );
+    if (last?.type !== "agentMessage" || last.phase !== "final_answer" || !last.id) return;
+    return typeof last.text === "string" && last.text === finalAnswer(turn) ? last : undefined;
+}
+
+const excerptMarkdown = new MarkdownIt({ html: false });
+
+function plainAnswer(text: string) {
+    const parts: string[] = [];
+    for (const block of excerptMarkdown.parse(text.slice(0, 2048), {})) {
+        if (block.type !== "inline") continue;
+        for (const token of block.children ?? []) {
+            if (token.type === "text" || token.type === "code_inline") parts.push(token.content);
+            if (token.type.endsWith("break")) parts.push(" ");
+        }
+        parts.push(" ");
+    }
+    const plain = parts
+        .join("")
+        .replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ")
+        .trim();
+    const chars = Array.from(plain);
+    if (chars.length > 160) return `${chars.slice(0, 159).join("").trimEnd()}…`;
+    return plain || undefined;
+}
+
+export function reviewExcerpt(latest: Turn | undefined, confirmed: Turn | undefined) {
+    const answer = reviewAnswer(latest);
+    const check = reviewAnswer(confirmed);
+    if (
+        !answer?.text ||
+        latest?.id !== confirmed?.id ||
+        answer.id !== check?.id ||
+        answer.text !== check.text
+    )
+        return;
+    try {
+        return plainAnswer(answer.text);
+    } catch {
+        return undefined;
+    }
+}
+
 export function turnHead(turn: Turn | undefined): string {
     return JSON.stringify(turn ? [turn.id, turn.status] : null);
 }

@@ -92,6 +92,7 @@ export interface BoardSession
         Partial<Omit<Card, keyof PreviewSession | keyof CardRevision | OlderCardFields>> {
     state: string | null;
     presence?: string;
+    reviewExcerpt?: string;
     cloudProject?: string;
     cloudManaged?: true;
     cloudStatus?: string | undefined;

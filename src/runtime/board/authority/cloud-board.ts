@@ -1946,8 +1946,9 @@ export function withCloudBoard(
     boardRoute?: string,
 ): BoardRequest {
     let displayedVisit: string | undefined;
+    const localSnapshot = () => board.snapshot(boardRoute ? "desktop-board" : undefined);
     function currentView(rows: SessionRows, visit?: string) {
-        const current = board.snapshot();
+        const current = localSnapshot();
         if (current.offline || !current.accountScope) return current;
         if (current.accountScope !== board.accountScope()) throw new Error("看板账号已变更");
         const cloudEnabled = board.cloudAccount()?.accountScope === current.accountScope;
@@ -1965,7 +1966,7 @@ export function withCloudBoard(
         const base = force ? board.snapshot() : await board.desktopSnapshot();
         signal?.throwIfAborted();
         if (!base.accountScope || base.offline) return base;
-        if (!board.cloudAccount()) return { ...board.snapshot(), cloudEnabled: false };
+        if (!board.cloudAccount()) return { ...localSnapshot(), cloudEnabled: false };
         const visit = cloud.generation();
         const data = await cloud.snapshot(base, force, Boolean(boardRoute));
         signal?.throwIfAborted();
