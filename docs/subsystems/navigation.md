@@ -18,6 +18,8 @@ An explicit project or filter change can [bring matches into view](../../src/ui/
 
 The native composer can register a window capture listener before the UI attaches. `inert` cannot stop it. While the board owns Escape, the [window dispatcher](../../src/runtime/interactions.ts) uses the native Escape boundary and retains protection for a held key until release or loss of focus. Native inline editors and popups handle their own dismissal. The dispatcher stops events it consumes before changing the surface.
 
+The [result bubble](../../src/ui/archive/ResultBubble.vue) uses the browser’s top layer to escape sidebar clipping. Opening a conversation makes the board `inert`, so the close button needs a [mount outside that subtree](../../src/ui/entry/desktop/mount.ts). Showing a bubble must leave native input uninterrupted. The bubble handles Escape only while focus is inside it.
+
 The native mode menu can render outside the sidebar. A custom shortcut can also invoke a command directly. The first main conversation or workspace subscription installs one set of [command guards](../../src/extensions/desktop/mode-commands.ts) for the document. A cancelable DOM event synchronously checks permission with the UI host. Guards retain native command availability. The host unregisters them on retirement so opening the drawer cannot accumulate handlers. Window shutdown and access revocation still release invalid surfaces. [Host regression](../../acceptance/verify-host-mount.mjs)
 
 The native composer can request focus when its layout changes size. The host suspends native interaction in the area covered by the board and releases focus control when the native conversation becomes available again. [Focus regression](../../acceptance/verify-host-mount.mjs)
