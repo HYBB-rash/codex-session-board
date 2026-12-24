@@ -1,6 +1,6 @@
 import { messages } from "../core.js";
 import { pairDiagnostics } from "../pair.js";
-import { compatIssue } from "../wire/compat.js";
+import { compatIssue, compatPrefix } from "../wire/compat.js";
 
 const compatReason = messages({
     discovery: {
@@ -111,3 +111,16 @@ const compatReason = messages({
 });
 
 export const compatDiagnostics = pairDiagnostics(compatIssue, (key) => compatReason(key));
+
+const detail = messages({
+    arguments: { "en-US": "Invalid board arguments for {tool}.", "zh-CN": "看板参数无效 {tool}" },
+    channel: { "en-US": "Unknown board channel: {channel}", "zh-CN": "未知的看板通道：{channel}" },
+});
+
+export function compatDetail(source: string) {
+    if (source.startsWith(compatPrefix.arguments))
+        return detail("arguments", { tool: source.slice(compatPrefix.arguments.length) });
+    if (source.startsWith(compatPrefix.channel))
+        return detail("channel", { channel: source.slice(compatPrefix.channel.length) });
+    return undefined;
+}

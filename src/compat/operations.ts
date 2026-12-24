@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { compatIssue } from "../i18n/wire/compat.js";
+import { compatIssue, compatPrefix } from "../i18n/wire/compat.js";
 import { object } from "../object.js";
 import { operationMetadata, operationRegistry, type Schema } from "./operation-registry.js";
 
@@ -58,7 +58,7 @@ export function argumentsFor(operation: Operation, payload: unknown): object | u
         throw new Error(retiredRequest);
     if (!matches(operation.schema, payload)) {
         if (operation.action === "SshSetup") throw new Error(compatIssue.connect);
-        throw new Error(`看板参数无效 ${operation.tool}`);
+        throw new Error(compatPrefix.arguments + operation.tool);
     }
     return operation.method === "POST" ? (payload as object) : undefined;
 }

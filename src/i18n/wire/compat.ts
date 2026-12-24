@@ -35,3 +35,5 @@ export const compatIssue = {
     object: "看板配置必须为 JSON 对象",
     invalidPort: "看板配置中的 port 必须为 1 到 65535 的整数",
 } as const;
+
+export const compatPrefix = { arguments: "看板参数无效 ", channel: "未知的看板通道：" } as const;

@@ -1,10 +1,24 @@
 import { errorText } from "../error-text.js";
 import type { LiveText } from "./core.js";
-import { compatDiagnostics } from "./issues/compat.js";
+import { bridgeDetail, bridgeDiagnostics } from "./issues/bridge.js";
+import { cloudDetail, cloudDiagnostics } from "./issues/cloud.js";
+import { compatDetail, compatDiagnostics } from "./issues/compat.js";
+import { serviceHistoryDiagnostics } from "./issues/serviceHistory.js";
 
-const known = new Map([...compatDiagnostics]);
+const known = new Map([
+    ...compatDiagnostics,
+    ...bridgeDiagnostics,
+    ...serviceHistoryDiagnostics,
+    ...cloudDiagnostics,
+]);
 export function displayDiagnostic(source: string) {
-    return known.get(source)?.() ?? source;
+    return (
+        known.get(source)?.() ??
+        compatDetail(source) ??
+        bridgeDetail(source) ??
+        cloudDetail(source) ??
+        source
+    );
 }
 
 const localized = Symbol("localized error");

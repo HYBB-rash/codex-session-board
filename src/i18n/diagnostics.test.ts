@@ -25,3 +25,20 @@ test("held feedback tracks language without rewriting protocol or external detai
         assert.equal(error.message, failure);
     }
 });
+
+test("only the known part of a parameterized diagnostic is localized", (t) => {
+    const locale = getLocale();
+    t.after(() => setLocale(locale));
+    for (const [source, expected] of [
+        ["看板参数无效 board_snapshot", "Invalid board arguments for board_snapshot."],
+        ["未知的看板通道：原始值", "Unknown board channel: 原始值"],
+        ["看板请求超时：rpc {id}", "Board request timed out: rpc {id}"],
+        ["App 拒绝了此操作：原始错误", "The app rejected this action: 原始错误"],
+        ["历史核对超时", "The history check timed out."],
+    ] as const) {
+        setLocale("en-US");
+        assert.equal(displayDiagnostic(source), expected);
+        setLocale("zh-CN");
+        assert.equal(displayDiagnostic(source), source);
+    }
+});

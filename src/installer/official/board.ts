@@ -8,6 +8,7 @@ import { errorText } from "../../error-text.js";
 import { clientUpdateChannel } from "../../extensions/client-updates.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { controllerIssue, controllerText } from "../../i18n/command/controller.js";
+import { compatPrefix } from "../../i18n/wire/compat.js";
 import { createBoardAuthority } from "../../runtime/board/authority/ports/host.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
@@ -196,7 +197,7 @@ export async function invokeOfficialBoard(
         case cloudConfirmationChannel:
             return cloud.confirmation(args[0], args[1], execute);
         default:
-            throw new Error(`未知的看板通道：${channel}`);
+            throw new Error(compatPrefix.channel + channel);
     }
 }
 
