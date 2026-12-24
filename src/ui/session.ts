@@ -129,6 +129,11 @@ export const cloudSourceLabels = {
     },
 };
 
+export function withSessionTitle(session: BoardSession, title: string): BoardSession {
+    const { titleMissing: _old, ...facts } = session;
+    return { ...facts, title };
+}
+
 export function sessionTitle(session: Pick<Card, "title" | "titleMissing">) {
     if (!session.titleMissing) return session.title;
     return common(session.title === cloudDefaultTitle.draft ? "newSession" : "unnamed");

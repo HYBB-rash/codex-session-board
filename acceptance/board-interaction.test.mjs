@@ -4059,6 +4059,8 @@ test("a cached cloud card stays read-only when verification encounters a limit",
     isolatedWebCheck(context, rateLimitedCloudNote));
 
 async function confirmedCloudRename(host, receipt) {
+    if (receipt === "pending")
+        Object.assign(host.card, { titleMissing: true, title: "未命名会话" });
     const original = host.card.title;
     const desired = "提交的标题";
     const laterDraft = "后来输入的草稿";
@@ -4080,6 +4082,7 @@ async function confirmedCloudRename(host, receipt) {
         const key = "codex-enhancer.language";
         const editor = field();
         const draft = [editor.value, editor.selectionStart, editor.selectionEnd];
+        const sent = host.renames.length;
         localStorage.setItem(key, locale);
         window.dispatchEvent(new StorageEvent("storage", { key }));
         await until(() => find(".board-page").lang === locale, "rename language not updated");
@@ -4088,7 +4091,7 @@ async function confirmedCloudRename(host, receipt) {
                 field().value === draft[0] &&
                 field().selectionStart === draft[1] &&
                 field().selectionEnd === draft[2] &&
-                host.renames.length === 1,
+                host.renames.length === sent,
             "language change discarded a rename or sent it twice",
         );
     }
@@ -4100,6 +4103,18 @@ async function confirmedCloudRename(host, receipt) {
     await until(() => find(".card .project-tag"), "cloud card did not render");
     chooseCardCommand(find(".card"), "rename");
     await until(field, "title field did not render");
+    if (host.card.titleMissing) {
+        await language("zh-CN");
+        requireInBrowser(
+            field().value === "" && field().placeholder === "未命名会话",
+            "default became a title draft",
+        );
+        await language("en-US");
+        requireInBrowser(
+            field().value === "" && field().placeholder === "Untitled session" && save().disabled,
+            "translated placeholder became a draft",
+        );
+    }
     input(field(), desired);
     requireInBrowser(!find("#editor #note"), "rename editor included unrelated note");
     await until(() => !save().disabled, "rename was unavailable");
@@ -4112,6 +4127,7 @@ async function confirmedCloudRename(host, receipt) {
     );
     await language("en-US");
     requireInBrowser(!saved() && field().readOnly, "rename confirmation was bypassed");
+    delete host.card.titleMissing;
     Object.assign(host.card, { title: desired, confirmedCloudTitle: original, canRename: false });
     if (receipt === "disconnected") request.reject(new Error("App 回执连接已断开"));
     else request.resolve({ status: "pending" });

@@ -4,7 +4,12 @@ import { diagnosticText, localizedError } from "../../i18n/diagnostics.js";
 import { titleText } from "../../i18n/edit-title.js";
 import type { BoardWritePorts } from "../controller";
 import type { BoardPageOptions } from "../mount";
-import { type BoardSession, cardSelector, isCurrentBoardSession } from "../session";
+import {
+    type BoardSession,
+    cardSelector,
+    isCurrentBoardSession,
+    withSessionTitle,
+} from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
 import type { EditorPorts } from "./edits";
 
@@ -181,7 +186,7 @@ export function createTitleEdits(
         try {
             await services.rename(card, title);
             const live = current(card);
-            if (live?.title === card.title) ports.accept({ ...live, title });
+            if (live?.title === card.title) ports.accept(withSessionTitle(live, title));
             else if (live?.title !== title) throw localizedError(() => titleText("conflict"));
         } finally {
             ports.invalidateSnapshot();

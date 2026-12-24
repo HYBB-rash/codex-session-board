@@ -3,7 +3,7 @@
     ref="dialog"
     id="editor"
     :aria-labelledby="sticky ? undefined : 'editor-heading'"
-    :aria-label="sticky && session ? editorText('sticky', { title: session.title }) : undefined"
+    :aria-label="sticky && session ? editorText('sticky', { title: sessionTitle(session) }) : undefined"
     :class="{ 'sticky-dialog': sticky }"
     :aria-busy="busy"
     :closedby="busy ? 'none' : 'closerequest'"
@@ -20,11 +20,11 @@
     <form v-else id="edit-form" @submit.prevent="submit('save')">
         <h2 id="editor-heading">{{ editorText(renaming ? "rename" : "editNote") }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
-            {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
+            {{ session && sessionTitle(session) }}{{ session?.remote ? ` · ${sessionHost(session)}` : "" }}
         </div>
         <template v-if="renaming">
             <label for="cloud-title">{{ editorText("title") }}</label>
-            <input id="cloud-title" v-model="title" type="text" maxlength="200" :readonly="busy">
+            <input id="cloud-title" v-model="title" :placeholder="session?.titleMissing ? sessionTitle(session) : undefined" type="text" maxlength="200" :readonly="busy">
             <button
                 id="cloud-rename"
                 type="button"
@@ -66,7 +66,7 @@ import { type LiveText, readText } from "../../i18n/core";
 import { diagnosticText } from "../../i18n/diagnostics";
 import { editorNotice, editorText } from "../../i18n/edit";
 import { titleText } from "../../i18n/edit-title";
-import type { BoardSession } from "../session";
+import { type BoardSession, sessionHost, sessionTitle, withSessionTitle } from "../session";
 import { readDraft, titleDraft, writeDraft } from "./drafts";
 import type { CardField, EditorPorts } from "./edits";
 import StickyEditor from "./StickyEditor.vue";
@@ -103,13 +103,17 @@ function inform(id: Notice) {
     notice.value = { id, message: () => editorNotice(id) };
 }
 
+function originalTitle(card: BoardSession) {
+    return card.titleMissing ? "" : card.title;
+}
+
 async function open(card: BoardSession, ports: EditorPorts, field: CardField) {
     if (active.value || !dialog.value || !ports.present(card)) return;
     const visit = Symbol();
     active.value = { card, ports, field, visit };
     if (renaming.value) {
-        title.value = titleDraft(card) ?? card.title;
-        if (title.value !== card.title) inform("restoredTitle");
+        title.value = titleDraft(card) ?? originalTitle(card);
+        if (title.value !== originalTitle(card)) inform("restoredTitle");
     } else if (!sticky.value) loadFields(card);
     await nextTick();
     if (active.value?.visit !== visit || !dialog.value) return;
@@ -139,7 +143,7 @@ watch(
 function retainInterruptedTitle() {
     const card = session.value;
     if (!card) return;
-    if (renaming.value && title.value !== card.title) titleDraft(card, title.value);
+    if (renaming.value && title.value !== originalTitle(card)) titleDraft(card, title.value);
 }
 
 function changeNote(value: string) {
@@ -192,7 +196,7 @@ function applyLatest(edit: Edit, latest: BoardSession) {
 
 function acceptRename(edit: Edit, confirmed: string, submitted: string) {
     awaitingRename.value = undefined;
-    active.value = { ...edit, card: { ...edit.card, title: confirmed } };
+    active.value = { ...edit, card: withSessionTitle(edit.card, confirmed) };
     titleDraft(edit.card, null);
     if (title.value.trim() === submitted) {
         title.value = confirmed;
@@ -220,7 +224,7 @@ async function rename() {
     busy.value = true;
     notice.value = undefined;
     const desired = title.value.trim();
-    active.value = { ...edit, card: { ...edit.card, title: desired } };
+    active.value = { ...edit, card: withSessionTitle(edit.card, desired) };
     const current = active.value;
     try {
         const confirmed = await edit.ports.rename.submit(edit.card, desired);

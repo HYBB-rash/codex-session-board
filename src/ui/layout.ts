@@ -1,5 +1,7 @@
 import { columnText } from "../i18n/columns";
 import { onLocale } from "../i18n/core";
+import { localizedError } from "../i18n/diagnostics.js";
+import { feedbackText } from "../i18n/feedback.js";
 import { createColumnViewport } from "./column-viewport";
 import { type BoardFrame, focusedCard, sameVisit } from "./reading-order";
 import { cardSelector } from "./session";
@@ -17,7 +19,7 @@ function requiredElement<Element extends HTMLElement = HTMLElement>(
     selector: string,
 ): Element {
     const element = parent.querySelector<Element>(selector);
-    if (!element) throw new Error(`缺少看板元素 ${selector}`);
+    if (!element) throw localizedError(() => feedbackText("missing", { id: selector }));
     return element;
 }
 

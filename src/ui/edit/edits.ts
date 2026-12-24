@@ -11,6 +11,7 @@ import {
     canResumeCloud,
     cardSelector,
     sessionRevision,
+    withSessionTitle,
 } from "../session";
 import {
     matchesSession,
@@ -294,7 +295,7 @@ export function createBoardEdits(
         if (!current) return;
         const confirmed = confirmedTitle(current);
         if (confirmed !== session.title) return confirmed === title ? title : undefined;
-        ports.accept({ ...current, title, confirmedCloudTitle: title });
+        ports.accept({ ...withSessionTitle(current, title), confirmedCloudTitle: title });
         return title;
     }
     async function readBackTitle(session: BoardSession, desired: string) {

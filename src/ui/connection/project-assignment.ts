@@ -4,7 +4,7 @@ import { targetText } from "../../i18n/target.js";
 import { localProjectFacts, projectChoices } from "../browse/project-choices";
 import type { CatalogProject } from "../browse/scope";
 import type { BoardDialogPorts, BoardWritePorts } from "../controller";
-import { type BoardSession, cardSelector } from "../session";
+import { type BoardSession, cardSelector, sessionTitle } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
 import type { Choice } from "../shared/selection";
 
@@ -22,7 +22,7 @@ interface AssignmentPorts
 
 export function createProjectAssignment(dialog: HTMLDialogElement, ports: AssignmentPorts) {
     const view = shallowReactive({
-        thread: "",
+        thread: (): string => "",
         unavailable: false,
         active: false,
         project: null as string | null,
@@ -57,7 +57,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         if (ports.locked() || !canAssign(session)) return;
         selectedSession = session;
         view.active = true;
-        view.thread = `${session.title}\n${session.threadId}\n${session.cwd}`;
+        view.thread = () => `${sessionTitle(session)}\n${session.threadId}\n${session.cwd}`;
         view.unavailable = false;
         selectLocalProject(session);
         dialog.showModal();
@@ -173,7 +173,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         if (dialog.open) return;
         selectedSession = undefined;
         view.active = false;
-        view.thread = "";
+        view.thread = () => "";
         view.unavailable = false;
         view.project = null;
         view.options = [];

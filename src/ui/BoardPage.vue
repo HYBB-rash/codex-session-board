@@ -218,7 +218,7 @@
         @close="board?.assignment.closed()">
         <form id="assignment-form" @submit.prevent="board?.assignment.submit()">
             <h2 id="assignment-title">{{ targetText("assign") }}</h2>
-            <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread }}</p>
+            <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread() }}</p>
             <template v-if="board?.assignment.view.active">
                 <label for="assignment-project">{{ targetText("to") }}</label>
                 <Selection id="assignment-project" :label="targetText('target')" :placeholder="targetText('place')" :options="board.assignment.view.options"

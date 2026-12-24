@@ -1,8 +1,10 @@
 import { shallowRef, triggerRef } from "vue";
+import { localizedError } from "../i18n/diagnostics.js";
+import { feedbackText } from "../i18n/feedback.js";
 import { createArchiveAttempts } from "./archive/attempts.js";
 import type { BoardSnapshot } from "./controller";
 import type { ProjectProjection } from "./projects/optimistic";
-import type { BoardSession, SessionAccess } from "./session";
+import { type BoardSession, type SessionAccess, withSessionTitle } from "./session";
 
 export function matchesSession(left: SessionAccess, right?: SessionAccess) {
     return (
@@ -64,6 +66,11 @@ function canProjectEdit(card: BoardSession, active: BoardSession | undefined, pa
     return !("state" in patch) || card.cloudManaged || matchesSessionMove(card, active);
 }
 
+function applyPatch(row: BoardSession, patch: SessionPatch) {
+    const updated = { ...row, ...patch };
+    return patch.title === undefined ? updated : withSessionTitle(updated, patch.title);
+}
+
 function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: SessionPatch) {
     const matches = (row: BoardSession) => matchesSessionEdit(card, row);
     const active = snapshot.sessions.find(matches);
@@ -79,12 +86,12 @@ function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: Sess
         if (!canProjectEdit(card, active, patch)) return snapshot;
         return {
             ...snapshot,
-            sessions: snapshot.sessions.map((row) => (matches(row) ? { ...row, ...patch } : row)),
+            sessions: snapshot.sessions.map((row) => (matches(row) ? applyPatch(row, patch) : row)),
         };
     }
     if (patch.archived ? history : active && !active.archived && !active.archiveRestorePending)
         return snapshot;
-    const display = { ...current, ...patch };
+    const display = applyPatch(current, patch);
     return {
         ...snapshot,
         sessions: [
@@ -146,7 +153,7 @@ export function createSessionChanges(
         },
         busy,
         patch(scope: BoardSnapshot["accountScope"], card: BoardSession, patch: SessionPatch) {
-            if (busy(scope, card)) throw new Error("此会话已有操作正在处理");
+            if (busy(scope, card)) throw localizedError(() => feedbackText("busy"));
             const entry: Entry = { scope, card, patch };
             return Object.assign(begin(entry), {
                 rollback() {

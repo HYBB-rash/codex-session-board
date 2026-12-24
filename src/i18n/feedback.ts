@@ -1,6 +1,10 @@
 import { messages } from "./core.js";
 
 export const feedbackText = messages({
+    busy: {
+        "en-US": "Another action is in progress for this session.",
+        "zh-CN": "此会话已有操作正在处理",
+    },
     missing: { "en-US": "The board is missing element {id}.", "zh-CN": "缺少看板元素 {id}" },
     offline: {
         "en-US": "Can’t open the session because its host is unavailable.",

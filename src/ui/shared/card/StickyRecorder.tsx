@@ -5,7 +5,7 @@ import { voiceIssue, voiceText } from "../../../i18n/edit-voice";
 import type { BoardControls } from "../../columns";
 import { reasonDraft, reasonDraftNotice } from "../../edit/drafts";
 import { useVoiceSession, type VoiceNotice, type VoicePhase } from "../../edit/voice-session";
-import type { BoardSession } from "../../session";
+import { type BoardSession, sessionTitle } from "../../session";
 import { StickyMic } from "./StickyMic";
 
 interface RecorderProps {
@@ -234,7 +234,7 @@ export const StickyRecorder = defineComponent(
                         type="button"
                         class="sticky-mic"
                         data-action="dictate-defer-reason"
-                        aria-label={voiceText("dictate", { title: props.session.title })}
+                        aria-label={voiceText("dictate", { title: sessionTitle(props.session) })}
                         title={voiceText("saveHint")}
                         disabled={!props.dependencies.actions(props.session).canOpenEditor}
                         onClick={start}>
