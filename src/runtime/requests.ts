@@ -45,6 +45,18 @@ function requestError(failure: RequestFailure) {
     return typeof failure === "string" ? new Error(failure) : failure();
 }
 
+const expiredRequests = new WeakSet<Error>();
+
+function requestTimeout(message: RequestFailure) {
+    const error = requestError(message);
+    expiredRequests.add(error);
+    return error;
+}
+
+export function isRequestTimeout(error: unknown) {
+    return error instanceof Error && expiredRequests.has(error);
+}
+
 export async function withTimeout<Value>(
     work: Promise<Value>,
     milliseconds: number,
@@ -59,7 +71,7 @@ export async function withTimeout<Value>(
     };
     try {
         const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(requestError(message)), milliseconds);
+            timer = setTimeout(() => reject(requestTimeout(message)), milliseconds);
             if (!signal) return;
             cancel = () => {
                 clear();
@@ -120,7 +132,7 @@ export function pendingRequests<Key, Value, Owner = undefined>(
         send: () => void,
     ) {
         return new Promise<Value>((resolve, rejectPromise) => {
-            const timer = setTimeout(() => reject(key, requestError(timeout)), timeoutMs);
+            const timer = setTimeout(() => reject(key, requestTimeout(timeout)), timeoutMs);
             pending.set(key, { owner, timer, resolve, reject: rejectPromise });
             try {
                 send();

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { historyIssue } from "../i18n/wire/history.js";
 import type { Turn } from "./desktop/connection.js";
 import { createReplyTimeRead } from "./reply-time.js";
 
@@ -65,6 +66,6 @@ test("a rollback between history pages invalidates the scan", async () => {
                 nextCursor: null,
             });
         }),
-        /读取期间轮次发生变化/,
+        { message: historyIssue.changed },
     );
 });

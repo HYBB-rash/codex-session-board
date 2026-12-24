@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { historyIssue } from "../i18n/wire/history.js";
 import {
     createDesktopConnection,
     hostId,
@@ -111,7 +112,7 @@ test("preview accepts the last answer on a repeated cursor and otherwise reports
     assert.deepEqual(cursors.splice(0), [null, "previous"]);
 
     previous = turn("previous", "completed", "只有过程输出", "commentary");
-    await assert.rejects(read(), /历史轮次游标重复/);
+    await assert.rejects(read(), { message: historyIssue.cursor });
     assert.deepEqual(cursors, [null, "previous"]);
 });
 
@@ -125,11 +126,11 @@ test("preview distinguishes an empty history from malformed pages and runtime re
     response = page(undefined, "not-empty");
     await assert.rejects(read(), /宿主未返回已知的最新轮次，分页回执无效/);
     response = { data: [turn("newer", "completed"), turn("older", "completed")], nextCursor: null };
-    await assert.rejects(read(), /轮次分页无效/);
+    await assert.rejects(read(), { message: historyIssue.page });
     response = page(turn("", "completed", "无 ID"));
-    await assert.rejects(read(), /轮次 ID 无效/);
+    await assert.rejects(read(), { message: historyIssue.turn });
     response = page(turn("known", "unrecognized", "未知状态"));
-    await assert.rejects(read(), /未知轮次状态/);
+    await assert.rejects(read(), { message: historyIssue.unknown });
     status = "systemError";
-    await assert.rejects(read(), /无法核对当前轮次状态/);
+    await assert.rejects(read(), { message: historyIssue.status });
 });

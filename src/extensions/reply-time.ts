@@ -1,3 +1,4 @@
+import { historyIssue } from "../i18n/wire/history.js";
 import { finalAnswer } from "./activity.js";
 import type { DesktopConnection, Turn } from "./desktop/connection.js";
 import { turnHead, verifiedTurn } from "./preview.js";
@@ -31,7 +32,7 @@ export function createReplyTimeRead() {
         if (turn && finalAnswer(turn)) result = { time: completionTime(turn) };
         else if (page.nextCursor === null) result = { time: null };
         else {
-            if (cursors.has(page.nextCursor)) throw new Error("历史轮次游标重复");
+            if (cursors.has(page.nextCursor)) throw new Error(historyIssue.cursor);
             cursors.add(page.nextCursor);
             cursor = page.nextCursor;
         }
@@ -46,8 +47,7 @@ export function createReplyTimeRead() {
         if (cursor === null) return result;
         const request = next("notLoaded", null);
         if (!request) return { pending: true };
-        if (turnHead(verifiedTurn(await request)) !== head)
-            throw new Error("读取期间轮次发生变化，请重试");
+        if (turnHead(verifiedTurn(await request)) !== head) throw new Error(historyIssue.changed);
         return result;
     };
 }

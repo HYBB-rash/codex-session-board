@@ -1,4 +1,5 @@
-import { serialQueue } from "../runtime/requests.js";
+import { historyIssue } from "../i18n/wire/history.js";
+import { isRequestTimeout, serialQueue } from "../runtime/requests.js";
 import {
     type DesktopConnection,
     type HostConnection,
@@ -44,7 +45,7 @@ export function createIndexGate() {
     const attempts = new Map<string, number | IndexResult>();
     function finish(key: string, previous: number | IndexResult | undefined, result: IndexResult) {
         if (typeof previous !== "number" || !results.includes(result))
-            throw new Error("无效的历史核对回执");
+            throw new Error(historyIssue.receipt);
         if (["ready", "pending", "timeout"].includes(result)) attempts.set(key, result);
         else attempts.delete(key);
         return result;
@@ -52,7 +53,7 @@ export function createIndexGate() {
     return (account: string, input: unknown): Permission => {
         const request = input as Partial<Gate> | null;
         if (typeof request?.key !== "string" || !/^[a-f0-9]{64}$/.test(request.key))
-            throw new Error("无效的历史核对标识");
+            throw new Error(historyIssue.identity);
         const key = JSON.stringify([account, request.key]);
         const previous = attempts.get(key);
         if (request.result !== undefined) return finish(key, previous, request.result);
@@ -92,7 +93,8 @@ function projection(value: unknown): "threadUnsupported" | "pending" | "ready" |
     }
 }
 
-function rejected(error: unknown): IndexResult {
+function nativeRejection(error: unknown): IndexResult {
+    if (isRequestTimeout(error)) return "timeout";
     if (!(error instanceof Error)) return "failed";
     const code = "code" in error ? error.code : undefined;
     if (code === -32601) return "unsupported";
@@ -167,7 +169,7 @@ export function createHistoryIndex(
                 "thread/realtime/list",
                 { threadId: thread.id, limit: 1 },
                 timeout,
-            ).then(projection, rejected);
+            ).then(projection, nativeRejection);
             attempted.set(owner + key, result);
             if (result === "disabled" || result === "unsupported") blocked.set(owner, result);
             return result;

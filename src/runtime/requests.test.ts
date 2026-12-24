@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pendingRequests, withTimeout } from "./requests.js";
+import { isRequestTimeout, pendingRequests, withTimeout } from "./requests.js";
 
 test("closing one host rejects its pending request and keeps replies for other hosts", async () => {
     const requests = pendingRequests<number, string, string>();
@@ -24,8 +24,8 @@ test("timed out and unsent requests discard late replies", async () => {
     assert.equal(requests.take(1), undefined);
     await assert.rejects(unsent, /send failed/);
     await assert.rejects(
-        requests.request(2, undefined, 0, "timeout", () => undefined),
-        /timeout/,
+        requests.request(2, undefined, 0, "deadline", () => undefined),
+        isRequestTimeout,
     );
     assert.equal(requests.take(2), undefined);
 });
@@ -40,10 +40,16 @@ test("request errors preserve structured reasons and are created only on failure
     assert.equal(created, 0);
     const cancelled = requests.request(2, undefined, 1000, timeout, () => {});
     requests.cancel(timeout);
-    await assert.rejects(cancelled, { id: 1 });
+    await assert.rejects(cancelled, (error: unknown) => {
+        assert.ok(!isRequestTimeout(error));
+        assert.ok(error instanceof Error && "id" in error && error.id === 1);
+        return true;
+    });
     await assert.rejects(
         requests.request(3, undefined, 0, timeout, () => {}),
         { id: 2 },
     );
     await assert.rejects(withTimeout(new Promise(() => {}), 0, timeout), { id: 3 });
+    await assert.rejects(withTimeout(new Promise(() => {}), 0, "deadline"), isRequestTimeout);
+    assert.equal(isRequestTimeout(new Error("deadline")), false);
 });

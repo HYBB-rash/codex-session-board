@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { historyIssue } from "../i18n/wire/history.js";
 import { finalAnswer } from "./activity.js";
 import {
     cursorPages,
@@ -76,12 +77,12 @@ export function turnHead(turn: Turn | undefined): string {
 
 export function verifiedTurn({ data, nextCursor }: { data: Turn[]; nextCursor: string | null }) {
     const [turn] = data;
-    if (data.length > 1 || (!turn && nextCursor !== null)) throw new Error("轮次分页无效");
+    if (data.length > 1 || (!turn && nextCursor !== null)) throw new Error(historyIssue.page);
     if (!turn) return;
     if (typeof turn.id !== "string" || !turn.id || turn.id.length > 128 || /\p{Cc}/u.test(turn.id))
-        throw new Error("轮次 ID 无效");
+        throw new Error(historyIssue.turn);
     if (!["completed", "inProgress", "interrupted", "failed"].includes(turn.status))
-        throw new Error("未知轮次状态");
+        throw new Error(historyIssue.unknown);
     return turn;
 }
 
@@ -93,7 +94,7 @@ async function threadRunning(
     const { status } = await desktop.read(connection, id, false);
     if (status.type === "active") return true;
     if (status.type === "idle" || status.type === "notLoaded") return false;
-    throw new Error("无法核对当前轮次状态");
+    throw new Error(historyIssue.status);
 }
 
 export async function previewReply(
@@ -105,7 +106,7 @@ export async function previewReply(
         const running = await threadRunning(desktop, connection, id);
         const pages = cursorPages(
             (cursor) => desktop.turns(connection, id, "summary", cursor),
-            "历史轮次游标重复",
+            historyIssue.cursor,
         );
         let latest: Turn | undefined;
         let answer: { turnId: string; html: string } | undefined;
@@ -124,5 +125,5 @@ export async function previewReply(
             return { turnId: answer?.turnId ?? null, html: answer?.html ?? null, inProgress };
         }
     }
-    throw new Error("读取期间轮次发生变化，请重试");
+    throw new Error(historyIssue.changed);
 }

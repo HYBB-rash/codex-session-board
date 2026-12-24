@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { withTimeout } from "../runtime/requests.js";
 import type { HostConnection, Thread } from "./desktop/connection.js";
 import { createHistoryIndex, createIndexGate, indexCandidate } from "./history-index.js";
 
@@ -68,6 +69,21 @@ test("a controller coalesces the same repair across windows without sharing exec
     assert.equal(calls, 3);
 });
 
+test("a local deadline is a timeout even without words used by the native client", async () => {
+    const repair = createHistoryIndex(async () => withTimeout(new Promise(() => {}), 0, "fixture"));
+    assert.equal(
+        await repair({
+            connection,
+            ledger: "ledger",
+            account: "owner",
+            thread,
+            deadline: performance.now() + 3000,
+            check() {},
+        }),
+        "timeout",
+    );
+});
+
 for (const [expected, result, message] of [
     ["unsupported", -32601],
     ["disabled", -32600, "thread/realtime/list requires experimentalApi capability"],
@@ -77,9 +93,11 @@ for (const [expected, result, message] of [
     ["invalid", { data: [] }],
     ["pending", { ...ready, coverage: "pending" }],
     ["timeout", "timeout"],
+    ["timeout", "请求超时"],
+    ["timeout", "request timed out"],
     ["failed", "failed"],
 ] as const) {
-    const code = typeof result === "number" ? ` (${result})` : "";
+    const code = typeof result === "number" || typeof result === "string" ? ` (${result})` : "";
     test(`historical projection handles ${expected}${code} without exposing contents`, async () => {
         let calls = 0;
         const repair = createHistoryIndex(async (_connection, method, params) => {
