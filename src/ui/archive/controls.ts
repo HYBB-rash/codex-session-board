@@ -5,6 +5,8 @@ import {
     ArchivePreconditionError,
 } from "../../extensions/archive.js";
 import { hostId, isSshHost } from "../../extensions/desktop/identity.js";
+import { archiveText } from "../../i18n/archive.js";
+import { displayDiagnostic } from "../../i18n/diagnostics.js";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, canMoveSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
@@ -52,10 +54,10 @@ function archiveProgress(
     operation: PendingArchive | undefined,
     waiting: boolean,
 ) {
-    if (operation?.archived && operation.submitting) return "归档中";
-    if (!operation?.archived && session.archiveChecking) return "归档中";
+    if (operation?.archived && operation.submitting) return "archiving";
+    if (!operation?.archived && session.archiveChecking) return "archiving";
     if (session.cloudSource && (operation?.archived || session.archivePending || waiting))
-        return "待核对";
+        return "pending";
     return;
 }
 
@@ -149,13 +151,13 @@ export function createArchiveActions(ports: ActionPorts) {
         const receipt = uncertain.has(key) || account?.archives.has(session.id);
         const archiveMessage =
             !spinning && session.cloudSource ? session.archiveMessage : undefined;
-        const progress = archiveProgress(
+        const progressCode = archiveProgress(
             session,
             operation,
             Boolean(receipt || account?.cloudArchives.get(session.id)?.archived),
         );
         const unavailable =
-            progress ||
+            progressCode ||
             session.archivePending ||
             receipt ||
             account?.restoring.has(session.id) ||
@@ -165,8 +167,13 @@ export function createArchiveActions(ports: ActionPorts) {
         return {
             readOnly,
             spinning,
-            progress,
-            archiveMessage,
+            progressCode,
+            get progress() {
+                return progressCode && archiveText(progressCode);
+            },
+            get archiveMessage() {
+                return archiveMessage && displayDiagnostic(archiveMessage);
+            },
             canAdjust: available && canMoveSession(session),
             canOpenEditor: available && (!readOnly || session.canVerifyCloudEdit === true),
             canSubmit:

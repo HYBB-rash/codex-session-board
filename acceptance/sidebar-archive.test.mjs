@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getLocale, setLocale } from "../dist/i18n/core.js";
+import { cloudIssue } from "../dist/i18n/wire/cloud.js";
 import { createArchiveActions } from "../dist/ui/archive/controls.js";
 import { bindDesktopResults } from "../dist/ui/archive/pilot.js";
 import { createWindowResults } from "../dist/ui/archive/recent-results.js";
@@ -66,7 +68,7 @@ test("one window locks a session across mounts while only the board projects an 
     const pending = bind().submitCard(card);
     const other = bind();
     assert.equal(other.cardActions(card).canSubmit, false);
-    assert.equal(other.cardActions(card).progress, "归档中");
+    assert.equal(other.cardActions(card).progressCode, "archiving");
     await other.submitCard(card);
     assert.equal(writes.length, 1);
     assert.deepEqual(changes.project(data).sessions, []);
@@ -77,6 +79,39 @@ test("one window locks a session across mounts while only the board projects an 
     await pending;
     assert.equal(other.cardActions(card).canSubmit, true);
     assert.deepEqual(changes.project(data).sessions, [card]);
+});
+
+test("archive eligibility and write counts stay fixed while labels follow the selected language", async (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const { bind, card, result, writes } = fixture();
+    const actions = bind();
+    const submitted = actions.submitCard(card);
+    const busy = actions.cardActions(card);
+    const work = actions.cardActions({
+        ...card,
+        id: "work",
+        cloudSource: "work",
+        archivePending: true,
+        archiveMessage: cloudIssue.archiveUndone,
+    });
+    for (const locale of ["en-US", "zh-CN", "en-US"]) {
+        setLocale(locale);
+        assert.equal(busy.progressCode, "archiving");
+        assert.equal(work.progressCode, "pending");
+        assert.equal(busy.progress, locale === "en-US" ? "Archiving" : "归档中");
+        assert.equal(work.progress, locale === "en-US" ? "Pending check" : "待核对");
+        assert.equal(
+            work.archiveMessage,
+            locale === "en-US" ? "The client undid the archive action." : "客户端已撤销归档",
+        );
+        assert.equal(actions.cardActions(card).canSubmit, false);
+        assert.equal(work.canSubmit, false);
+        assert.equal(writes.length, 1);
+    }
+    result.resolve({ item: { id: card.id, status: "rejected" } });
+    await submitted;
+    assert.equal(actions.cardActions(card).canSubmit, true);
 });
 
 test("an archive gesture cannot follow changed input, placement, access or terminal evidence", async () => {
