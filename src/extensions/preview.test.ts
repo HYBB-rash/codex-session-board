@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { historyIssue } from "../i18n/wire/history.js";
+import { nativeConnectionIssue } from "../i18n/wire/nativeConnection.js";
 import {
     createDesktopConnection,
     hostId,
@@ -124,7 +125,7 @@ test("preview distinguishes an empty history from malformed pages and runtime re
     );
     assert.deepEqual(await read(), { turnId: null, html: null, inProgress: false });
     response = page(undefined, "not-empty");
-    await assert.rejects(read(), /宿主未返回已知的最新轮次，分页回执无效/);
+    await assert.rejects(read(), { message: nativeConnectionIssue.turns });
     response = { data: [turn("newer", "completed"), turn("older", "completed")], nextCursor: null };
     await assert.rejects(read(), { message: historyIssue.page });
     response = page(turn("", "completed", "无 ID"));

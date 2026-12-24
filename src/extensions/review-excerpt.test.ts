@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import { type CloudBoard, withCloudBoard } from "../runtime/board/authority/ports/window.js";
 import {
     createDesktopConnection,
@@ -209,7 +210,7 @@ test("the desktop excerpt stays out of cloud reads, stale routes and withdrawn a
     await service.refresh();
     assert.equal((await read())?.reviewExcerpt, undefined);
     account.accountId = "new";
-    await assert.rejects(read, /账号已变更/u);
+    await assert.rejects(read, { message: serviceHostIssue.account });
     assert.equal(service.snapshot().offline, true);
 });
 

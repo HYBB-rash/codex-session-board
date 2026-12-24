@@ -7,10 +7,16 @@ import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
 import { activityIssue } from "../i18n/wire/activity.js";
+import { archiveIssue } from "../i18n/wire/archive.js";
+import { authorityIssue } from "../i18n/wire/authority.js";
 import { cloudIssue } from "../i18n/wire/cloud.js";
+import { nativeConnectionIssue, nativeConnectionWire } from "../i18n/wire/nativeConnection.js";
+import { serviceArchiveIssue } from "../i18n/wire/serviceArchive.js";
+import { serviceDetailWire } from "../i18n/wire/serviceDetail.js";
 import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
+import { storageIssue } from "../i18n/wire/storage.js";
 import { settleArchiveOperation } from "./archive.js";
 import type { ArchiveOperation, ArchiveReply } from "./desktop/archive-operation.js";
 import {
@@ -489,7 +495,9 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     assert.equal(cached?.id, project.id);
     assert.equal(cached?.cached, true);
     assert.equal(cached?.canCreate, false);
-    await assert.rejects(service.request("/api/new", { projectId: project.id }), /仅有缓存/);
+    await assert.rejects(service.request("/api/new", { projectId: project.id }), {
+        message: serviceEditIssue.cached,
+    });
 });
 
 function deferred<Value>() {
@@ -578,11 +586,12 @@ test("the host ledger rejects a direct lifecycle write and accepts ordinary reco
     desktop.knownHosts();
     const target = await store.target(desktop.capture(localHostId), "a".repeat(64), identity);
     const record: CardRecord = { note: "Keep", version: 1, inputVersion: 0 };
-    await assert.rejects(store.write(target, first, { ...record, decision: "defer" }), /生命周期/);
-    await assert.rejects(
-        store.write(target, first, { ...record, legacyPlacement: "review" }),
-        /生命周期/,
-    );
+    await assert.rejects(store.write(target, first, { ...record, decision: "defer" }), {
+        message: serviceEditIssue.transition,
+    });
+    await assert.rejects(store.write(target, first, { ...record, legacyPlacement: "review" }), {
+        message: serviceEditIssue.transition,
+    });
     assert.equal((await store.heads(target)).versions.size, 0);
     assert.deepEqual(await store.write(target, first, record), record);
     assert.deepEqual(await store.read(target, first, 1), record);
@@ -645,7 +654,9 @@ test("independent boards share host writes and isolate equal IDs on other hosts"
         .snapshot()
         .sessions.find(({ hostId }) => hostId === remoteName);
     assert.equal(offline, undefined);
-    await assert.rejects(remoteBoard.service.update(edit(remote, "offline edit")), /找不到该会话/);
+    await assert.rejects(remoteBoard.service.update(edit(remote, "offline edit")), {
+        message: serviceHostIssue.missing,
+    });
     assert.equal(
         service.snapshot().sessions.find(({ hostId }) => hostId === "local")?.readOnly,
         false,
@@ -793,8 +804,12 @@ test("an SSH edit can be replayed through a verified local owner without publish
     const replay = await service.update(edit);
     assert.equal(replay.session.id, first);
     assert.equal(replay.session.note, edit.note);
-    await assert.rejects(service.update({ ...edit, note: "substitute" }), /更新/);
-    await assert.rejects(service.update({ ...edit, version: 1 }), /不能通过其他路由/);
+    await assert.rejects(service.update({ ...edit, note: "substitute" }), {
+        message: authorityIssue.position,
+    });
+    await assert.rejects(service.update({ ...edit, version: 1 }), {
+        message: serviceEditIssue.route,
+    });
     assert.equal(operations.length, 2);
     const ledger = join(directory, "one", `enhancer-tasks-v2-${card.accountScope}`);
     assert.deepEqual((await readdir(ledger)).sort(), [`${first}.1.json`, "identity"]);
@@ -861,7 +876,7 @@ test("SSH archive during route refresh explains how to retry and keeps diagnosti
     const result = await submit(attempt);
     assert.equal(writes, 0);
     assert.equal(result.item.status, "rejected");
-    assert.equal(result.item.message, "正在同步会话，这次未归档。请稍后再点一次“归档”。");
+    assert.equal(result.item.message, archiveIssue.syncing);
     assert.ok(!("taskCheck" in result.item));
     const batch = [...ledgers.values()]
         .flatMap((ledger) => ledger.batches)
@@ -913,7 +928,9 @@ async function interruptedSshRestore(context: TestContext) {
     await service.request("/api/archive", archiveClick(card));
     await service.refresh();
     const restore = () => service.request("/api/archive-restore", { id });
-    const interrupted = assert.rejects(restore(), /连接已/);
+    const interrupted = assert.rejects(restore(), {
+        message: nativeConnectionWire.offline(remoteName),
+    });
     await applied.promise;
     connect("disconnected");
     await interrupted;
@@ -1005,7 +1022,9 @@ test("an SSH archive awaiting readback cannot become a native send target on rec
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
     await service.refresh();
     assert.ok(service.snapshot().sessions[0]?.archivePending);
-    await assert.rejects(service.request("/api/open", { id }), /归档待核对/);
+    await assert.rejects(service.request("/api/open", { id }), {
+        message: serviceEditIssue.archive,
+    });
     assert.equal(service.nativeSendTarget(route, first)?.card.id, undefined);
     native.list = (_host, { archived }) => ({
         data: archived ? [row(first)] : [],
@@ -1307,7 +1326,7 @@ test("an SSH write cannot publish after the peer that proved its journal reconne
             reconnectLocal(desktop);
         return result;
     };
-    await assert.rejects(save(), /核对|连接/);
+    await assert.rejects(save(), { message: serviceHostIssue.changed });
     assert.deepEqual(await readdir(directory), ["identity"]);
     readOnlyCard(service.snapshot(), id);
     native.files = files;
@@ -1387,7 +1406,7 @@ test("a copied SSH marker pauses management before observation and cannot contam
             intent: "save-note",
             note: "copy",
         }),
-        /只读/,
+        { message: serviceEditIssue.readOnly },
     );
     copied = false;
     for (const state of ["disconnected", "connected"])
@@ -1545,7 +1564,9 @@ test("host writes stop when the ledger identity changes on a live route", async 
     const edit = { id, version, inputVersion, sectionVersion, intent: "save-note" as const };
     const ledger = join(directory, "one", `enhancer-tasks-v2-${accountScope}`);
     await writeFile(join(ledger, "identity"), crypto.randomUUID());
-    await assert.rejects(service.update({ ...edit, note: "stale authority" }), /账本归属已变更/);
+    await assert.rejects(service.update({ ...edit, note: "stale authority" }), {
+        message: authorityIssue.reconnect,
+    });
     assert.deepEqual(await readdir(ledger), ["identity"]);
     await service.refresh();
     readOnlyCard(service.snapshot(), id);
@@ -1555,7 +1576,7 @@ test("host writes stop when the ledger identity changes on a live route", async 
     const [rebound] = service.snapshot().sessions;
     assert(rebound && !rebound.readOnly);
     assert.notEqual(rebound.sectionVersion, sectionVersion);
-    await assert.rejects(service.update(edit), /位置或输入已更新/);
+    await assert.rejects(service.update(edit), { message: serviceEditIssue.card });
 });
 
 test("the host rejects a ledger replacement after the write preflight", async (context) => {
@@ -1578,7 +1599,7 @@ test("the host rejects a ledger replacement after the write preflight", async (c
         return files(method, params, host);
     };
     const record: CardRecord = { version: 1, inputVersion: 0, note: "stale authority" };
-    await assert.rejects(store.write(target, first, record), /账本归属已变更/);
+    await assert.rejects(store.write(target, first, record), { message: authorityIssue.reconnect });
     assert.deepEqual(await readdir(target.directory), ["identity"]);
 });
 
@@ -1610,10 +1631,9 @@ test("a missing confirmed host revision blocks stale writes until readback recov
     const current = join(ledger, `${first}.${session.version}.json`);
     const original = await readFile(current);
     await unlink(current);
-    await assert.rejects(
-        service.update({ ...edit(session), note: "stale revision" }),
-        /任务已在另一端更新/,
-    );
+    await assert.rejects(service.update({ ...edit(session), note: "stale revision" }), {
+        message: authorityIssue.conflict,
+    });
     await service.refresh();
     assert.equal(readOnlyCard(service.snapshot(), card.id).note, "committed");
     assert.deepEqual(await readdir(ledger), ["identity"]);
@@ -1681,10 +1701,9 @@ test("an unreadable host task recovers separately from other sessions on the sam
     assert.equal(unavailable.version, saved.session.version);
     assert.equal(unavailable.note, "old");
     assert.equal(unavailable.manual, true);
-    await assert.rejects(
-        service.update({ ...stale, intent: "save-note", note: "forged" }),
-        /只读|核对/,
-    );
+    await assert.rejects(service.update({ ...stale, intent: "save-note", note: "forged" }), {
+        message: serviceEditIssue.readOnly,
+    });
     await verifyOpening(service, first, localHostId);
     const other = await service.update({
         ...revision(second),
@@ -1933,24 +1952,23 @@ for (const projects of [false, true]) {
         assert(control);
         assert.equal(service.nativeSendTarget(control, first), undefined);
         const edit = { id, version: 0, inputVersion: 0, sectionVersion: null };
-        await assert.rejects(
-            service.update({ ...edit, intent: "save-note", note: "unsafe" }),
-            /核对/,
-        );
-        await assert.rejects(
-            service.request("/api/archive", { ...archiveClick(local), id }),
-            /位置或输入已更新/,
-        );
-        await assert.rejects(
-            service.request("/api/archive", archiveClick(isolated)),
-            /只读|尚未核对/,
-        );
+        await assert.rejects(service.update({ ...edit, intent: "save-note", note: "unsafe" }), {
+            message: serviceHostIssue.route,
+        });
+        await assert.rejects(service.request("/api/archive", { ...archiveClick(local), id }), {
+            message: serviceEditIssue.card,
+        });
+        await assert.rejects(service.request("/api/archive", archiveClick(isolated)), {
+            message: serviceHistoryIssue.readOnly,
+        });
         const [archived] = view.archivedSessions;
         assert.ok(archived && !archived.canRestore);
         assert.deepEqual(await service.request("/api/archive-read", { id: archived.id }), {
             turns: [],
         });
-        await assert.rejects(service.request("/api/archive-restore", { id: archived.id }), /只读/);
+        await assert.rejects(service.request("/api/archive-restore", { id: archived.id }), {
+            message: serviceArchiveIssue.readOnly,
+        });
         native.hosts.pop();
         await service.refresh();
         assert.equal(service.snapshot().recoveringSessions.length, 0);
@@ -1984,11 +2002,11 @@ test("an unverified Remote Control session stays isolated even without a project
             intent: "save-note",
             note: "unsafe",
         }),
-        /未核对/,
+        { message: serviceHostIssue.route },
     );
     await assert.rejects(
         service.request("/api/archive-restore", { id: encodeCardId(controlHost, second) }),
-        /只读/,
+        { message: serviceArchiveIssue.readOnly },
     );
 });
 
@@ -2030,10 +2048,9 @@ test("host task migration previews and preserves existing shared records", async
     );
     assert.equal(service.snapshot().sessions[0]?.note, "Original note");
     assert.equal(service.snapshot().sessions[0]?.state, null);
-    await assert.rejects(
-        service.request("/api/task-migration/apply", { confirm: preview.token }),
-        /迁移清单已变更/,
-    );
+    await assert.rejects(service.request("/api/task-migration/apply", { confirm: preview.token }), {
+        message: serviceArchiveIssue.migration,
+    });
     records[first] = { note: "Alternate old note", version: 9, inputVersion: 3 };
     const again = (await service.request("/api/task-migration/preview")) as typeof preview;
     assert.equal(again.hosts[0]?.candidates[0]?.action, "conflict");
@@ -2093,7 +2110,9 @@ test("migration retains an archived legacy note through restore without changing
     const [card] = service.snapshot().archivedSessions;
     assert.equal(card?.note, note);
     assert.equal(card?.readOnly, true);
-    await assert.rejects(service.request("/api/open", { id: first }), /已归档/);
+    await assert.rejects(service.request("/api/open", { id: first }), {
+        message: serviceEditIssue.archived,
+    });
     assert.deepEqual(await service.request("/api/archive-restore", { id: first }), {
         restored: true,
     });
@@ -2237,7 +2256,7 @@ test("a host keeps the original session available until it can confirm the first
     service.notice(localHostId, first);
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.state, "review");
-    assert.match(service.snapshot().sessions[0]?.reason ?? "", /审阅/);
+    assert.equal(service.snapshot().sessions[0]?.reason, cloudIssue.finished);
     assert.equal(service.snapshot().sessions[0]?.version, version + 1);
 });
 
@@ -2280,7 +2299,7 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
             sectionVersion: blocked.sectionVersion,
             intent: "defer",
         });
-    await assert.rejects(defer(), /中断原因/);
+    await assert.rejects(defer(), { message: serviceEditIssue.interruption });
 
     service.notice(localHostId, first);
     await service.refresh();
@@ -2294,7 +2313,7 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(repeated.state, "blocked");
     assert.equal(repeated.canDefer, false);
     assert.equal(repeated.version, blocked.version);
-    await assert.rejects(defer(), /中断原因/);
+    await assert.rejects(defer(), { message: serviceEditIssue.interruption });
     assert.ok(
         !(await readdir(directory, { recursive: true })).some((path) => path.endsWith(".json")),
     );
@@ -2347,7 +2366,7 @@ for (const [kind, status] of [
             intent: "defer",
         });
         if (status === "failed") assert.equal((await choice).session.state, "deferred");
-        else await assert.rejects(choice, /中断原因/);
+        else await assert.rejects(choice, { message: serviceEditIssue.interruption });
 
         const current = service.snapshot().sessions.find(({ id }) => id === second);
         assert(current);
@@ -2471,13 +2490,13 @@ test("host deferral requires evidence that execution stopped", async (testContex
     await assert.rejects(service.update(edit), { message: serviceEditIssue.busy });
     assert.equal(service.snapshot().sessions[0]?.version, version);
     thread.status = { type: "notLoaded" };
-    await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
+    await assert.rejects(service.update(edit), { message: serviceEditIssue.terminal });
     assert.equal(service.snapshot().sessions[0]?.version, version);
     thread.status = { type: "idle" };
-    await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
+    await assert.rejects(service.update(edit), { message: serviceEditIssue.terminal });
     assert.equal(service.snapshot().sessions[0]?.version, version);
     native.history = completedHistory;
-    await assert.rejects(service.update(edit), /位置或输入已更新/);
+    await assert.rejects(service.update(edit), { message: serviceEditIssue.card });
     await service.refresh();
     const current = availableCard(service.snapshot(), id);
     assert.equal(current.state, "review");
@@ -2507,10 +2526,9 @@ test("a late host phase cannot undo a manual deferral made on that turn", async 
     assert.ok(running);
     const { id, version, inputVersion, sectionVersion } = running;
     const revision = { id, version, inputVersion, sectionVersion };
-    await assert.rejects(
-        service.request("/api/state", { ...revision, state: "review" }),
-        /操作意图/,
-    );
+    await assert.rejects(service.request("/api/state", { ...revision, state: "review" }), {
+        message: storageIssue.intent,
+    });
     await assert.rejects(service.update({ ...revision, intent: "defer" }), {
         message: serviceEditIssue.busy,
     });
@@ -2559,10 +2577,10 @@ test("note edits preserve the observed phase and verified live changes are refle
     await service.refresh();
     session.status = { type: "active", activeFlags: ["waitingOnUserInput"] };
     for (const [status, state, reason] of [
-        [{ type: "active", activeFlags: ["waitingOnApproval"] }, "blocked", /批准/],
-        [{ type: "active", activeFlags: ["waitingOnUserInput"] }, "blocked", /交互问题/],
-        [{ type: "systemError" }, "blocked", /系统异常/],
-        [{ type: "active" }, "in_progress", /执行本轮/],
+        [{ type: "active", activeFlags: ["waitingOnApproval"] }, "blocked", activityIssue.approval],
+        [{ type: "active", activeFlags: ["waitingOnUserInput"] }, "blocked", activityIssue.input],
+        [{ type: "systemError" }, "blocked", activityIssue.system],
+        [{ type: "active" }, "in_progress", activityIssue.running],
     ] as const) {
         const [card] = service.snapshot().sessions;
         assert.ok(card);
@@ -2583,7 +2601,7 @@ test("note edits preserve the observed phase and verified live changes are refle
         await service.refresh();
         const [changed] = service.snapshot().sessions;
         assert.equal(changed?.state, state);
-        assert.match(changed.reason ?? "", reason);
+        assert.equal(changed.reason, reason);
         assert.equal(changed.manual, false);
         assert.equal(changed.note, "备注");
         assert.equal(changed.deferReason ?? null, null);
@@ -2663,10 +2681,9 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
     const original = await readFile(decision);
     assert.equal(JSON.parse(original.toString()).session.decision, "defer");
     const paused = pauseRead(native);
-    const retired = assert.rejects(
-        service.update({ ...revision(), intent: "resume-automatic" }),
-        /连接已变更/,
-    );
+    const retired = assert.rejects(service.update({ ...revision(), intent: "resume-automatic" }), {
+        message: nativeConnectionIssue.changed,
+    });
     await paused.started;
     for (const state of ["disconnected", "connected"])
         desktop.receive({ type: "codex-app-server-connection-changed", hostId: "local", state });
@@ -2677,10 +2694,9 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
     assert.equal(revision().version, deferred.version);
     session.status = { type: "notLoaded" };
     history = [];
-    await assert.rejects(
-        service.update({ ...revision(), intent: "resume-automatic" }),
-        /尚未确认当前轮次/,
-    );
+    await assert.rejects(service.update({ ...revision(), intent: "resume-automatic" }), {
+        message: serviceEditIssue.currentTurn,
+    });
     const waiting = unclassifiedCard(service.snapshot(), first);
     assert.equal(waiting.manual, false);
     assert.equal(waiting.version, deferred.version);
@@ -2893,15 +2909,13 @@ test("a replacement service rejects stale note and archive requests", async (con
     assert.equal(current.version, previous.version);
     assert.equal(current.inputVersion, previous.inputVersion);
     assert.equal(current.note, "original");
-    await assert.rejects(
-        reader.service.request("/api/state", noteEdit(previous, "stale")),
-        /卡片位置或输入已更新/,
-    );
+    await assert.rejects(reader.service.request("/api/state", noteEdit(previous, "stale")), {
+        message: serviceEditIssue.card,
+    });
     assert.equal(current.canArchive, true);
-    await assert.rejects(
-        reader.service.request("/api/archive", archiveClick(previous)),
-        /卡片位置或输入已更新/,
-    );
+    await assert.rejects(reader.service.request("/api/archive", archiveClick(previous)), {
+        message: serviceEditIssue.card,
+    });
     assert.equal(reader.ledgers.size, 0);
     assert.deepEqual(archived, []);
     assert.equal(reader.service.snapshot().sessions[0]?.note, "original");
@@ -2941,7 +2955,7 @@ for (const operation of ["note", "archive"] as const) {
         reconnectLocal(desktop);
         await service.refresh();
         assert.equal(session().version, old.version);
-        await assert.rejects(request(old, "stale"), /卡片位置或输入已更新/);
+        await assert.rejects(request(old, "stale"), { message: serviceEditIssue.card });
         assert.equal(ledgers.size, 0);
         assert.deepEqual(writes, []);
         assert.equal(session().note, "");
@@ -3084,7 +3098,7 @@ test("an archive registered during reconnect cannot dispatch on a replacement co
     }
     const result = (await archived) as { item: { status: string; message?: string } };
     assert.equal(result.item.status, "rejected");
-    assert.match(result.item.message ?? "", /归档核对期间连接已变更/);
+    assert.equal(result.item.message, serviceArchiveIssue.connection);
     assert.deepEqual(writes, []);
 });
 
@@ -3297,19 +3311,21 @@ test("a stale card cannot save or register an archive after a switch to identica
     const archiveRequest = { ...revisions, attemptId: crypto.randomUUID(), updatedAt };
     await assert.rejects(
         service.request("/api/state", { ...revisions, intent: "save-note", note: "旧账号草稿" }),
-        /卡片位置或输入已更新/,
+        { message: serviceEditIssue.card },
     );
-    await assert.rejects(service.request("/api/archive", archiveRequest), /卡片位置或输入已更新/);
+    await assert.rejects(service.request("/api/archive", archiveRequest), {
+        message: serviceEditIssue.card,
+    });
     await assert.rejects(
         service.request("/api/archive-batches", {
             id: crypto.randomUUID(),
             items: [revisions],
         }),
-        /归档请求不完整/,
+        { message: serviceArchiveIssue.incomplete },
     );
     await assert.rejects(
         service.request("/api/archive", { ...archiveRequest, sectionVersion: "[null,null,null]" }),
-        /卡片位置或输入已更新/,
+        { message: serviceEditIssue.card },
     );
     assert.equal(records[first], undefined);
     assert.equal(ledgers.size, 0);
@@ -3349,7 +3365,7 @@ for (const operation of ["note", "archive"] as const) {
                       intent: "save-note",
                       note: "old visit",
                   }),
-            /卡片位置或输入已更新/,
+            { message: serviceEditIssue.card },
         );
         assert.equal(records[second], undefined);
         assert.equal(ledgers.size, 0);
@@ -3544,8 +3560,8 @@ test("archive receipts from disconnected hosts are hidden until the hosts return
     const visible = { ...mixed, items: [local] };
     assert.deepEqual(await list(), { batches: [visible] });
     assert.deepEqual(await check(mixed.id), { batch: visible });
-    await assert.rejects(check(single.id), /离线/);
-    await assert.rejects(replay(), /离线/);
+    await assert.rejects(check(single.id), { message: serviceArchiveIssue.offline });
+    await assert.rejects(replay(), { message: serviceArchiveIssue.offline });
     assert.deepEqual(ledgers.get('["account","user"]'), saved);
     setConnection("connected");
     await service.refresh();
@@ -3684,7 +3700,9 @@ test("an archive sent before switching accounts waits for native readback after 
     await stopped;
     const [current] = service.snapshot().sessions;
     assert(current?.archivePending);
-    await assert.rejects(service.request("/api/archive", archiveClick(current)), /待核对/);
+    await assert.rejects(service.request("/api/archive", archiveClick(current)), {
+        message: serviceArchiveIssue.busy,
+    });
     archivedThreads.add(second);
     await service.refresh();
     const replay = (await service.request("/api/archive", click)) as { item: { status: string } };
@@ -4285,8 +4303,12 @@ test("an unconfirmed archive stays in the board until late native readback and n
         true,
     );
     await service.refresh();
-    await assert.rejects(service.request("/api/archive", archiveClick(card)), /已有操作待核对/);
-    await assert.rejects(service.request("/api/open", { id: second }), /归档待核对/);
+    await assert.rejects(service.request("/api/archive", archiveClick(card)), {
+        message: serviceArchiveIssue.busy,
+    });
+    await assert.rejects(service.request("/api/open", { id: second }), {
+        message: serviceEditIssue.archive,
+    });
     assert.equal(open.mock.callCount(), 0);
     assert.equal(writes, 1);
     archivedThreads.add(second);
@@ -4454,7 +4476,7 @@ for (const timing of ["before submission", "during native preflight"]) {
             item: { status: string; message?: string; archivedAt?: number };
         };
         assert.equal(result.item.status, "rejected");
-        assert.match(result.item.message ?? "", /宿主已确认此会话已归档/);
+        assert.equal(result.item.message, serviceArchiveIssue.archived);
         assert.equal(result.item.archivedAt, undefined);
         assert.deepEqual(writes, []);
         assert.deepEqual(await service.request("/api/archive", request), result);
@@ -4500,7 +4522,9 @@ test("restore resumes after a lost receipt and a fresh board service without res
         service.request("/api/archive-restore", { id: second }),
         /restore receipt lost/,
     );
-    await assert.rejects(service.request("/api/archive-restore", { id: second }), /尚未确认恢复/);
+    await assert.rejects(service.request("/api/archive-restore", { id: second }), {
+        message: serviceArchiveIssue.restorePending,
+    });
     assert.equal(restoredWrites, 1);
 
     archivedThreads.delete(second);
@@ -4630,7 +4654,7 @@ test("a restore that might have been sent across an account switch is recovered 
         release.resolve();
     }
     await interrupted;
-    await assert.rejects(restore(), /尚未确认恢复/);
+    await assert.rejects(restore(), { message: serviceArchiveIssue.restorePending });
     assert.equal(unarchive.mock.callCount(), 1);
     const [saved] = ledgers.values();
     assert.equal(saved?.archiveRestores?.[first]?.sent, true);
@@ -4777,7 +4801,7 @@ test("archive migration reconciles a lost move reply without treating the observ
         { results: [] },
     );
     assert.equal(sent, 1);
-    assert.equal(thread.section?.name, "待审阅");
+    assert.deepEqual(thread.section, sections[1]);
 });
 
 test("a previously registered unscoped archive batch keeps its pending and unsent semantics", async (testContext) => {
@@ -4804,14 +4828,15 @@ test("a previously registered unscoped archive batch keeps its pending and unsen
     const statuses = () => ledgers.get(account)?.batches[0]?.items.map(({ status }) => status);
     await service.refresh();
     const items = [{ ...target, id: first }, target];
-    await assert.rejects(service.request("/api/archive-batches", { id, items }), /归档请求不完整/);
+    await assert.rejects(service.request("/api/archive-batches", { id, items }), {
+        message: serviceArchiveIssue.incomplete,
+    });
     await service.request("/api/archive-batches/check", { id });
     assert.deepEqual(statuses(), ["verified", "awaiting"]);
     assert.deepEqual(writes, []);
-    await assert.rejects(
-        service.request("/api/archive", { ...target, batchId: id }),
-        /归档请求不完整/,
-    );
+    await assert.rejects(service.request("/api/archive", { ...target, batchId: id }), {
+        message: serviceArchiveIssue.incomplete,
+    });
     assert.deepEqual(writes, []);
     assert.deepEqual(statuses(), ["verified", "awaiting"]);
 
@@ -4950,13 +4975,17 @@ test("opening rejects invalid, undiscovered and mismatched threads and uses the 
     await service.refresh();
     assert.equal(service.snapshot().sessions.length, 2);
     for (const id of [invalid, second, JSON.stringify([remote, invalid])])
-        await assert.rejects(service.request("/api/open", { id }), /找不到该会话/);
+        await assert.rejects(service.request("/api/open", { id }), {
+            message: serviceHostIssue.missing,
+        });
     const id = JSON.stringify([remote, first]);
     native.read = (host) => {
         reads.push(host);
         return row(second);
     };
-    await assert.rejects(service.request("/api/open", { id }), /回执会话不一致/);
+    await assert.rejects(service.request("/api/open", { id }), {
+        message: nativeConnectionIssue.thread,
+    });
     assert.deepEqual(dispatched, []);
     native.read = (host, threadId) => {
         reads.push(host);
@@ -5024,7 +5053,8 @@ test("Codex archive history can be read while normal navigation waits for restor
     ]);
     for (const result of results) {
         assert.equal(result.status, "rejected");
-        assert.match(String(result.reason), /恢复后可继续对话/);
+        assert.ok(result.reason instanceof Error);
+        assert.equal(result.reason.message, serviceEditIssue.archived);
     }
     assert.equal(opened.mock.callCount(), 0);
     assert.equal(closed.mock.callCount(), 0);
@@ -5076,7 +5106,9 @@ test("a host archive confirmed during open verification invalidates the navigati
         }
         return read(host, id);
     };
-    const opening = assert.rejects(service.openBesideBoard(second), /恢复后可继续对话/);
+    const opening = assert.rejects(service.openBesideBoard(second), {
+        message: serviceEditIssue.archived,
+    });
     try {
         await started.promise;
         await service.request("/api/archive", archiveClick(active));
@@ -5106,7 +5138,9 @@ test("the open path checks the exact host directory after an external archive", 
     await service.refresh();
     assert(service.snapshot().sessions.some(({ id, archived }) => id === second && !archived));
     archivedThreads.add(second);
-    await assert.rejects(service.request("/api/open", { id: second }), /恢复后可继续对话/);
+    await assert.rejects(service.request("/api/open", { id: second }), {
+        message: serviceEditIssue.archived,
+    });
     assert.deepEqual(indexedReads, [
         [localHostId, false, [second]],
         [localHostId, true, [second]],
@@ -5121,12 +5155,18 @@ test("reply preview refuses an externally archived session even while its active
     await service.refresh();
     assert(service.snapshot().sessions.some(({ id, archived }) => id === second && !archived));
     archivedThreads.add(second);
-    await assert.rejects(service.request("/api/preview-reply", { id: second }), /已归档/);
+    await assert.rejects(service.request("/api/preview-reply", { id: second }), {
+        message: serviceEditIssue.archived,
+    });
 });
 
 for (const { path, id, message } of [
-    { path: "/api/preview-reply", id: second, message: /已归档/ },
-    { path: "/api/archive-read", id: first, message: /仍在归档中/ },
+    { path: "/api/preview-reply", id: second, message: serviceEditIssue.archived },
+    {
+        path: "/api/archive-read",
+        id: first,
+        message: serviceArchiveIssue.stillArchived,
+    },
 ]) {
     test(`${path} refuses a reply if its host directory changes during the transcript read`, async (context) => {
         const { native, service } = fixture(context);
@@ -5156,7 +5196,7 @@ for (const { path, id, message } of [
             await release.promise;
             return { ...(await read(host, threadId)), turns };
         };
-        const stale = assert.rejects(service.request(path, { id }), message);
+        const stale = assert.rejects(service.request(path, { id }), { message });
         await started.promise;
         if (id === second) archivedThreads.add(id);
         else archivedThreads.delete(id);
@@ -5190,7 +5230,7 @@ for (const mode of ["compatibility", "host"] as const) {
                 intent: "save-note",
                 note: "stale",
             }),
-            /已归档/,
+            { message: serviceEditIssue.archived },
         );
         assert.equal(records[id]?.version, undefined);
         const files = await readdir(directory, { recursive: true });
@@ -5234,7 +5274,9 @@ test("externally archived Codex history can be read and restored without changin
         ],
     });
     archivedThreads.delete(first);
-    await assert.rejects(service.request("/api/archive-read", { id: first }), /仍在归档中/);
+    await assert.rejects(service.request("/api/archive-read", { id: first }), {
+        message: serviceArchiveIssue.stillArchived,
+    });
     archivedThreads.add(first);
     assert.deepEqual(await service.request("/api/archive-restore", { id: first }), {
         restored: true,
@@ -5394,7 +5436,7 @@ test("historical read failures rotate and old interrupted turns do not change na
     const byId = (id: ThreadId) => service.snapshot().sessions.find((card) => card.id === id);
     assert.ok(unclassifiedCard(service.snapshot(), first).canArchive);
     assert.equal(service.snapshot().health.runtimeVerified, true);
-    assert.match(service.snapshot().health.historyError ?? "", /历史暂不可读/);
+    assert.equal(service.snapshot().health.historyError, serviceDetailWire.history(1));
     await service.refresh();
     assert.deepEqual(attempts, [active, first, active, first, second, second]);
     assert.ok(unclassifiedCard(service.snapshot(), second).canArchive);
@@ -5523,7 +5565,9 @@ test("a paginated scan retains concurrent confirmed writes and leaves other miss
     assert.equal(find(first)?.presence, "present");
     assert.equal(find(second), undefined);
     assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
-    await assert.rejects(service.request("/api/open", { id: second }), /无法确认会话来源/);
+    await assert.rejects(service.request("/api/open", { id: second }), {
+        message: serviceHostIssue.origin,
+    });
 });
 
 test("an incomplete discovery retains partial discoveries and leaves missing cards read-only", async (testContext) => {
@@ -5541,7 +5585,7 @@ test("an incomplete discovery retains partial discoveries and leaves missing car
     assert.equal(health.connected, true);
     assert.equal(health.scanComplete, false);
     assert.equal(health.runtimeVerified, false);
-    assert.match(health.error ?? "", /分页上限/);
+    assert.equal(health.error, serviceDetailWire.pages(1));
     const missing = sessions.find(({ id }) => id === first);
     const discovered = sessions.find(({ id }) => id === second);
     assert.equal(discovered?.readOnly, false);
@@ -5549,7 +5593,9 @@ test("an incomplete discovery retains partial discoveries and leaves missing car
     assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
     assert.equal(records[first].note, "保留备注");
     assert.equal(records[first].version, 4);
-    await assert.rejects(service.request("/api/open", { id: first }), /无法确认会话来源/);
+    await assert.rejects(service.request("/api/open", { id: first }), {
+        message: serviceHostIssue.origin,
+    });
 });
 
 test("a returning remote client cannot re-expose cached sessions until successful discovery", async (testContext) => {
@@ -5585,7 +5631,7 @@ test("a returning remote client cannot re-expose cached sessions until successfu
     assert.deepEqual(service.snapshot().recoveringSessions, []);
     assert.deepEqual(service.snapshot().archivedSessions, []);
     await assert.rejects(service.request("/api/open", { id: encodeCardId(remote, first) }));
-    assert.throws(() => desktop.assertCurrent(old), /连接已变更/);
+    assert.throws(() => desktop.assertCurrent(old), { message: nativeConnectionIssue.refresh });
     broken = false;
     await service.refresh();
     assert.equal(remoteCard()?.readOnly, false);
@@ -5624,7 +5670,7 @@ test("one malformed Codex row cannot end a page or authorize a damaged summary",
         [second],
     );
     assert.equal(health.scanComplete, false);
-    assert.match(health.error ?? "", /无效/);
+    assert.equal(health.error, serviceHostIssue.activeDirectory);
     await assert.rejects(service.request("/api/open", { id: second }));
     pages[0] = [entry(vscode), entry(second)];
     pages[1] = [entry(first), entry(second)];
@@ -5877,7 +5923,7 @@ test("a scoped stop receipt does not end a turn without a durable boundary", asy
     await service.refresh();
     const [card] = service.snapshot().sessions;
     assert(card && card.state === "review" && card.canArchive && card.canDefer);
-    assert.match(card.reason ?? "", /停止/);
+    assert.equal(card.reason, cloudIssue.stopped);
     assert.equal(card.version, 1);
     const evidence = join(
         directory,
@@ -5898,7 +5944,7 @@ test("a scoped stop receipt does not end a turn without a durable boundary", asy
     const stopped = availableCard(reopened.service.snapshot(), first);
     assert.equal(stopped.state, "review");
     assert.equal(stopped.version, 1);
-    assert.match(stopped.reason ?? "", /停止/);
+    assert.equal(stopped.reason, cloudIssue.stopped);
 });
 
 for (const [host, version, inputVersion, tail, manual] of [
@@ -6234,7 +6280,9 @@ test("ordinary session lifecycle survives removal of the retired todo service", 
         return row;
     };
     for (const endpoint of ["open", "options", "run", "delete", "delete-status", "reconcile"])
-        await assert.rejects(service.request(`/api/todo/${endpoint}`, {}), /退役|不兼容/);
+        await assert.rejects(service.request(`/api/todo/${endpoint}`, {}), {
+            message: serviceArchiveIssue.retired,
+        });
     await assert.rejects(
         service.request("/api/column-sort", {
             state: "todo",
@@ -6320,10 +6368,9 @@ for (const status of ["idle", "notLoaded"]) {
         assert.ok(service.nativeSendTarget(localHostId, first));
         assert.equal(card.canDefer, false);
         assert.equal(card.canArchive, true);
-        await assert.rejects(
-            service.update({ ...archiveClick(card), intent: "defer" }),
-            /尚未确认/,
-        );
+        await assert.rejects(service.update({ ...archiveClick(card), intent: "defer" }), {
+            message: serviceEditIssue.terminal,
+        });
         assert.equal(service.snapshot().sessions[0]?.version, 0);
         thread.status = { type: "active" };
         native.history = () => [
@@ -6413,10 +6460,9 @@ for (const action of ["defer", "resume-automatic", "archive", "archive-confirmat
             action === "archive-confirmation" && ++reads === 1 ? completedHistory() : [];
         const { turnId: _turnId, inputKey: _inputKey, ...legacy } = archiveClick(card);
         if (action === "defer" || action === "resume-automatic")
-            await assert.rejects(
-                service.update({ ...legacy, intent: action }),
-                /尚未确认|位置或输入已更新/,
-            );
+            await assert.rejects(service.update({ ...legacy, intent: action }), {
+                message: action === "defer" ? serviceEditIssue.card : serviceEditIssue.currentTurn,
+            });
         else {
             const result = (await service.request("/api/archive", legacy)) as {
                 item: { status: string };
@@ -6505,7 +6551,7 @@ test("an execution receipt copied to a different thread, ledger or account canno
     const file = join(home, `enhancer-tasks-v2-${scope}`, `${first}.1.json`);
     const raw = await readFile(file, "utf8");
     await writeFile(join(dirname(file), `${second}.1.json`), raw);
-    await assert.rejects(store.read(target, second, 1), /执行证据/);
+    await assert.rejects(store.read(target, second, 1), { message: authorityIssue.evidence });
     for (const mismatch of [
         { scope: "b".repeat(64) },
         { ledger: crypto.randomUUID() },
@@ -6516,7 +6562,7 @@ test("an execution receipt copied to a different thread, ledger or account canno
         const wrong = JSON.parse(raw);
         Object.assign(wrong.session.execution.observedOn, mismatch);
         await writeFile(file, JSON.stringify(wrong));
-        await assert.rejects(store.read(target, first, 1), /执行证据/);
+        await assert.rejects(store.read(target, first, 1), { message: authorityIssue.evidence });
     }
 });
 
@@ -6535,12 +6581,13 @@ test("loss of the account during a read revokes the published visit before any r
     context.after(service.subscribe((current) => receipts.push(current)));
     const original = desktop.context;
     const pause = deferred<void>();
+    const unavailable = new Error("account unavailable");
     desktop.context = async () => {
         await pause.promise;
-        throw new Error("账号不可用");
+        throw unavailable;
     };
     const reading = service.desktopSnapshot();
-    const denied = assert.rejects(reading, /账号不可用/);
+    const denied = assert.rejects(reading, (error) => error === unavailable);
     pause.resolve();
     await denied;
     assert.equal(service.accountScope(), undefined);

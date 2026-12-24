@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import {
     createDesktopConnection,
     type HostSectionId,
@@ -219,11 +220,13 @@ test("native placement and titles stay unchanged when a turn finishes", async (t
     await service.refresh();
     native.moved = () => assert.fail("后台不得写入原生分区");
     conclude(phaseThread(threads), Date.now() / 1000);
+    const originalSection = structuredClone(phaseThread(threads).section);
+    assert.equal(originalSection?.id, "active-replica");
     await service.refresh();
     const reopened = reopen();
     await reopened.refresh();
     assert.equal(phaseCard(reopened).state, "review");
-    assert.equal(phaseThread(threads).section?.name, "进行中");
+    assert.deepEqual(phaseThread(threads).section, originalSection);
     assert.equal(names.length, 0);
 });
 
@@ -313,11 +316,13 @@ test("reopening ignores a saved native move intent and keeps manual placement", 
     });
     const row = phaseThread(threads);
     running(row, "running", Date.now() / 1000);
+    const originalSection = structuredClone(row.section);
+    assert.equal(originalSection?.id, "review-replica");
     native.moved = () => assert.fail("旧后台意图不得触发原生移列");
     const reopened = reopen();
     await reopened.refresh();
     const card = phaseCard(reopened);
-    assert.equal(row.section?.name, "待审阅");
+    assert.deepEqual(row.section, originalSection);
     assert.equal(card.state, "in_progress");
     assert.equal(card.manual, false);
     assert.equal(card.note, "保留备注");
@@ -367,7 +372,7 @@ test("first native input advances the same revision before a save or a history s
         ];
     }
 
-    await assert.rejects(save(service, "陈旧表单"), /卡片位置或输入已更新/);
+    await assert.rejects(save(service, "陈旧表单"), { message: serviceEditIssue.card });
     const refreshed = phaseCard(service);
     assert.equal(refreshed.note, initial.note);
     assert.equal(refreshed.state, initial.state);
@@ -551,11 +556,11 @@ test("an old deferral cannot apply to a different turn without user input items"
     await service.refresh();
     const stale = action(service, "defer");
     row.turns = [{ id: "replacement", status: "completed", items: [] }];
-    await assert.rejects(service.update(stale), /已更新/);
+    await assert.rejects(service.update(stale), { message: serviceEditIssue.card });
     assert.equal(journal.record(first), undefined);
     assert.equal(phaseCard(service).state, "review");
     assert.notEqual(phaseCard(service).sectionVersion, stale.sectionVersion);
-    await assert.rejects(service.update(stale), /已更新/);
+    await assert.rejects(service.update(stale), { message: serviceEditIssue.card });
     await service.update(action(service, "defer"));
     assert.equal(journal.record(first)?.execution?.turnId, "replacement");
 });
@@ -571,7 +576,7 @@ test("a stale note may learn a successor but cannot attach its input to a supers
     const old = phaseCard(service);
     running(row, "new", at + 1);
     row.turns[0]?.items.push({ id: "prompt", type: "userMessage" });
-    await assert.rejects(save(service, "discard"), /已更新/);
+    await assert.rejects(save(service, "discard"), { message: serviceEditIssue.card });
     const current = await expectCurrent(service, "in_progress");
     assert.equal(current.note, "keep");
     assert.equal(current.version, old.version + 1);
