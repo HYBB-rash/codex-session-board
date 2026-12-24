@@ -171,11 +171,20 @@ function archiveGestures(
 
 async function submitWithKeyboard(button: HTMLElement, pending: Promise<void>) {
     const group = button.closest("details");
-    const title = button.parentElement?.querySelector<HTMLElement>(".task-title");
+    const header = group?.querySelector("summary");
+    const row = button.closest("li");
+    const title = row?.querySelector<HTMLButtonElement>(".task-title");
+    const neighbors = [row?.nextElementSibling, row?.previousElementSibling].map((item) =>
+        item?.querySelector<HTMLButtonElement>(".task-title:enabled"),
+    );
     await nextTick();
-    if (!button.isConnected && group?.isConnected && document.activeElement === document.body)
-        group.querySelector("summary")?.focus({ preventScroll: true });
+    if (!button.isConnected && header?.isConnected && document.activeElement === document.body)
+        header.focus({ preventScroll: true });
     await pending;
-    if (title?.isConnected && group?.querySelector("summary")?.matches(":focus"))
-        title.focus({ preventScroll: true });
+    await nextTick();
+    if (!group?.open || !header?.matches(":focus")) return;
+    const target = title?.isConnected
+        ? title
+        : neighbors.find((item) => item && group.contains(item) && !item.disabled);
+    target?.focus({ preventScroll: true });
 }

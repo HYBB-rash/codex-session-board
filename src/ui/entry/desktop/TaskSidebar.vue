@@ -30,12 +30,14 @@
         :open="group.label ? (openByStatus[group.state] ?? group.state !== '') : undefined"
         :data-task-state="group.label ? group.state : undefined"
         :data-drop-target="destination === group.state || undefined"
+        @pointerdown.capture="layout.hold"
         v-on="group.label ? groupListeners(group.state) : {}">
         <summary v-if="group.label" class="task-disclosure">
             <span>{{ group.label }}</span><small v-if="group.sessions.length" class="task-count">{{ group.sessions.length }}</small>
         </summary>
-        <ul v-if="group.sessions.length" class="task-list">
-            <li v-for="{ card, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
+        <ul v-if="group.sessions.length || layout.tracks(group.label)" class="task-list" :style="layout.tracks(group.label)">
+            <li v-for="{ card, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)"
+                :style="layout.row(group.label, card)" data-side-chat-host>
                 <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.reset">
                     <button
                         class="task-title"
@@ -132,6 +134,7 @@ import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
 import { useTaskArchive } from "./task-archive";
 import { sessionName, sessionOrigin, useTaskInfo } from "./task-info";
+import { useTaskLayout } from "./task-layout";
 import { taskLinkUrl, useTaskLinks } from "./task-link";
 import { useTaskMotion } from "./task-motion";
 import { useTaskPins } from "./task-pins";
@@ -206,6 +209,7 @@ const groups = computed(() => {
     }));
 });
 
+const layout = useTaskLayout(taskList, groups, dragged);
 useTaskMotion(taskList, groups);
 
 const currentSession = computed(() => currentSidebarSession(projected.value, mainConversation.value));
@@ -396,6 +400,7 @@ function cachedLabel(card: BoardSession) {
 onMounted(() => {
     stop = board.subscribe((snapshot, cloudPending) => {
         if (model.value && model.value.accountScope !== snapshot.accountScope) {
+            layout.release();
             closeInfo();
             opening++;
             endDrag();
