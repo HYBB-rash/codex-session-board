@@ -11,6 +11,7 @@ if [[ $# != 4 ]]; then
     probe=(--setenv PROJECT_DRAFT 1)
     case "$5" in
         --project-draft) ;;
+        --language-manual) probe=(--setenv LANGUAGE_PROBE manual) ;;
         --language-native) probe=(--setenv LANGUAGE_PROBE native) ;;
         --sticky) probe+=(--setenv BOARD_STICKY 1) ;;
         *) exit 2 ;;

@@ -99,6 +99,20 @@ function verify(stdout, spec, probe) {
     assert.equal(result.nonce, spec.nonce);
     assert.equal(result.probe, probe);
     assert.equal(result.status, "pass");
+    if (probe === "manual") {
+        const { before, after, starts, interrupts, draft } = result.continuity;
+        const { threadId, turnId, status } = before;
+        assert(threadId && turnId && status === "inProgress");
+        assert.deepEqual(after, { ...before, status: "completed" });
+        assert.deepEqual([starts, interrupts, draft], [1, 0, true]);
+        const requests = events.filter(
+            (e) => e.phase === "held-request" && e.value.threadId === threadId,
+        );
+        assert.deepEqual(
+            requests.map((e) => e.value),
+            [{ threadId, turnId }],
+        );
+    }
     assert.equal(result.version, spec.version);
     assert.equal(result.locale, spec.locale);
     assert.equal(result.localeFixture, spec.localeFixture);
@@ -152,6 +166,8 @@ for (const input of inputs.length ? inputs : [undefined]) {
                     localeFixture: "offline-native-catalog",
                 };
                 exercise(target.app, dir, spec, "native");
+                if (systemLocale !== locale)
+                    exercise(target.app, dir, { ...spec, nonce: randomUUID() }, "manual");
             }
         }
     } finally {

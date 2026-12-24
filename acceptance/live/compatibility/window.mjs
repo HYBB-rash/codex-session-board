@@ -411,7 +411,7 @@ function holdTurn(held) {
     return resolve;
 }
 
-async function scenario(ui, current) {
+async function scenario(ui, current, exercise) {
     const held = [];
     const resolve = holdTurn(held);
     let turn;
@@ -421,6 +421,7 @@ async function scenario(ui, current) {
         async () => {
             turn = await start(ui, held);
             await intact(ui, turn);
+            if (exercise) return exercise(turn.before.threadId, () => intact(ui, turn));
             for (const [i, index] of [1, 2, 1, 0, 2, 0, 1, 2, 0, 2, 1, 0].entries()) {
                 const keyboard = [1, 2, 5, 6, 8, 9].includes(i);
                 await select(ui, index, keyboard, "mode-selection");
@@ -471,10 +472,20 @@ async function qualify() {
     const result = await trial(
         "window",
         async () => {
-            if (process.env.LANGUAGE_PROBE === "native") {
-                const { nativeLanguages } = await import("./language-window.mjs");
-                await nativeLanguages(ui, { button, menu, items, tasks });
-                return { status: "pass", probe: "native" };
+            const probe = process.env.LANGUAGE_PROBE;
+            if (probe) {
+                const { nativeLanguages, manualLanguages } = await import("./language-window.mjs");
+                const controls = { button, menu, items, tasks };
+                await ui.wait(`!!${editor} && !!${button} && !!${tasks}`, "native surfaces");
+                if (probe === "native") {
+                    await nativeLanguages(ui, controls);
+                    return { status: "pass", probe };
+                }
+                assert.equal(probe, "manual");
+                const continuity = await scenario(ui, current, (threadId, intact) =>
+                    manualLanguages(ui, controls, threadId, intact),
+                );
+                return { status: "pass", probe, continuity };
             }
             const result = await trial(
                 "preflight",
