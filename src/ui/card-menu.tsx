@@ -62,9 +62,14 @@ function commands({ session, actions, dependencies, model }: SessionCardActions,
 }
 
 const SessionInfo = defineComponent(
-    (props: SessionCardProps & { onDismiss(): void }) => {
+    (props: Omit<SessionCardProps, "model"> & { onDismiss(): void }) => {
         const dialog = ref<HTMLDialogElement>();
         onMounted(() => dialog.value?.showModal());
+        function dismiss() {
+            if (!dialog.value) return;
+            dialog.value.close();
+            props.onDismiss();
+        }
         return () => {
             const { session, dependencies, timeField = "created_at" } = props;
             const project = dependencies.project(session);
@@ -75,7 +80,11 @@ const SessionInfo = defineComponent(
                     ref={dialog}
                     class="session-info"
                     aria-label="会话信息"
-                    onClose={props.onDismiss}>
+                    onCancel={(event) => {
+                        event.preventDefault();
+                        dismiss();
+                    }}
+                    onClose={dismiss}>
                     <h2>{session.title}</h2>
                     <p>
                         {source}
@@ -101,7 +110,7 @@ const SessionInfo = defineComponent(
                     })}
                     {session.note?.trim() && <p>备注　{session.note}</p>}
                     <div class="dialog-actions">
-                        <button type="button" onClick={() => dialog.value?.close()}>
+                        <button type="button" onClick={dismiss}>
                             关闭
                         </button>
                     </div>
@@ -109,7 +118,7 @@ const SessionInfo = defineComponent(
             );
         };
     },
-    { props: ["session", "model", "dependencies", "timeField", "onDismiss"] },
+    { props: ["session", "dependencies", "timeField", "onDismiss"] },
 );
 
 export const CardMenu = defineComponent(
@@ -132,7 +141,6 @@ export const CardMenu = defineComponent(
                     <SessionInfo
                         session={props.session}
                         dependencies={props.dependencies}
-                        model={props.model}
                         timeField={props.timeField}
                         onDismiss={() => {
                             showing.value = false;

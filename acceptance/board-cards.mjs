@@ -237,9 +237,12 @@ async function checkActions({ row, find, root, calls }, { review, project }) {
     );
     find(".session-info button").click();
     await until(
-        () => !find(".session-info") && root.activeElement === trigger,
+        () => !find(".session-info[open]") && root.activeElement === trigger,
         "information did not return focus",
     );
+    chooseCardCommand(card, "session-info");
+    await until(() => find(".session-info[open]"), "cannot immediately reopen session information");
+    find(".session-info button").click();
     requireInBrowser(
         !calls.some((path) => path.includes("preview")),
         "opening the information fetched replies",
