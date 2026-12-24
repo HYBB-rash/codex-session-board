@@ -390,7 +390,6 @@ const cloudReason = messages({
         "zh-CN": "云端会话操作确认已失效，请刷新后重试",
     },
     generating: { "en-US": "Generating a reply", "zh-CN": "正在生成回复" },
-    ended: { "en-US": "Turn ended", "zh-CN": "本轮已结束" },
     phaseConflict: {
         "en-US": "Execution records disagree. Waiting for verification.",
         "zh-CN": "执行记录不一致，待核对",
@@ -434,10 +433,6 @@ const cloudReason = messages({
         "zh-CN": "云端会话已更新，请刷新",
     },
     invalidNote: { "en-US": "Invalid cloud session note.", "zh-CN": "云端会话备注无效" },
-    deferralExpired: {
-        "en-US": "The previous deferral has expired. Check this session again.",
-        "zh-CN": "原搁置已失效，请重新核对当前会话",
-    },
     boardWorkspace: {
         "en-US": "The board’s workspace changed. Refresh the board.",
         "zh-CN": "看板工作区已变更，请刷新",
@@ -530,7 +525,6 @@ const cloudReason = messages({
         "en-US": "This cloud session action is unavailable right now.",
         "zh-CN": "此云端会话操作暂不可用",
     },
-    boardAccount: { "en-US": "The board’s account changed.", "zh-CN": "看板账号已变更" },
     checkpoint: {
         "en-US": "Saved sync progress is damaged. Start syncing from the beginning.",
         "zh-CN": "同步进度损坏，请从头同步",

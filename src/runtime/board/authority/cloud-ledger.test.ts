@@ -14,6 +14,7 @@ import { createDesktopConnection } from "../../../extensions/desktop/connection.
 import { accountKey, encodeCloudCardId, isThreadId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import { cloudIssue } from "../../../i18n/wire/cloud.js";
+import { serviceHistoryIssue } from "../../../i18n/wire/serviceHistory.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createBoardAuthority } from "./ports/host.js";
@@ -1302,7 +1303,7 @@ for (const [name, origin] of views) {
         await Promise.all([left.card(), right.card()]);
         const before = await left.verify(["deferred", "review", 3, true, true, 1, 3]);
         assert.equal(before.record?.execution?.at, null);
-        assert.equal(before.card.cloudStatus, cloudIssue.ended);
+        assert.equal(before.card.cloudStatus, serviceHistoryIssue.completed);
         set({ activity: dated });
         await Promise.all([right.card(), left.card()]);
         for (const observer of [left, right]) {

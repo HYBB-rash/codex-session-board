@@ -7,6 +7,7 @@ import { encodeCloudCardId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { cloudIssue } from "../../../i18n/wire/cloud.js";
+import { serviceHistoryIssue } from "../../../i18n/wire/serviceHistory.js";
 import type { BoardSession } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { type CloudBoardPorts, createCloudBoard, withCloudBoard } from "./cloud-board.js";
@@ -695,7 +696,7 @@ test("cloud captions require explicit facts and keep pending replies separate fr
     }
     rows(complete);
     const [ended] = (await snapshot()).sessions;
-    assert.equal(ended?.cloudStatus, cloudIssue.ended);
+    assert.equal(ended?.cloudStatus, serviceHistoryIssue.completed);
 });
 
 test("native Undo wakes only its original visit and requires a matching live active row", async () => {

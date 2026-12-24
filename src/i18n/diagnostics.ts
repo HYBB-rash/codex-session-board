@@ -1,22 +1,32 @@
 import { errorText } from "../error-text.js";
 import type { LiveText } from "./core.js";
+import { activityDiagnostics } from "./issues/activity.js";
 import { bridgeDetail, bridgeDiagnostics } from "./issues/bridge.js";
 import { cloudDetail, cloudDiagnostics } from "./issues/cloud.js";
 import { compatDetail, compatDiagnostics } from "./issues/compat.js";
+import { serviceArchiveDiagnostics } from "./issues/serviceArchive.js";
+import { serviceDetail } from "./issues/serviceDetail.js";
+import { serviceEditDiagnostics } from "./issues/serviceEdit.js";
 import { serviceHistoryDiagnostics } from "./issues/serviceHistory.js";
+import { serviceHostDiagnostics } from "./issues/serviceHost.js";
 
 const known = new Map([
+    ...serviceArchiveDiagnostics,
+    ...serviceEditDiagnostics,
+    ...serviceHostDiagnostics,
+    ...activityDiagnostics,
     ...compatDiagnostics,
     ...bridgeDiagnostics,
     ...serviceHistoryDiagnostics,
     ...cloudDiagnostics,
 ]);
-export function displayDiagnostic(source: string) {
+export function displayDiagnostic(source: string): string {
     return (
         known.get(source)?.() ??
         compatDetail(source) ??
         bridgeDetail(source) ??
         cloudDetail(source) ??
+        serviceDetail(source, displayDiagnostic) ??
         source
     );
 }

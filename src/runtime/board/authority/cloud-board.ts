@@ -71,6 +71,9 @@ import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.j
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { readCloudIntent } from "../../../extensions/session-intent.js";
 import { cloudIssue } from "../../../i18n/wire/cloud.js";
+import { serviceEditIssue } from "../../../i18n/wire/serviceEdit.js";
+import { serviceHistoryIssue } from "../../../i18n/wire/serviceHistory.js";
+import { serviceHostIssue } from "../../../i18n/wire/serviceHost.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../../navigation/contract.js";
 import { sameJsonValue } from "../../../object.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
@@ -289,7 +292,7 @@ function executionCaption(
 ) {
     if (row.archived) return;
     if (phase?.state === "in_progress") return cloudIssue.generating;
-    if (phase?.state === "review") return cloudIssue.ended;
+    if (phase?.state === "review") return serviceHistoryIssue.completed;
     if (phase?.state === "blocked") return phase.reason;
     if (record.cloudPhaseInvalidated || record.cloudHandoffTurn || row.phaseConflict)
         return cloudIssue.phaseConflict;
@@ -492,7 +495,7 @@ function editedRecord(
 ) {
     if (edit.intent === "save-note") return { record: editedNote(edit, before) };
     if (edit.intent === "edit-defer-reason") {
-        if (typeof edit.deferReason !== "string") throw new Error(cloudIssue.deferralExpired);
+        if (typeof edit.deferReason !== "string") throw new Error(serviceEditIssue.expired);
         const lifecycle: CloudLifecycleWrite = { kind: edit.intent, reason: edit.deferReason };
         const record = decideCloudWrite(before, card.id, lifecycle);
         return { record: { ...record, version: before.version + 1 }, lifecycle };
@@ -1947,7 +1950,8 @@ export function withCloudBoard(
     function currentView(rows: SessionRows, visit?: string) {
         const current = localSnapshot();
         if (current.offline || !current.accountScope) return current;
-        if (current.accountScope !== board.accountScope()) throw new Error(cloudIssue.boardAccount);
+        if (current.accountScope !== board.accountScope())
+            throw new Error(serviceHostIssue.boardAccount);
         const cloudEnabled = board.cloudAccount()?.accountScope === current.accountScope;
         const projected = cloudEnabled && visit === cloud.generation() ? rows : undefined;
         return { ...withCloudRows(current, projected), cloudEnabled };

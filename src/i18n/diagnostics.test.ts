@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
-import { getLocale, readText, setLocale } from "./core.js";
+import { getLocale, locales, readText, setLocale } from "./core.js";
 import { diagnosticText, displayDiagnostic, localizedError } from "./diagnostics.js";
 import { feedbackText } from "./feedback.js";
 import { compatIssue } from "./wire/compat.js";
@@ -41,4 +43,36 @@ test("only the known part of a parameterized diagnostic is localized", (t) => {
         setLocale("zh-CN");
         assert.equal(displayDiagnostic(source), source);
     }
+});
+
+function* diagnosticEntries() {
+    const dir = join(__dirname, "issues");
+    for (const file of readdirSync(dir)) {
+        if (!file.endsWith(".js") || file.endsWith(".test.js")) continue;
+        const resources: Record<string, unknown> = require(join(dir, file));
+        for (const [name, entries] of Object.entries(resources)) {
+            if (!name.endsWith("Diagnostics")) continue;
+            assert.ok(Array.isArray(entries) && entries.length > 0, name);
+            for (const [wire, render] of entries as [string, () => string][])
+                yield { file, wire, render };
+        }
+    }
+}
+
+test("all fixed wire diagnostics have one registered translation", (t) => {
+    const before = getLocale();
+    t.after(() => setLocale(before));
+    const registered = new Map<string, string>();
+    for (const { file, wire, render } of diagnosticEntries()) {
+        assert.ok(!registered.has(wire), `${file} duplicates ${registered.get(wire)}: ${wire}`);
+        registered.set(wire, file);
+        for (const locale of locales) {
+            setLocale(locale);
+            const message = render();
+            assert.ok(message && message !== "—", `${locale}: ${wire}`);
+            if (locale === "en-US") assert.doesNotMatch(message, /\p{Script=Han}/u);
+            assert.equal(displayDiagnostic(wire), message, `${file} (${locale}): ${wire}`);
+        }
+    }
+    assert.ok(registered.size > 0);
 });
