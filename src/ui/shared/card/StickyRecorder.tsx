@@ -89,6 +89,17 @@ export const StickyRecorder = defineComponent(
         const { phase, elapsed, levels, start, stop, cancel, notice } = useCardSpeech(props);
         const mic = ref<HTMLButtonElement>();
         const area = ref<HTMLElement>();
+        watch(area, (element, _, cleanup) => {
+            if (!element) return;
+            const controller = new AbortController();
+            const options = { capture: true, signal: controller.signal };
+            const leave = (event: Event) => {
+                if (event.isTrusted && !event.composedPath().includes(element)) cancel();
+            };
+            window.addEventListener("click", leave, options);
+            window.addEventListener("focusin", leave, options);
+            cleanup(() => controller.abort());
+        });
         watch(phase, async (current, previous) => {
             const restore = area.value?.matches(":focus-within");
             await nextTick();

@@ -156,6 +156,10 @@
     font-size: 13px;
     font-variant-numeric: tabular-nums;
 }
+#board .sticky-recorder :is(.sticky-cancel, .sticky-stop) {
+    top: calc(50% + 2px);
+    translate: 0 -50%;
+}
 #board .sticky-recorder .sticky-cancel {
     right: calc(5px + var(--mic-size, 31px));
     border-radius: 50%;

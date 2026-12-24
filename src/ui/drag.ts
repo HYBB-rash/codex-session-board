@@ -2,7 +2,7 @@ import { ref, shallowRef } from "vue";
 import type { BoardDependencies } from "./columns";
 import { type BoardSession, canChooseSessionState } from "./session";
 
-const stickySelector = ".sticky-strip button, .sticky-strip";
+const stickySelector = ".sticky-paper button, .sticky-recorder, .sticky-paper";
 
 function leftSticky(button: HTMLElement, start: PointerEvent, event: PointerEvent) {
     const { clientX: x, clientY: y } = event;
