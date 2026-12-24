@@ -270,6 +270,40 @@ async function verifySidebarDrop(client, { id, ui, board }, view, { initial, hin
     record("sidebar-drop", { ...next, hint: nextHint });
 }
 
+async function verifyMenuPlacement(client, { id, board }, view) {
+    const { move, tap } = pointer(client);
+    const card = `${board}?.querySelector('.card[data-id="${id}"]')`;
+    const before = (await view.revisions()).at(-1);
+    let version = before.version;
+    for (const [to, label] of [
+        ["review", "取消搁置"],
+        ["deferred", "移到待处理"],
+    ]) {
+        const command = `${card}?.querySelector(':popover-open [data-command="move-${to}"]')`;
+        await move(`${card}.querySelector(".card-title")`);
+        await tap(`${card}.querySelector(".card-more")`);
+        await until(() => client.evaluate(`${command}?.textContent === "${label}"`), label);
+        await view.screenshot(`menu-${to}`);
+        await tap(command);
+        await until(
+            () =>
+                client.evaluate(
+                    `${card}?.draggable && ${card}.closest(".column").dataset.state === "${to}"`,
+                ),
+            `menu move into ${to}`,
+        );
+        await view.refresh();
+        const latest = (await view.revisions()).at(-1);
+        assert.equal(latest.version, ++version);
+        assert.equal(latest.note, before.note);
+        assert.deepEqual(latest.execution, before.execution);
+        const current = await view.info();
+        assert.equal(current.state, to);
+        assert.equal(current.dialog, false);
+        record("menu-placement", { label, state: current.state, version });
+    }
+}
+
 export async function verifySticky(client, options) {
     const { readThread } = options;
     assert.equal(process.env.CODEX_HOME, "/home/tester/codex");
@@ -293,5 +327,6 @@ export async function verifySticky(client, options) {
         writes: after.length - before.length,
     });
     await verifySidebarDrop(client, options, view, drop, after.at(-1).version);
+    await verifyMenuPlacement(client, options, view);
     assert.equal((await readThread()).turns.length, 1);
 }

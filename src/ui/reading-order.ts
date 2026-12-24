@@ -30,7 +30,7 @@ export function focusedCard(list: Element) {
 }
 
 function reading(list: Element) {
-    return list.isConnected && (focusedCard(list) || list.querySelector(".card:hover"));
+    return list.isConnected && (focusedCard(list) || list.matches(":hover"));
 }
 
 function retainVisible(column: BoardModel["columns"][number], list: Element, frame: BoardFrame) {
