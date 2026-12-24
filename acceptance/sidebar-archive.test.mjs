@@ -209,3 +209,27 @@ test("an offline Codex archive does not replace the title with a persistent stat
     assert.equal(actions.archiveMessage, undefined);
     assert.equal(actions.canSubmit, false);
 });
+
+test("SSH rejection appears once in the active result bubble without inline feedback", async () => {
+    const { card, data, result, bind, request, messages, writes } = fixture();
+    const results = createWindowResults();
+    const desktop = bindDesktopResults(results, { owns: () => true, request });
+    const account = results.select(card.accountScope);
+    desktop.mount(() => true);
+    data.recentResults = true;
+    const actions = bind(desktop);
+    const pending = actions.submitCard(card);
+    result.resolve({ item: { id: card.id, status: "rejected", message: "请稍后再点一次归档" } });
+    await pending;
+    assert.equal(account.bubble.value, writes[0].attemptId);
+    assert.equal(account.entries.value.length, 1);
+    assert.equal(account.entries.value[0].target.hostId, card.hostId);
+    assert.equal(account.entries.value[0].message, "请稍后再点一次归档");
+    assert.deepEqual(messages, []);
+    actions.update();
+    assert.equal(actions.cardActions(card).canSubmit, true);
+    data.sessions = [{ ...card, accessId: "replaced" }];
+    actions.update();
+    assert.equal(account.bubble.value, undefined);
+    assert.deepEqual(account.entries.value, []);
+});

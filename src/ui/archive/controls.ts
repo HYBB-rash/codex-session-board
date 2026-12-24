@@ -4,6 +4,7 @@ import {
     type ArchiveItem,
     ArchivePreconditionError,
 } from "../../extensions/archive.js";
+import { hostId, isSshHost } from "../../extensions/desktop/identity.js";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, canMoveSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
@@ -114,9 +115,15 @@ export function createBoardArchive(ports: ArchivePorts) {
 export function createArchiveActions(ports: ActionPorts) {
     const attempts = ports.changes.archives;
     const { pending, uncertain, settle } = attempts;
-    const usesPilot = (session: BoardSession) =>
-        ports.snapshot().recentResults === true &&
-        (Boolean(session.cloudSource) || (session.hostId === "local" && !session.remote));
+    function usesPilot(session: BoardSession) {
+        if (!ports.snapshot().recentResults) return false;
+        const host = hostId(session.hostId ?? "");
+        return Boolean(
+            session.cloudSource ||
+                (host === "local" && !session.remote) ||
+                (host && isSshHost(host)),
+        );
+    }
 
     function pilotFor(session: BoardSession) {
         const pilot = ports.desktopResults;
@@ -430,8 +437,7 @@ export function createArchiveActions(ports: ActionPorts) {
             (result) => result.key === attemptId && matchesSession(result.target, session),
         );
         if (receipt?.kind !== "archive-rejected") return;
-        if (session.cloudSource || owner.bubble.value !== attemptId)
-            ports.announce(receipt.message, true, session);
+        if (owner.bubble.value !== attemptId) ports.announce(receipt.message, true, session);
     }
 
     function finished(data: BoardSnapshot, id: string, entry: PendingArchive) {
