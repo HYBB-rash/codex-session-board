@@ -18,6 +18,11 @@ Section
     !insertmacro Check "\dist"
     !insertmacro Check "\dist\bin"
     !insertmacro Check "\dist\bin\codex-enhancer.js"
+    System::Call 'kernel32::GetUserDefaultUILanguage() i.r0'
+    System::Call 'kernel32::LCIDToLocaleName(i r0, w .r1, i 85, i 0) i.r2'
+    ${If} $2 > 0
+        System::Call 'kernel32::SetEnvironmentVariableW(w "CODEX_ENHANCER_UI_LANGUAGES", w r1)'
+    ${EndIf}
     SetOutPath "$EXEDIR"
     nsExec::Exec '"$EXEDIR\runtime\node.exe" --no-global-search-paths "$EXEDIR\dist\bin\codex-enhancer.js" desktop ${ACTION}'
     Pop $0

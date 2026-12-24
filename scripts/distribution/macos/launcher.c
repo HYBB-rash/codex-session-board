@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #ifndef PREFLIGHT
+#include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <mach-o/dyld.h>
 #endif
@@ -42,6 +43,20 @@ static int installable(const char *directory, const char *app) {
     return lstat(app, &info) != 0 && errno == ENOENT;
 }
 #else
+#define LANGUAGE_ENV "CODEX_ENHANCER_UI_LANGUAGES="
+
+static void ui_languages(char *out) {
+    CFArrayRef preferred = CFLocaleCopyPreferredLanguages();
+    if (!preferred) return;
+    CFStringRef names = CFStringCreateByCombiningStrings(NULL, preferred, CFSTR(":"));
+    CFRelease(preferred);
+    if (!names) return;
+    char tags[PATH_MAX - sizeof(LANGUAGE_ENV) + 1];
+    if (CFStringGetCString(names, tags, sizeof(tags), kCFStringEncodingUTF8))
+        path(out, LANGUAGE_ENV, tags);
+    CFRelease(names);
+}
+
 static int start(const struct passwd *user, const char *app) {
     char current[PATH_MAX], expected[PATH_MAX], node[PATH_MAX], cli[PATH_MAX];
     char home[PATH_MAX], login[PATH_MAX], name[PATH_MAX];
@@ -56,7 +71,9 @@ static int start(const struct passwd *user, const char *app) {
     unsigned long long flags = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
     char *action = flags & kCGEventFlagMaskAlternate ? "disable" : "start";
     char *args[] = {node, cli, "desktop", action, NULL};
-    char *env[] = {home, login, name, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=en_US.UTF-8", NULL};
+    char languages[PATH_MAX] = LANGUAGE_ENV;
+    ui_languages(languages);
+    char *env[] = {home, login, name, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=en_US.UTF-8", languages, NULL};
     execve(node, args, env);
     perror("Codex Enhancer");
     return 1;

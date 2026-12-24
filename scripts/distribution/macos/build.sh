@@ -49,7 +49,7 @@ mkdir -p "$bin" "$assets" "$work/scripts"
 cp -R "$payload/dist" "$payload/licenses" "$payload/release.json" "$assets/"
 cp "$node" "$bin/node"
 clang -arch arm64 -mmacosx-version-min=13.5 -O2 -Wall -Wextra -Werror \
-    -framework CoreGraphics "$src/launcher.c" -o "$bin/launcher"
+    -framework CoreGraphics -framework CoreFoundation "$src/launcher.c" -o "$bin/launcher"
 clang -arch arm64 -mmacosx-version-min=13.5 -O2 -Wall -Wextra -Werror \
     -DPREFLIGHT "$src/launcher.c" -o "$work/scripts/preinstall"
 chmod 755 "$work/scripts/preinstall"
