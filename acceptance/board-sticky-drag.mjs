@@ -96,7 +96,14 @@ async function writePage(folder, voice) {
         },
         build: {
             write: false,
-            lib: { entry: "src/ui/entry/desktop/mount.ts", formats: ["iife"], name: "desktop" },
+            lib: {
+                entry:
+                    voice === "polish"
+                        ? "acceptance/sticky-polish-fixture.mjs"
+                        : "src/ui/entry/desktop/mount.ts",
+                formats: ["iife"],
+                name: "desktop",
+            },
         },
     });
     const page = join(folder, "board.html");
@@ -303,8 +310,8 @@ const microphone = "button.sticky-mic";
 const shortcut = `.card[draggable=true] > .sticky-strip ${microphone}`;
 const blank = `.card:not([draggable=true]) > .sticky-strip ${microphone}`;
 
-async function voicePage(context) {
-    const socket = await start(context, true);
+async function voicePage(context, voice = true) {
+    const socket = await start(context, voice);
     const { mouse, key, hold, hover } = input(socket);
     const run = (expression) => evaluate(socket, expression);
     const wait = (expression) =>
@@ -332,8 +339,8 @@ async function voicePage(context) {
     return { run, tap, key, wait, mouse, points, center, hold, hover };
 }
 
-async function openVoice(context) {
-    const page = await voicePage(context);
+async function openVoice(context, voice = true) {
+    const page = await voicePage(context, voice);
     await page.mouse(page.points.note);
     assert.ok(await page.wait("!!find('.voice-start')"));
     return page;
@@ -1002,4 +1009,135 @@ test("permission feedback on an empty sticky cannot hide the other card actions"
         false,
         [],
     ]);
+});
+
+test("sticky polish keeps final speech visible and skip inserts it once at the selection", async (context) => {
+    const { tap, wait, run } = await openVoice(context, "polish");
+    await run("field.setSelectionRange(1,3);true");
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    await run("latest().resolve('嗯明天');true");
+    assert.ok(await wait("!!find('.voice-skip')"));
+    assert.deepEqual(
+        await run(
+            "[field.value,field.readOnly,polishes[0].existingText,polishes[0].transcript,board.actions]",
+        ),
+        ["等嗯明天", true, "等回复", "嗯明天", []],
+    );
+    await tap(".voice-skip");
+    assert.ok(await wait("polishes[0].signal.aborted && !field.readOnly"));
+    await run("polishes[0].resolve('明天');true");
+    assert.deepEqual(await run("[field.value,field.selectionStart,board.actions]"), [
+        "等嗯明天",
+        4,
+        [],
+    ]);
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    await run("latest().resolve('呃再讨论');true");
+    assert.ok(await wait("!!find('.voice-skip')"));
+    await run("polishes[1].resolve('再讨论');true");
+    assert.ok(await wait("field.value==='等嗯明天再讨论' && !field.readOnly"));
+    assert.deepEqual(await run("board.actions"), []);
+    await tap("#save");
+    assert.deepEqual(await run("board.writes.map(x=>x.deferReason)"), ["等嗯明天再讨论"]);
+});
+
+test("sticky card skips to the raw transcript once or appends the polished result", async (context) => {
+    const { tap, wait, run } = await voicePage(context, "polish");
+    await tap(shortcut);
+    await tap(".sticky-stop");
+    await run("latest().resolve('嗯下午三点');true");
+    assert.ok(await wait("find('.sticky-polishing')?.textContent.includes('嗯下午三点')"));
+    assert.deepEqual(
+        await run("[polishes[0].id===board.sessions[0].id,polishes[0].existingText,board.writes]"),
+        [true, "等回复", []],
+    );
+    await tap(".voice-skip");
+    assert.ok(await wait("polishes[0].signal.aborted && board.writes.length===1"));
+    await tap(blank);
+    await tap(".sticky-stop");
+    await run("latest().resolve('呃上线');polishes[0].resolve('周三');true");
+    assert.ok(await wait("polishes.length===2"));
+    await run("polishes[1].resolve('上线');true");
+    assert.ok(await wait("board.writes.length===2"));
+    assert.deepEqual(await run("board.writes.map(x=>x.deferReason)"), [
+        "等回复\n嗯下午三点",
+        "上线",
+    ]);
+});
+
+test("sticky polish uses raw text on rejection and timeout but discards cancelled generations", async (context) => {
+    const { tap, wait, run, key } = await openVoice(context, "polish");
+    await run("field.setSelectionRange(3,3);true");
+    async function start() {
+        await tap(".voice-start");
+        await tap(".voice-stop");
+        await run("latest().resolve('呃原文');true");
+        assert.ok(await wait("!!find('.voice-skip')"));
+    }
+    await start();
+    await key("Escape", 27);
+    assert.ok(
+        await wait("polishes[0].signal.aborted && !field.readOnly && field.value==='等回复'"),
+    );
+    await start();
+    await run("polishes[0].resolve('过期');polishes[1].reject(Error('offline'));true");
+    assert.ok(await wait("!field.readOnly && field.value==='等回复呃原文'"));
+    await run(
+        "const timer=window.setTimeout;window.setTimeout=(fn,ms,...args)=>timer(fn,ms===8000?250:ms,...args);true",
+    );
+    await start();
+    assert.ok(await wait("polishes[2].signal.aborted && !field.readOnly"));
+    assert.deepEqual(await run("[field.value,board.writes]"), ["等回复呃原文呃原文", []]);
+});
+
+test("sticky polish loses authorization with the microphone and keeps automatic stops as drafts", async (context) => {
+    const { tap, wait, run, mouse, points } = await voicePage(context, "polish");
+    await tap(shortcut);
+    await tap(".sticky-stop");
+    await run("latest().resolve('原始转写');true");
+    assert.ok(await wait("!!find('.voice-skip')"));
+    await run("probes[0].revoke();probes[0].allow();polishes[0].resolve('迟到');true");
+    assert.ok(await wait("polishes[0].signal.aborted && !find('.voice-skip')"));
+    await tap(shortcut);
+    await run("latest().stopping();latest().resolve('嗯明天');true");
+    assert.ok(await wait("polishes.length===2"));
+    await run("polishes[1].resolve('明天');true");
+    assert.ok(await wait("!!find('.sticky-feedback')"));
+    await mouse(points.note);
+    assert.ok(await wait("field?.value==='等回复\\n明天'"));
+    assert.deepEqual(await run("board.writes"), []);
+});
+
+test("sticky cleanup isolates context and rejects lost time, negation, numbers or names", async () => {
+    const { polishTranscript } = await import("../src/extensions/desktop/sticky-polish.ts");
+    const raw = "嗯下周四，先不动 thread/name/set 的 20 项";
+    const clean = "下周四，先不动 thread/name/set 的 20 项。";
+    const long = "先核对这件事情，然后整理资料，给我一份清单。";
+    assert.equal(await polishTranscript(long, undefined, async () => "可以"), long);
+    const context = { title: "标题", reply: "r".repeat(1200), existingText: "x".repeat(2100) };
+    const result = await polishTranscript(raw, context, async (instructions, input) => {
+        assert.ok(!instructions.includes(raw));
+        assert.deepEqual(JSON.parse(input), {
+            ...context,
+            reply: "r".repeat(1000),
+            existingText: "x".repeat(2000),
+            transcript: raw,
+        });
+        return clean;
+    });
+    assert.equal(result, clean);
+    for (const invalid of [
+        null,
+        "",
+        "  ",
+        clean.replace("下周", "周"),
+        clean.replace("不", ""),
+        clean.replace("20", "12"),
+        clean.replace("thread/name/set", "其他接口"),
+        clean.repeat(4),
+    ]) {
+        assert.equal(await polishTranscript(raw, undefined, async () => invalid), raw);
+    }
 });
