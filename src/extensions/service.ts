@@ -783,6 +783,7 @@ export type BoardService = ReturnType<typeof createBoardService>;
 export function createBoardService(desktop: DesktopConnection, ports: BoardPorts) {
     const { signal } = ports;
     let cloudSettingsRevision = 0;
+    let reviewRevision = 0;
     const stoppedTurns = new Map<string, { turn: string; epoch: string; visit: string }>();
     const runtime = {
         hosts: new Map<HostId, HostSnapshot>(),
@@ -1206,6 +1207,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const settings = await ports.settings(account);
         if (switched || settings.taskState !== runtime.settings.taskState)
             await loadAccount(account);
+        forgetReadOnlyReviews(settings);
         runtime.settings = {
             ...settings,
 
@@ -2058,7 +2060,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return age < tailReviewMs ? "fresh" : "due";
     }
 
-    let reviewRevision = 0;
+    function forgetReadOnlyReviews(settings: BoardSettings) {
+        if (!settings.writableThreadIds) return;
+        for (const [id, read] of runtime.historyReads)
+            if (read.review && !canWrite(settings, cardThread(id).threadId)) forgetReview(read);
+    }
+
+    function forgetReview(read: HistoryRead) {
+        delete read.review;
+        reviewRevision++;
+    }
 
     async function reuseHistoryHead(
         connection: HostConnection,
@@ -2084,10 +2095,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (
             read.review &&
             (page.data.length !== 1 || read.review.text !== reviewExcerpt(latest, latest))
-        ) {
-            delete read.review;
-            reviewRevision++;
-        }
+        )
+            forgetReview(read);
         read.sequence = sequence;
         read.stable.checkedAt = Date.now();
         return true;
@@ -2615,7 +2624,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         page: { data: Turn[] },
         inspected: Awaited<ReturnType<typeof inspectLifecycle>> | undefined,
     ) {
-        if (observed?.phase?.termination !== "completed") return;
+        if (observed?.phase?.termination !== "completed" || !canWrite(runtime.settings, listed.id))
+            return;
         const thread = inspected?.thread ?? listed;
         const [read] = page.data;
         const confirmed = inspected ? inspected.confirmed : read;

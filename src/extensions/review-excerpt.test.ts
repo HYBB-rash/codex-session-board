@@ -224,3 +224,29 @@ test("a historical head may supply its answer, but a related side thread never d
     await service.reconcile();
     assert.equal((await read())?.reviewExcerpt, undefined);
 });
+
+test("restoring write access cannot revive a stale excerpt before a fresh native check", async (context) => {
+    const { service, read, settings, native, reads } = fixture(context);
+    await service.refresh();
+    assert.equal((await read())?.reviewExcerpt, "私有答复");
+    const requested = [...reads];
+    settings.writableThreadIds = [id];
+    await service.refresh();
+    assert.equal((await read())?.reviewExcerpt, "私有答复");
+    settings.writableThreadIds = [];
+    await service.refresh();
+    assert.equal((await read())?.reviewExcerpt, undefined);
+    native.turn = () => answer("重新核对后的答复");
+    service.notice(localHostId, id);
+    await service.reconcile();
+    settings.writableThreadIds = [id];
+    await service.refresh();
+    const restored = await read();
+    assert.deepEqual(reads, requested);
+    assert.equal(restored?.state, "review");
+    assert.equal(restored.reviewExcerpt, undefined);
+    service.notice(localHostId, id);
+    await service.reconcile();
+    assert.equal((await read())?.reviewExcerpt, "重新核对后的答复");
+    assert.deepEqual(reads, [...requested, ...requested]);
+});
