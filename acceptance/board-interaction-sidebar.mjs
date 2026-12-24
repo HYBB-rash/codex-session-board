@@ -595,7 +595,15 @@ export async function exerciseSidebar() {
             "wrong host or missing recovery",
         );
         check(!q(".task-toast,.task-error"), "duplicate inline error");
-        q(".recent-bubble .quiet").click();
+        const bubble = q(".recent-bubble");
+        const root = bubble.getRootNode();
+        check(!interactionState("native", root).popup, "bubble blocked native shortcuts");
+        const dismiss = bubble.querySelector(".quiet");
+        dismiss.focus();
+        check(dismiss.matches(":focus"), "bubble close is not focusable");
+        dismiss.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+        );
         await until(() => !q(".recent-bubble"), "bubble did not close");
     } finally {
         dispose();

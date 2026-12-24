@@ -2,7 +2,7 @@ import { commandEvents, stopCommands } from "../extensions/desktop/mode-commands
 import { decideInteraction, type InteractionState } from "../navigation/interaction.js";
 
 const escapeBoundary = "data-codex-escape-boundary";
-const openPopup = ":popover-open:not(#board-expand)";
+const openPopup = ":popover-open:not(#board-expand, .recent-bubble)";
 const nativePopup = `dialog[open], [role=dialog][data-state=open], [role=menu][data-state=open],
     [role=listbox][data-state=open], [data-slot=popover-content][data-state=open],
     [data-composer-overlay-floating-ui=true]`;
