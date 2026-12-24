@@ -9,6 +9,7 @@ export const macSources = [
     "src/installer/official/mac-listener.c",
     "src/installer/official/mac-listener.test.c",
     "scripts/distribution/macos/launcher.c",
+    "scripts/distribution/macos/language.sh",
     "scripts/distribution/macos/build.sh",
 ];
 const options = [

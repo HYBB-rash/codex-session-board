@@ -7,8 +7,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#ifndef PREFLIGHT
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#endif
+#ifndef PREFLIGHT
 #include <CoreGraphics/CoreGraphics.h>
 #include <mach-o/dyld.h>
 #endif
@@ -36,6 +38,24 @@ static int protected_path(const char *file) {
 }
 
 #ifdef PREFLIGHT
+static const char *preinstall_error(void) {
+#ifdef __APPLE__
+    const void *locales[] = {CFSTR("en"), CFSTR("zh-Hans")};
+    CFArrayRef available = CFArrayCreate(NULL, locales, 2, &kCFTypeArrayCallBacks);
+    if (available) {
+        CFArrayRef preferred = CFBundleCopyPreferredLocalizationsFromArray(available);
+        CFRelease(available);
+        if (preferred) {
+            int chinese = CFArrayGetCount(preferred) > 0 &&
+                CFEqual(CFArrayGetValueAtIndex(preferred, 0), CFSTR("zh-Hans"));
+            CFRelease(preferred);
+            if (chinese) return "请核对用户 Applications 目录及已有的 Codex 增强版，已保留原文件。\n";
+        }
+    }
+#endif
+    return "Check your Applications folder and any existing Codex Enhancer installation. The original files were kept.\n";
+}
+
 static int installable(const char *directory, const char *app) {
     struct stat info;
     if (lstat(directory, &info)) return errno == ENOENT;
@@ -89,7 +109,7 @@ int main(void) {
         return 1;
 #ifdef PREFLIGHT
     if (installable(directory, app)) return 0;
-    fputs("请核对用户 Applications 目录及已有的 Codex 增强版，已保留原文件。\n", stderr);
+    fputs(preinstall_error(), stderr);
     return 1;
 #else
     return start(user, app);

@@ -2,7 +2,8 @@
 set -eu
 umask 077
 test "$(uname -s)/$(uname -m)" = Darwin/arm64
-dest=${1:?expected a private build directory}
+. "$(dirname "$0")/distribution/macos/language.sh"
+dest=${1:?$(package_message 'Expected a private build directory' '请提供私有构建目录')}
 mkdir -p "$dest"
 dest=$(cd -P "$dest" && pwd)
 test ! -e "$dest/mac-listener-arm64" && test ! -L "$dest/mac-listener-arm64" || exit 1
