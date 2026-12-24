@@ -1,6 +1,7 @@
 import { errorText } from "../../error-text.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 
-export const cloudReadRateLimitMessage = "App 云端读取限流，稍后自动核对";
+export const cloudReadRateLimitMessage = cloudIssue.rateLimit;
 export const cloudReadCooldownMs = 60000;
 
 const sharedPausePrefix = "App cloud read rate limited (429) until ";

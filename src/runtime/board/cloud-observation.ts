@@ -8,6 +8,7 @@ import {
 } from "../../extensions/cloud-activity.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { cloudReadRateLimitMessage, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 interface ActivityPorts {
@@ -254,7 +255,7 @@ export function createCloudObservation(
         } catch (failure) {
             ports.current();
             if (isCloudRateLimited(failure)) observationFailure(failure);
-            else error = "部分云端会话状态暂不可读";
+            else error = cloudIssue.statusUnknown;
         } finally {
             activeDetails.delete(id);
         }

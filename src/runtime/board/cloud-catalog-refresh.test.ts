@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 
 const scope = "workspace";
@@ -23,11 +24,11 @@ test("a cloud write retires an in-flight observation and its waiting receivers",
         refresh.observeDetail(scope, old.id, {}, read, current, verify);
     const first = assert.rejects(
         observe(() => pending),
-        /目录已变更/,
+        { message: cloudIssue.directoryChanged },
     );
     const shared = assert.rejects(
         observe(async () => assert.fail("second window must wait for the first read")),
-        /目录已变更/,
+        { message: cloudIssue.directoryChanged },
     );
     refresh.invalidate(scope);
     assert.deepEqual(await observe(async () => next), next);

@@ -56,6 +56,38 @@ export const cloudIssue = {
     answer: "等待你回复",
     stopped: "已确认你停止了本轮执行。",
     finished: "本轮执行已结束，等待你审阅结果。",
+    catalogUnavailable: "无法核对本机目录",
+    catalogVersion: "本机目录版本无效",
+    catalogLimit: "本机目录达到分页上限",
+    catalogRead: "本机目录分页读取失败",
+    catalogPage: "本机目录分页无效",
+    catalogCursor: "本机目录游标无效",
+    catalogUnstable: "本机目录持续变化，等待重新核对",
+    catalogUnknown: "无法核对本机目录版本",
+    catalogIncomplete: "客户端尚未完成本机目录同步",
+    clientPending: "等待客户端加载最新一轮，加载后将自动核对",
+    directoryPending: "客户端会话目录尚未就绪",
+    localPending: "客户端本机目录尚未就绪，仅显示已同步的会话",
+    originChanged: "客户端会话来源已变更，请刷新后重新核对",
+    missingTranscript: "客户端尚未加载此归档会话的正文",
+    projectCursor: "项目目录游标未推进或缺失",
+    historyIncomplete: "历史会话分页不完整",
+    directoryPage: "客户端未返回有效目录页",
+    directoryWorkspace: "目录所属工作区不符",
+    offline: "客户端已离线",
+    historyUnavailable: "此客户端未提供历史目录读取能力",
+    syncRateLimited: "429 客户端已限流，请稍后继续同步",
+    syncAborted: "同步已停止",
+    rateLimit: "App 云端读取限流，稍后自动核对",
+    statusUnknown: "部分云端会话状态暂不可读",
+    workspaceChanges: "云端工作区设置已变更",
+    directoryChanged: "云端会话目录已变更",
 } as const;
 
 export const cloudRejectedPrefix = "App 拒绝了此操作：";
+
+export const cloudCatalogCounts = {
+    pending: (count: number) => `本机目录有 ${count} 条会话等待重新核对`,
+    skipped: (count: number) => `已跳过 ${count} 条身份无效的本机目录记录`,
+    conflicts: (count: number) => `本机目录有 ${count} 条会话信息冲突，等待重新核对`,
+};

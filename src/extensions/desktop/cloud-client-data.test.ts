@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { readClientData } from "./cloud-client-data.js";
 import { loadedBranchSignals, readCurrentCloudActivity } from "./cloud-loaded-activity.js";
 import { isThreadId } from "./identity.js";
@@ -152,10 +153,9 @@ test("desktop reads never evaluate an App fetcher, including on missing details"
     await cloudWorld({ ...owner, action: "client-directory" }, ...ports);
     assert(isThreadId(archiveId));
     for (const action of ["read", "archive-transcript"] as const)
-        await assert.rejects(
-            cloudWorld({ ...owner, action, id: archiveId }, ...ports),
-            /等待客户端/,
-        );
+        await assert.rejects(cloudWorld({ ...owner, action, id: archiveId }, ...ports), {
+            message: cloudIssue.clientPending,
+        });
 });
 
 test("a displayed pending turn withdraws the previous cached completion", async () => {
@@ -207,7 +207,7 @@ test("an endless sequence of distinct cursors stops at the client page budget", 
     );
     assert.equal(calls, 200);
     assert.equal(data.directory.conversations.length, 1);
-    assert.match(data.directory.issues.join(), /上限/);
+    assert.ok(data.directory.issues.includes(cloudIssue.catalogLimit));
 });
 
 async function invokeSelected(input: object, staleOrigin?: string | null) {
@@ -260,15 +260,19 @@ test("desktop read, open, archive text and write requests keep the selected orig
     const change = { kind: "rename", previousTitle: "before", title: row.displayTitle };
     const write = { action: "change", boardRoute: id, generation: archiveId, change };
     for (const staleOrigin of [null, "other"]) {
-        await assert.rejects(invokeSelected({ action: "read" }, staleOrigin), /来源/);
+        await assert.rejects(invokeSelected({ action: "read" }, staleOrigin), {
+            message: cloudIssue.originChanged,
+        });
         await assert.rejects(
             invokeSelected({ action: "open", projectId: row.projectId }, staleOrigin),
-            /来源/,
+            { message: cloudIssue.originChanged },
         );
-        await assert.rejects(invokeSelected({ action: "archive-transcript" }, staleOrigin), /来源/);
+        await assert.rejects(invokeSelected({ action: "archive-transcript" }, staleOrigin), {
+            message: cloudIssue.originChanged,
+        });
         const denial = await invokeSelected(write, staleOrigin);
         assert(denial && "status" in denial && denial.status === "rejected");
-        assert.match(denial.message, /来源/);
+        assert.equal(denial.message, cloudIssue.originChanged);
     }
     assert.partialDeepStrictEqual(await invokeSelected({ action: "read" }), { id, origin: "tpp" });
     assert.throws(() => parseCloudRequest({ action: "read", id, expectedOrigin: {} }));
@@ -346,7 +350,7 @@ test("an online authenticated visit can use synchronized summaries while the cli
         const access = (): typeof previous =>
             data.read(id, "tpp", { ...previous, storedOnly: true });
         if (online) {
-            assert.match(data.directory.issues.join(), /本机目录/);
+            assert.ok(data.directory.issues.includes(cloudIssue.localPending));
             assert.equal(access().storedOnly, true);
             assert.equal(access().activity, undefined);
         } else assert.throws(access);
@@ -381,14 +385,14 @@ test("missing origins in local summaries or exact details are not evidence for W
     );
     assert(isThreadId(id) && isThreadId(archiveId));
     assert.equal(data.read(id, "tpp").activity, undefined);
-    assert.throws(() => data.read(id, null), /来源/);
-    assert.throws(() => data.read(archiveId, "tpp"), /等待客户端/);
+    assert.throws(() => data.read(id, null), { message: cloudIssue.originChanged });
+    assert.throws(() => data.read(archiveId, "tpp"), { message: cloudIssue.clientPending });
     const archived = await fixture([
         query(["chatgpt-archived-conversations", 20, true, account.accountId], {
             pages: [{ page: { items: [{ ...unboundDetail, id: archiveId, is_archived: true }] } }],
         }),
     ]);
-    assert.throws(() => archived.read(archiveId, "tpp"), /等待客户端/);
+    assert.throws(() => archived.read(archiveId, "tpp"), { message: cloudIssue.clientPending });
 });
 
 test("an older opposite-origin local row still vetoes a newer stored archive for the same identifier", async () => {
@@ -401,7 +405,7 @@ test("an older opposite-origin local row still vetoes a newer stored archive for
         updatedAt: 1_000,
         storedOnly: true as const,
     };
-    assert.throws(() => local.read(id, null, saved), /来源已变更/);
+    assert.throws(() => local.read(id, null, saved), { message: cloudIssue.originChanged });
     const verified = local.read(id, "tpp", { ...saved, origin: "tpp" });
     assert.equal(verified.archived, true);
 });

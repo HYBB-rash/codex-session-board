@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { type HistoryPageRequest, readHistoryBatch } from "./cloud-history.js";
 
 const owner = { accountId: "workspace", userId: "user" };
@@ -153,10 +154,9 @@ for (const position of [0, 13, 26]) {
         const foreign = normal.map((row, i) =>
             i === position ? { ...row, workspace_id: "foreign", id: null } : row,
         );
-        await assert.rejects(
-            read(active, { items: foreign, offset: 0, limit: 27, total: 28 }),
-            /工作区/,
-        );
+        await assert.rejects(read(active, { items: foreign, offset: 0, limit: 27, total: 28 }), {
+            message: cloudIssue.directoryWorkspace,
+        });
     });
 }
 

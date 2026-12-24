@@ -1,3 +1,4 @@
+import { cloudCatalogCounts, cloudIssue } from "../../i18n/wire/cloud.js";
 import { object, sameJsonValue } from "../../object.js";
 import { type CloudConversation, cloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
@@ -19,12 +20,12 @@ export interface QueryClient {
 
 function statusFor(value: unknown, hostId: string) {
     const hosts = object<"hosts">(value)?.hosts;
-    if (!Array.isArray(hosts)) throw new Error("无法核对本机目录");
+    if (!Array.isArray(hosts)) throw new Error(cloudIssue.catalogUnavailable);
     const matches = hosts.filter((host) => host?.hostId === hostId);
     if (!matches.length) return;
     const { revision, isComplete } = matches[0];
     if (matches.length !== 1 || !Number.isSafeInteger(revision) || typeof isComplete !== "boolean")
-        throw new Error("本机目录版本无效");
+        throw new Error(cloudIssue.catalogVersion);
     return { revision: Number(revision), catalogComplete: isComplete };
 }
 
@@ -109,7 +110,7 @@ function collectEntries(hostId: string) {
 
 const pageSize = 100;
 const maxPages = 200;
-const pageLimit = "本机目录达到分页上限";
+const pageLimit = cloudIssue.catalogLimit;
 
 async function readPages(
     catalog: ClientCatalog,
@@ -132,11 +133,11 @@ async function readPages(
             });
         } catch {
             current();
-            return "本机目录分页读取失败";
+            return cloudIssue.catalogRead;
         }
         current();
         const { entries, nextCursor } = object(response) ?? {};
-        if (!Array.isArray(entries) || entries.length > pageSize) return "本机目录分页无效";
+        if (!Array.isArray(entries) || entries.length > pageSize) return cloudIssue.catalogPage;
         for (const value of entries) add(value);
         if (nextCursor === null) return;
         if (
@@ -145,7 +146,7 @@ async function readPages(
             seen.has(nextCursor) ||
             !entries.length
         )
-            return "本机目录游标无效";
+            return cloudIssue.catalogCursor;
         seen.add(nextCursor);
         cursor = nextCursor;
     }
@@ -202,8 +203,8 @@ export async function readClientCatalog(
         const pending = new Set<ThreadId>(stable ? [] : latest.rows.keys());
         const issues: string[] = [];
         if (issue) issues.push(issue);
-        if (!stable) issues.push(after ? "本机目录持续变化，等待重新核对" : "无法核对本机目录版本");
-        if (after && !after.catalogComplete) issues.push("客户端尚未完成本机目录同步");
+        if (!stable) issues.push(after ? cloudIssue.catalogUnstable : cloudIssue.catalogUnknown);
+        if (after && !after.catalogComplete) issues.push(cloudIssue.catalogIncomplete);
         return { state, after, ...before, ...latest, pending, issues } as const;
     }
     const before = await status();
@@ -234,7 +235,7 @@ export async function readClientCatalog(
         latest = await scan(latest.after);
         retainUnverified(first, latest, latest.pending);
         if (latest.state === "local-end" && latest.pending.size)
-            latest.issues.push(`本机目录有 ${latest.pending.size} 条会话等待重新核对`);
+            latest.issues.push(cloudCatalogCounts.pending(latest.pending.size));
     }
     const { selected, ...result } = latest;
     const entries = [...selected.values()].filter(

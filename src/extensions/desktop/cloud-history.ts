@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import {
     type CloudConversation,
@@ -88,7 +89,7 @@ function continuation(page: HistoryPageRequest, value: unknown, count: number) {
             cursor.length > 4096 ||
             !count
         )
-            throw new Error("项目目录游标未推进或缺失");
+            throw new Error(cloudIssue.projectCursor);
         return cursor;
     }
     const end = page.offset + count;
@@ -103,7 +104,7 @@ function continuation(page: HistoryPageRequest, value: unknown, count: number) {
         count > limit ||
         (count < limit && total !== end)
     )
-        throw new Error("历史会话分页不完整");
+        throw new Error(cloudIssue.historyIncomplete);
     return end < total ? end : null;
 }
 function projectSummary(item: unknown) {
@@ -158,7 +159,7 @@ export async function readHistoryBatch(
     });
     check();
     const items = object<"items">(value)?.items;
-    if (!Array.isArray(items) || items.length > 100) throw new Error("客户端未返回有效目录页");
+    if (!Array.isArray(items) || items.length > 100) throw new Error(cloudIssue.directoryPage);
     const next = continuation(page, value, items.length);
     return { ...collectMetadata(page, owner, items), next };
 }
@@ -172,7 +173,8 @@ function collectMetadata(page: HistoryPageRequest, owner: DesktopAccount, items:
     let skipped = 0;
     for (const item of items) {
         const source = object<"workspace_id">(item)?.workspace_id;
-        if (source != null && source !== owner.accountId) throw new Error("目录所属工作区不符");
+        if (source != null && source !== owner.accountId)
+            throw new Error(cloudIssue.directoryWorkspace);
         if (page.kind === "projects") {
             const project = projectSummary(item);
             if (project && !projects.has(project.id)) projects.set(project.id, project);
@@ -222,15 +224,14 @@ export async function historyCommand(
     window.addEventListener(event, abort);
     window.addEventListener("offline", abort);
     try {
-        if (!navigator.onLine) throw new Error("客户端已离线");
+        if (!navigator.onLine) throw new Error(cloudIssue.offline);
         const { Request: request } = resolve(historyRequestMarkers) as { Request: ClientRequest };
-        if (typeof request?.safeGet !== "function")
-            throw new Error("此客户端未提供历史目录读取能力");
+        if (typeof request?.safeGet !== "function") throw new Error(cloudIssue.historyUnavailable);
         const combined = AbortSignal.any([controller.signal, signal, AbortSignal.timeout(12000)]);
         return await readHistoryBatch(command.page, owner, request, current, combined);
     } catch (error) {
-        if (isCloudRateLimited(error)) throw new Error("429 客户端已限流，请稍后继续同步");
-        if (controller.signal.aborted || signal.aborted) throw new Error("同步已停止");
+        if (isCloudRateLimited(error)) throw new Error(cloudIssue.syncRateLimited);
+        if (controller.signal.aborted || signal.aborted) throw new Error(cloudIssue.syncAborted);
         throw error;
     } finally {
         window.removeEventListener(event, abort);

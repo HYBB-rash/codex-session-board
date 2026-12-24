@@ -1,6 +1,6 @@
 import { messages } from "../core.js";
 import { pairDiagnostics } from "../pair.js";
-import { cloudIssue, cloudRejectedPrefix } from "../wire/cloud.js";
+import { cloudCatalogCounts, cloudIssue, cloudRejectedPrefix } from "../wire/cloud.js";
 
 const cloudReason = messages({
     archiveUnavailable: {
@@ -181,11 +181,119 @@ const cloudReason = messages({
         "en-US": "This turn has ended. Review the result.",
         "zh-CN": "本轮执行已结束，等待你审阅结果。",
     },
+    catalogUnavailable: { "en-US": "Can’t verify the local catalog.", "zh-CN": "无法核对本机目录" },
+    catalogVersion: { "en-US": "Invalid local catalog version.", "zh-CN": "本机目录版本无效" },
+    catalogLimit: {
+        "en-US": "The local catalog reached its page limit.",
+        "zh-CN": "本机目录达到分页上限",
+    },
+    catalogRead: {
+        "en-US": "Couldn’t read a page of the local catalog.",
+        "zh-CN": "本机目录分页读取失败",
+    },
+    catalogPage: { "en-US": "Invalid page in the local catalog.", "zh-CN": "本机目录分页无效" },
+    catalogCursor: { "en-US": "Invalid cursor in the local catalog.", "zh-CN": "本机目录游标无效" },
+    catalogUnstable: {
+        "en-US": "The local catalog keeps changing. Waiting to check again.",
+        "zh-CN": "本机目录持续变化，等待重新核对",
+    },
+    catalogUnknown: {
+        "en-US": "Can’t verify the local catalog version.",
+        "zh-CN": "无法核对本机目录版本",
+    },
+    catalogIncomplete: {
+        "en-US": "The client is still syncing the local catalog.",
+        "zh-CN": "客户端尚未完成本机目录同步",
+    },
+    clientPending: {
+        "en-US":
+            "Waiting for the client to load the latest turn. It will be checked automatically.",
+        "zh-CN": "等待客户端加载最新一轮，加载后将自动核对",
+    },
+    directoryPending: {
+        "en-US": "The client’s session catalog isn’t ready yet.",
+        "zh-CN": "客户端会话目录尚未就绪",
+    },
+    localPending: {
+        "en-US": "The local catalog isn’t ready yet. Showing only synced sessions.",
+        "zh-CN": "客户端本机目录尚未就绪，仅显示已同步的会话",
+    },
+    originChanged: {
+        "en-US": "The session source changed in the client. Refresh and check again.",
+        "zh-CN": "客户端会话来源已变更，请刷新后重新核对",
+    },
+    missingTranscript: {
+        "en-US": "The client hasn’t loaded the contents of this archived session yet.",
+        "zh-CN": "客户端尚未加载此归档会话的正文",
+    },
+    projectCursor: {
+        "en-US": "The project catalog cursor is missing or hasn’t advanced.",
+        "zh-CN": "项目目录游标未推进或缺失",
+    },
+    historyIncomplete: {
+        "en-US": "Session history returned an incomplete page.",
+        "zh-CN": "历史会话分页不完整",
+    },
+    directoryPage: {
+        "en-US": "The client didn’t return a valid catalog page.",
+        "zh-CN": "客户端未返回有效目录页",
+    },
+    directoryWorkspace: {
+        "en-US": "This catalog belongs to another workspace.",
+        "zh-CN": "目录所属工作区不符",
+    },
+    offline: { "en-US": "The client is offline.", "zh-CN": "客户端已离线" },
+    historyUnavailable: {
+        "en-US": "This client can’t read session history.",
+        "zh-CN": "此客户端未提供历史目录读取能力",
+    },
+    syncRateLimited: {
+        "en-US": "429 The client has reached its rate limit. Resume syncing later.",
+        "zh-CN": "429 客户端已限流，请稍后继续同步",
+    },
+    syncAborted: { "en-US": "Sync stopped.", "zh-CN": "同步已停止" },
+    rateLimit: {
+        "en-US": "The app reached its cloud read limit. It will check again automatically.",
+        "zh-CN": "App 云端读取限流，稍后自动核对",
+    },
+    statusUnknown: {
+        "en-US": "The status of some cloud sessions is temporarily unavailable.",
+        "zh-CN": "部分云端会话状态暂不可读",
+    },
+    workspaceChanges: {
+        "en-US": "Cloud workspace settings changed.",
+        "zh-CN": "云端工作区设置已变更",
+    },
+    directoryChanged: {
+        "en-US": "The cloud session catalog changed.",
+        "zh-CN": "云端会话目录已变更",
+    },
 });
 
 export const cloudDiagnostics = pairDiagnostics(cloudIssue, (key) => cloudReason(key));
 
 const detail = messages({
+    pending: {
+        "en-US": {
+            one: "Waiting to recheck {count} session in the local catalog.",
+            other: "Waiting to recheck {count} sessions in the local catalog.",
+        },
+        "zh-CN": "本机目录有 {count} 条会话等待重新核对",
+    },
+    skipped: {
+        "en-US": {
+            one: "Skipped {count} local catalog entry with an invalid identity.",
+            other: "Skipped {count} local catalog entries with invalid identities.",
+        },
+        "zh-CN": "已跳过 {count} 条身份无效的本机目录记录",
+    },
+    conflicts: {
+        "en-US": {
+            one: "Waiting to recheck {count} conflicting session in the local catalog.",
+            other: "Waiting to recheck {count} conflicting sessions in the local catalog.",
+        },
+        "zh-CN": "本机目录有 {count} 条会话信息冲突，等待重新核对",
+    },
     rejected: {
         "en-US": "The app rejected this action: {reason}",
         "zh-CN": "App 拒绝了此操作：{reason}",
@@ -195,5 +303,10 @@ const detail = messages({
 export function cloudDetail(source: string) {
     if (source.startsWith(cloudRejectedPrefix))
         return detail("rejected", { reason: source.slice(cloudRejectedPrefix.length) });
+    const count = Number(source.match(/\d+/)?.[0]);
+    if (Number.isSafeInteger(count)) {
+        for (const key of ["pending", "skipped", "conflicts"] as const)
+            if (source === cloudCatalogCounts[key](count)) return detail(key, { count });
+    }
     return undefined;
 }

@@ -1,3 +1,4 @@
+import { cloudCatalogCounts, cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import {
     type CloudActivity,
@@ -26,7 +27,7 @@ import type { NativeSubmission } from "./cloud-composer.js";
 import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
-export const waitingForClient = "等待客户端加载最新一轮，加载后将自动核对";
+export const waitingForClient = cloudIssue.clientPending;
 export type ClientDirectory = CloudDirectory & {
     coverage: "local" | "offline";
     unverified?: ThreadId[];
@@ -163,11 +164,10 @@ function populate(
     const { details, projects } = clientQueries(client, account, (row) => addClientRow(local, row));
     const { rows, conflicts, pending } = local;
     directory.issues.push(...local.issues);
-    if (local.invalid) directory.issues.push(`已跳过 ${local.invalid} 条身份无效的本机目录记录`);
+    if (local.invalid) directory.issues.push(cloudCatalogCounts.skipped(local.invalid));
     if (pending.size) directory.unverified = [...pending];
     directory.conflicts = [...conflicts];
-    if (conflicts.size)
-        directory.issues.push(`本机目录有 ${conflicts.size} 条会话信息冲突，等待重新核对`);
+    if (conflicts.size) directory.issues.push(cloudCatalogCounts.conflicts(conflicts.size));
     for (const [id, row] of rows) {
         if (conflicts.has(id) || pending.has(id)) continue;
         const match = matchingDetail(row, details.get(id), account);
@@ -207,9 +207,8 @@ export async function readClientData(
     };
     const transcripts = new Map<ThreadId, unknown>();
     if (directory.coverage !== "offline") {
-        if (!local) throw new Error("客户端会话目录尚未就绪");
-        if (local.state === "not-attached")
-            directory.issues.push("客户端本机目录尚未就绪，仅显示已同步的会话");
+        if (!local) throw new Error(cloudIssue.directoryPending);
+        if (local.state === "not-attached") directory.issues.push(cloudIssue.localPending);
         else populate(directory, local, client, account, transcripts);
     }
     current();
@@ -218,7 +217,7 @@ export async function readClientData(
 
 function currentSummary(local?: CloudConversation, saved?: CloudConversation) {
     if (!local || !saved) return local ?? saved;
-    if (local.origin !== saved.origin) throw new Error("客户端会话来源已变更，请刷新后重新核对");
+    if (local.origin !== saved.origin) throw new Error(cloudIssue.originChanged);
     return saved.archived !== local.archived && (saved.updatedAt ?? 0) >= (local.updatedAt ?? 0)
         ? saved
         : local;
@@ -289,7 +288,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
         const row = currentSummary(rows.get(id), previous);
         if (!row || unavailable.has(id)) throw new Error(waitingForClient);
         if (expectedOrigin !== undefined && row.origin !== expectedOrigin)
-            throw new Error("客户端会话来源已变更，请刷新后重新核对");
+            throw new Error(cloudIssue.originChanged);
         return row;
     }
     return {
@@ -319,7 +318,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
         transcript(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {
             const row = read(id, expectedOrigin);
             if (!row.archived || !transcripts.has(id))
-                throw new Error("客户端尚未加载此归档会话的正文");
+                throw new Error(cloudIssue.missingTranscript);
             return { row, transcript: cloudArchiveTranscript(transcripts.get(id)) };
         },
     };

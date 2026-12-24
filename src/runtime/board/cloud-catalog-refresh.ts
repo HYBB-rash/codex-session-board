@@ -1,6 +1,7 @@
 import type { CloudConversation } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { cloudReadPauseError, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 type ObservedRead = { sender: object; pending: Promise<CloudConversation> };
@@ -20,7 +21,7 @@ export function createCloudCatalogRefresh(clock = Date.now) {
         };
         workspaces.set(scope, state);
         const current = () => {
-            if (workspaces.get(scope) !== state) throw new Error("云端工作区设置已变更");
+            if (workspaces.get(scope) !== state) throw new Error(cloudIssue.workspaceChanges);
             assertWorkspace();
         };
         current();
@@ -31,7 +32,7 @@ export function createCloudCatalogRefresh(clock = Date.now) {
         const revision = state.revision;
         return () => {
             current();
-            if (state.revision !== revision) throw new Error("云端会话目录已变更");
+            if (state.revision !== revision) throw new Error(cloudIssue.directoryChanged);
         };
     }
 
