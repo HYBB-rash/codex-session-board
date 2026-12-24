@@ -3467,10 +3467,11 @@ async function olderCloudSearchFixture(mount) {
         state: null,
         canOpen: true,
     };
+    const loaded = { ...work, id: "recent-work", threadId: "recent-work", state: "review" };
     let snapshot = {
         accountScope: scope,
         states: { review: "Review" },
-        sessions: [],
+        sessions: [loaded],
         cloudEnabled: true,
         cloudIssues: [],
         cloudActiveStatus: "more",
@@ -3506,8 +3507,9 @@ async function olderCloudSearchFixture(mount) {
     search.value = "Older Work sample";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await sleep(35);
+    const count = root.querySelector("#count");
     requireInBrowser(
-        !root.querySelector("#cloud-active-more"),
+        !root.querySelector("#cloud-active-more") && count.dataset.count === "0" && count.hidden,
         "Codex search offered cloud history",
     );
     chooseOption(source, "work");
@@ -3516,12 +3518,48 @@ async function olderCloudSearchFixture(mount) {
         "cloud search missed pagination",
     );
     requireInBrowser(
-        root.querySelector("#count").textContent.includes("已读取") && !scopes.length,
+        count.dataset.count === "1" &&
+            count.dataset.partial === "true" &&
+            !count.hidden &&
+            !scopes.length,
         "search treated already read rows as complete or fetched a page while typing",
     );
+    async function verifyCount(english, chinese) {
+        const requests = scopes.length;
+        search.focus();
+        search.setSelectionRange(2, 6);
+        for (const [lang, label] of [
+            ["en-US", english],
+            ["zh-CN", chinese],
+        ]) {
+            document.documentElement.lang = lang;
+            await until(
+                () => root.querySelector(".board-page").lang === lang,
+                "search locale missing",
+            );
+            requireInBrowser(
+                count.isConnected &&
+                    root.activeElement === search &&
+                    search.value === "Older Work sample" &&
+                    search.selectionStart === 2 &&
+                    search.selectionEnd === 6 &&
+                    scopes.length === requests,
+                "search changed or requested history after a locale change",
+            );
+            requireInBrowser(count.textContent === label, "search count was not translated");
+        }
+    }
+    const verifyPartial = () =>
+        verifyCount("1 match in loaded sessions", "已读取的会话中找到 1 条");
+    await verifyPartial();
     more.click();
     await until(() => more.disabled && scopes[0] === scope, "search did not request the next page");
-    snapshot = { ...snapshot, sessions: [work], cloudActiveStatus: "complete" };
+    await verifyPartial();
+    requireInBrowser(
+        more.isConnected && more.disabled && scopes.length === 1,
+        "locale change repeated or cancelled a pending page",
+    );
+    snapshot = { ...snapshot, sessions: [loaded, work], cloudActiveStatus: "complete" };
     page.resolve();
     await until(
         () =>
@@ -3530,9 +3568,14 @@ async function olderCloudSearchFixture(mount) {
         "older Work was not visible in the existing search",
     );
     requireInBrowser(
-        search.value === "Older Work sample" && !more.isConnected,
+        search.value === "Older Work sample" &&
+            !more.isConnected &&
+            count.dataset.count === "2" &&
+            count.dataset.partial === "false" &&
+            scopes.length === 1,
         "search state did not survive paging",
     );
+    await verifyCount("2 matches", "找到 2 条");
     toggle.click();
     requireInBrowser(!group.open, "leaving search did not restore the unplaced disclosure");
     unmount();
