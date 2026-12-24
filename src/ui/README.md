@@ -24,9 +24,9 @@ For a new session, [target selection](connection/new/target.ts) asks the officia
 
 ## Edit drafts
 
-[Desktop dictation](../extensions/desktop/sticky-dictation.ts) uses the window’s idle recorder independently of Composer. Drafts exclude provisional transcripts.
+[Dictation](../extensions/desktop/sticky-dictation.ts) borrows an idle recorder on [verified builds](../extensions/desktop/fedora-modules.ts), leaving Composer untouched. Each [press](edit/board-voice.ts) binds one deferral and account grant. Refresh and recovery cannot replay it. Drafts exclude provisional transcripts.
 
-[Deferring](edit/edits.ts) sets placement alone. The board’s [sticky note](edit/StickyEditor.vue) edits reasons separately. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
+[Deferral](edit/edits.ts) and [reasons](edit/StickyEditor.vue) save separately. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
 
 The desktop [editor](edit/SessionEditor.vue) and all sticky notes await confirmation. Other Web and MCP forms close on submission. Disconnect closes the form. Late receipts cannot end newer edits.
 
