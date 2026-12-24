@@ -190,3 +190,20 @@ test("quarantine blocks same-id duplicates and unrelated project summaries still
     assert.deepEqual(nested.conflicts, [item.id]);
     assert.equal(nested.rows.length, 1);
 });
+
+test("missing project names remain distinct from an identical user-supplied title", async () => {
+    const project = (id: string, name?: string) => ({
+        gizmo: { gizmo: { id, display: { name } } },
+    });
+    const batch = await read(
+        { kind: "projects", cursor: null },
+        {
+            items: [project("g-p-one", "  "), project("g-p-two", "未命名项目")],
+            cursor: null,
+        },
+    );
+    assert.deepEqual(batch.projects, [
+        { id: "g-p-one", title: "未命名项目", titleMissing: true },
+        { id: "g-p-two", title: "未命名项目" },
+    ]);
+});

@@ -1,4 +1,4 @@
-import { cloudIssue } from "../i18n/wire/cloud.js";
+import { cloudDefaultTitle, cloudIssue } from "../i18n/wire/cloud.js";
 import { object } from "../object.js";
 import {
     type CloudActivity,
@@ -17,6 +17,7 @@ export function isCloudPhaseConflict(value: unknown): value is CloudPhaseConflic
 export interface CloudConversation {
     id: ThreadId;
     title: string;
+    titleMissing?: true;
     projectId: string | null;
     origin: string | null;
     archived: boolean;
@@ -52,6 +53,7 @@ export function cloudPhaseConflict(row: CloudConversation): CloudPhaseConflict |
 export interface CloudProject {
     id: string;
     title: string;
+    titleMissing?: true;
 }
 
 export const cloudProjectKey = (id: string) => JSON.stringify(["chatgpt", id]);
@@ -134,7 +136,9 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
     if (raw.conversation_origin !== "tpp") throw new Error(cloudIssue.originMissing);
     return {
         id,
-        title: typeof raw.title === "string" && raw.title.trim() ? raw.title : "未命名会话",
+        ...(typeof raw.title === "string" && raw.title.trim()
+            ? { title: raw.title }
+            : { title: cloudDefaultTitle.session, titleMissing: true as const }),
         projectId: isCloudProjectId(raw.gizmo_id) ? raw.gizmo_id : null,
         origin: raw.conversation_origin,
         archived: raw.is_archived,

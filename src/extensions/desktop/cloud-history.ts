@@ -1,4 +1,4 @@
-import { cloudIssue } from "../../i18n/wire/cloud.js";
+import { cloudDefaultTitle, cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import {
     type CloudConversation,
@@ -111,7 +111,9 @@ function projectSummary(item: unknown) {
     const { id, display } = object(object<"gizmo">(object<"gizmo">(item)?.gizmo)?.gizmo) ?? {};
     if (!isCloudProjectId(id)) return;
     const name = object<"name">(display)?.name;
-    return { id, title: (typeof name === "string" && name.trim()) || "未命名项目" };
+    return typeof name === "string" && name.trim()
+        ? { id, title: name.trim() }
+        : { id, title: cloudDefaultTitle.project, titleMissing: true as const };
 }
 function historyEntry(page: Exclude<HistoryPageRequest, { kind: "projects" }>, item: unknown) {
     const raw = object<

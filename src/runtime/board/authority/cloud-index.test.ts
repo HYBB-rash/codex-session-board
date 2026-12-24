@@ -165,3 +165,55 @@ test("archive receipts and observations never cross a Work origin conflict for t
     assert.equal(store.confirm(scope, row.id, archived, change), undefined);
     assert.deepEqual(store.snapshot(scope), blocked);
 });
+
+test("catalog restarts retain only explicit missing-title markers and preserve user renames", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "index-title-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = cloudCatalogueStore(root);
+    const fromClient = (title?: string) =>
+        cloudConversation({
+            id: crypto.randomUUID(),
+            title,
+            conversation_origin: "tpp",
+            is_archived: false,
+            update_time: 10,
+        });
+    const missing = fromClient("  ");
+    const named = fromClient("未命名会话");
+    assert.equal(missing.title, named.title);
+    const projects = [
+        { id: "g-p-one", title: "未命名项目", titleMissing: true as const },
+        { id: "g-p-two", title: "未命名项目" },
+    ];
+    store.merge(scope, { checkedAt: 1, conversations: [missing, named], projects });
+    const reopened = cloudCatalogueStore(root);
+    const saved = reopened.snapshot(scope);
+    assert.deepEqual(saved?.conversations, [{ ...missing, titleMissing: true }, named]);
+    assert.deepEqual(saved?.projects, projects);
+    const renamed = { ...named, id: missing.id, updatedAt: 11 };
+    reopened.merge(scope, { checkedAt: 2, conversations: [renamed], projects: [] });
+    assert.deepEqual(reopened.snapshot(scope)?.conversations, [renamed, named]);
+});
+
+test("a title placeholder never conflicts with an identical literal title from another source", () => {
+    const missing = cloudConversation({
+        id: row.id,
+        conversation_origin: "tpp",
+        is_archived: false,
+    });
+    const named = cloudConversation({
+        id: row.id,
+        title: missing.title,
+        conversation_origin: "tpp",
+        is_archived: false,
+    });
+    for (const [before, after] of [
+        [missing, named],
+        [named, missing],
+    ] as const) {
+        const target = { rows: new Map([[row.id, before]]), conflicts: new Set<typeof row.id>() };
+        addClientRow(target, after);
+        assert.equal(target.conflicts.size, 0);
+        assert.equal(target.rows.get(row.id)?.titleMissing, undefined);
+    }
+});

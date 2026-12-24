@@ -65,6 +65,7 @@ function cachedConversation(value: unknown, persisted = false) {
         update_time: row?.updatedAt,
         is_read_only: row?.nativeReadOnly,
     });
+    if (row?.titleMissing === true) summary.titleMissing = true;
     const activity = object<"replyAt">(row?.activity);
     const replyAt = activity?.replyAt !== undefined ? activity.replyAt : row?.recentReplyAt;
     const time =
@@ -92,10 +93,10 @@ function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
         throw new Error(cloudIssue.catalogSnapshot);
     const cards = conversations.map((row) => cachedConversation(row, persisted));
     const directories = projects.map((entry: unknown) => {
-        const { id, title } = object(entry) ?? {};
+        const { id, title, titleMissing } = object(entry) ?? {};
         if (!isCloudProjectId(id) || typeof title !== "string")
             throw new Error(cloudIssue.snapshotProject);
-        return { id, title };
+        return { id, title, ...(titleMissing === true && { titleMissing: true as const }) };
     });
     if (
         new Set(cards.map(({ id }) => id)).size !== cards.length ||

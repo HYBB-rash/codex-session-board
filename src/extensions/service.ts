@@ -407,6 +407,7 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "titleMissing" | "ho
     threadId?: ThreadId;
     cloudSource?: "work" | "unknown";
     cloudProject?: string;
+    cloudProjectMissing?: true;
     projectId?: string | null;
     lastState: Card["state"];
     retryAt?: number;

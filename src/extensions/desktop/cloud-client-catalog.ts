@@ -44,6 +44,14 @@ interface ClientRows {
     conflicts: Set<ThreadId>;
 }
 
+function matchingSummary(previous: CloudConversation, row: CloudConversation) {
+    if (row.titleMissing === previous.titleMissing)
+        return sameJsonValue(previous, row) ? previous : undefined;
+    const named = row.titleMissing ? previous : row;
+    const { titleMissing: _placeholder, ...facts } = row.titleMissing ? row : previous;
+    return sameJsonValue(named, facts) ? named : undefined;
+}
+
 export function addClientRow({ rows, conflicts }: ClientRows, row: CloudConversation) {
     const { id } = row;
     const previous = rows.get(id);
@@ -56,8 +64,11 @@ export function addClientRow({ rows, conflicts }: ClientRows, row: CloudConversa
         rows.delete(id);
     } else if (previous.archived !== row.archived) conflicts.add(id);
     else if ((row.updatedAt ?? 0) > (previous.updatedAt ?? 0)) rows.set(id, row);
-    else if (row.updatedAt === previous.updatedAt && !sameJsonValue(previous, row))
-        conflicts.add(id);
+    else if (row.updatedAt === previous.updatedAt) {
+        const matching = matchingSummary(previous, row);
+        if (matching) rows.set(id, matching);
+        else conflicts.add(id);
+    }
 }
 
 export function validCloudOrigin(value: unknown): value is CloudConversation["origin"] {

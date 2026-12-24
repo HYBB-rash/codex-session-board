@@ -825,3 +825,25 @@ for (const order of [
         assert.equal(restored.sessions[0]?.state, "review");
         assert.deepEqual(records, saved);
     });
+
+test("projecting an explicitly missing session and project title preserves a later literal name", async () => {
+    const { rows, snapshot, announce } = fixture();
+    const projectId = "g-p-one";
+    const missing = { ...complete, projectId, title: "未命名会话", titleMissing: true as const };
+    const project = { id: projectId, title: "未命名项目" };
+    rows(missing);
+    const placeholder = { ...project, titleMissing: true as const };
+    announce({ projects: [placeholder] });
+    const [before] = (await snapshot()).sessions;
+    assert.partialDeepStrictEqual(before, { titleMissing: true, cloudProjectMissing: true });
+    rows({ ...complete, projectId, title: missing.title });
+    announce({ projects: [project] });
+    const [after] = (await snapshot()).sessions;
+    assert.ok(after && before);
+    assert.equal(before.id, after.id);
+    assert.equal(before.state, after.state);
+    assert.equal(before.title, after.title);
+    assert.equal(before.cloudProject, after.cloudProject);
+    assert.equal(Object.hasOwn(after, "titleMissing"), false);
+    assert.equal(Object.hasOwn(after, "cloudProjectMissing"), false);
+});

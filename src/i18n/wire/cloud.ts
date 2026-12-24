@@ -189,3 +189,9 @@ export function cloudSyncSummary(overlap: boolean, skipped: number) {
         .filter(Boolean)
         .join("，");
 }
+
+export const cloudDefaultTitle = {
+    session: "未命名会话",
+    draft: "新会话",
+    project: "未命名项目",
+} as const;

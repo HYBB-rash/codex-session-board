@@ -102,6 +102,7 @@ export interface BoardSession
     presence?: string;
     reviewExcerpt?: string;
     cloudProject?: string;
+    cloudProjectMissing?: true;
     cloudManaged?: true;
     cloudStatus?: string | undefined;
     cloudExecution?: "in_progress" | "review" | "blocked";

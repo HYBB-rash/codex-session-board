@@ -70,7 +70,7 @@ import {
 import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { readCloudIntent } from "../../../extensions/session-intent.js";
-import { cloudIssue } from "../../../i18n/wire/cloud.js";
+import { cloudDefaultTitle, cloudIssue } from "../../../i18n/wire/cloud.js";
 import { serviceEditIssue } from "../../../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../../../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../../../i18n/wire/serviceHost.js";
@@ -176,7 +176,15 @@ function cloudSource(origin: CloudConversation["origin"]): keyof typeof cloudSou
 function projectTitle(row: CloudConversation, change?: CloudChange) {
     return change?.kind === "rename"
         ? { title: change.title, confirmedCloudTitle: row.title }
-        : { title: row.title };
+        : { title: row.title, ...(row.titleMissing && { titleMissing: true as const }) };
+}
+
+function projectName(project?: CloudProject) {
+    if (!project) return {};
+    return {
+        cloudProject: project.title,
+        ...(project.titleMissing && { cloudProjectMissing: true as const }),
+    };
 }
 
 function cloudWriteActions(
@@ -333,7 +341,7 @@ function projectCard(
         source: "cloud",
         ...{ accessId: JSON.stringify([generation, id, row.origin]) },
         cloudSource: cloudSource(row.origin),
-        ...(project && { cloudProject: project.title }),
+        ...projectName(project),
         projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
         archived: row.archived,
         ...(row.archived &&
@@ -407,11 +415,11 @@ function projectSnapshot<T extends Snapshot>(
         const summary: RecoveringSession = {
             id,
             threadId: row.id,
-            title: row.title,
+            ...projectTitle(row),
             hostLabel: cloudSourceLabels[cloudSource(row.origin)],
             cloudSource: cloudSource(row.origin),
             projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
-            ...(project && { cloudProject: project.title }),
+            ...projectName(project),
             lastState: record.cloudChoice ?? lifecycleState(record),
             reason,
             ...(retryAt && retryAt > now && { retryAt: retryAt / 1000 }),
@@ -1444,9 +1452,10 @@ export function createCloudBoard(
     function applyPeerConfirmation(active: Visit, { row, revision }: CloudConfirmation) {
         const previous = observedConversation(active, row.id);
         if (!previous || !sameClientSession(previous, row)) return;
+        const { titleMissing: _old, ...currentRow } = previous;
         const next = {
-            ...previous,
-            title: row.title,
+            ...currentRow,
+            ...projectTitle(row),
             archived: row.archived,
             archiveConfirmedAt: row.archiveConfirmedAt,
             projectId: row.projectId,
@@ -1536,7 +1545,8 @@ export function createCloudBoard(
         const at = clock() / 1000;
         active.submittedDrafts.set(id, {
             id,
-            title: "新会话",
+            title: cloudDefaultTitle.draft,
+            titleMissing: true,
             projectId: draft.projectId,
             origin: "tpp",
             archived: false,
