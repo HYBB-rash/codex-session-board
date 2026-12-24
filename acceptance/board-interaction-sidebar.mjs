@@ -209,6 +209,11 @@ export async function exerciseCloud() {
             !document.querySelector("[data-codex-enhancer-cloud-page]"),
             "unexpected board mount",
         );
+        const pin = q(".task-pin");
+        check(pin?.ariaPressed === "false", "missing Work pin");
+        pin.click();
+        await until(() => pin.ariaPressed === "true", "Work pin not applied");
+        check(count === calls.length && !writes.length, "local pin performed a native action");
         await action();
         const pending = await until(() => writes[0], "no scoped native action");
         const data = await cloud.snapshot(base, false, true);
@@ -223,6 +228,7 @@ export async function exerciseCloud() {
             () => q(".recent-bubble:popover-open")?.textContent.includes("撤销"),
             "native undo lost",
         );
+        check(q(".task-pin")?.ariaPressed === "true", "undo lost Work pin");
         await action();
         const sent = await until(() => writes[1], "retry after undo unavailable");
         sent.resolve("archived");
@@ -323,8 +329,12 @@ function nativeFixture() {
             return { item: { id: body.id, status: "rejected", message: "原生拒绝" } };
         },
     };
-    const update = (delta) => {
-        snapshot = { ...snapshot, sessions: [{ ...snapshot.sessions[0], ...delta }, ssh, unknown] };
+    const update = (delta, patch = {}) => {
+        snapshot = {
+            ...snapshot,
+            sessions: [{ ...snapshot.sessions[0], ...delta }, ssh, unknown],
+            ...patch,
+        };
         publish(snapshot);
     };
     const ui = mount(native, { subscribe: () => () => {}, owns: () => false });
@@ -376,6 +386,105 @@ export async function exerciseSidebarGroups() {
         );
     } finally {
         dispose();
+    }
+}
+
+export async function exerciseSidebarPins() {
+    let ui = nativeFixture();
+    const local = "local-session";
+    const remote = "ssh-session";
+    const pin = (id) => ui.q(`[data-task-id="${id}"]`)?.parentElement.querySelector(".task-pin");
+    const rows = (state) =>
+        [...ui.q(`[data-task-state="${state}"]`).querySelectorAll(".task-title")].map(
+            (el) => el.dataset.taskId,
+        );
+    const review = () => rows("review").join();
+    try {
+        await until(() => pin(remote), "missing sidebar pin");
+        const count = ui.calls.length;
+        ui.update({ hasUnreadTurn: true });
+        await until(() => ui.q(".session-unread"), "missing unread marker");
+        const initial = review();
+        pin(remote).focus();
+        pin(remote).click();
+        await until(() => rows("review")[0] === remote, "remote not first");
+        check(
+            pin(remote).matches(":focus") && pin(local).ariaPressed === "false",
+            "pin moved focus or leaked to same name",
+        );
+        pin(local).click();
+        await until(
+            () => rows("review")[0] === local && pin(local).ariaPressed === "true",
+            "newest pin not first",
+        );
+        check(
+            ui.q(".session-unread") &&
+                ui.calls.length === count &&
+                ui.q(".task-count").textContent === "3",
+            "pin affected lifecycle, counts or native actions",
+        );
+        for (const state of ["in_progress", "blocked", "deferred"]) {
+            ui.update({ state });
+            await until(() => rows(state)[0] === local, "status transition blocked by pin");
+            check(
+                pin(local).ariaPressed === "true" && review() === [remote, "other"].join(),
+                "pin duplicated or left its own group",
+            );
+        }
+        ui.update({ state: "review", archived: true });
+        await until(
+            () => !pin(local) && review() === [remote, "other"].join(),
+            "pin revived archived session",
+        );
+        ui.update({ archived: false });
+        await until(() => pin(local)?.ariaPressed === "true", "restore did not retain pin");
+        const stale = pin(local);
+        ui.update({ accessId: "renewed", title: "Renamed" });
+        await until(() => pin(local) !== stale, "old access retained");
+        stale.click();
+        await wait(20);
+        check(pin(local).ariaPressed === "true", "stale pin changed renewed access");
+        ui.update({ hostId: "different" });
+        await until(() => pin(local)?.ariaPressed === "false", "pin crossed host");
+        ui.update({ hostId: "local", accountScope: "other" }, { accountScope: "other" });
+        await until(
+            () => pin(local)?.ariaPressed === "false" && !pin(remote),
+            "pin crossed account",
+        );
+        ui.update({ presence: "cachedUnknown" });
+        await until(() => !pin(local), "stale record offered pin");
+        ui.dispose();
+        ui = nativeFixture();
+        await until(
+            () => pin(local)?.ariaPressed === "true" && pin(remote)?.ariaPressed === "true",
+            "pins lost on remount",
+        );
+        pin(local).click();
+        await until(() => rows("review")[0] === remote, "other pin lost");
+        pin(remote).click();
+        await until(() => review() === initial, "unpin changed time order");
+        const storage = Object.getOwnPropertyDescriptor(window, "localStorage");
+        try {
+            Object.defineProperty(window, "localStorage", {
+                configurable: true,
+                get() {
+                    throw new DOMException("storage disabled", "SecurityError");
+                },
+            });
+            pin(remote).click();
+            await until(() => rows("review")[0] === remote, "storage failure blocked pin");
+            check(
+                ui.q(".recent-bubble")?.textContent.includes("仅在当前窗口生效"),
+                "storage failure was silent",
+            );
+            ui.update({ state: "in_progress" });
+            await until(() => rows("in_progress")[0] === local, "no change after temporary pin");
+            check(pin(remote).ariaPressed === "true", "in-memory pin lost on refresh");
+        } finally {
+            Object.defineProperty(window, "localStorage", storage);
+        }
+    } finally {
+        ui.dispose();
     }
 }
 

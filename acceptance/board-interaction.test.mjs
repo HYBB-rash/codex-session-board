@@ -5094,6 +5094,15 @@ test("sidebar puts intervention first, aligns unread rows and filters confirmed 
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("sidebar pins follow status, preserve unread and stay isolated by account and origin", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebarPins",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("sidebar movement keeps session identity and excludes replacement access", (context) =>
     publicationCheck(
         context,

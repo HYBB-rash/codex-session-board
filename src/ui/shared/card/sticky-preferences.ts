@@ -1,16 +1,4 @@
-import type { SessionAccess } from "../../session";
 import { tryBrowserStorage } from "../browser-storage.js";
-
-export function stickyIdentity(card: SessionAccess) {
-    return JSON.stringify([
-        card.accountScope,
-        card.source,
-        card.cloudSource,
-        card.hostId,
-        card.threadId,
-        card.id,
-    ]);
-}
 
 export function stickyHash(key: string) {
     let hash = 0;

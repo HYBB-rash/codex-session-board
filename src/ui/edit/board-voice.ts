@@ -1,7 +1,6 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import type { Dictate, desktopDictation } from "../../extensions/desktop/sticky-dictation";
-import { type BoardSession, sessionRevision } from "../session";
-import { stickyIdentity } from "../shared/card/sticky-preferences";
+import { type BoardSession, sessionPreferenceKey, sessionRevision } from "../session";
 
 export type OpenDictation = typeof desktopDictation;
 interface Grant {
@@ -13,7 +12,7 @@ export type BoardDictation = (card: BoardSession) => Grant | undefined;
 export function microphoneKey(card: BoardSession, grant: Grant) {
     return JSON.stringify([
         grant.number,
-        stickyIdentity(card),
+        sessionPreferenceKey(card),
         card.accessId,
         sessionRevision(card),
         card.automaticState,

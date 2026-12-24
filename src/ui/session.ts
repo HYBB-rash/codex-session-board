@@ -78,6 +78,17 @@ export function sessionSummaries(
     return visible;
 }
 
+export function sessionPreferenceKey(card: SessionAccess) {
+    return JSON.stringify([
+        card.accountScope,
+        card.source,
+        card.cloudSource,
+        card.hostId,
+        card.threadId,
+        card.id,
+    ]);
+}
+
 export function sessionVisitKey({ id, accessId }: SessionAccess) {
     return JSON.stringify([id, accessId]);
 }

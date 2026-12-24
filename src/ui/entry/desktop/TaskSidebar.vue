@@ -35,7 +35,7 @@
             <span>{{ group.label }}</span><small v-if="group.sessions.length" class="task-count">{{ group.sessions.length }}</small>
         </summary>
         <ul v-if="group.sessions.length" class="task-list">
-            <li v-for="{ card, progress, blocked } in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
+            <li v-for="{ card, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
                 <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.reset">
                     <button
                         class="task-title"
@@ -76,6 +76,17 @@
                             @focus="info(card, $event)" @blur="closeInfo" @click="info(card, $event)">
                         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
                             <circle cx="8" cy="8" r="6"/><path d="M7.4 7.5H8v3m-.7 0h1.5M8 5.35v.1"/>
+                        </svg>
+                    </button>
+                    <button v-if="pinnedAt !== undefined && !progress" class="task-action task-pin" type="button"
+                            :aria-pressed="!!pinnedAt" :disabled="!!dragged"
+                            :title="pinnedAt ? '取消置顶' : '在当前分组置顶'"
+                            :aria-label="`组内置顶，${sessionName(card)}，${sessionOrigin(card)}`"
+                            @keydown.enter="$event.repeat && $event.preventDefault()" @pointerdown.prevent
+                            @click.stop="pins.toggle(card, $event)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" :fill="pinnedAt ? 'currentColor' : 'none'"
+                             stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+                            <path d="M 7 3 L 17 3 L 17 5 L 16 6 L 16 11 L 19 14 L 19 15 L 5 15 L 5 14 L 8 11 L 8 6 L 7 5 Z M 12 15 L 12 22"/>
                         </svg>
                     </button>
                 </div>
@@ -123,6 +134,7 @@ import { useTaskArchive } from "./task-archive";
 import { sessionName, sessionOrigin, useTaskInfo } from "./task-info";
 import { taskLinkUrl, useTaskLinks } from "./task-link";
 import { useTaskMotion } from "./task-motion";
+import { useTaskPins } from "./task-pins";
 
 const { board, changes, active, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: TaskSidebarBoard;
@@ -168,6 +180,7 @@ const archive = useTaskArchive({
     active: () => showEnhancer.value, dragging: () => !!dragged.value,
 });
 const links = useTaskLinks(taskList, () => showEnhancer.value ? projected.value?.sessions : undefined, board.accountScope);
+const pins = useTaskPins(board, () => showEnhancer.value ? model.value : undefined, feedback);
 const summaries = computed(() => projected.value
     ? sessionSummaries(projected.value).filter((row) => matchesSidebarScope(row, scope.value, currentSession.value))
     : []);
@@ -187,7 +200,9 @@ const groups = computed(() => {
     ];
     return ordered.map((group) => ({
         ...group,
-        sessions: group.sessions.map((card) => ({card, ...archive.status(card)})),
+        sessions: group.sessions
+            .map((card) => ({ card, ...archive.status(card), pinnedAt: pins.rank(card) }))
+            .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)),
     }));
 });
 

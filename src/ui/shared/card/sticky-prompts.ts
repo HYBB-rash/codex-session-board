@@ -1,10 +1,9 @@
-import type { SessionAccess } from "../../session";
+import { type SessionAccess, sessionPreferenceKey } from "../../session.js";
 import {
     loadStickyChoices,
     rememberChoice,
     saveStickyChoices,
     stickyHash,
-    stickyIdentity,
 } from "./sticky-preferences.js";
 
 const prompts = [
@@ -35,7 +34,7 @@ let choices: Map<number, number> | undefined;
 
 function promptFor(card: SessionAccess) {
     choices ??= loadStickyChoices(storageKey, indices);
-    const id = stickyHash(stickyIdentity(card));
+    const id = stickyHash(sessionPreferenceKey(card));
     return { id, index: choices.get(id) ?? id % prompts.length, choices };
 }
 
