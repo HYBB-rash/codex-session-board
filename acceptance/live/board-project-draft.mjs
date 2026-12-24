@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { nativeNewConversationMarkers } from "../../dist/extensions/desktop/cloud-composer.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { windowRpcSource } from "../../dist/runtime/window-rpc.js";
 import { cloudFixture } from "./cloud-fixture.mjs";
@@ -12,7 +13,12 @@ import { model, modelSeen, openDrawer, until } from "./composer/native-composer-
 
 const name = "ComposerProject";
 const root = `/home/tester/ChatGPT/${name}`;
-const { version, roles, delay: pause = 32400 } = JSON.parse(readFileSync("/case.json", "utf8"));
+const {
+    version,
+    roles,
+    native = false,
+    delay: pause = 32400,
+} = JSON.parse(readFileSync("/case.json", "utf8"));
 const selection = version === "26.1218.51550" ? "q" : "Z";
 const board =
     'document.querySelector("[data-codex-enhancer-wide-board]")?.firstElementChild?.shadowRoot';
@@ -135,6 +141,28 @@ async function openDraft(client, projectId) {
     );
 }
 
+async function openNativeDraft(client, projectId) {
+    await client.evaluate(
+        cloudFixture(
+            async (load, { markers, projectId }) => {
+                const entries = Object.keys(load.m).filter((id) =>
+                    markers.every((marker) => load.m[id]?.toString().includes(marker)),
+                );
+                if (entries.length !== 1) throw Error("ambiguous native conversation entry");
+                const { scope } = load("iDH4").l();
+                await load(entries[0]).startNewConversation(scope, {
+                    activeProject: { projectKind: "local", projectId },
+                    codexAppMode: "codex",
+                    freshDraft: true,
+                    prefillComposerMode: "local",
+                });
+            },
+            JSON.stringify({ markers: nativeNewConversationMarkers, projectId }),
+        ),
+    );
+    await until(() => client.evaluate(`!!${editor}`), "native editor");
+}
+
 async function sendDraft(client, nativeId) {
     const { evaluate, send } = client;
     const state = (draftId) =>
@@ -151,7 +179,7 @@ async function sendDraft(client, nativeId) {
     assert.equal(before.currentDraft, draft);
     assert(!before.threadId);
     assert.equal(modelSeen.length, 0);
-    assert.deepEqual(await client.call(cards), []);
+    if (!native) assert.deepEqual(await client.call(cards), []);
     const elapsed = Math.round(performance.now() - opened);
     record("before-send", { elapsed, ...before });
     for (const type of ["rawKeyDown", "keyUp"])
@@ -211,13 +239,17 @@ async function observeProject(client, projectId, threadId, readThread) {
 }
 
 async function verifyBoard(client, projectId, threadId, readThread) {
-    await click(client, 'document.querySelector("[data-codex-enhancer-conversation-close]")');
-    await until(() => client.evaluate(`!${overlay}`), "native overlay closed");
+    const expected = native ? null : projectId;
+    if (native) await openDrawer(client);
+    else {
+        await click(client, 'document.querySelector("[data-codex-enhancer-conversation-close]")');
+        await until(() => client.evaluate(`!${overlay}`), "native overlay closed");
+    }
     await until(
         async () => (await client.call(cards)).some((x) => x.id === threadId),
         "project card",
     );
-    const initial = await observeProject(client, projectId, threadId, readThread);
+    const initial = await observeProject(client, expected, threadId, readThread);
     await refresh(client);
     const afterRefresh = await client.call(cards);
     const { data } = await client.send("Page.captureScreenshot", { format: "png" });
@@ -242,8 +274,8 @@ async function verifyBoard(client, projectId, threadId, readThread) {
     assert.deepEqual(afterRefresh, matches);
     assert.deepEqual(byProject, matches);
     assert.deepEqual(byDefault, []);
-    assert.equal(initial.initialProjectId, projectId);
-    assert.equal(threadProjectId, projectId);
+    assert.equal(initial.initialProjectId, expected);
+    assert.equal(threadProjectId, expected);
 }
 
 async function scenario(client) {
@@ -261,11 +293,12 @@ async function scenario(client) {
     }, "local project published");
     assert.equal(project.name, name);
     assert(project.id);
-    await openDraft(client, project.id);
+    if (native) await openNativeDraft(client, nativeId);
+    else await openDraft(client, project.id);
     const { prompt, ...sent } = await sendDraft(client, nativeId);
     const readThread = await verifyTurn(read, sent.threadId, prompt);
     await verifyBoard(client, project.id, sent.threadId, readThread);
-    return { ...sent, nativeId, projectId: project.id };
+    return { ...sent, native, nativeId, projectId: project.id };
 }
 
 async function exercise() {

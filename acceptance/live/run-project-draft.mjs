@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { fedoraProfiles } from "../../dist/extensions/desktop/fedora-profiles.js";
 import { requireCompatibleRpm } from "../../dist/installer/in-place/target.js";
 import { officialApp } from "../../dist/installer/official-rpm.js";
@@ -12,10 +13,17 @@ import { runtimeRpm } from "../../scripts/compatibility/qualification.mjs";
 import { rpcContract, verifyRpcCache } from "../../scripts/compatibility/rpc-contract.mjs";
 import { buildIndex } from "../../scripts/composer-build-index.mjs";
 
-const delay = Number(process.argv[2] ?? 32400);
+const {
+    values: { native },
+    positionals,
+} = parseArgs({
+    options: { native: { type: "boolean", default: false } },
+    allowPositionals: true,
+});
+const delay = Number(positionals[0] ?? (native ? 1000 : 32400));
 assert(
-    process.argv.length <= 3 && Number.isSafeInteger(delay) && delay >= 0 && delay <= 2147483647,
-    "usage: node acceptance/live/run-project-draft.mjs [milliseconds]",
+    positionals.length <= 1 && Number.isSafeInteger(delay) && delay >= 0 && delay <= 2147483647,
+    "usage: node acceptance/live/run-project-draft.mjs [--native] [milliseconds]",
 );
 assert(process.getuid?.() > 0);
 const { build, package: name } = requireCompatibleRpm();
@@ -23,7 +31,7 @@ const version = build.codexVersion;
 const profile = fedoraProfiles.find((entry) => entry.version === version);
 assert(profile, "no reviewed project fixture for installed RPM");
 const evidence = mkdtempSync(join(tmpdir(), "board-project-draft-"));
-console.log({ version, delay, evidence });
+console.log({ version, native, delay, evidence });
 const { path } = buildIndex({
     resources: join(officialApp, "resources"),
     out: join(evidence, "index"),
@@ -39,7 +47,7 @@ assert.deepEqual(index.build.archives, {
 const rpm = runtimeRpm({ name, ...profile });
 const rpc = rpcContract(index);
 const file = join(evidence, "case.json");
-save(file, { version, locale: "en-US", delay, rpm, rpc, roles: locateModes(index) });
+save(file, { version, locale: "en-US", native, delay, rpm, rpc, roles: locateModes(index) });
 const runtime = resolve(import.meta.dirname, "../..");
 const args = [
     "acceptance/live/compatibility/window.sh",
@@ -77,3 +85,4 @@ const observed = (key) => {
 assert.deepEqual(observed("runtime-rpm"), rpm);
 verifyRpcCache(rpc, observed("rpc-cache"));
 assert(observed("project-draft").elapsed >= delay);
+assert.equal(observed("project-draft").native, native);
