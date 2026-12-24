@@ -7,6 +7,7 @@ import { loadCliConfig, migrateSections } from "../compat/cli/config.js";
 import { connectBoard, stopBoard } from "../compat/client.js";
 import { serveMcp } from "../compat/mcp.js";
 import { assetsDirectory, object } from "../compat/operations.js";
+import { cliIssue, cliText } from "../i18n/command/cli.js";
 import { initializeCommandLocale } from "../i18n/command/locale.js";
 import {
     windowStateDir as defaultStateDir,
@@ -37,11 +38,8 @@ function checkSections(value: unknown) {
     >(data?.health);
     const states = object(data?.states);
     if (!states || data?.offline === true || health?.nativeVerified !== true) {
-        throw new Error(
-            typeof health?.nativeError === "string"
-                ? health.nativeError
-                : "当前 Codex 窗口尚未确认本机原生分区",
-        );
+        if (typeof health?.nativeError === "string") throw new Error(health.nativeError);
+        throw cliIssue("nativeUnverified");
     }
     const bindings = Array.isArray(health.sectionBindings) ? health.sectionBindings : [];
     const sectionIds = new Set<string>();
@@ -50,22 +48,21 @@ function checkSections(value: unknown) {
             state !== "deferred" ||
             bindings.some((binding) => object<"state">(binding)?.state === state),
     );
-    const ids = expected.map(([state, label], index) => {
+    const ids = expected.map(([state, legacyLabel], index) => {
         const binding = object<"state" | "label" | "sectionId">(bindings[index]);
         if (
             binding?.state !== state ||
-            binding.label !== label ||
+            binding.label !== legacyLabel ||
             typeof binding.sectionId !== "string" ||
             !binding.sectionId.trim() ||
             sectionIds.has(binding.sectionId)
         ) {
-            throw new Error("当前 Codex 窗口返回的本机原生分区绑定无效");
+            throw cliIssue("invalidBinding");
         }
         sectionIds.add(binding.sectionId);
-        return { state, label, sectionId: binding.sectionId };
+        return { state, label: legacyLabel, sectionId: binding.sectionId };
     });
-    if (!ids.length || ids.length !== bindings.length)
-        throw new Error("当前 Codex 窗口返回的本机原生分区数无效");
+    if (!ids.length || ids.length !== bindings.length) throw cliIssue("invalidSectionCount");
     return {
         app: "codex-session-board",
         version: version(),
@@ -88,11 +85,11 @@ async function migrate(values: BoardArgs["values"], stateDir: string) {
     const location = join(stateDir, "session-board");
     const destination = resolve(values.output ?? join(location, "legacy-migration"));
     if (values.rollback) {
-        if (values["source-config"]) throw new Error("迁移回退与源导入必须分开执行");
+        if (values["source-config"]) throw cliIssue("migrationConflict");
         reply({ backup: rollbackLegacyMigration(destination, values.rollback) });
         return;
     }
-    if (!values["source-config"]) throw new Error("migrate 要求 --source-config");
+    if (!values["source-config"]) throw cliIssue("missingSource");
     mkdirSync(location, { recursive: true, mode: 0o700 });
     reply(
         await migrateLegacyBoard({
@@ -117,8 +114,7 @@ async function execute(args: BoardArgs) {
     );
     if (command === "migrate") return migrate(values, stateDir);
     if (command === "migrate-sections") {
-        if (!configFile || !values.output)
-            throw new Error("migrate-sections 要求 --config 和 --output");
+        if (!configFile || !values.output) throw cliIssue("sectionArguments");
         reply(migrateSections(configFile, resolve(values.output)));
         return;
     }
@@ -138,7 +134,7 @@ async function execute(args: BoardArgs) {
 async function dispatchService(command: string, stateDir: string, config: string | undefined) {
     if (command === "stop") return reply(await stopBoard(stateDir));
     if (!["serve", "scan", "check-sections"].includes(command))
-        throw new Error(`未知看板命令 ${command}`);
+        throw cliIssue("unknownCommand", { command });
     const service = await connectBoard(stateDir);
     if (command === "serve")
         return reply({ url: service.url, running: true, started: false, config: config ?? null });
@@ -147,14 +143,23 @@ async function dispatchService(command: string, stateDir: string, config: string
 }
 
 async function main() {
-    const args = parseArgs({ options, allowPositionals: true });
-    if (args.values.help)
-        console.log(
-            `codex-session-board [--config 文件] [--state-dir 目录] ${commands}\n连接到已启动的 Codex Enhancer 看板。`,
-        );
+    let args: BoardArgs;
+    try {
+        args = parseArgs({ options, allowPositionals: true });
+    } catch (error) {
+        if (
+            error instanceof Error &&
+            "code" in error &&
+            typeof error.code === "string" &&
+            error.code.startsWith("ERR_PARSE_ARGS_")
+        )
+            throw cliIssue("option", { code: error.code });
+        throw error;
+    }
+    if (args.values.help) console.log(cliText("boardUsage", { commands }));
     else if (args.values.version) console.log(`codex-session-board ${version()}`);
     else {
-        if (args.positionals.length > 1) throw new Error("仅接受一个看板命令");
+        if (args.positionals.length > 1) throw cliIssue("oneCommand");
         await execute(args);
     }
 }

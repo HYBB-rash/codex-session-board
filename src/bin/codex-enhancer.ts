@@ -2,6 +2,7 @@
 
 import { resolve } from "node:path";
 import { desktopWorldSource } from "../extensions/desktop/world-source.js";
+import { cliIssue, cliText } from "../i18n/command/cli.js";
 import { initializeCommandLocale } from "../i18n/command/locale.js";
 import {
     acknowledgeLocalDebug,
@@ -46,7 +47,7 @@ async function officialCheck(): Promise<object> {
 
 async function officialCloudProbe(args: readonly string[]): Promise<object> {
     requireTrustedDevice();
-    if (args.length) throw new Error("official probe 不接受额外参数");
+    if (args.length) throw cliIssue("probeArguments");
     const receiptDirectory =
         process.platform === "linux"
             ? resolve(
@@ -86,13 +87,13 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
         return exclusiveControl("installation", async () => installLauncher());
     },
     async "update-launcher"() {
-        if (process.platform !== "win32") throw new Error("此操作仅适用于 Windows 快捷方式。");
+        if (process.platform !== "win32") throw cliIssue("windowsOnly");
         await officialHost();
         const { windowsShortcut } = await import("../installer/official/windows-shortcut.js");
         return exclusiveControl("installation", async () => windowsShortcut("update"));
     },
     async "uninstall-launcher"() {
-        if (process.platform !== "win32") throw new Error("请仅移除已核实属于自己的增强入口。");
+        if (process.platform !== "win32") throw cliIssue("removeOwned");
         const { windowsShortcut } = await import("../installer/official/windows-shortcut.js");
         return exclusiveControl("installation", async () => windowsShortcut("uninstall"));
     },
@@ -104,7 +105,7 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
         const board = await (await officialBoard()).stopOfficialBoard();
         return {
             stopped: { board, app: false },
-            notice: "如需关闭调试端口，请从官方窗口完全退出应用。",
+            notice: cliText("closePort"),
         };
     },
     check: officialCheck,
@@ -114,7 +115,7 @@ const officialUsage = Object.keys(officialRoutes).join("|");
 
 function dispatchOfficial(action: string, args: readonly string[]) {
     const run = Object.hasOwn(officialRoutes, action) && officialRoutes[action];
-    if (!run || args.length) throw new Error(`用法：codex-enhancer official ${officialUsage}`);
+    if (!run || args.length) throw cliIssue("officialUsage", { commands: officialUsage });
     return run(args);
 }
 
@@ -123,12 +124,11 @@ async function runOfficial(args: readonly string[]): Promise<void> {
     if (action === "serve") return serveFromLauncher(rest);
     if (process.platform === "linux" && action === "desktop") {
         const [mode, ...links] = rest;
-        if (mode !== "start" || links.length) throw new Error("无效的桌面入口");
+        if (mode !== "start" || links.length) throw cliIssue("invalidEntry");
         const { runLinuxDesktopEntry } = await import("../installer/official/linux-command.js");
         return runLinuxDesktopEntry(mode, links);
     }
-    if (!["linux", "darwin", "win32"].includes(process.platform))
-        throw new Error("当前系统不支持 Codex 增强版启动器");
+    if (!["linux", "darwin", "win32"].includes(process.platform)) throw cliIssue("unsupported");
     const result =
         process.platform === "linux"
             ? await (await import("../installer/official/linux-command.js")).linuxOfficialCommand(
@@ -150,11 +150,10 @@ async function runMigration(command: "task-migration" | "archive-migration") {
         extra ||
         (migration.method === "GET" ? confirm : !/^[\da-f]{64}$/.test(confirm ?? ""))
     )
-        throw new Error(
-            `用法：codex-enhancer ${command} preview 或 ${command} ${
-                command === "archive-migration" ? "apply|rollback" : "apply"
-            } <迁移确认值>`,
-        );
+        throw cliIssue("migrationUsage", {
+            command,
+            action: command === "archive-migration" ? "apply|rollback" : "apply",
+        });
     const { connectBoard } = await import("../compat/client.js");
     const board = await connectBoard(windowStateDir);
     const result = await board.request(path, migration.method === "GET" ? undefined : { confirm });
@@ -175,11 +174,11 @@ const commands: Record<string, () => void | Promise<void>> = {
     "archive-migration": () => runMigration("archive-migration"),
     package() {
         const [version, directory, target] = process.argv.slice(3);
-        if (!version || !directory) throw new Error("provide a version and output directory");
+        if (!version || !directory) throw cliIssue("packageArguments");
         const platform = target
             ? releasePlatforms.find((value) => value === target)
             : releasePlatform();
-        if (!platform) throw new Error(`unsupported package target ${target}`);
+        if (!platform) throw cliIssue("packageTarget", { target: String(target) });
         console.log(JSON.stringify(packageRelease(version, directory, platform)));
     },
 };
@@ -193,16 +192,9 @@ async function main() {
             ) ||
         ["uninstall", "update", "rollback"].includes(command ?? "")
     )
-        throw new Error(
-            "旧安装命令已停用。请保留数据并使用独立恢复工具核对旧安装。Linux 增强入口使用 official 子命令。",
-        );
+        throw cliIssue("retired");
     if (command && Object.hasOwn(commands, command)) return commands[command]?.();
-    console.log(
-        `Usage: codex-enhancer detect|install|start|status|stop|official <${officialUsage}>|package <version> <output> [platform]`,
-    );
-    console.log(
-        "       codex-enhancer archive-migration preview | archive-migration apply|rollback <token>",
-    );
+    console.log(cliText("usage", { commands: officialUsage }));
     process.exitCode = command ? 1 : 0;
 }
 
