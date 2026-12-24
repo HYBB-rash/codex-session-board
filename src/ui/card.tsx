@@ -1,5 +1,5 @@
 import { withDirectives } from "vue";
-import type { BoardControls, BoardModel } from "./columns";
+import { CardMenu, type SessionCardActions, type SessionCardProps } from "./card-menu";
 import { microphoneKey } from "./edit/board-voice";
 import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
@@ -7,16 +7,8 @@ import SideChatActivity from "./shared/card/SideChatActivity";
 import { StickyMic } from "./shared/card/StickyMic";
 import { stickyColor } from "./shared/card/sticky-color";
 import { stickyPrompt } from "./shared/card/sticky-prompts";
-import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
 
-type CardActions = ReturnType<BoardControls["actions"]>;
-interface SessionCardProps {
-    session: BoardSession;
-    model: BoardModel;
-    dependencies: BoardControls;
-    timeField?: TimeField;
-}
-type SessionCardActions = SessionCardProps & { actions: CardActions };
+type CardActions = SessionCardActions["actions"];
 
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const messages = Object.entries({
@@ -147,39 +139,6 @@ function CardStatus(props: SessionCardActions) {
     );
 }
 
-function CardFooter(props: SessionCardActions) {
-    const { session, model, dependencies, timeField = "created_at" } = props;
-    const value = cardSortTime(session, timeField);
-    const date = validTime(value) ? dependencies.date(value) : "无时间";
-    return (
-        <div class="card-footer wrap-row">
-            <time title={`${timeLabels[timeField]}：${date}`}>{date}</time>
-            <div class="card-actions">
-                {!session.note && <EditNote {...props} />}
-                {dependencies.canAssign(session) && (
-                    <button
-                        type="button"
-                        class="row-action"
-                        data-action="assign-project"
-                        disabled={model.busy}
-                        onClick={() => dependencies.assign(session)}>
-                        归入项目
-                    </button>
-                )}
-                {session.archiveRestorePending && (
-                    <button
-                        type="button"
-                        class="row-action"
-                        disabled={model.busy || !session.canOpen}
-                        onClick={() => dependencies.restorePlacement(session.id)}>
-                        完成恢复
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-}
-
 function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
     const { sessionLink } = session;
     if (!dependencies.copySessionLink || !sessionLink) return null;
@@ -209,7 +168,8 @@ function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
     );
 }
 
-function CardTitle({ session, model, dependencies, actions }: SessionCardActions) {
+function CardTitle(props: SessionCardActions) {
+    const { session, model, dependencies, actions } = props;
     const preview = !dependencies.nativeConversation;
     const archiveLabel =
         actions.archiveMessage ??
@@ -233,18 +193,6 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 {session.hasUnreadTurn && <UnreadTurn />}
                 {session.title}
             </button>
-            {session.canRename && (
-                <button
-                    type="button"
-                    class="quiet rename-title"
-                    data-action="rename"
-                    disabled={!actions.canOpenEditor}
-                    aria-label={`修改会话标题：${session.title}`}
-                    title="修改会话标题"
-                    onClick={() => dependencies.edit(session, "rename")}>
-                    <Pencil />
-                </button>
-            )}
             <CardSessionLink session={session} model={model} dependencies={dependencies} />
             <button
                 type="button"
@@ -259,6 +207,7 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 onClick={(event) => dependencies.archive(session, event)}>
                 <span aria-hidden="true">{actions.spinning ? "" : "✓"}</span>
             </button>
+            <CardMenu {...props} />
         </div>
     );
 }
@@ -267,7 +216,7 @@ function openFromCard({ session, model, dependencies }: SessionCardProps, event:
     if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
     const origin = event.currentTarget as HTMLElement;
     const control = event.target.closest(
-        "button,a,input,select,textarea,details,[popover],.side-chat-activity",
+        "button,a,input,select,textarea,details,dialog,[popover],.card-actions,.side-chat-activity",
     );
     const title = control?.matches("button.card-title") === true;
     if (title || !origin.contains(control))
@@ -321,7 +270,15 @@ export default function SessionCard(props: SessionCardProps) {
                 )}
             </div>
             <CardStatus {...props} actions={actions} />
-            <CardFooter {...props} actions={actions} />
+            {session.archiveRestorePending && (
+                <button
+                    type="button"
+                    class="row-action"
+                    disabled={props.model.busy || !session.canOpen}
+                    onClick={() => dependencies.restorePlacement(session.id)}>
+                    完成恢复
+                </button>
+            )}
         </article>
     );
 }

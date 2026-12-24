@@ -391,6 +391,7 @@ dialog textarea,
     min-width: 0;
 }
 .archive-check,
+.card .card-more,
 .session-link-icon {
     flex: 0 0 28px;
     height: 28px;
@@ -1257,6 +1258,13 @@ dialog {
     max-height: 80dvh;
     padding: 20px;
     border-radius: 12px;
+}
+.session-info {
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    cursor: default;
 }
 dialog::backdrop {
     background: #2020204d;

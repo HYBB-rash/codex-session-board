@@ -123,8 +123,8 @@ function projectDetails(
     item?: CatalogProject,
 ) {
     const info = [label];
-    if (item) info.push(`项目目录：${item.paths.join(" · ")}`);
-    info.push(`工作目录：${session.cwd || "未记录"}`);
+    if (item?.paths.length) info.push(`项目目录：${item.paths.join(" · ")}`);
+    if (session.cwd) info.push(`工作目录：${session.cwd}`);
     const source =
         session.source === "runtime"
             ? "自动流转"

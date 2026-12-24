@@ -5,6 +5,7 @@ export interface Command {
     id: string;
     name: string;
     dangerous?: boolean;
+    disabled?: boolean;
 }
 
 interface CommandMenuProps<Item extends Command> {
@@ -15,25 +16,41 @@ interface CommandMenuProps<Item extends Command> {
 }
 
 export const CommandMenu = defineComponent(
-    <Item extends Command>(props: CommandMenuProps<Item>, { attrs }: SetupContext) => {
-        const id = useId();
+    <Item extends Command>(
+        props: CommandMenuProps<Item>,
+        { attrs, slots: { default: content } }: SetupContext,
+    ) => {
+        const id = `command-${attrs["data-action"] ?? "menu"}-${useId()}`;
         const trigger = ref<HTMLButtonElement>();
         const panel = usePositionedMenu(trigger);
         const unavailable = () => props.disabled || !props.commands.length;
-        watch(unavailable, (disabled) => {
-            if (disabled && panel.expanded.value) panel.close(false);
+        let opened: readonly Item[] = [];
+        function open() {
+            if (unavailable() || panel.expanded.value) return;
+            opened = props.commands;
+            panel.show();
+        }
+        onBeforeUpdate(() => {
+            if (!panel.expanded.value) return;
+            const changed =
+                opened.length !== props.commands.length ||
+                opened.some((item, index) => {
+                    const next = props.commands[index];
+                    return item.id !== next?.id || item.disabled !== next.disabled;
+                });
+            if (changed || unavailable()) panel.close(!unavailable());
         });
         return () => (
             <>
                 <button
                     {...attrs}
-                    {...panel.triggerBindings(id, () => panel.show())}
+                    {...panel.triggerBindings(id, open)}
                     ref={trigger}
                     type="button"
-                    class={["dropdown-trigger", attrs.class]}
+                    class="dropdown-trigger"
                     aria-label={props.label}
                     disabled={unavailable()}>
-                    ⋯
+                    {content?.() ?? "⋯"}
                 </button>
                 <DropdownPanel
                     bindings={panel.menuBindings}
@@ -52,8 +69,15 @@ export const CommandMenu = defineComponent(
                             role="menuitem"
                             tabindex={-1}
                             data-choice=""
+                            data-command={item.id}
+                            disabled={item.disabled}
                             onClick={() => {
-                                if (unavailable() || !panel.expanded.value || !trigger.value)
+                                if (
+                                    unavailable() ||
+                                    item.disabled ||
+                                    !panel.expanded.value ||
+                                    !trigger.value
+                                )
                                     return;
                                 panel.close();
                                 props.onExecute(item, trigger.value);

@@ -389,6 +389,7 @@ export function createBoardEdits(
             const button =
                 (fromMic ? card?.querySelector<HTMLButtonElement>(".sticky-mic:enabled") : null) ??
                 card?.querySelector<HTMLButtonElement>(`[data-action="${field}"]:enabled`) ??
+                card?.querySelector<HTMLButtonElement>(".card-more:enabled") ??
                 card?.querySelector<HTMLButtonElement>(".card-title:enabled");
             (button || fallback()).focus({ preventScroll: true });
         },
