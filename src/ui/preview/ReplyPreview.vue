@@ -9,23 +9,23 @@
     :style="{ '--reply-board-top': top }">
     <header class="reply-heading">
         <div class="reply-label">
-            <span>回复预览</span><button id="reply-close" class="quiet" type="button" @click="close()">关闭</button>
+            <span>{{ replyText("heading") }}</span><button id="reply-close" class="quiet" type="button" @click="close()">{{ common("close") }}</button>
         </div>
         <h2 id="reply-title" :title="reading?.session.title">{{ reading?.session.title }}</h2>
         <p id="reply-meta" :title="metadata">{{ metadata }}</p>
     </header>
     <div id="reply-state" class="wrap-row">
-        <p id="reply-status" role="status" :class="{ error: view?.error }">
-            {{ view?.message }}
+        <p id="reply-status" role="status" :data-reply-state="view?.status" :class="{ error: view?.status === 'failed' }">
+            {{ view && replyStatus(view.status) }}
         </p>
         <button id="reply-refresh" type="button" :hidden="!view?.action" @click="reading && void open(reading.session, true)">
-            {{ view?.action }}
+            {{ view?.action && replyText(view.action) }}
         </button>
     </div>
     <section
         id="reply-body"
         ref="body"
-        aria-label="助手回复正文"
+        :aria-label="replyText('body')"
         :aria-busy="Boolean(reading && reading.reply === undefined)">
         <div id="reply-text" v-html="reading?.reply?.html || ''"></div>
     </section>
@@ -36,7 +36,7 @@
             type="button"
             :disabled="!reading || reading.session.canOpen === false"
             @click="enterSession">
-            进入原会话 ↗
+            {{ replyText("open") }}
         </button>
     </footer>
 </aside>
@@ -45,6 +45,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
 import type { previewReply } from "../../extensions/preview.js";
+import { common } from "../../i18n/common.js";
+import { replyStatus, replyText } from "../../i18n/preview.js";
+import { scopeText } from "../../i18n/scope.js";
 import { cardSelector, type PreviewSession, sessionDate } from "../session";
 
 import { matchesSession } from "../session-changes";
@@ -73,22 +76,21 @@ const lifetime = new AbortController();
 const selectedId = computed(() => reading.value?.session.id);
 const metadata = computed(() => {
     const session = reading.value?.session;
-    return session ? `${session.hostLabel || "本机"} · ${sessionDate(session.updatedAt)}` : "";
+    if (!session) return "";
+    const local = session.hostId === "local" && !session.cloudSource;
+    const host = !local && session.hostLabel ? session.hostLabel : scopeText("local");
+    return replyText("metadata", { host, time: sessionDate(session.updatedAt) });
 });
-const view = computed(() => {
+type View = { status: keyof typeof replyStatus.catalog; action?: "retry" | "readNew" };
+const view = computed<View | undefined>(() => {
     const current = reading.value;
     if (!current) return;
     const { reply, newer } = current;
-    if (reply === undefined) return { message: "正在读取回复…" };
-    if (reply === null)
-        return { message: "读取回复失败。请重试或进入原会话核对。", action: "重试读取", error: true };
-    if (newer)
-        return {
-            message: reply.turnId ? "新答复已完成 · 当前仍在阅读上一条" : "新答复已完成",
-            action: "查看新答复",
-        };
-    if (!reply.turnId) return { message: "还没有完整回复" };
-    return { message: reply.inProgress ? "上一条完整回复 · 当前轮次进行中" : "最近一条完整回复" };
+    if (reply === undefined) return { status: "loading" };
+    if (reply === null) return { status: "failed", action: "retry" };
+    if (newer) return { status: reply.turnId ? "newer" : "first", action: "readNew" };
+    if (!reply.turnId) return { status: "empty" };
+    return { status: reply.inProgress ? "running" : "latest" };
 });
 
 function align() {

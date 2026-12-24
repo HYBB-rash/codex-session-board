@@ -2328,10 +2328,37 @@ async function boardDefaults(host) {
     );
 }
 
+async function previewLanguage(host, locale, status, label) {
+    const find = (query) => document.querySelector(query);
+    const node = find("#reply-body");
+    const content = find("#reply-text").firstChild;
+    const top = node.scrollTop;
+    const reads = host.previewReads.length;
+    const active = document.activeElement;
+    const key = "codex-enhancer.language";
+    localStorage.setItem(key, locale);
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+    await until(() => find(".board-page").lang === locale, "preview language not updated");
+    requireInBrowser(
+        active === document.activeElement &&
+            node === find("#reply-body") &&
+            node.scrollTop === top &&
+            content === find("#reply-text").firstChild &&
+            find("#reply-title").textContent === host.card.title &&
+            !host.previewReads.at(-1).signal.aborted &&
+            reads === host.previewReads.length,
+        "language change reset reply content, focus, scroll or request",
+    );
+    requireInBrowser(
+        find("#reply-status").textContent.trim() === status && node.ariaLabel === label,
+        "untranslated preview controls",
+    );
+}
+
 async function previewLifecycle(host) {
     const find = (query) => document.querySelector(query);
     const title = () => find('button[data-action="preview"]');
-    const status = () => find("#reply-status").textContent.trim();
+    const status = () => find("#reply-status").dataset.replyState;
     const busy = () => find("#reply-body").getAttribute("aria-busy") === "true";
     const action = () => find("#reply-refresh");
     const old = { turnId: "old", html: "<p>过期回执</p>", inProgress: false };
@@ -2339,14 +2366,13 @@ async function previewLifecycle(host) {
     (await until(title, "missing session")).click();
     const first = await until(() => host.previewReads[0], "missing preview request");
     requireInBrowser(busy() && action().hidden, "pending preview offered an action");
+    await previewLanguage(host, "zh-CN", "正在读取回复…", "助手回复正文");
+    await previewLanguage(host, "en-US", "Loading reply…", "Assistant reply");
     first.resolve(empty);
-    await until(() => !busy() && status() === "还没有完整回复", "empty result did not settle");
+    await until(() => !busy() && status() === "empty", "empty result did not settle");
     host.card.previewTurnId = "next";
     find("#refresh").click();
-    await until(
-        () => status() === "新答复已完成" && !action().hidden,
-        "new turn after empty reply lost",
-    );
+    await until(() => status() === "first" && !action().hidden, "new turn after empty reply lost");
     action().click();
     const retry = await until(() => host.previewReads[1], "missing preview refresh");
     host.card.previewTurnId = "later";
@@ -2357,18 +2383,19 @@ async function previewLifecycle(host) {
         "snapshot did not arrive",
     );
     requireInBrowser(
-        busy() && action().hidden && status() === "正在读取回复…",
+        busy() && action().hidden && status() === "loading",
         "snapshot overrode pending preview",
     );
     retry.reject(new Error("connection interrupted"));
     await until(
-        () => !busy() && action().textContent.trim() === "重试读取",
+        () => !busy() && status() === "failed" && !action().hidden,
         "failed preview not retryable",
     );
     requireInBrowser(
         find("#reply-status").classList.contains("error"),
         "failed preview has no error status",
     );
+    requireInBrowser(action().textContent.trim() === "Retry", "untranslated retry button");
     action().click();
     const stale = await until(() => host.previewReads[2], "retry was not sent");
     find("#reply-close").click();
@@ -2378,22 +2405,28 @@ async function previewLifecycle(host) {
         () => host.previewReads[3],
         "reopened preview did not request a new result",
     );
-    current.resolve({ turnId: "later", html: "<p>当前回执</p>", inProgress: false });
+    const reply = "<p>当前回执</p>".repeat(55);
+    current.resolve({ turnId: "later", html: reply, inProgress: false });
     await until(
-        () => !busy() && find("#reply-text").textContent === "当前回执",
+        () => !busy() && find("#reply-text").innerHTML === reply,
         "current preview did not settle",
     );
+    find("#reply-body").focus();
+    find("#reply-body").scrollTop = 96;
+    requireInBrowser(find("#reply-body").scrollTop === 96, "reply was not scrollable");
+    await previewLanguage(host, "zh-CN", "最近一条完整回复", "助手回复正文");
+    await previewLanguage(host, "en-US", "Latest complete reply", "Assistant reply");
     stale.resolve(old);
     await sleep(40);
     requireInBrowser(
-        !busy() && find("#reply-text").textContent === "当前回执" && action().hidden,
+        !busy() && find("#reply-text").innerHTML === reply && action().hidden,
         "closed preview overwrote current result",
     );
 }
 
 async function previewReadbackAndOpen(host) {
     const find = (query) => document.querySelector(query);
-    const status = () => find("#reply-status").textContent.trim();
+    const status = () => find("#reply-status").dataset.replyState;
     const action = () => find("#reply-refresh");
     const original = window.fetch;
     const jumps = [];
@@ -2413,7 +2446,7 @@ async function previewReadbackAndOpen(host) {
             jumps.length === 1 &&
                 pending.target.id === host.card.id &&
                 !find("#reply-reader").hidden &&
-                find("#feedback").textContent === "正在打开 Codex 会话…",
+                !!find("#feedback").textContent.trim(),
             "pending session navigation was duplicated or closed the preview",
         );
         pending.resolve(Response.json({ error: "宿主暂不可用" }, { status: 503 }));
@@ -2432,14 +2465,11 @@ async function previewReadbackAndOpen(host) {
     (await until(() => find('button[data-action="preview"]'), "missing card")).click();
     const preview = await until(() => host.previewReads[0], "missing preview request");
     preview.resolve({ turnId: "current", html: "<p>旧回复</p>", inProgress: true });
-    await until(
-        () => status() === "上一条完整回复 · 当前轮次进行中",
-        "running session lost the previous reply status",
-    );
+    await until(() => status() === "running", "running session lost the previous reply status");
     host.card.previewTurnId = "newer";
     find("#refresh").click();
     await until(
-        () => status() === "新答复已完成 · 当前仍在阅读上一条" && !action().hidden,
+        () => status() === "newer" && !action().hidden,
         "a completed reply did not offer readback",
     );
     host.card.previewTurnId = "current";
@@ -2450,11 +2480,16 @@ async function previewReadbackAndOpen(host) {
         "no refreshed directory",
     );
     requireInBrowser(
-        status() === "新答复已完成 · 当前仍在阅读上一条" &&
-            action().textContent.trim() === "查看新答复" &&
-            find("#reply-text").textContent === "旧回复",
+        status() === "newer" && !action().hidden && find("#reply-text").textContent === "旧回复",
         "a stale directory removed the newer reply offer",
     );
+    await previewLanguage(
+        host,
+        "en-US",
+        "A new reply is ready. You’re reading the previous one.",
+        "Assistant reply",
+    );
+    requireInBrowser(action().textContent.trim() === "View new reply", "untranslated readback");
     await openAfterReadback();
 }
 
@@ -3799,9 +3834,9 @@ test("project list ignores failure from a closed read after the reopened request
     isolatedWebCheck(context, projectListReadLifetime, false));
 
 test("preview accepts an empty reply, retries failures and ignores closed requests", (context) =>
-    isolatedWebCheck(context, previewLifecycle));
+    webScenarioCheck(context, previewLifecycle, [previewLanguage]));
 test("preview keeps the newer reply offer after a stale snapshot and gates session navigation", (context) =>
-    isolatedWebCheck(context, previewReadbackAndOpen));
+    webScenarioCheck(context, previewReadbackAndOpen, [previewLanguage]));
 test("PWA installation consumes each browser install event once", (context) =>
     isolatedWebCheck(context, installLifecycle));
 test("the board opens across hosts and defaults new sessions to the local workspace", (context) =>
