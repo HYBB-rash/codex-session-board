@@ -869,15 +869,17 @@ test("incompatible replies expose no draft text to HTTP, MCP metadata, MCP text 
     const client = await connectBoard(directory);
     const direct = mcp(async () => ({ ...example, ...extra }));
     const binary = join(assetsDirectory, "..", "bin", "codex-session-board.js");
-    await assert.rejects(
-        exec(process.execPath, [binary, "--state-dir", directory, "scan"]),
-        (error: Error & { stdout?: string }) => {
-            assert.equal(error.stdout, "");
-            assert.match(error.message, /不兼容/);
-            assert.doesNotMatch(error.message, /private-retired-draft/);
-            return true;
-        },
-    );
+    for (const [locale, expected] of [
+        ["zh-CN", "看板版本不兼容，请更新并重新打开增强窗口"],
+        ["en-US", "Incompatible board version. Update and reopen the Enhancer window."],
+    ] as const) {
+        await assert.rejects(
+            exec(process.execPath, [binary, "--state-dir", directory, "scan"], {
+                env: { ...process.env, CODEX_ENHANCER_LANGUAGE: locale },
+            }),
+            { code: 1, stdout: "", stderr: expected + "\n" },
+        );
+    }
     for (const invalid of [
         legacy,
         { todoHandoffs: {} },

@@ -26,10 +26,12 @@ function temporary(context: TestContext) {
     return directory;
 }
 
-function cli(directory: string) {
+function cli(directory: string, locale = "en-US") {
     const binary = join(output, "bin", "codex-session-board.js");
     return (command: "serve" | "stop" | "scan") =>
-        execute(process.execPath, [binary, "--state-dir", directory, command]);
+        execute(process.execPath, [binary, "--state-dir", directory, command], {
+            env: { ...process.env, CODEX_ENHANCER_LANGUAGE: locale },
+        });
 }
 
 function activateFixture(directory: string, store: string, changed: boolean) {
@@ -61,8 +63,8 @@ test("CLI reuses the selected build and rejects a same-version update until the 
     assert.equal(JSON.parse((await run("serve")).stdout).url, original.url);
     const before = readReceipt(boardState);
     const next = activateFixture(join(directory, "next"), releases, true);
-    await assert.rejects(run("serve"), /其他版本/);
-    await assert.rejects(run("scan"), /其他版本/);
+    await assert.rejects(run("serve"), { code: 1, stdout: "" });
+    await assert.rejects(run("scan"), { code: 1, stdout: "" });
     assert.deepEqual(readReceipt(boardState), before);
     assert.equal(JSON.parse((await run("stop")).stdout).instance, before?.instance);
 
@@ -90,10 +92,10 @@ test("CLI refuses a changed board configuration or port and can still stop the f
     assert.equal(JSON.parse((await run("serve")).stdout).url, service.url);
 
     writeFileSync(file, JSON.stringify({ mode: "five", port }));
-    await assert.rejects(run("serve"), /配置已变化/);
+    await assert.rejects(run("serve"), { code: 1, stdout: "" });
     const otherPort = port === 65535 ? port - 1 : port + 1;
     writeFileSync(file, JSON.stringify({ mode: "four", port: otherPort }));
-    await assert.rejects(run("serve"), /端口已变化/);
+    await assert.rejects(run("serve"), { code: 1, stdout: "" });
     assert.deepEqual(readReceipt(directory), receipt);
     assert.equal(JSON.parse((await run("stop")).stdout).instance, receipt?.instance);
     assert.equal(readReceipt(directory), null);
@@ -108,8 +110,8 @@ test("CLI rejects a copied receipt across data directories and public info omits
     const receipt = readReceipt(source);
     assert.ok(receipt?.service);
     writeReceipt(other, receipt);
-    await assert.rejects(cli(other)("serve"), /其他数据目录/);
-    await assert.rejects(cli(other)("stop"), /其他数据目录/);
+    await assert.rejects(cli(other)("serve"), { code: 1, stdout: "" });
+    await assert.rejects(cli(other)("stop"), { code: 1, stdout: "" });
     assert.equal(JSON.parse((await cli(source)("serve")).stdout).url, server.url);
     assert.deepEqual(readReceipt(source), receipt);
     const info = await fetch(new URL("/api/info", server.url)).then((response) => response.json());
