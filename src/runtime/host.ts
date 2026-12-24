@@ -82,6 +82,7 @@ const DRAFT_COMPOSER = `.ProseMirror[contenteditable="true"]:not(${RIGHT_PANE} *
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
 const ITEM = "data-codex-enhancer-item";
 const PAGE = "data-codex-enhancer-page";
+const COVERED_CONVERSATION = "data-codex-enhancer-covered-conversation";
 const WIDE_BOARD = "data-codex-enhancer-wide-board";
 const BOARD_COLLAPSE = "board-collapse";
 const LOADING = "data-codex-enhancer-conversation-loading";
@@ -128,7 +129,6 @@ interface ConversationOverlay {
 
 interface BoardDrawer {
     origin: HTMLElement;
-    style: HTMLStyleElement;
     focus?: HTMLElement;
     restoreScroll?: () => void;
     stopSlide?: () => void;
@@ -138,6 +138,7 @@ interface BoardDrawer {
 interface HostedPage {
     id: string;
     panel: HTMLElement;
+    style: HTMLStyleElement;
     workspace: ReturnType<typeof bindWorkspaceNavigation>;
     workspacePending?: Promise<void>;
     drawer?: BoardDrawer;
@@ -466,6 +467,7 @@ function place(host: HostState): void {
         page,
         conversation || !box ? null : drawer ? workspace : activeConversationSurface(),
     );
+    element.toggleAttribute(COVERED_CONVERSATION, !conversation || !!conversation.loading);
     positionBoard(element, workspace, box);
     if (conversation) placeOverlay(host, conversation, element, box);
     else element.style.clipPath = "";
@@ -933,22 +935,30 @@ function markActiveItem(id: string): void {
     }
 }
 
-function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
+function boardCoverageStyle() {
     const style = document.createElement("style");
     const navigation = `${RAIL}, aside:has(${sidebarScroll})`;
     style.textContent = `
+        body:has(> [${PAGE}][${COVERED_CONVERSATION}])
+            [data-radix-popper-content-wrapper]:has([data-pip-obstacle="thread-summary-panel-popover"]) {
+            display: none !important;
+        }
         body:has(> [${WIDE_BOARD}]:not([inert])) :is(${navigation}, :is(${navigation}) *) {
             visibility: hidden !important;
             pointer-events: none !important;
         }
     `;
     document.head.append(style);
+    return style;
+}
+
+function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
     const observer = new MutationObserver(() => {
         if (host.page?.panel === panel && panel.hasAttribute(workspaceRouteChanged))
             closePage(host, "target-changed");
     });
     observer.observe(panel, { attributes: true, attributeFilter: [workspaceRouteChanged] });
-    return { origin, style, stopWatching: () => observer.disconnect() };
+    return { origin, stopWatching: () => observer.disconnect() };
 }
 
 function rememberDrawerFocus({ panel, drawer, workspace }: HostedPage) {
@@ -1027,7 +1037,13 @@ function createPage(host: HostState, id: string, origin?: HTMLElement): HostedPa
     panel.addEventListener("keydown", containEscape);
     (document.body ?? document.documentElement).append(panel);
     const workspace = bindWorkspaceNavigation(panel, !!origin, host.options.openTarget);
-    const page: HostedPage = { id, panel, workspace, unmount: undefined };
+    const page: HostedPage = {
+        id,
+        panel,
+        workspace,
+        style: boardCoverageStyle(),
+        unmount: undefined,
+    };
     if (origin) page.drawer = widenBoard(host, panel, origin);
     return page;
 }
@@ -1182,8 +1198,8 @@ function closePage(host: HostState, end: NavigationEnd = "closed"): void {
         drawer.stopSlide?.();
         drawer.origin.setAttribute("aria-expanded", "false");
         drawer.stopWatching();
-        drawer.style.remove();
     }
+    page.style.remove();
     blockBoardBackground(page, null);
     try {
         closeConversation(host, false, end, page);

@@ -1421,8 +1421,46 @@ const fixture = `<!doctype html>
     checkNativeSplit("opening a detail pane without the legacy layout marker");
     if (!fixedMargins(conversation.getBoundingClientRect(), covered.getBoundingClientRect()))
       throw new Error("opening a detail pane moved the frame");
+    popupWrapper.hidden = false;
+    summaryPopup.dataset.state = "open";
+    positionSummary();
+    if (!isClickable(summaryPopup.firstElementChild))
+      throw new Error("the native summary is unavailable beside the detail pane");
+    document.querySelector("[data-codex-enhancer-conversation-close]").click();
+    function checkCoveredSummary() {
+      if (covered.querySelector(scrim) || !workspace.inert || summaryPopup.getClientRects().length ||
+          popupWrapper.hidden || summaryPopup.dataset.state !== "open")
+        throw new Error("returning to the board must cover the native summary without closing it");
+    }
+    checkCoveredSummary();
+    popupWrapper.remove();
+    await settle();
+    document.body.append(popupWrapper);
+    checkCoveredSummary();
+    const unrelated = popupWrapper.cloneNode(false);
+    unrelated.innerHTML = '<div data-slot="popover-content">Other menu</div>';
+    document.body.append(unrelated);
+    if (!unrelated.firstElementChild.checkVisibility({visibilityProperty:true}))
+      throw new Error("covering a summary also hid an unrelated native popup");
+    unrelated.remove();
+    const reopening = openWideConversation({openCard: async () => archiveTarget}, origin);
+    if (!covered.querySelector(loading) || summaryPopup.getClientRects().length)
+      throw new Error("the previous summary leaked through the loading shell");
+    if (!await reopening)
+      throw new Error("could not reopen the conversation with its summary");
+    positionSummary();
+    if (!isClickable(summaryPopup.firstElementChild))
+      throw new Error("reopening the conversation lost the native summary");
     toggleSideChat.click();
     covered.querySelector(scrim).click();
+    checkCoveredSummary();
+    escapeFrom(origin);
+    if (workspace.inert || !summaryPopup.getClientRects().length)
+      throw new Error("the covered summary intercepted Escape or stayed hidden after collapse");
+    expand.click();
+    checkCoveredSummary();
+    popupWrapper.hidden = true;
+    summaryPopup.dataset.state = "closed";
     for (const dismissal of ["Escape", "button", "outside", "Escape", "button", "outside"]) {
       origin.focus({preventScroll:true});
       const opening = openWideConversation({openCard: async () => archiveTarget}, origin);
