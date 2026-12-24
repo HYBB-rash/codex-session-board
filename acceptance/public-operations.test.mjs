@@ -10,7 +10,7 @@ import { connectBoard } from "../dist/compat/client.js";
 import { createMcpHandler } from "../dist/compat/mcp.js";
 import { startBoardServer } from "../dist/compat/server.js";
 import { lifecycleState } from "../dist/extensions/lifecycle.js";
-import { labels } from "../dist/extensions/placement.js";
+import { legacySectionNames } from "../dist/extensions/placement.js";
 import { createBoardFixture } from "./board-fixture.mjs";
 
 const require = createRequire(import.meta.url);
@@ -115,7 +115,7 @@ function createPublicBoardFixture(directory, states, settings) {
 
 async function liveBoard(context, settings) {
     const directory = isolated(context);
-    const board = createPublicBoardFixture(directory, Object.entries(labels), settings);
+    const board = createPublicBoardFixture(directory, Object.entries(legacySectionNames), settings);
     await board.step("running", 1000);
     const server = await startBoardServer({
         stateDir: directory,
@@ -400,7 +400,7 @@ test("recent reply sorting is scoped, responds to completion, and preserves roll
     const directory = isolated(context);
     const settings = { recentReplySort: true };
     let completedAt = 1100;
-    const board = createBoardFixture(directory, Object.entries(labels), {
+    const board = createBoardFixture(directory, Object.entries(legacySectionNames), {
         settings,
         transport(packet, desktop, forward) {
             const { hostId, request } = packet;
@@ -528,7 +528,7 @@ test("a historical column layout cannot re-enable direct lifecycle assignment or
     );
     assert.deepEqual(board.persisted(), before);
     assert.equal(board.card().state, "in_progress");
-    assert.deepEqual(board.service.snapshot().states, labels);
+    assert.deepEqual(board.service.snapshot().states, legacySectionNames);
 });
 
 test("migration candidates stay read-only across public edits and native section changes", async (context) => {
@@ -539,7 +539,7 @@ test("migration candidates stay read-only across public edits and native section
     const before = board.persisted();
     const snapshot = await client.request("/api/sessions");
     assert.equal(snapshot.migrationRequired, true);
-    assert.deepEqual(snapshot.states, labels);
+    assert.deepEqual(snapshot.states, legacySectionNames);
     const [card] = snapshot.sessions;
     assert.equal(card.readOnly, true);
     assert.equal(card.canArchive, false);
@@ -801,7 +801,7 @@ test("opening a session or connection settings closes the page only after native
     const directory = isolated(context);
     const calls = [];
     let reject = true;
-    const board = createBoardFixture(directory, Object.entries(labels), {
+    const board = createBoardFixture(directory, Object.entries(legacySectionNames), {
         sidebar(command, forward) {
             if (!["open", "settings"].includes(command.kind)) return forward(command);
             calls.push(command.kind);
@@ -856,7 +856,7 @@ test("snapshot and refresh expose only ordinary sessions through the authorized 
             ),
             [],
         );
-        assert.deepEqual(result.states, labels);
+        assert.deepEqual(result.states, legacySectionNames);
         assert.equal(result.sessions.length, 1);
         assertCurrentSession(result.sessions[0], session);
         assert.equal(Object.hasOwn(result.sessions[0], "priorityRevision"), false);

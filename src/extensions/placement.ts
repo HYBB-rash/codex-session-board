@@ -1,13 +1,15 @@
 import type { HostId, LogicalSectionId, SidebarContext, Thread } from "./desktop/connection.js";
 
-export const labels = {
+export const boardStates = ["in_progress", "review", "deferred", "blocked"] as const;
+export type BoardState = (typeof boardStates)[number];
+
+export const legacySectionNames = {
     in_progress: "进行中",
     review: "待审阅",
     deferred: "待处理",
     blocked: "已阻塞",
-} as const;
+} as const satisfies Record<BoardState, string>;
 
-export type BoardState = keyof typeof labels;
 export type HistoricalPlacement = BoardState | "unknown" | "completed";
 export type BoardMode = "four";
 export const oldArchiveSection = "待归档";
@@ -20,11 +22,11 @@ export function migratedState<T>(state: T): Exclude<T, "to_archive"> | "review" 
 }
 
 export function activePlacement(state: unknown): BoardState | null {
-    return typeof state === "string" && Object.hasOwn(labels, state) ? (state as BoardState) : null;
+    return boardStates.find((key) => key === state) ?? null;
 }
 
 export function visibleStates(_mode: BoardMode): Record<BoardState, string> {
-    return { ...labels };
+    return { ...legacySectionNames };
 }
 
 export function uniqueSection(context: SidebarContext, name: string, host?: HostId) {
@@ -45,16 +47,18 @@ export function sectionFor(
     state: BoardState,
     host?: HostId,
 ): LogicalSectionId | null {
-    return uniqueSection(context, labels[state], host)?.id ?? null;
+    return uniqueSection(context, legacySectionNames[state], host)?.id ?? null;
 }
 
-export function sectionBindings(context: SidebarContext, host: HostId, mode: BoardMode) {
-    const states = Object.keys(visibleStates(mode)) as BoardState[];
-    const candidates = states.map((state) => ({
+export function sectionBindings(context: SidebarContext, host: HostId, _mode: BoardMode) {
+    const candidates = boardStates.map((state) => ({
         state,
-        label: labels[state],
-        sectionId: uniqueSection(context, labels[state], state === "deferred" ? host : undefined)
-            ?.hostSectionIds?.[host],
+        label: legacySectionNames[state],
+        sectionId: uniqueSection(
+            context,
+            legacySectionNames[state],
+            state === "deferred" ? host : undefined,
+        )?.hostSectionIds?.[host],
     }));
     const duplicates = new Set(
         candidates
@@ -92,7 +96,7 @@ export function placement(context: SidebarContext, host: HostId, thread: Thread)
         replica === null
             ? []
             : context.sections.filter(({ hostSectionIds }) => hostSectionIds?.[host] === replica);
-    const logical = matches.find(({ name }) => name !== labels.deferred) ?? matches[0];
+    const logical = matches.find(({ name }) => name !== legacySectionNames.deferred) ?? matches[0];
     return {
         sectionId: logical?.id ?? null,
         version: JSON.stringify([replica, logical?.id ?? null, thread.sectionEnteredAt]),
@@ -100,17 +104,16 @@ export function placement(context: SidebarContext, host: HostId, thread: Thread)
             replica === null ||
             (logical !== undefined &&
                 (logical.name === oldArchiveSection ||
-                    Object.values(labels).some((label) => label === logical.name))),
+                    Object.values(legacySectionNames).some((label) => label === logical.name))),
     };
 }
 
 export function presentState(
     context: SidebarContext,
     position: Placement,
-    mode: BoardMode,
+    _mode: BoardMode,
 ): BoardState | null {
     const name = context.sections.find(({ id }) => id === position.sectionId)?.name;
     if (name === oldArchiveSection) return "review";
-    const keys = Object.keys(visibleStates(mode)) as BoardState[];
-    return keys.find((key) => labels[key] === name) ?? null;
+    return boardStates.find((key) => legacySectionNames[key] === name) ?? null;
 }

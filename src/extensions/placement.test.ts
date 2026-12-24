@@ -68,3 +68,38 @@ test("legacy configuration never publishes another active state model", async ()
         assert.equal(Object.hasOwn(settings, "taskSidebar"), false);
     }
 });
+
+test("display translations never become state IDs or claim similarly named custom sections", async () => {
+    const { activePlacement, presentState, visibleStates } = await import("./placement.js");
+    const { setLocale } = await import("../i18n/core.js");
+    const { stateName } = await import("../i18n/common.js");
+    const context: SidebarContext = {
+        accountId: "account",
+        userId: "user",
+        sections: ["待审阅", "To review", "待归档"].map((name) => ({
+            id: name as LogicalSectionId,
+            name,
+            itemKeys: [],
+        })),
+    };
+    for (const locale of ["en-US", "zh-CN", "en-US"] as const) {
+        setLocale(locale);
+        assert.equal(activePlacement(stateName("review")), null);
+        assert.equal(visibleStates("four").review, "待审阅");
+        assert.equal(sectionFor(context, "review"), "待审阅");
+        assert.deepEqual(
+            context.sections.map(({ id }) =>
+                presentState(
+                    context,
+                    {
+                        sectionId: id,
+                        version: "1",
+                        managed: false,
+                    },
+                    "four",
+                ),
+            ),
+            ["review", null, "review"],
+        );
+    }
+});

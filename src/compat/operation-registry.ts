@@ -1,5 +1,5 @@
 import { columnSortValues } from "../extensions/column-sort.js";
-import { labels } from "../extensions/placement.js";
+import { boardStates } from "../extensions/placement.js";
 import { projectActions } from "../extensions/project-management-types.js";
 import { sessionIntents } from "../extensions/session-intent.js";
 
@@ -26,7 +26,6 @@ const text = { type: "string" };
 const integer = { type: "integer", minimum: 0 };
 const nullableText = { type: ["string", "null"] } as const;
 const confirmed = { type: "boolean", const: true };
-const states = Object.keys(labels);
 
 function fields(properties: Record<string, Schema> = {}, required: string[] = []): Schema {
     return { type: "object", properties, required, additionalProperties: false };
@@ -68,7 +67,7 @@ const editCard = fields(
 );
 const sortColumn = fields(
     {
-        state: oneOf(...states),
+        state: oneOf(...boardStates),
         field: oneOf(...columnSortValues.field),
         direction: oneOf(...columnSortValues.direction),
         version: integer,

@@ -1,4 +1,4 @@
-import { labels } from "../src/extensions/placement.ts";
+import { legacySectionNames } from "../src/extensions/placement.ts";
 import { mountEnhancerBoard } from "../src/ui/entry/desktop/mount.ts";
 import { mountTaskSidebar } from "../src/ui/entry/desktop/tasks.ts";
 import { createSessionChanges } from "../src/ui/session-changes.ts";
@@ -83,7 +83,7 @@ function host() {
     let notify;
     const snapshot = () => ({
         accountScope,
-        states: labels,
+        states: legacySectionNames,
         sessions: structuredClone(rows),
         health: { connected: true },
         projectCatalog: { loaded: true, items: [] },
@@ -282,7 +282,7 @@ async function checkDrag(view, { cards, writes }) {
             `${key} drag eligibility`,
         );
         if (drag.started) {
-            for (const state of Object.keys(labels))
+            for (const state of Object.keys(legacySectionNames))
                 check((await drag.over(state)) === allowed.includes(state), `${key} -> ${state}`);
         }
         drag.stop();

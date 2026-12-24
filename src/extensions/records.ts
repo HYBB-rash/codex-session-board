@@ -21,7 +21,7 @@ import {
     recordCloudHandoff,
     sameLifecycle,
 } from "./lifecycle.js";
-import { type BoardState, labels } from "./placement.js";
+import { activePlacement, type BoardState } from "./placement.js";
 import type { ProjectJournal } from "./project-management-types.js";
 import { isCloudState } from "./session-intent.js";
 import type { CardRecord } from "./session-record.js";
@@ -147,7 +147,7 @@ function validRecordChange(value: unknown, record: CardRecord): boolean {
     if (!value || typeof value !== "object" || !("state" in value) || !("kind" in value))
         return false;
     const { kind, state } = value;
-    const column = typeof state === "string" && Object.hasOwn(labels, state);
+    const column = activePlacement(state) !== null;
     if (kind === "manual") return record.manual === true && (column || state === null);
     return (
         kind === "automatic" &&
@@ -204,7 +204,7 @@ function changedLedger(ledger: BoardLedger, seed: BoardLedger): BoardLedger {
 
 function columns<T>(values: Record<string, T>, active: boolean) {
     return Object.fromEntries(
-        Object.entries(values).filter(([key]) => Object.hasOwn(labels, key) === active),
+        Object.entries(values).filter(([key]) => (activePlacement(key) !== null) === active),
     );
 }
 

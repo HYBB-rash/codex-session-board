@@ -5,7 +5,7 @@ import { cloudProjectFilter } from "../../ui/browse/cloud-projects.js";
 import type { BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession } from "../../ui/session.js";
 import { cloudProjectKey } from "../cloud-directory.js";
-import { labels } from "../placement.js";
+import { legacySectionNames } from "../placement.js";
 import { projectKey } from "../project-identity.js";
 import { encodeCardId, encodeCloudCardId } from "./identity.js";
 
@@ -46,7 +46,7 @@ function work(id: string, fields: Partial<BoardSession> = {}) {
 function snapshot(...sessions: BoardSession[]): BoardSnapshot {
     return {
         accountScope,
-        states: labels,
+        states: legacySectionNames,
         health: {},
         projectCatalog: { loaded: false, items: [] },
         sessions,

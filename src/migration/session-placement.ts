@@ -1,4 +1,8 @@
-import { type HistoricalPlacement, labels, migratedState } from "../extensions/placement.js";
+import {
+    activePlacement,
+    type HistoricalPlacement,
+    migratedState,
+} from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/session-record.js";
 import { isRecord } from "../object.js";
 
@@ -32,7 +36,7 @@ function historicalPlacement(value: unknown): HistoricalPlacement | null | undef
     if (state === null || state === undefined) return state;
     if (
         typeof state !== "string" ||
-        (!Object.hasOwn(labels, state) && state !== "unknown" && state !== "completed")
+        (!activePlacement(state) && state !== "unknown" && state !== "completed")
     )
         throw new Error("旧会话落位值无效");
     return state as HistoricalPlacement;

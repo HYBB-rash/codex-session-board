@@ -122,7 +122,7 @@ import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplat
 import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
-import { type BoardState, labels } from "../../../extensions/placement";
+import type { BoardState } from "../../../extensions/placement";
 import { getLocale } from "../../../i18n/core";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
@@ -179,7 +179,7 @@ function feedback(card: BoardSession, message: string) {
 const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
-const taskStates = computed<Record<string, string>>(() => model.value?.states ?? labels);
+const taskStates = computed<Record<string, string>>(() => model.value?.states ?? {});
 let stop: (() => void) | undefined;
 let opening = 0;
 
@@ -195,7 +195,7 @@ const projected = computed(() => {
 });
 const archive = useTaskArchive({
     board, model, changes, feedback,
-    snapshot: () => projected.value ?? { states: labels, sessions: [], health: {}, projectCatalog: {loaded:false,items:[]} },
+    snapshot: () => projected.value ?? { states: {}, sessions: [], health: {}, projectCatalog: {loaded:false,items:[]} },
     active: () => showEnhancer.value, dragging: () => !!dragged.value,
 });
 const links = useTaskLinks(taskList, () => showEnhancer.value ? projected.value?.sessions : undefined, board.accountScope);

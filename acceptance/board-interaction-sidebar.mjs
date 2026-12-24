@@ -2,7 +2,7 @@ import { cloudConversation } from "../src/extensions/cloud-directory.ts";
 import { parseCloudRequest } from "../src/extensions/desktop/cloud.ts";
 import { changeWithClient } from "../src/extensions/desktop/cloud-native-actions.ts";
 import { createDesktopConnection } from "../src/extensions/desktop/connection.ts";
-import { labels } from "../src/extensions/placement.ts";
+import { legacySectionNames } from "../src/extensions/placement.ts";
 import { createCloudBoard } from "../src/runtime/board/authority/cloud-board.ts";
 import { createTaskSidebarBoard } from "../src/runtime/board/task-sidebar.ts";
 import { interactionState } from "../src/runtime/interactions.ts";
@@ -121,7 +121,7 @@ function fixture() {
         },
     });
     const base = {
-        states: labels,
+        states: legacySectionNames,
         accountScope: owner.accountScope,
         health: {},
         projectCatalog: { loaded: true, items: [] },
@@ -306,7 +306,7 @@ function nativeFixture(acceptArchive) {
     let snapshot = {
         accountScope: "scope",
         health: {},
-        states: labels,
+        states: legacySectionNames,
         projectCatalog: { items: [], loaded: true },
         sessions: [card, ssh, unknown],
     };

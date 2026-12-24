@@ -3,7 +3,7 @@
 import { nativeSessionHeadings } from "../extensions/desktop/native-copy.js";
 import { sidebarBuild } from "../extensions/desktop/renderer.js";
 
-import { labels, oldArchiveSection } from "../extensions/placement.js";
+import { legacySectionNames, oldArchiveSection } from "../extensions/placement.js";
 import { type MountSidebarTaskView, sidebarDetached } from "../sidebar/contract.js";
 import { scrollbarStyle, watchScrollbar } from "../sidebar/scrollbar.js";
 import { sidebarInputBoundary } from "./interactions.js";
@@ -37,8 +37,12 @@ function locateScroll(checked: boolean) {
 }
 
 function sectionVisibilityStyle() {
-    const labelsToHide = [...Object.values(labels), oldArchiveSection, ...nativeSessionHeadings];
-    const headings = labelsToHide.map(
+    const headingsToHide = [
+        ...Object.values(legacySectionNames),
+        oldArchiveSection,
+        ...nativeSessionHeadings,
+    ];
+    const headings = headingsToHide.map(
         (label) => `[data-app-action-sidebar-section-heading="${CSS.escape(label)}"]`,
     );
     const navigation = ":is([data-sidebar-primary-navigation], [data-sidebar-destination])";
