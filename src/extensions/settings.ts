@@ -1,3 +1,4 @@
+import { storageIssue } from "../i18n/wire/storage.js";
 import type { BoardMode } from "./placement.js";
 
 export interface BoardSettings {
@@ -46,7 +47,7 @@ export function readSettings(
 ): BoardSettings {
     if (raw === undefined && !imported) return { ...defaults, taskState: "host" };
     if (raw !== undefined && (!raw || typeof raw !== "object" || Array.isArray(raw)))
-        throw new Error("看板配置应为 JSON 对象");
+        throw new Error(storageIssue.config);
     const merged = {
         ...defaults,
         ...(imported && !Array.isArray(raw) && imported()),
@@ -54,7 +55,7 @@ export function readSettings(
     };
     const fields = Object.entries(accepts).flatMap(([field, check]) => {
         const value = merged[field as keyof BoardSettings];
-        if (!check(value)) throw new Error("看板状态模式或分页配置不合法");
+        if (!check(value)) throw new Error(storageIssue.settings);
         return value === undefined ? [] : [[field, value]];
     });
     const settings = Object.fromEntries(fields) as BoardSettings;

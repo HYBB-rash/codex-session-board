@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { observeCloudRecord } from "../../../extensions/lifecycle.js";
 import { readSettings } from "../../../extensions/settings.js";
+import { serviceEditIssue } from "../../../i18n/wire/serviceEdit.js";
+import { serviceHostIssue } from "../../../i18n/wire/serviceHost.js";
+import { storageIssue } from "../../../i18n/wire/storage.js";
 import {
     boardStorageChannels,
     boardStorageForWindow,
@@ -24,7 +27,7 @@ test("a new ordinary storage channel requires the current Codex account by defau
     assert(run);
     await assert.rejects(
         run(async () => ({ accountId: "other", userId: "user" }), key),
-        /账号已变更/,
+        { message: serviceHostIssue.account },
     );
     assert.deepEqual(calls, []);
     await run(async () => ({ accountId: "account", userId: "user" }), key);
@@ -131,26 +134,22 @@ for (const surface of ["desktop", "official"] as const) {
         const record = { note: "Saved", version: 1, inputVersion: 0, cloudOrigin: "tpp" };
         const write = { account, id, expected: 0, record };
         const wrongWorkspace = JSON.stringify(["chatgpt", "f".repeat(64), thread]);
-        assert.throws(
-            () => records({ ...write, id: wrongWorkspace }),
-            /Invalid cloud board record/,
-        );
-        assert.throws(
-            () => records({ ...write, record: { ...record, cloudOrigin: null } }),
-            /生命周期/,
-        );
-        assert.throws(
-            () => records({ ...write, record: { ...record, state: "blocked" } }),
-            /生命周期/,
-        );
-        assert.throws(
-            () => records({ ...write, record: { ...record, decision: "defer" } }),
-            /生命周期/,
-        );
+        assert.throws(() => records({ ...write, id: wrongWorkspace }), {
+            message: storageIssue.cloudRecord,
+        });
+        assert.throws(() => records({ ...write, record: { ...record, cloudOrigin: null } }), {
+            message: serviceEditIssue.transition,
+        });
+        assert.throws(() => records({ ...write, record: { ...record, state: "blocked" } }), {
+            message: serviceEditIssue.transition,
+        });
+        assert.throws(() => records({ ...write, record: { ...record, decision: "defer" } }), {
+            message: serviceEditIssue.transition,
+        });
         assert.deepEqual(records(account), {});
         assert.deepEqual(observed, []);
         records(write);
-        assert.throws(() => records(write), /卡片已更新/);
+        assert.throws(() => records(write), { message: storageIssue.card });
         assert.deepEqual(records(account), { [id]: record });
         assert.deepEqual(observed, [{ [id]: record }]);
     });
@@ -181,15 +180,17 @@ test("cloud storage derives execution at the current revision and rejects a raw 
     assert(record);
     record.cloudOrigin = "tpp";
     const write = { account, id, expected: 0, record };
-    assert.throws(() => records(write), /生命周期/);
-    assert.throws(() => records({ ...write, lifecycle: { kind: "observe" } }), /生命周期/);
+    assert.throws(() => records(write), { message: serviceEditIssue.transition });
+    assert.throws(() => records({ ...write, lifecycle: { kind: "observe" } }), {
+        message: serviceEditIssue.transition,
+    });
     const lifecycle = { kind: "observe", activity, since: 0 };
     assert.throws(
         () => records({ ...write, lifecycle, record: { ...record, execution: undefined } }),
-        /生命周期/,
+        { message: serviceEditIssue.transition },
     );
     records({ ...write, lifecycle });
-    assert.throws(() => records({ ...write, lifecycle }), /卡片已更新/);
+    assert.throws(() => records({ ...write, lifecycle }), { message: storageIssue.card });
     assert.deepEqual(records(account), { [id]: record });
 });
 
@@ -223,14 +224,12 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
         note: "New note",
     };
     const write = { account, id, expected: 3, record };
-    assert.throws(
-        () => records({ ...write, record: { ...record, legacyPlacement: "blocked" } }),
-        /生命周期/,
-    );
-    assert.throws(
-        () => records({ ...write, record: { ...record, legacyPlacement: undefined } }),
-        /生命周期/,
-    );
+    assert.throws(() => records({ ...write, record: { ...record, legacyPlacement: "blocked" } }), {
+        message: serviceEditIssue.transition,
+    });
+    assert.throws(() => records({ ...write, record: { ...record, legacyPlacement: undefined } }), {
+        message: serviceEditIssue.transition,
+    });
     records(write);
     assert.deepEqual(records(account), { [id]: record });
 });
@@ -259,9 +258,11 @@ test("compatibility storage rejects newly assigned lifecycle facts and title tar
             },
         },
     ]) {
-        assert.throws(() => records({ ...write, record: { ...record, ...invalid } }), /生命周期/);
+        assert.throws(() => records({ ...write, record: { ...record, ...invalid } }), {
+            message: storageIssue.legacy,
+        });
         assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
     }
-    assert.throws(() => records({ ...write, record }), /只读/);
+    assert.throws(() => records({ ...write, record }), { message: storageIssue.legacy });
     assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
 });

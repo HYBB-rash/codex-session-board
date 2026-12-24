@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
+import { storageIssue } from "../i18n/wire/storage.js";
 import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-files.js";
 import { hasRetiredCardFields, readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
@@ -93,7 +95,7 @@ export function createProjectJournals(file: string) {
             withRecordLock(file, () => {
                 const previous = readRecord<ProjectJournal>(file);
                 if (journal.revision !== (previous[account]?.revision ?? 0) + 1)
-                    throw new Error("项目操作已由另一窗口更新，请重新核对");
+                    throw new Error(storageIssue.project);
                 atomicWrite(file, { ...previous, [account]: journal });
             });
         },
@@ -405,25 +407,25 @@ export function createBoardRecords(file: string, managed = false) {
 
     function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
         const { account, id, expected, record, change, lifecycle } = update;
-        if (hasRetiredCardFields(record)) throw new Error("无效的会话生命周期提交");
+        if (hasRetiredCardFields(record)) throw new Error(serviceEditIssue.transition);
         if (!validRecordChange(change, record) || !validLifecycle(record))
-            throw new Error("无效的看板变更记录");
+            throw new Error(storageIssue.change);
         withRecordLock(file, () => {
             const accounts = read();
             const rows = ownRow(accounts, account) ?? {};
             const saved = ownRow(rows, id);
             const current = saved ?? ownRow(imported, id);
-            if ((current?.version ?? 0) !== expected) throw new Error("卡片已更新，请刷新后重试");
+            if ((current?.version ?? 0) !== expected) throw new Error(storageIssue.card);
             const valid = managed
                 ? change === undefined && validManagedCommit(current, update)
                 : lifecycle === undefined && validCompatibilityCommit(current, record);
-            if (!valid) throw new Error("无效的会话生命周期提交");
+            if (!valid) throw new Error(serviceEditIssue.transition);
             const stored = storeCard(record, saved, change);
             atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });
         });
     }
     function observeBatch(scope: string, observations: CloudConversation[]) {
-        if (!managed) throw new Error("无效的观察账本");
+        if (!managed) throw new Error(storageIssue.observationLedger);
         return withRecordLock(file, () => {
             const accounts = read();
             const rows = ownRow(accounts, scope) ?? {};

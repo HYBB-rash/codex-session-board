@@ -14,8 +14,10 @@ import { serviceEditDiagnostics } from "./issues/serviceEdit.js";
 import { serviceHistoryDiagnostics } from "./issues/serviceHistory.js";
 import { serviceHostDiagnostics } from "./issues/serviceHost.js";
 import { sideChatDiagnostics } from "./issues/sideChat.js";
+import { storageDiagnostics } from "./issues/storage.js";
 
 const known = new Map([
+    ...storageDiagnostics,
     ...nativeWindowDiagnostics,
     ...projectDiagnostics,
     ...authorityDiagnostics,

@@ -1,3 +1,4 @@
+import { storageIssue } from "../i18n/wire/storage.js";
 import type { BoardLedger } from "./ledger.js";
 
 export interface DraftRecord {
@@ -34,7 +35,7 @@ export function stageDraft(ledger: BoardLedger, draft: DraftRecord): BoardLedger
     const pending = ledger.pendingDrafts ?? [];
     const previous = pending.find(({ requestId }) => requestId === draft.requestId);
     if (previous && (previous.project !== draft.project || previous.source !== draft.source)) {
-        throw new Error("新建请求已绑定另一个项目");
+        throw new Error(storageIssue.draft);
     }
     return {
         ...ledger,

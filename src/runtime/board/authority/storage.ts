@@ -15,6 +15,9 @@ import {
     type RecordWrite,
 } from "../../../extensions/records.js";
 import { type BoardSettings, withCloudWorkspace } from "../../../extensions/settings.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
+import { serviceHostIssue } from "../../../i18n/wire/serviceHost.js";
+import { storageIssue } from "../../../i18n/wire/storage.js";
 import {
     allowErrno,
     atomicWrite,
@@ -49,7 +52,7 @@ export const cloudWorkspaceScope = (account: string) =>
     createHash("sha256").update(account).digest("hex");
 
 function cloudWorkspaceFile(directory: string, scope: string) {
-    if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
+    if (!/^[\da-f]{64}$/.test(scope)) throw new Error(cloudIssue.invalidWorkspace);
     return path.join(directory, "cloud-workspaces", `${scope}.json`);
 }
 
@@ -78,7 +81,7 @@ function isSettlement(value: unknown): value is ArchiveSettlement {
 
 function byAccount(handle: (account: string, value?: unknown) => unknown) {
     return (account: unknown, value?: unknown) => {
-        if (typeof account !== "string") throw new Error("enhancer IPC rejected");
+        if (typeof account !== "string") throw new Error(storageIssue.ipc);
         return handle(account, value);
     };
 }
@@ -127,14 +130,14 @@ export function boardStorageChannels(
         const imported = () => legacy.forAccount(account)?.ledger;
         if (value === undefined) return ledgers.load(account, imported());
         if (!isFields<LedgerWrite>(value) || !isLedger(value.expected) || !isLedger(value.next))
-            throw new Error("Invalid board ledger");
+            throw new Error(storageIssue.ledger);
         return withSqlite("board-ledger", [account, value], () =>
             ledgers.save(account, value, imported),
         );
     }
 
     function settleLedger(account: string, value: unknown): unknown {
-        if (!isSettlement(value)) throw new Error("无效的归档结清");
+        if (!isSettlement(value)) throw new Error(storageIssue.settlement);
         return withSqlite("board-ledger-settlement", [account, value], () => {
             ledgers.settle(account, value, () => legacy.forAccount(account)?.ledger);
             return null;
@@ -152,7 +155,7 @@ export function boardStorageChannels(
         const preference = cloudWorkspaceFile(directory, scope);
         if (!fs.existsSync(preference)) return configured;
         const enabled = readJson(preference);
-        if (typeof enabled !== "boolean") throw new Error("云端工作区配置无效");
+        if (typeof enabled !== "boolean") throw new Error(storageIssue.workspace);
         return withCloudWorkspace(configured, scope, enabled);
     }
 
@@ -164,7 +167,7 @@ export function boardStorageChannels(
             !Array.isArray(value.bindings) ||
             !Array.isArray(value.intents)
         )
-            throw new Error("Invalid board project journal");
+            throw new Error(storageIssue.journal);
         return withSqlite("board-project-journal", [account, value], () => {
             projects.save(account, value);
             return null;
@@ -173,7 +176,7 @@ export function boardStorageChannels(
 
     function record(value: unknown): unknown {
         if (typeof value === "string") return legacy.loadRecords(value, records.account);
-        throw new Error("旧生命周期记录为只读，请使用宿主迁移工具");
+        throw new Error(storageIssue.legacy);
     }
 
     function saveObservations(value: unknown[]) {
@@ -183,7 +186,7 @@ export function boardStorageChannels(
             !/^[\da-f]{64}$/.test(scope) ||
             !Array.isArray(observations)
         )
-            throw Error("无效的观察批次");
+            throw Error(storageIssue.observations);
         const count = withSqlite("cloud-board-records", [value], () =>
             cloudRecords.observeBatch(scope, observations),
         );
@@ -205,7 +208,7 @@ export function boardStorageChannels(
             !/^[\da-f]{64}$/.test(value.account) ||
             !cloudThreadId(value.account, value.id)
         )
-            throw new Error("Invalid cloud board record");
+            throw new Error(storageIssue.cloudRecord);
         withSqlite("cloud-board-records", [value], () => {
             cloudRecords.write(value);
             return null;
@@ -216,7 +219,7 @@ export function boardStorageChannels(
 
     const channels = {
         "history-index": byAccount(createIndexGate()),
-        "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
+        "task-cache": cardCache(path.join(directory, "task-cache.json"), storageIssue.cache),
         "board-ledger": byAccount(ledger),
         "board-ledger-settlement": byAccount(settleLedger),
         "board-config": byAccount(config),
@@ -245,10 +248,10 @@ export function boardStorageForWindow(
                 if (channel === "codex-enhancer:cloud-board-records")
                     return cloudRecords(first, execute, store, document);
                 if (channel !== "codex-enhancer:board-ledger-settlement") {
-                    const owner = await boardDesktopAccount(execute, "Codex 账号不可用");
+                    const owner = await boardDesktopAccount(execute, storageIssue.account);
                     const account =
                         typeof first === "string" ? first : object<"account">(first)?.account;
-                    if (accountKey(owner) !== account) throw new Error("Codex 账号已变更");
+                    if (accountKey(owner) !== account) throw new Error(serviceHostIssue.account);
                 }
                 return store(first, second);
             },
@@ -264,7 +267,6 @@ if (require.main === module) {
     const surface = process.argv[3] === "desktop" ? "desktop" : "official";
     const channels = boardStorageChannels(process.argv[2] as string, surface);
     const run = channels.get(`codex-enhancer:${channel}`);
-    if (!run || !process.getBuiltinModule("node:sqlite"))
-        throw new Error("Invalid board storage worker");
+    if (!run || !process.getBuiltinModule("node:sqlite")) throw new Error(storageIssue.worker);
     process.stdout.write(JSON.stringify(run(first, second)));
 }

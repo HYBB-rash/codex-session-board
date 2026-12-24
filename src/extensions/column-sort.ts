@@ -1,3 +1,4 @@
+import { storageIssue } from "../i18n/wire/storage.js";
 import { activePlacement } from "./placement.js";
 export const columnSortValues = {
     field: ["updated_at", "created_at", "recent_reply_at"],
@@ -47,7 +48,7 @@ export function supportsColumnSort(field: unknown, direction: unknown) {
 
 export function nextColumnSort(requested: SortPreference, current: SortPreference | undefined) {
     if (requested.version !== (current?.version ?? defaultColumnSort.version))
-        throw new Error("排序已变更，请刷新");
+        throw new Error(storageIssue.sort);
     return {
         field: requested.field,
         direction: requested.direction,

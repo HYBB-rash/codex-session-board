@@ -7,6 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { observeCloudRecord } from "../dist/extensions/lifecycle.js";
+import { serviceEditIssue } from "../dist/i18n/wire/serviceEdit.js";
+import { storageIssue } from "../dist/i18n/wire/storage.js";
 import { boardStorageChannels } from "../dist/runtime/board/authority/storage.js";
 
 const channel = "cloud-board-records";
@@ -90,7 +92,7 @@ if (process.argv[2] === "--commit") {
             const record = { ...missingOrigin.record, ...source };
             assert.throws(
                 () => writer({ account: scope, id: key(1), expected: 0, ...missingOrigin, record }),
-                /无效的会话生命周期提交/,
+                { message: serviceEditIssue.transition },
             );
         }
         const outcome = await Promise.all([
@@ -100,9 +102,9 @@ if (process.argv[2] === "--commit") {
         ]);
         assert.equal(outcome[2], "committed");
         assert.equal(outcome.slice(0, 2).filter((result) => result === "committed").length, 1);
-        assert.match(
+        assert.equal(
             outcome.find((result) => result !== "committed"),
-            /卡片已更新/,
+            storageIssue.card,
         );
         const storage = boardStorageChannels(directory, "desktop");
         assert.equal(storage.has("codex-enhancer:board-title-result"), false);
@@ -144,7 +146,7 @@ if (process.argv[2] === "--commit") {
         ]);
         assert.equal(separate, "committed");
         assert.equal([first, second].filter((result) => result === "committed").length, 1);
-        assert.match(first === "committed" ? second : first, /另一窗口更新/);
+        assert.equal(first === "committed" ? second : first, storageIssue.project);
         const read = boardStorageChannels(directory, "desktop").get(projectChannel);
         assert.deepEqual(read(account), projectJournal(first === "committed" ? "first" : "second"));
         assert.deepEqual(read(other), projectJournal("other"));

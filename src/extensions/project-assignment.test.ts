@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { storageIssue } from "../i18n/wire/storage.js";
 import { boardStorageChannels } from "../runtime/board/authority/storage.js";
 import {
     createDesktopConnection,
@@ -295,7 +296,7 @@ test("two services racing one column version have one winner and can write the n
     const attempts = await Promise.allSettled([sort(first, "review"), sort(second, "review")]);
     assert.equal(attempts.filter(({ status }) => status === "fulfilled").length, 1);
     const loser = attempts[0]?.status === "rejected" ? first : second;
-    await assert.rejects(sort(loser, "review"), /排序已变更/);
+    await assert.rejects(sort(loser, "review"), { message: storageIssue.sort });
     await sort(loser, "review", 1);
     const state = "review";
     assert.equal((await open("official")).snapshot().columnSorts[state]?.version, 2);
@@ -748,7 +749,11 @@ test("sort changes queued during draft registration preserve both records across
     await entered.promise;
     const sort = (version: number) =>
         service.request("/api/column-sort", { ...preference, version });
-    const sorted = Promise.all([sort(0), assert.rejects(sort(0), /排序已变更/), sort(1)]);
+    const sorted = Promise.all([
+        sort(0),
+        assert.rejects(sort(0), { message: storageIssue.sort }),
+        sort(1),
+    ]);
     await setImmediate();
     assert.equal(saved.length, 1);
     release.resolve();
