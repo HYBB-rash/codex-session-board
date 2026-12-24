@@ -601,6 +601,85 @@ export async function exerciseSidebarArchiveFocus() {
     }
 }
 
+export async function exerciseSidebarTouch() {
+    const media = window.matchMedia;
+    const coarse = Object.assign(new EventTarget(), { matches: true });
+    window.matchMedia = (name) =>
+        name === "(pointer: coarse)" ? coarse : media.call(window, name);
+    const { q, dispose, update, calls } = nativeFixture();
+    try {
+        const title = await until(() => q(".task-title"), "missing touch row");
+        const count = calls.length;
+        title.getRootNode().host.closest("aside").style.width = "210px";
+        update({
+            sideChatActivity: undefined,
+            sessionLink: { url: "codex://threads/00000000-0000-4000-8000-000000000001" },
+        });
+        await until(() => q(".task-link"), "missing link");
+        const more = q(".task-more");
+        check(
+            more && q(".task-pin").checkVisibility() && !q(".task-archive").checkVisibility(),
+            "touch actions crowd the title",
+        );
+        const width = q(".task-title-text").getBoundingClientRect().width;
+        check(width >= 80, "title lost its touch target");
+        more.click();
+        const popover = await until(
+            () => q(".task-options:popover-open"),
+            "touch menu did not open",
+        );
+        check(
+            [...popover.querySelectorAll("button")].length === 3 &&
+                q(".task-info").checkVisibility(),
+            "touch actions missing",
+        );
+        check(
+            q(".task-title-text").getBoundingClientRect().width === width && calls.length === count,
+            "opening touch actions moved the title or sent a request",
+        );
+        const archive = popover.querySelector(".task-archive");
+        const touch = (el, type) =>
+            el.dispatchEvent(
+                new PointerEvent(type, {
+                    pointerType: "touch",
+                    pointerId: 4,
+                    isPrimary: true,
+                    bubbles: true,
+                    button: 0,
+                    detail: type === "click" ? 1 : 0,
+                }),
+            );
+        touch(archive, "pointerdown");
+        touch(archive, "pointercancel");
+        touch(archive, "click");
+        check(calls.length === count, "cancelled touch archived a session");
+        touch(archive, "pointerdown");
+        touch(archive, "pointerup");
+        touch(title.parentElement, "pointerleave");
+        touch(archive, "click");
+        await until(
+            () => calls[count]?.body?.id === "local-session",
+            "touch release lost the original archive target",
+        );
+        await until(() => q(".task-more"), "rejected archive did not restore touch controls");
+        if (!q(".task-options:popover-open")) q(".task-more").click();
+        coarse.matches = false;
+        coarse.dispatchEvent(new Event("change"));
+        await until(
+            () => !q(".task-more") && !q(".task-options:popover-open"),
+            "touch menu survived pointer change",
+        );
+        title.focus();
+        check(
+            q(".task-archive").checkVisibility({ opacityProperty: true }),
+            "desktop controls not restored",
+        );
+    } finally {
+        dispose();
+        window.matchMedia = media;
+    }
+}
+
 export async function exerciseTaskMotion() {
     const { q, dispose, update } = nativeFixture();
     const current = () => q('[data-task-id="local-session"]')?.closest("li");

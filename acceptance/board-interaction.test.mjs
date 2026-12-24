@@ -5121,6 +5121,15 @@ test("sidebar keyboard archive focuses the next title unless focus already moved
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("sidebar keeps a usable touch title with direct pinning and grouped actions", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebarTouch",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("sidebar movement keeps session identity and excludes replacement access", (context) =>
     publicationCheck(
         context,

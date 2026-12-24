@@ -1,5 +1,5 @@
 <template>
-<div ref="taskList" v-show="showEnhancer" class="tasks" @pointercancel="archive.reset">
+<div ref="taskList" v-show="showEnhancer" class="tasks" :data-touch="touch || undefined" @pointercancel="archive.reset">
     <ResultBubble v-if="showEnhancer && failure && current(failure.card)" :key="failure.key" floating
                   :title="failure.card.title" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
     <div class="task-tools">
@@ -38,7 +38,7 @@
         <ul v-if="group.sessions.length || layout.tracks(group.label)" class="task-list" :style="layout.tracks(group.label)">
             <li v-for="{ card, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)"
                 :style="layout.row(group.label, card)" data-side-chat-host>
-                <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.reset">
+                <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.leave">
                     <button
                         class="task-title"
                         type="button"
@@ -55,31 +55,40 @@
                         <SideChatFailure v-if="card.hasSideChatError" />
                     </button>
                     <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
-                    <button v-if="!progress && !dragged && taskLinkUrl(card)"
-                            :key="taskLinkUrl(card)" class="task-action task-link" type="button"
-                            title="复制会话链接" :aria-label="`复制会话链接，${sessionName(card)}，${sessionOrigin(card)}`"
-                            @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
-                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-                            <path v-if="links.copied(card)" d="m3 8 3 3 7-7"/>
-                            <path v-else d="M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4"/>
-                        </svg>
+                    <button v-if="touch && !dragged && !progress" type="button" class="task-action task-more"
+                            :popovertarget="`task-options-${card.id}`"
+                            @pointerdown="archive.move"
+                            :aria-label="`更多操作，${sessionName(card)}，${sessionOrigin(card)}`">
+                        <BoardIcon name="more" />
                     </button>
-                    <button v-if="!progress && !blocked" class="task-action task-archive" type="button" title="归档会话"
-                            :aria-label="`归档会话，${sessionName(card)}，${sessionOrigin(card)}`"
-                            @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
-                            @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
-                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
-                            <rect x="1.8" y="3" width="12.4" height="3" rx="1"/><path d="M3 6v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 8.6h3"/>
-                        </svg>
-                    </button>
-                    <button class="task-action task-info" type="button"
-                            :aria-label="`会话信息，${sessionName(card)}，${sessionOrigin(card)}`"
-                            @pointermove="info(card, $event)" @pointerleave="closeInfo"
-                            @focus="info(card, $event)" @blur="closeInfo" @click="info(card, $event)">
-                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
-                            <circle cx="8" cy="8" r="6"/><path d="M7.4 7.5H8v3m-.7 0h1.5M8 5.35v.1"/>
-                        </svg>
-                    </button>
+                    <div class="task-options" :id="touch ? `task-options-${card.id}` : undefined"
+                         :popover="touch && showEnhancer && !progress && !dragged ? 'auto' : undefined">
+                        <button v-if="!progress && !dragged && taskLinkUrl(card)"
+                                :key="taskLinkUrl(card)" class="task-action task-link" type="button"
+                                title="复制会话链接" :aria-label="`复制会话链接，${sessionName(card)}，${sessionOrigin(card)}`"
+                                @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+                                <path v-if="links.copied(card)" d="m3 8 3 3 7-7"/>
+                                <path v-else d="M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4"/>
+                            </svg>
+                        </button>
+                        <button v-if="!progress && !blocked" class="task-action task-archive" type="button" title="归档会话"
+                                :aria-label="`归档会话，${sessionName(card)}，${sessionOrigin(card)}`"
+                                @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
+                                @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
+                                <rect x="1.8" y="3" width="12.4" height="3" rx="1"/><path d="M3 6v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 8.6h3"/>
+                            </svg>
+                        </button>
+                        <button class="task-action task-info" type="button"
+                                :aria-label="`会话信息，${sessionName(card)}，${sessionOrigin(card)}`"
+                                @pointermove="info(card, $event)" @pointerleave="closeInfo"
+                                @focus="info(card, $event)" @blur="closeInfo" @click="info(card, $event)">
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
+                                <circle cx="8" cy="8" r="6"/><path d="M7.4 7.5H8v3m-.7 0h1.5M8 5.35v.1"/>
+                            </svg>
+                        </button>
+                    </div>
                     <button v-if="pinnedAt !== undefined && !progress" class="task-action task-pin" type="button"
                             :aria-pressed="!!pinnedAt" :disabled="!!dragged"
                             :title="pinnedAt ? '取消置顶' : '在当前分组置顶'"
@@ -116,6 +125,7 @@ import type { MainConversation } from "../../../extensions/desktop/main-conversa
 import { type BoardState, labels } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
+import { BoardIcon } from "../../browse/icon";
 import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } from "../../browse/project-choices";
 import {
     confirmedSidebarProject,
@@ -154,6 +164,11 @@ watch(() => model.value?.accountScope, (next, previous) => {
 });
 const openByStatus = ref<Record<string, boolean>>({});
 const showEnhancer = computed(() => active.value);
+const coarsePointer = window.matchMedia("(pointer: coarse)");
+const touch = ref(coarsePointer.matches);
+function updatePointer() {
+    touch.value = coarsePointer.matches;
+}
 const loading = ref("正在读取会话…");
 const failure = shallowRef<{ key: number; card: BoardSession; message: string }>();
 let noticeId = 0;
@@ -398,6 +413,7 @@ function cachedLabel(card: BoardSession) {
 }
 
 onMounted(() => {
+    coarsePointer.addEventListener("change", updatePointer);
     stop = board.subscribe((snapshot, cloudPending) => {
         if (model.value && model.value.accountScope !== snapshot.accountScope) {
             layout.release();
@@ -418,6 +434,7 @@ onMounted(() => {
     }, () => active.value);
 });
 onUnmounted(() => {
+    coarsePointer.removeEventListener("change", updatePointer);
     opening++;
     stop?.();
 });

@@ -166,7 +166,11 @@ function archiveGestures(
         intent = undefined;
         pressed = undefined;
     }
-    return { enter, press, click, reset };
+    function leave(event: PointerEvent) {
+        if (event.pointerType === "touch" && !event.buttons) intent = undefined;
+        else reset();
+    }
+    return { enter, leave, move, press, click, reset };
 }
 
 async function submitWithKeyboard(button: HTMLElement, pending: Promise<void>) {

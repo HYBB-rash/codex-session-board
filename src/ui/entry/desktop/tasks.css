@@ -298,13 +298,17 @@ details[open] > .task-disclosure::before {
     color: var(--task-muted);
 }
 
-@media not (pointer: coarse) {
-    .task-row:not(:hover, :has(:focus-visible)) .task-action:not([aria-pressed="true"]) {
-        position: absolute;
-        inset-inline-end: var(--task-inset);
-        pointer-events: none;
-        opacity: 0;
-    }
+.task-options:not([popover]) {
+    display: contents;
+}
+
+.tasks:not([data-touch])
+    .task-row:not(:hover, :has(:focus-visible))
+    .task-action:not([aria-pressed="true"]) {
+    position: absolute;
+    inset-inline-end: var(--task-inset);
+    pointer-events: none;
+    opacity: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -313,15 +317,30 @@ details[open] > .task-disclosure::before {
     }
 }
 
-@media (pointer: coarse) {
-    .tasks .task-row .task-action {
-        width: 30px;
-        height: 40px;
-    }
-    .task-row {
-        gap: 2px;
-    }
-    .tasks .task-title {
-        min-height: 40px;
-    }
+.tasks[data-touch] .task-row {
+    gap: 2px;
+}
+
+.tasks[data-touch] .task-title {
+    min-height: 40px;
+}
+
+.tasks[data-touch] .task-row .task-action {
+    width: 40px;
+    height: 40px;
+}
+
+.task-options:popover-open {
+    display: flex;
+    position: fixed;
+    inset: auto;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block, flip-inline;
+    margin: 4px 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--task-radius);
+    background: var(--bg);
+    color: var(--ink);
+    box-shadow: var(--shadow);
 }
