@@ -1,4 +1,5 @@
 !include "base.nsh"
+!insertmacro Message Unverified "The launcher or runtime files could not be verified. Reinstall Codex Enhancer or open the official app." "增强入口或运行文件无法核对。请重新安装，或使用原版入口。"
 SilentInstall silent
 OutFile "${STUB}"
 !macro Check path
@@ -31,7 +32,7 @@ Section
     SetErrorLevel $0
     Quit
 error:
-    MessageBox MB_OK|MB_ICONSTOP "增强入口或运行文件无法核对。请重新安装，或使用原版入口。"
+    MessageBox MB_OK|MB_ICONSTOP "$(Unverified)"
     SetErrorLevel 1
 done:
 SectionEnd

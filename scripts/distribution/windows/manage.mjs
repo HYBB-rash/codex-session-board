@@ -4,7 +4,18 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { join, resolve } from "node:path";
 
-const menuEntries = ["Codex 增强版.lnk", "停用 Codex 增强版.lnk"];
+const menus = {
+    1033: {
+        title: "Codex Enhancer (internal trial)",
+        files: ["Codex Enhancer.lnk", "Disable Codex Enhancer.lnk"],
+    },
+    2052: {
+        title: "Codex 增强版（内部试用）",
+        files: ["Codex 增强版.lnk", "停用 Codex 增强版.lnk"],
+    },
+};
+const historical = "2052";
+const marker = "start-menu.locale";
 const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CodexEnhancer.Trial";
 
 function registrations(system) {
@@ -15,9 +26,9 @@ function registrations(system) {
             stdio: ["ignore", "pipe", "ignore"],
         });
     const drop = (name) => run("delete", key, "/v", name, "/f");
-    const fields = (root = "", version, owner) => ({
+    const fields = (root = "", version, owner, title) => ({
         Owner: owner,
-        DisplayName: "Codex 增强版（内部试用）",
+        DisplayName: title,
         InstallLocation: root,
         UninstallString: `"${join(root, "Uninstall.exe")}"`,
         DisplayVersion: version,
@@ -34,10 +45,10 @@ function registrations(system) {
                 return undefined;
             }
         },
-        write(root, version, owner) {
+        write(root, version, owner, title) {
             const written = [];
             try {
-                for (const [name, value] of Object.entries(fields(root, version, owner))) {
+                for (const [name, value] of Object.entries(fields(root, version, owner, title))) {
                     run("add", key, "/v", name, "/d", value, "/f");
                     written.push(name);
                 }
@@ -109,22 +120,34 @@ function release(root) {
     return info.version;
 }
 
-function checkCurrent(root, links, owner, version, install) {
+function menuLinks(menu, locale) {
+    assert(Object.hasOwn(menus, locale));
+    return menus[locale].files.map((name) => join(menu, name));
+}
+
+function checkCurrent(root, menu, owner, version, install, requested) {
     if (!owner) {
         assert(install);
-        for (const file of [root, ...links]) assert(!fs.lstatSync(file, { throwIfNoEntry: false }));
-        return;
+        const allLinks = Object.keys(menus).flatMap((locale) => menuLinks(menu, locale));
+        for (const file of [root, ...allLinks])
+            assert(!fs.lstatSync(file, { throwIfNoEntry: false }));
+        return { locale: requested, links: menuLinks(menu, requested) };
     }
     const entries = inventory(root);
+    const record = entries.find(([name]) => name === marker);
+    const locale = record
+        ? Object.keys(menus).find((code) => digest(code) === record[2])
+        : historical;
+    const links = menuLinks(menu, locale);
     assert.equal(fingerprint(entries, links), owner);
     const prior = release(root);
     if (install) assert(prior.localeCompare(version, "en", { numeric: true }) <= 0);
     else assert.equal(prior, version);
     fs.closeSync(fs.openSync(join(root, "runtime", "node.exe"), fs.constants.O_WRONLY));
-    return { entries, prior };
+    return { locale, links, previous: { entries, prior } };
 }
 
-function stage(bundle, next, version) {
+function stage(bundle, next, version, locale) {
     fs.cpSync(join(bundle, "payload"), next, { recursive: true, force: false, errorOnExist: true });
     assert.equal(release(next), version);
     for (const file of [
@@ -135,6 +158,7 @@ function stage(bundle, next, version) {
         "dist/bin/codex-enhancer.js",
     ])
         inspect(join(next, file), false);
+    if (locale !== historical) fs.writeFileSync(join(next, marker), locale, { flag: "wx" });
     return inventory(next);
 }
 
@@ -158,15 +182,22 @@ function publishLinks(bundle, links, undo) {
     }
 }
 
-export function apply(action, version, local, menu, registry, bundle) {
+export function apply(action, version, local, menu, registry, bundle, requested = "1033") {
     assert(action === "install" || action === "remove");
     const install = action === "install";
     inspect(local, true);
     inspect(menu, true);
     const root = join(local, "CodexEnhancer.Trial");
-    const links = menuEntries.map((name) => join(menu, name));
     const owner = registry.read();
-    const previous = checkCurrent(root, links, owner, version, install);
+    const { links, locale, previous } = checkCurrent(
+        root,
+        menu,
+        owner,
+        version,
+        install,
+        requested,
+    );
+    const { title } = menus[locale];
     const work = fs.mkdtempSync(join(local, "CodexEnhancer.change-"));
     const retired = join(work, "previous");
     const next = join(work, "next");
@@ -180,13 +211,13 @@ export function apply(action, version, local, menu, registry, bundle) {
             fs.renameSync(to, from);
         });
     }
-    const pending = install ? stage(bundle, next, version) : undefined;
+    const pending = install ? stage(bundle, next, version, locale) : undefined;
     function publish() {
         move(next, root);
         if (!previous) publishLinks(bundle, links, undo);
         assert.deepEqual(inventory(root), pending);
         if (previous) assert.equal(fingerprint(previous.entries, links), owner);
-        registry.write(root, version, fingerprint(pending, links));
+        registry.write(root, version, fingerprint(pending, links), title);
     }
     try {
         if (previous) move(root, retired);
@@ -198,7 +229,7 @@ export function apply(action, version, local, menu, registry, bundle) {
         }
     } catch (error) {
         for (const recover of undo.reverse()) recover();
-        if (previous) registry.write(root, previous.prior, owner);
+        if (previous) registry.write(root, previous.prior, owner, title);
         if (pending) discard(next, pending);
         fs.rmdirSync(work);
         throw error;
@@ -208,10 +239,10 @@ export function apply(action, version, local, menu, registry, bundle) {
 }
 
 if (import.meta.main) {
-    const [action, version, local, menu, system] = process.argv.slice(2);
+    const [action, version, local, menu, system, language] = process.argv.slice(2);
     for (const path of [local, menu, system]) {
         assert.match(path, /^[a-z]:\\/i);
         assert.equal(resolve(path), path);
     }
-    apply(action, version, local, menu, registrations(system), import.meta.dirname);
+    apply(action, version, local, menu, registrations(system), import.meta.dirname, language);
 }

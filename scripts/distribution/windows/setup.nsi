@@ -1,10 +1,18 @@
 !include "base.nsh"
 OutFile "${OUTPUT}"
-LoadLanguageFile "${NSISDIR}/Contrib/Language files/SimpChinese.nlf"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "FileDescription" "${APP}（内部试用）"
-VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Codex Enhancer contributors"
+!macro Version LANG NAME
+    VIAddVersionKey /LANG=${LANG} "FileDescription" "${NAME}"
+    VIAddVersionKey /LANG=${LANG} "FileVersion" "${VERSION}"
+    VIAddVersionKey /LANG=${LANG} "LegalCopyright" "Codex Enhancer contributors"
+!macroend
+!insertmacro Version ${LANG_ENGLISH} "Codex Enhancer (internal trial)"
+!insertmacro Version ${LANG_SIMPCHINESE} "Codex 增强版（内部试用）"
+!insertmacro Message Failed "The operation could not be completed. Disable Codex Enhancer and quit the app. Check for shortcut conflicts and verify the installation folder and version. Keep the original files." "操作未完成。请先停用增强版并退出，核对同名入口、安装目录和版本。请保留原文件。"
+!insertmacro Message Installed "Open Codex Enhancer from the Start menu. You can disable it there too." "请从开始菜单打开 Codex 增强版，也可从该菜单停用增强。"
+Function un.onInit
+    !insertmacro SelectLanguage
+FunctionEnd
 !tempfile START
 !tempfile DISABLE
 !makensis '-NOCONFIG -WX -V2 -DACTION=start -DSTUB="${START}" entry.nsi' = 0
@@ -17,11 +25,11 @@ AutoCloseWindow true
 !macro Manage ACTION
     SetOutPath "$PLUGINSDIR"
     File "manage.mjs"
-    nsExec::Exec '"$PLUGINSDIR\node.exe" --no-global-search-paths "$PLUGINSDIR\manage.mjs" ${ACTION} "${VERSION}" "$LOCALAPPDATA" "$SMPROGRAMS" "$SYSDIR"'
+    nsExec::Exec '"$PLUGINSDIR\node.exe" --no-global-search-paths "$PLUGINSDIR\manage.mjs" ${ACTION} "${VERSION}" "$LOCALAPPDATA" "$SMPROGRAMS" "$SYSDIR" "$LANGUAGE"'
     Pop $0
     StrCmp $0 "0" done failed
 failed:
-    MessageBox MB_OK|MB_ICONSTOP "操作未完成。请先停用增强版并退出，核对同名入口、安装目录和版本。请保留原文件。" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(Failed)" /SD IDOK
     SetErrorLevel 1
     Quit
 done:
@@ -44,7 +52,7 @@ Section
     WriteUninstaller "$PLUGINSDIR\payload\Uninstall.exe"
     IfErrors failed
     !insertmacro Manage install
-    MessageBox MB_OK "请从开始菜单打开「${APP}」。需要关闭增强时可选择「停用 ${APP}」。" /SD IDOK
+    MessageBox MB_OK "$(Installed)" /SD IDOK
 SectionEnd
 !delfile "${START}"
 !delfile "${DISABLE}"
