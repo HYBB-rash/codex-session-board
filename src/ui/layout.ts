@@ -1,3 +1,4 @@
+import { createColumnViewport } from "./column-viewport";
 import type { BoardModel } from "./columns";
 import { cardSelector } from "./session";
 import { boardMotion } from "./session-motion";
@@ -170,6 +171,7 @@ export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: 
         ...plain.querySelectorAll<HTMLElement>(".card"),
     ];
     const trackScroll = trackColumnScroll();
+    const horizontal = createColumnViewport(viewport);
     const motion = boardMotion();
     const columnCards = (column: HTMLElement) => requiredElement(column, ".cards");
     const fallback = () =>
@@ -184,12 +186,6 @@ export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: 
             unplaced.open = unplacedBeforeSearch;
             unplacedBeforeSearch = undefined;
         }
-    }
-
-    function jumpTo(state: string) {
-        const column = requiredElement(viewport, `#column-${CSS.escape(state)}`);
-        const board = requiredElement(viewport, ".board");
-        viewport.scrollTo({ left: column.offsetLeft - board.offsetLeft, behavior: "smooth" });
     }
 
     function update(model: BoardModel, render: () => void, resetState?: string | null) {
@@ -217,6 +213,7 @@ export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: 
         revealUnplacedSearch(model.searching);
         const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
         render();
+        horizontal.update(model.hiddenColumn);
         if (focusedSort?.isConnected && document.activeElement === document.body)
             focusedSort.focus({ preventScroll: true });
         restoreUnplacedScroll(unplacedCards);
@@ -232,5 +229,13 @@ export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: 
         }
         settle?.(nextCards);
     }
-    return { update, unplacedCards, plain, jump, jumpTo };
+    return {
+        update,
+        unplacedCards,
+        plain,
+        jump,
+        jumpTo: horizontal.jumpTo,
+        revealMatches: horizontal.revealMatches,
+        dispose: horizontal.dispose,
+    };
 }

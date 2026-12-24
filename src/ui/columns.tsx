@@ -61,7 +61,9 @@ export function mountBoard(elements: BoardElements, dependencies: BoardDependenc
     const controls = { ...dependencies, drag };
     return {
         drag,
+        revealMatches: layout.revealMatches,
         unmount() {
+            layout.dispose();
             render(null, viewport);
         },
         update: (model: BoardModel, resetState?: string | null) =>

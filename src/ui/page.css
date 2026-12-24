@@ -711,6 +711,7 @@ input[type="search"] {
     flex: 1 0 auto;
     min-height: 0;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     overflow-y: hidden;
     padding-bottom: 6px;
 }
@@ -893,7 +894,7 @@ dialog {
     min-height: 0;
     gap: 16px;
     overflow-y: auto;
-    overscroll-behavior: contain;
+    overscroll-behavior-y: contain;
     padding: 15px 4px 4px;
     scrollbar-width: thin;
 }

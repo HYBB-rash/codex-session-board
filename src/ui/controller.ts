@@ -563,7 +563,10 @@ export function startBoardPage(
             ...page,
             snapshot: displaySnapshot,
             locked: filtersLocked,
-            changed: render,
+            changed() {
+                render();
+                board.revealMatches();
+            },
             async loadActiveCloudPage() {
                 const { accountScope } = snapshot();
                 if (!accountScope) return;
