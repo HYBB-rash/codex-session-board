@@ -331,6 +331,54 @@ function nativeFixture() {
     return { ...ui, update, calls };
 }
 
+export async function exerciseSidebarGroups() {
+    const { q, dispose, update, calls } = nativeFixture();
+    try {
+        const picker = await until(() => q("#sidebar-project-scope"), "missing scope");
+        const count = calls.length;
+        const groups = [...q(".tasks").querySelectorAll("[data-task-state]")];
+        check(
+            groups.map((group) => group.dataset.taskState).join() ===
+                "blocked,review,deferred,in_progress",
+            "intervention must come first and review must sit above deferred",
+        );
+        check(
+            !q(".task-group .task-hint") && !q('[data-task-state="blocked"] .task-count'),
+            "empty groups repeated empty hints or counts",
+        );
+        const review = groups[1];
+        const counter = review.querySelector(".task-count");
+        check(
+            counter.textContent === "3" &&
+                counter.offsetLeft - counter.previousElementSibling.offsetLeft < 80,
+            "count separated from its label",
+        );
+        review.querySelector("summary").click();
+        check(!review.open && !q(".task-title").checkVisibility(), "group did not collapse");
+        review.querySelector("summary").click();
+        update({ hasUnreadTurn: true });
+        await until(() => q(".session-unread"), "unread marker lost");
+        const titles = [...review.querySelectorAll(".task-title-text")];
+        check(titles[0].offsetLeft === titles[1].offsetLeft, "unread marker moved title");
+        check(picker.textContent === "全部会话", "scope title did not describe sessions");
+        picker.click();
+        const daily = await until(
+            () => q('[data-option-id="unassigned"][aria-label="日常会话"]'),
+            "daily sessions option missing",
+        );
+        daily.click();
+        await until(() => picker.textContent === "日常会话", "daily scope did not apply");
+        check(
+            review.querySelectorAll(".task-title").length === 1 &&
+                q(".session-unread") &&
+                calls.length === count,
+            "unconfirmed projects were included or data requested",
+        );
+    } finally {
+        dispose();
+    }
+}
+
 export async function exerciseTaskMotion() {
     const { q, dispose, update } = nativeFixture();
     const current = () => q('[data-task-id="local-session"]')?.closest("li");
@@ -508,6 +556,7 @@ export async function exerciseSidebar() {
             "side activity lost",
         );
         child.click();
+        remote.querySelector(".task-title").focus();
         point(info("ssh-session"), "pointermove");
         await wait(100);
         check(!tip(), "tip opened immediately");
@@ -522,6 +571,7 @@ export async function exerciseSidebar() {
         );
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
         check(!tip(), "Escape failed");
+        row("other").querySelector(".task-title").focus();
         info("other").click();
         await wait(20);
         check(
@@ -531,10 +581,11 @@ export async function exerciseSidebar() {
             "preview or unknown facts exposed",
         );
         point(info("other"), "pointerleave");
+        row("local-session").querySelector(".task-title").focus();
         info("local-session").click();
         await wait(20);
         check(
-            tip()?.innerText.includes("无项目") && calls.length === count,
+            tip()?.innerText.includes("日常会话") && calls.length === count,
             "unnecessary sidebar request",
         );
         update({ accessId: "new" });
@@ -627,12 +678,18 @@ export async function exerciseSidebarLink() {
         const count = calls.length;
         update({ sessionLink: { url } });
         const copy = await until(() => q(".task-link"), "missing sidebar copy action");
-        check(getComputedStyle(copy).visibility === "hidden", "quick action always visible");
+        check(
+            getComputedStyle(copy).opacity === "0" &&
+                getComputedStyle(copy).pointerEvents === "none" &&
+                getComputedStyle(q(".task-info")).opacity === "0",
+            "quick action always visible",
+        );
         title.focus();
         await wait(180);
         const box = (element) => element.getBoundingClientRect();
         check(
-            getComputedStyle(copy).visibility === "visible" &&
+            getComputedStyle(copy).opacity === "1" &&
+                getComputedStyle(copy).pointerEvents === "auto" &&
                 box(title).right <= box(copy).left &&
                 box(copy).right <= box(q(".task-archive")).left,
             "sidebar quick actions hidden or overlapping",

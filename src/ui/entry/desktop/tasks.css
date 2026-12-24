@@ -14,6 +14,7 @@
     --bg: var(--color-token-bg-primary, Canvas);
     --ink: var(--color-token-text-primary, CanvasText);
     --blue: var(--color-token-text-link-foreground, #336b96);
+    --warning: var(--color-token-text-warning, #966315);
     --danger: var(--color-token-text-error, #b42318);
     --muted: var(--task-muted);
     --subtle: var(--task-hover);
@@ -25,12 +26,9 @@
 @media (prefers-color-scheme: dark) {
     .tasks {
         --blue: var(--color-token-text-link-foreground, #8ebde0);
+        --warning: var(--color-token-text-warning, #dfb574);
         --danger: var(--color-token-text-error, #f0a298);
     }
-}
-
-.task-disclosure {
-    justify-content: space-between;
 }
 
 .task-tools > .dropdown-trigger,
@@ -48,6 +46,8 @@
 
 .task-disclosure {
     min-height: 30px;
+    gap: 6px;
+    font-weight: 500;
     padding: 4px var(--task-inset);
     border-radius: var(--task-radius);
     cursor: pointer;
@@ -64,17 +64,17 @@
     outline-offset: -2px;
 }
 
-.task-disclosure::after {
+.task-disclosure::before {
     content: "";
     width: 6px;
     height: 6px;
-    margin-inline: 4px;
+    margin-inline: 1px 2px;
     border: solid var(--task-muted);
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(-45deg);
 }
 
-details[open] > .task-disclosure::after {
+details[open] > .task-disclosure::before {
     transform: translateY(-2px) rotate(45deg);
 }
 
@@ -124,11 +124,17 @@ details[open] > .task-disclosure::after {
     justify-content: flex-start;
     min-width: 0;
     flex: 1;
-    min-height: var(--height-token-row, 30px);
-    padding: 0 0 0 var(--task-inset);
+    min-height: max(32px, var(--height-token-row, 30px));
+    padding: 0;
+    padding-inline-start: var(--task-inset);
     font-size: var(--text-base, 14px);
     line-height: calc(1em * 10 / 7);
     text-align: start;
+}
+
+.task-title:not(:has(.session-unread))::before {
+    content: "";
+    flex: 0 0 7px;
 }
 
 .task-title-text {
@@ -142,9 +148,18 @@ details[open] > .task-disclosure::after {
 .task-count {
     color: var(--task-muted);
     font-size: var(--text-xs, 0.75rem);
-    flex: 1;
-    padding-inline: 6px;
-    text-align: end;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+
+.task-group[data-task-state="blocked"] .task-count {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.task-group[data-task-state="review"] .task-count {
+    color: var(--warning);
+    font-weight: 600;
 }
 
 .tasks .task-title:disabled {
@@ -229,10 +244,15 @@ details[open] > .task-disclosure::after {
     display: flex;
     align-items: center;
     gap: 4px;
-    min-height: 30px;
+    min-height: 36px;
+    margin-block-end: 6px;
 }
 
 .task-tools > .dropdown-trigger {
+    justify-content: flex-start;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 600;
     flex: 1;
     min-width: 0;
     padding: 4px var(--task-inset);
@@ -270,47 +290,30 @@ details[open] > .task-disclosure::after {
     color: var(--blue);
     white-space: nowrap;
 }
-.task-quick {
-    position: absolute;
-    inset-inline-end: calc(var(--task-inset) + 26px);
-    visibility: hidden;
-    opacity: 0;
-    pointer-events: none;
-    transition:
-        opacity 130ms ease-out,
-        visibility 0s 130ms;
-}
-.task-quick:has(+ .task-quick) {
-    inset-inline-end: calc(var(--task-inset) + 52px);
-}
-.task-quick svg {
-    transform: translateX(5px);
-    transition: transform 130ms ease-out;
-}
-.task-row:is(:hover, :has(> :focus-visible)):has(> .task-quick) .task-title {
-    margin-inline-end: 26px;
-}
-.task-row:is(:hover, :has(> :focus-visible)):has(> .task-quick + .task-quick) .task-title {
-    margin-inline-end: 52px;
-}
-.task-row:is(:hover, :has(> :focus-visible)) .task-quick {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition-delay: 0s, 32ms;
-}
-.task-row:is(:hover, :has(> :focus-visible)) .task-quick svg {
-    transform: none;
-}
-.task-row:has(> :focus-visible) .task-quick {
-    transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-    .task-row .task-quick {
-        transition: visibility 0s 1ms;
+@media not (pointer: coarse) {
+    .task-row:not(:hover, :has(:focus-visible)) .task-action {
+        position: absolute;
+        inset-inline-end: var(--task-inset);
+        pointer-events: none;
+        opacity: 0;
     }
-    .task-row:is(:hover, :has(> :focus-visible)) .task-quick,
-    .task-row .task-quick svg {
-        transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .task-row:hover .task-action {
+        transition: opacity 120ms ease-out;
+    }
+}
+
+@media (pointer: coarse) {
+    .tasks .task-row .task-action {
+        width: 30px;
+        height: 40px;
+    }
+    .task-row {
+        gap: 2px;
+    }
+    .tasks .task-title {
+        min-height: 40px;
     }
 }

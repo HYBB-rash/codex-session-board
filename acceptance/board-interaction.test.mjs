@@ -5071,6 +5071,15 @@ test("sidebar tpp archives with a live mount and no board route", (context) =>
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("sidebar puts intervention first, aligns unread rows and filters confirmed daily sessions", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebarGroups",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("sidebar movement keeps session identity and excludes replacement access", (context) =>
     publicationCheck(
         context,

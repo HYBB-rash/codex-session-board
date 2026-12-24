@@ -38,7 +38,8 @@ function measure(id) {
     const tip = root.querySelector("[role=tooltip]:popover-open");
     return {
         row: rect(row),
-        title: rect(title.firstElementChild),
+        title: rect(title.querySelector(".task-title-text")),
+        buttons: row.querySelectorAll(".task-action").length,
         info: rect(info),
         archive: rect(archive),
         alpha: Number(getComputedStyle(archive).opacity),
@@ -52,19 +53,29 @@ function measure(id) {
 async function hover(client, id) {
     const read = () => client.call(measure, id);
     const before = await until(read, "eligible sidebar target");
-    const { x, y } = before.info;
     assert.equal(before.hits, 0);
+    assert.equal(before.infoHits, 0);
+    await client.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x: before.title.x + 10,
+        y: before.title.y + 10,
+    });
+    const {
+        info: { x, y },
+    } = await until(async () => {
+        const current = await read();
+        return current?.infoHits === 20 && current;
+    }, "sidebar quick actions");
     await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + 10, y: y + 10 });
     const after = await until(async () => {
         const current = await read();
         return current?.tip && current;
     }, "sidebar tooltip");
-    assert.deepEqual(after.info, before.info);
     assert.deepEqual(after.row, before.row);
-    assert.equal(after.title.x, 16);
+    assert.ok(after.title.x > after.row.x);
     assert.equal(after.title.x, before.title.x);
-    assert.equal(before.title.width - after.title.width, 26);
-    assert.equal(after.row.height, 30);
+    assert.equal(before.title.width - after.title.width, 26 * after.buttons);
+    assert.equal(after.row.height, 32);
     assert.equal(after.hits, 20);
     assert.equal(after.infoHits, 20);
     assert.equal(after.info.x - after.archive.x - after.archive.width, 6);

@@ -32,10 +32,9 @@
         :data-drop-target="destination === group.state || undefined"
         v-on="group.label ? groupListeners(group.state) : {}">
         <summary v-if="group.label" class="task-disclosure">
-            <span>{{ group.label }}</span><small class="task-count">{{ group.sessions.length }}</small>
+            <span>{{ group.label }}</span><small v-if="group.sessions.length" class="task-count">{{ group.sessions.length }}</small>
         </summary>
-        <p v-if="!group.sessions.length" class="task-hint">暂无会话</p>
-        <ul v-else class="task-list">
+        <ul v-if="group.sessions.length" class="task-list">
             <li v-for="{ card, progress, blocked } in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
                 <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.reset">
                     <button
@@ -55,7 +54,7 @@
                     </button>
                     <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
                     <button v-if="!progress && !dragged && taskLinkUrl(card)"
-                            :key="taskLinkUrl(card)" class="task-action task-quick task-link" type="button"
+                            :key="taskLinkUrl(card)" class="task-action task-link" type="button"
                             title="复制会话链接" :aria-label="`复制会话链接，${sessionName(card)}，${sessionOrigin(card)}`"
                             @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
                         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
@@ -63,7 +62,7 @@
                             <path v-else d="M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4"/>
                         </svg>
                     </button>
-                    <button v-if="!progress && !blocked" class="task-action task-quick task-archive" type="button" title="归档会话"
+                    <button v-if="!progress && !blocked" class="task-action task-archive" type="button" title="归档会话"
                             :aria-label="`归档会话，${sessionName(card)}，${sessionOrigin(card)}`"
                             @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
                             @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
@@ -101,7 +100,7 @@ import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplat
 import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
-import { labels } from "../../../extensions/placement";
+import { type BoardState, labels } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
 import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } from "../../browse/project-choices";
@@ -172,6 +171,7 @@ const links = useTaskLinks(taskList, () => showEnhancer.value ? projected.value?
 const summaries = computed(() => projected.value
     ? sessionSummaries(projected.value).filter((row) => matchesSidebarScope(row, scope.value, currentSession.value))
     : []);
+const sidebarOrder: readonly string[] = ["blocked", "review", "deferred", "in_progress"] satisfies BoardState[];
 const groups = computed(() => {
     const snapshot = projected.value;
     if (!snapshot) return [];
@@ -182,7 +182,7 @@ const groups = computed(() => {
     const onlyPlain = other.length && !work.length && columns.every((column) => !column.sessions.length);
     const ordered = [
         ...(other.length ? [{ state: "", label: "", sessions: other }] : []),
-        ...(onlyPlain ? [] : columns),
+        ...(onlyPlain ? [] : columns.sort((a, b) => sidebarOrder.indexOf(a.state) - sidebarOrder.indexOf(b.state))),
         ...(work.length ? [{ state: "", label: "未归列会话", sessions: work }] : []),
     ];
     return ordered.map((group) => ({
@@ -202,7 +202,7 @@ const projects = computed(() => projectChoices([
 const projectNames = computed(() => new Map(projects.value.map(({ id, name }) => [id, name])));
 const projectOptions = computed<Choice<SidebarScope>[]>(() => {
     const options: Choice<SidebarScope>[] = [
-        { id: "all", name: "全部项目" }, { id: "follow", name: followLabel.value }, { id: "unassigned", name: "无项目" },
+        { id: "all", name: "全部会话" }, { id: "follow", name: followLabel.value }, { id: "unassigned", name: "日常会话" },
         ...projects.value,
     ];
     if (scope.value.startsWith("project:") && !options.some(({ id }) => id === scope.value))
@@ -212,7 +212,7 @@ const projectOptions = computed<Choice<SidebarScope>[]>(() => {
 const followLabel = computed(() => {
     const project = followedProject.value;
     if (project === undefined) return "跟随当前会话";
-    return `跟随 · ${project === null ? "无项目" : projectNames.value.get(projectScope(project)) || "项目资料读取中"}`;
+    return `跟随 · ${project === null ? "日常会话" : projectNames.value.get(projectScope(project)) || "项目资料读取中"}`;
 });
 
 const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef("tip"), (target) => {
@@ -222,7 +222,7 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
     return {
         card,
         state: (card.state && taskStates.value[card.state]) || "未归列",
-        project: project === undefined ? "项目待确认" : project === null ? "无项目" :
+        project: project === undefined ? "项目待确认" : project === null ? "日常会话" :
             card.cloudProject || projectNames.value.get(projectScope(project)) || "项目名称暂不可读",
         blocked: archive.status(card).blocked,
     };

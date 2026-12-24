@@ -424,7 +424,7 @@ async function sidebarDropdown(client) {
     );
     const { nodes } = await client.send("Accessibility.getFullAXTree");
     assert.ok(
-        nodes.some(({ role, name }) => role?.value === "option" && name?.value === "全部项目"),
+        nodes.some(({ role, name }) => role?.value === "option" && name?.value === "全部会话"),
     );
     await key(client, "Tab", 9);
     await until(
