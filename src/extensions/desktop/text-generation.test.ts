@@ -97,9 +97,9 @@ test("账号、连接、分页和取消均不接受迟到内容", async () => {
     const f = fixture(),
         access = await f.access();
     f.pages.push({ data: [], nextCursor: "x" }, { data: [], nextCursor: "x" });
-    await assert.rejects(availableModels(access), /分页/);
+    await assert.rejects(availableModels(access), { assistanceIssue: "modelCursor" });
     f.state.workspace = "other";
-    await assert.rejects(generate(access, null), /变更/);
+    await assert.rejects(generate(access, null), { assistanceIssue: "connectionChanged" });
     f.state.workspace = "workspace";
     const pending = generate(access, null);
     f.life.abort();
@@ -108,5 +108,5 @@ test("账号、连接、分页和取消均不接受迟到内容", async () => {
     const other = fixture(),
         replaced = await other.access();
     other.state.connection.client = { hostId: "local" };
-    await assert.rejects(generate(replaced, null), /变更/);
+    await assert.rejects(generate(replaced, null), { assistanceIssue: "connectionChanged" });
 });

@@ -1,3 +1,4 @@
+import { assistanceError, assistanceText } from "../../i18n/assistance.js";
 import { sha256Hex } from "../encoding.js";
 import { type FedoraWindowApi, fedoraWindowApis } from "./fedora-modules.js";
 import { accountKey } from "./identity.js";
@@ -249,7 +250,7 @@ interface Native {
 let recording = false;
 
 async function record(native: Native, input: VoiceInput) {
-    if (recording) throw new DOMException("麦克风正在使用中", "NotReadableError");
+    if (recording) throw new DOMException(assistanceText("microphone"), "NotReadableError");
     recording = true;
     try {
         return await captureSpeech(native, input);
@@ -303,7 +304,7 @@ function monitorLevel(stream: MediaStream, update: (level: number) => void) {
 async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceInput) {
     const { scope, abortController } = binding;
     const signal = AbortSignal.any([input.signal, abortController.signal]);
-    if (!valid() || signal.aborted) throw new Error("当前无法听写");
+    if (!valid() || signal.aborted) throw assistanceError("dictation");
     let resolve!: (text: string) => void;
     let reject!: (error: Error) => void;
     const result = new Promise<string>((accept, decline) => {
@@ -319,7 +320,7 @@ async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceIn
         if (retired) return;
         retired = true;
         stopMeter?.();
-        reject(reason instanceof Error ? reason : new Error("听写已中断"));
+        reject(reason instanceof Error ? reason : assistanceError("interrupted"));
     }
     const abort = () => fail();
     function current() {
@@ -355,7 +356,7 @@ async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceIn
     async function start() {
         if (!current()) return;
         if (!(await capture.takeOver(true)))
-            return fail(new DOMException("麦克风正在使用中", "NotReadableError"));
+            return fail(new DOMException(assistanceText("microphone"), "NotReadableError"));
         if (!current()) return;
         capture.prepareStreaming(
             "composer",
@@ -389,7 +390,7 @@ async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceIn
         signal.addEventListener("abort", abort, { once: true });
         void start().catch(fail);
         const transcript = await result;
-        if (!current() || typeof transcript !== "string") throw new Error("听写已中断");
+        if (!current() || typeof transcript !== "string") throw assistanceError("interrupted");
         return transcript;
     } finally {
         retired = true;

@@ -1,3 +1,4 @@
+import { assistanceError } from "../../i18n/assistance.js";
 import { isRecord } from "../../object.js";
 import { whileActive } from "../../runtime/requests.js";
 import type { GenerationAccess } from "./generation-access.js";
@@ -24,16 +25,16 @@ export async function availableModels({ manager, signal, check }: GenerationAcce
             manager.sendRequest("model/list", { cursor, limit: 100 }, { timeoutMs: 5000 }),
         );
         check();
-        if (!isRecord(page)) throw new Error("模型列表不可用");
+        if (!isRecord(page)) throw assistanceError("models");
         const { data, nextCursor: next } = page;
-        if (!Array.isArray(data)) throw new Error("模型列表不可用");
+        if (!Array.isArray(data)) throw assistanceError("models");
         for (const row of data) {
             const option = modelOption(row);
             if (option) models.set(option.id, option);
         }
         if (next == null) break;
         if (typeof next !== "string" || !next || seen.has(next) || seen.size >= 20)
-            throw new Error("模型列表分页异常");
+            throw assistanceError("modelCursor");
         seen.add(next);
         cursor = next;
     } while (cursor);

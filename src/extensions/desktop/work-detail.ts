@@ -1,3 +1,4 @@
+import { assistanceError } from "../../i18n/assistance.js";
 import { object } from "../../object.js";
 import { cloudReviewText, cloudTime, recentCloudMessages } from "../cloud-activity.js";
 import { cloudProjectKey, isCloudProjectId, sameCloudTime } from "../cloud-directory.js";
@@ -127,13 +128,12 @@ function fetchOnce(access: WorkAccess, id: ThreadId) {
     reads.set(access.listener, queue);
     const existing = queue.pending.get(id);
     if (existing) return existing;
-    if (queue.pending.size >= 2 || queue.paused > Date.now())
-        throw new Error("Work 会话读取繁忙，请稍后重试");
+    if (queue.pending.size >= 2 || queue.paused > Date.now()) throw assistanceError("workBusy");
     const result = access
         .fetch(id)
         .catch((error: unknown) => {
             if (isCloudRateLimited(error)) queue.paused = Date.now() + 30000;
-            throw new Error("未能读取 Work 会话，请稍后重试");
+            throw assistanceError("workFailed");
         })
         .finally(() => queue.pending.delete(id));
     queue.pending.set(id, result);
@@ -143,7 +143,7 @@ function fetchOnce(access: WorkAccess, id: ThreadId) {
 export async function readWorkMessages(access: WorkAccess, session: WorkSession) {
     access.current();
     const id = thread(access, session);
-    if (!id) throw new Error("Work 会话已变更");
+    if (!id) throw assistanceError("workChanged");
     const cached = branch(access, session, id, cachedDetails(access.listener).get(id));
     if (cached) return recentCloudMessages(cached);
     await fetchOnce(access, id);

@@ -1,3 +1,4 @@
+import { assistanceError } from "../../i18n/assistance.js";
 import { whileActive } from "../../runtime/requests.js";
 import { sha256Hex } from "../encoding.js";
 import { accountKey, type HostId, localHostId } from "./identity.js";
@@ -100,7 +101,7 @@ function owner(binding: Binding, auth: Record<string, unknown>) {
 export async function generationAccess(scope: string, signal: AbortSignal, host = localHostId) {
     signal.throwIfAborted();
     const entry = generationEntry();
-    if (!entry) throw new Error("当前桌面版本未启用文本生成");
+    if (!entry) throw assistanceError("generationDisabled");
     const modules: DesktopModules = (await import(entry.src)).__webpack_require__;
     return verifyGeneration(modules, scope, signal, host, entry.current);
 }
@@ -118,12 +119,11 @@ export async function verifyGeneration(
     const binding = environment?.l?.(),
         services = generationServices(modules);
     if (!binding || !auth || !hosts || !services || !current())
-        throw new Error("桌面生成服务未就绪");
+        throw assistanceError("generationPending");
     const signal = AbortSignal.any([source, binding.abortController.signal]);
     const client = route(binding, hosts, host),
         key = owner(binding, auth);
-    if (!client || !key || (await sha256Hex(key)) !== scope)
-        throw new Error("当前账号或主机不可用");
+    if (!client || !key || (await sha256Hex(key)) !== scope) throw assistanceError("unavailable");
     const manager = binding.getManagerForHost(binding.scope, host);
     const check = () => {
         signal.throwIfAborted();
@@ -138,11 +138,11 @@ export async function verifyGeneration(
             route(binding, hosts, host) !== client ||
             binding.getManagerForHost(binding.scope, host) !== manager
         )
-            throw new Error("桌面连接已变更，请重新操作");
+            throw assistanceError("connectionChanged");
     };
     check();
     if ((await whileActive(signal, () => manager.getHostId())) !== host)
-        throw new Error("会话主机不一致");
+        throw assistanceError("hostMismatch");
     check();
     const clientId =
         typeof window === "undefined" ? undefined : window.__codexEnhancerClients?.get(client);

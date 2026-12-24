@@ -116,7 +116,9 @@ test("Work excerpts use only the matching completed review in the native cache",
         { canOpen: false },
         { readOnly: true },
     ]) {
-        await assert.rejects(readWorkMessages(cached, { ...session, ...fields }), /已变更/);
+        await assert.rejects(readWorkMessages(cached, { ...session, ...fields }), {
+            assistanceIssue: "workChanged",
+        });
     }
 });
 
@@ -162,7 +164,9 @@ test("reads coalesce by account and id, limit concurrency and only trust the own
     const first = readWorkMessages(current, card());
     const second = readWorkMessages(current, card());
     const other = readWorkMessages(current, card(crypto.randomUUID()));
-    await assert.rejects(readWorkMessages(current, card(crypto.randomUUID())), /繁忙/);
+    await assert.rejects(readWorkMessages(current, card(crypto.randomUUID())), {
+        assistanceIssue: "workBusy",
+    });
     assert.equal(ids.length, 2);
     rows.push(query());
     resolve();
@@ -176,8 +180,8 @@ test("a rate limited read pauses later fetches but does not block valid cached m
     const current = access(rows, async () => {
         throw new Error("429");
     });
-    await assert.rejects(readWorkMessages(current, card()), /未能读取/);
-    await assert.rejects(readWorkMessages(current, card()), /繁忙/);
+    await assert.rejects(readWorkMessages(current, card()), { assistanceIssue: "workFailed" });
+    await assert.rejects(readWorkMessages(current, card()), { assistanceIssue: "workBusy" });
     rows.push(query());
     assert.equal((await readWorkMessages(current, card())).length, 1);
 });

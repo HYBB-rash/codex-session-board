@@ -82,7 +82,7 @@ test("Work reads reuse the authenticated native query and leave no observer", as
     Reflect.deleteProperty(loader.c, "pio6");
     await assert.rejects(
         bindWorkMessages(loader, context, () => assert.fail()),
-        /无法读取/,
+        { assistanceIssue: "workUnavailable" },
     );
 });
 

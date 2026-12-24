@@ -11,6 +11,7 @@ import { polishTranscript } from "../../../extensions/desktop/sticky-polish";
 import { availableModels, generateCleanup } from "../../../extensions/desktop/text-generation";
 import { generationEntry } from "../../../extensions/desktop/title-generation";
 import { recentWorkMessages } from "../../../extensions/desktop/work-messages";
+import { assistanceError } from "../../../i18n/assistance";
 import type { DesktopBoardAccess } from "../../../runtime/preload";
 import { whileActive } from "../../../runtime/requests";
 import { polishPreferences } from "../../edit/polish-preferences";
@@ -28,11 +29,11 @@ function available(session: BoardSession) {
 function current(board: DesktopBoardAccess, session: BoardSession) {
     const { accountScope, accessId, id } = session;
     if (!available(session) || !accessId || !accountScope || board.accountScope() !== accountScope)
-        throw new Error("当前会话或账号已变更");
+        throw assistanceError("sessionChanged");
     if (session.source === "cloud") {
         const visit = board.workVisit();
         if (!visit || accessId !== JSON.stringify([visit, id, "tpp"]))
-            throw new Error("Work 所属窗口已变更");
+            throw assistanceError("workWindow");
     }
     return { accountScope, accessId, id };
 }
@@ -46,7 +47,7 @@ async function targetFor(board: DesktopBoardAccess, session: BoardSession, signa
         card.hostId !== session.hostId ||
         card.title !== session.title
     )
-        throw new Error("原标题或主机已变化，请重新核对");
+        throw assistanceError("targetChanged");
     return target;
 }
 
@@ -124,7 +125,8 @@ export function desktopAssistance(
         async polishModels(scope, cancel) {
             const signal = AbortSignal.any([lifetime, cancel, AbortSignal.timeout(6500)]);
             return whileActive(signal, async () => {
-                if (!scope || scope !== board.accountScope()) throw new Error("当前账号已变更");
+                if (!scope || scope !== board.accountScope())
+                    throw assistanceError("accountChanged");
                 return availableModels(await generationAccess(scope, signal));
             });
         },

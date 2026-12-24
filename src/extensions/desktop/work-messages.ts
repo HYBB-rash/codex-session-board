@@ -1,3 +1,4 @@
+import { assistanceError } from "../../i18n/assistance.js";
 import { whileActive } from "../../runtime/requests.js";
 import { sha256Hex } from "../encoding.js";
 import type { QueryClient } from "./cloud-client-catalog.js";
@@ -26,7 +27,6 @@ interface Context {
     current(): boolean;
     signal: AbortSignal;
 }
-const unavailable = "当前窗口无法读取 Work 消息";
 
 function modules(loader: DesktopModules) {
     const checks: (() => boolean)[] = [];
@@ -39,7 +39,7 @@ function modules(loader: DesktopModules) {
             !exports ||
             !markers.every((marker) => factory.toString().includes(marker))
         )
-            throw new Error(unavailable);
+            throw assistanceError("workUnavailable");
         const selected = Object.fromEntries(names.map((name) => [name, exports[name]]));
         checks.push(
             () =>
@@ -79,7 +79,7 @@ function workModules(loader: DesktopModules) {
         P: auth,
     } = identity;
     if (typeof getBinding !== "function" || !query || !auth || !workspace || !user)
-        throw new Error(unavailable);
+        throw assistanceError("workUnavailable");
     const binding: Binding = getBinding();
     function owner(reader: Reader) {
         const accountId = reader.get(workspace);
@@ -107,10 +107,10 @@ export async function bindWorkMessages<T>(
     const { binding, owner, current, query } = workModules(loader);
     const { scope } = binding;
     const account = owner(scope);
-    if (!account) throw new Error(unavailable);
+    if (!account) throw assistanceError("workUnavailable");
     const key = accountKey(account);
     const listener = watchClientCache(context.target, scope.queryClient, key);
-    if (!listener) throw new Error(unavailable);
+    if (!listener) throw assistanceError("workUnavailable");
     const revoke = new AbortController();
     const signal = AbortSignal.any([context.signal, binding.abortController.signal, revoke.signal]);
     const valid = (reader: Reader) => {
@@ -126,13 +126,13 @@ export async function bindWorkMessages<T>(
     };
     const check = () => {
         signal.throwIfAborted();
-        if (!valid(scope)) throw new Error(unavailable);
+        if (!valid(scope)) throw assistanceError("workUnavailable");
     };
     const stop = scope.watch((reader) => {
         try {
             if (valid(reader)) return;
         } catch {}
-        revoke.abort(new Error(unavailable));
+        revoke.abort(assistanceError("workUnavailable"));
     });
     try {
         const accountScope = await sha256Hex(key);
@@ -163,7 +163,7 @@ async function fromWindow<T>(signal: AbortSignal, read: (access: WorkAccess) => 
     const panel = panels()[0];
     const generation = panel?.getAttribute(cloudGeneration);
     if (!entry || !src || !panel || !isUuid(generation) || !isUuid(panel.getAttribute(cloudPage)))
-        throw new Error(unavailable);
+        throw assistanceError("workUnavailable");
     const current = () => {
         const shown = panels();
         return (
@@ -178,7 +178,7 @@ async function fromWindow<T>(signal: AbortSignal, read: (access: WorkAccess) => 
             sidebarBuild() === "26.1215.41732"
         );
     };
-    if (!current()) throw new Error(unavailable);
+    if (!current()) throw assistanceError("workUnavailable");
     const loader: DesktopModules = (await import(src)).__webpack_require__;
     return bindWorkMessages(loader, { target: window, generation, current, signal }, read);
 }

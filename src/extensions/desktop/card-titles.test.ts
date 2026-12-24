@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getLocale, readText, setLocale } from "../../i18n/core.js";
+import { diagnosticText } from "../../i18n/diagnostics.js";
 import {
     codexContext,
     recentMessages,
@@ -13,6 +15,7 @@ import { localHostId } from "./identity.js";
 function fixture() {
     const state = {
         writes: 0,
+        prompts: [] as string[],
         reads: 0,
         title: "原标题",
         revoked: false,
@@ -53,6 +56,7 @@ function fixture() {
         services: {
             threadMetadataGeneration: {
                 async generateTitle({ prompt, modelProvider, readOnlyAppToolAllowlist }) {
+                    state.prompts.push(String(prompt));
                     assert.equal(modelProvider, "provider");
                     assert.deepEqual(readOnlyAppToolAllowlist, []);
                     assert.match(String(prompt), /更正后的主题/);
@@ -116,7 +120,7 @@ test("原名冲突、主机换代或未持久化时不假报成功", async () =>
     }
     const { state, save } = fixture();
     state.ignored = true;
-    await assert.rejects(save(), /不符/);
+    await assert.rejects(save(), { assistanceIssue: "renameMismatch" });
     assert.equal(state.writes, 1);
 });
 
@@ -159,4 +163,27 @@ test("长内容保留末尾的真实请求并限定总长度", () => {
     ]);
     assert.match(user?.text ?? "", /^请看这段日志。.*现在只调研导出性能，不要改代码。$/su);
     assert.ok((user?.text.length ?? 0) <= 1000);
+});
+
+test("language affects title errors without changing the prompt, source text or request count", async (t) => {
+    const locale = getLocale();
+    t.after(() => setLocale(locale));
+    const { state, access, save, target } = fixture();
+    const context = await codexContext(access, target);
+    for (const language of ["zh-CN", "en-US"] as const) {
+        setLocale(language);
+        assert.equal(await suggestCardTitle(access, state.title, context), "📦｜整理交付物");
+    }
+    assert.equal(state.prompts.length, 2);
+    assert.equal(state.prompts[0], state.prompts[1]);
+    state.title = "手动输入";
+    const issue = await save().catch((error: unknown) => error);
+    assert.ok(issue instanceof Error);
+    const text = diagnosticText(issue);
+    assert.equal(readText(text), "The original title changed. Check the current title.");
+    setLocale("zh-CN");
+    assert.equal(readText(text), "原标题已变化，请重新核对。");
+    assert.equal(state.reads, 1);
+    assert.equal(state.writes, 0);
+    assert.equal(state.title, "手动输入");
 });

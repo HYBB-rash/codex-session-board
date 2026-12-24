@@ -1,3 +1,4 @@
+import { assistanceError } from "../../i18n/assistance.js";
 import { isRecord } from "../../object.js";
 import { whileActive } from "../../runtime/requests.js";
 import { type RecentMessage, recentMessage } from "../recent-message.js";
@@ -12,8 +13,7 @@ export type TitleTarget = Awaited<ReturnType<BoardService["titleTarget"]>>;
 export async function codexAccess(target: TitleTarget, signal: AbortSignal) {
     const { accountScope, hostId } = target.check();
     const access = await generationAccess(accountScope, signal, hostId);
-    if (!target.client || access.clientId !== target.client)
-        throw new Error("会话的原生连接已变更");
+    if (!target.client || access.clientId !== target.client) throw assistanceError("nativeChanged");
     return {
         ...access,
         check() {
@@ -119,7 +119,7 @@ async function confirmedName(access: GenerationAccess, id: string) {
             if (actual === id && typeof name === "string") return name;
         }
     }
-    throw new Error("未能核对原生会话标题");
+    throw assistanceError("verifyTitle");
 }
 
 export async function saveCardTitle(
@@ -130,7 +130,7 @@ export async function saveCardTitle(
 ) {
     const { threadId: id, hostId, title, titleFromPreview } = target.check();
     if (!desired.trim() || desired.length > 60 || /[\r\n]/.test(desired))
-        throw new Error("请输入 60 字以内的单行标题");
+        throw assistanceError("titleLength");
     if (
         hostId !== access.host ||
         isRemoteControl(hostId) ||
@@ -138,10 +138,9 @@ export async function saveCardTitle(
         title !== previous ||
         access.clientId !== target.client
     )
-        throw new Error("原标题或主机已变化，请重新核对");
+        throw assistanceError("targetChanged");
     try {
-        if ((await confirmedName(access, id)) !== previous)
-            throw new Error("原标题已变化，请重新核对");
+        if ((await confirmedName(access, id)) !== previous) throw assistanceError("conflict");
         access.check();
         const result = await whileActive(access.signal, () =>
             access.manager.setThreadTitleWithResult(id, desired, {
@@ -150,9 +149,8 @@ export async function saveCardTitle(
                 expectedServerTitles: [previous],
             }),
         );
-        if (result !== "applied") throw new Error("会话标题已变化，未执行改名");
-        if ((await confirmedName(access, id)) !== desired)
-            throw new Error("保存后的标题与预期不符，请重新核对");
+        if (result !== "applied") throw assistanceError("renameSkipped");
+        if ((await confirmedName(access, id)) !== desired) throw assistanceError("renameMismatch");
     } finally {
         target.refresh();
     }
