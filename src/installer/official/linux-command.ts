@@ -1,5 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
+import { linuxIssue, linuxText } from "../../i18n/command/linux.js";
+import { updatesText } from "../../i18n/command/updates.js";
 import { outputDir, root } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
 import { releasePointer, selectRelease } from "../release/store.js";
@@ -24,14 +26,14 @@ function runChild(program: string, argv: string[]) {
 
 function selectedRelease() {
     const pointer = releasePointer(store);
-    if (!pointer) throw new Error("请先运行 npm run install。");
+    if (!pointer) throw linuxIssue("installFirst");
     const release = join(store, pointer.current);
     verifyRelease(release, "linux-official", pointer.current);
     return release;
 }
 
 function update(candidate: string | undefined) {
-    if (!candidate) throw new Error("请提供已解压的新版看板目录。");
+    if (!candidate) throw linuxIssue("missingUpdate");
     const directory = resolve(candidate);
     const manifest = verifyRelease(directory, "linux-official");
     installLinuxLauncher(directory);
@@ -55,8 +57,7 @@ export async function linuxOfficialCommand(
     argv: readonly string[],
     common: (action: string, args: readonly string[]) => unknown,
 ): Promise<unknown> {
-    if (process.arch !== "x64" || process.getuid?.() === 0)
-        throw new Error("请在 Fedora x86_64 上以普通用户运行增强版。");
+    if (process.arch !== "x64" || process.getuid?.() === 0) throw linuxIssue("fedoraOnly");
     const [action = "status", ...args] = argv;
     const [candidate, option] = args;
     if (action === "update" && args.length === 2 && candidate && option === "--keep-window")
@@ -75,7 +76,7 @@ export async function linuxOfficialCommand(
         action === "open-original" ||
         action.startsWith("-")
     )
-        throw new Error("Linux 增强版使用当前用户的 RPM 和默认资料目录，命令参数无效。");
+        throw linuxIssue("invalidArguments");
     if (["trust-local", "untrust-local", "probe"].includes(action)) return common(action, args);
     const active = selectedRelease();
     if (installedRuntime && dirname(outputDir) === active) return common(action, args);
@@ -94,14 +95,18 @@ export function runLinuxDesktopEntry(action: string, args: readonly string[]): v
     );
     if (result.error) throw result.error;
     if (result.status === 0) return;
-    const message = result.stderr.trim() || "请先完全退出当前 Codex，再从所需的入口打开。";
+    const message = result.stderr.trim() || linuxText("quit");
     console.error(message);
     process.exitCode = 1;
     try {
-        execFileSync("/usr/bin/notify-send", ["--app-name=Codex Enhancer", "Codex", message], {
-            stdio: "ignore",
-            timeout: 2000,
-        });
+        execFileSync(
+            "/usr/bin/notify-send",
+            [`--app-name=${updatesText("app")}`, "Codex", message],
+            {
+                stdio: "ignore",
+                timeout: 2000,
+            },
+        );
     } catch {
         return;
     }

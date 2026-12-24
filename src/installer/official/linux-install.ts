@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { linuxIssue } from "../../i18n/command/linux.js";
 import { linuxUserRoot } from "../desktop-layout.js";
 import { inPlaceStatus } from "../in-place/index.js";
 import { requireCompatibleRpm } from "../in-place/target.js";
@@ -58,7 +59,7 @@ function ownedEntry(file = enhanced) {
                 return { id, dev: info.dev, ino: info.ino, current };
         }
     }
-    throw new Error(`已有自定义或旧版桌面入口，已保留：${enhanced}`);
+    throw linuxIssue("custom", { path: enhanced });
 }
 
 function replaceOwned(
@@ -70,15 +71,13 @@ function replaceOwned(
     try {
         const moved = ownedEntry(previous);
         if (moved?.id !== current.id || moved.dev !== current.dev || moved.ino !== current.ino)
-            throw new Error("桌面入口已换主，已保留原文件。");
+            throw linuxIssue("replaced");
         publish();
     } catch (error) {
         try {
             linkSync(previous, enhanced);
         } catch (cause) {
-            throw new Error(`桌面入口冲突，已保留两端，请核对 ${enhanced} 和 ${previous}`, {
-                cause,
-            });
+            throw Object.assign(linuxIssue("conflict", { enhanced, previous }), { cause });
         }
         unlinkSync(previous);
         throw error;
@@ -111,13 +110,12 @@ function requireEnhancedExit() {
             args.includes(`--class=${linuxEnhancedId}`),
         )
     )
-        throw new Error("请先保存输入并完全退出 Codex 增强版。");
+        throw linuxIssue("quitEnhanced");
 }
 
 function requireRuntime(candidate: string) {
     requireIsolatedState(join(state, "window-v2"));
-    if (inPlaceStatus().kind !== "not-installed")
-        throw new Error("旧安装状态待核对，请使用独立恢复工具。");
+    if (inPlaceStatus().kind !== "not-installed") throw linuxIssue("legacy");
     requireCompatibleRpm();
     verifyRelease(candidate, "linux-official");
 }
@@ -129,10 +127,10 @@ export function installLinuxLauncher(candidate: string) {
     mkdirSync(applications, { recursive: true });
     mkdirSync(store, { recursive: true, mode: 0o700 });
     if (realpathSync.native(store) !== store || realpathSync.native(applications) !== applications)
-        throw new Error("安装路径存在重定向");
+        throw linuxIssue("redirected");
     selectRelease(candidate, store);
     const selected = releasePointer(store);
-    if (!selected) throw new Error("找不到已安装的运行时");
+    if (!selected) throw linuxIssue("runtime");
     verifyRelease(join(store, selected.current), "linux-official", selected.current);
     publishEntry(selected.current);
     return { path: enhanced };
@@ -153,7 +151,7 @@ function stoppedRuntime() {
         lstatSync(join(receiptDirectory, "board.json"), { throwIfNoEntry: false }) ||
         lstatSync(join(receiptDirectory, "stop-request.json"), { throwIfNoEntry: false })
     )
-        throw new Error("请先停止已登记窗口的增强控制器，并保留原增强入口。");
+        throw linuxIssue("stop");
     for (const id of new Set([entry.id, active.current]))
         verifyRelease(join(store, id), "linux-official", id);
     return { pid: host.pid, entry, active };
@@ -185,7 +183,7 @@ async function switchStoppedRuntime(candidate: string) {
                 after.active.previous !== before.active.previous ||
                 !current()
             )
-                throw new Error("未能确认原窗口已完整退出增强，已保留原版本。");
+                throw linuxIssue("active");
             return selectRelease(candidate, store).version;
         },
         undefined,

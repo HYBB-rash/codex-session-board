@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { linuxText } from "../../i18n/command/linux.js";
 import { isSha256, sha256File } from "../file-hash.js";
 import { controlRoot } from "./control.js";
 import { officialEnvironment } from "./host-integrity.js";
@@ -82,10 +83,9 @@ export function daemonEnvironment() {
 }
 
 function fallback() {
-    spawnSync(
-        "/usr/bin/notify-send",
-        ["Codex 共享启动已暂停", "无法核实本机共享服务，使用默认连接。"],
-        { timeout: 2000, env: officialEnvironment() },
-    );
+    spawnSync("/usr/bin/notify-send", [linuxText("daemon"), linuxText("fallback")], {
+        timeout: 2000,
+        env: officialEnvironment(),
+    });
     return {};
 }

@@ -1,6 +1,7 @@
 import { readFileSync, readlinkSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { linuxIssue } from "../../i18n/command/linux.js";
 import { requireCompatibleRpm } from "../in-place/target.js";
 import { officialApp, officialBinary, officialLauncher } from "../official-rpm.js";
 import { bundledDesktop } from "../paths.js";
@@ -24,7 +25,7 @@ const files = [
 ];
 
 export function linuxBuild() {
-    if (process.getuid?.() === 0) throw new Error("请以普通用户运行增强版。");
+    if (process.getuid?.() === 0) throw linuxIssue("regularUser");
     return verify(files, () => requireCompatibleRpm().package);
 }
 

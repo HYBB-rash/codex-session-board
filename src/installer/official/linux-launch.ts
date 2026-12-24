@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { linuxIssue, linuxText } from "../../i18n/command/linux.js";
 import {
     officialBinary as binary,
     officialLauncher as launcher,
@@ -27,7 +28,6 @@ import { linuxDesktopProcesses } from "./linux-process.js";
 
 export { linuxDataDir, linuxEnhancedId };
 export const linuxStockId = "chatgpt";
-const requiresExit = "请先完全退出当前 Codex，再从所需的入口打开。";
 
 const waylandImeArguments = [
     "--ozone-platform=wayland",
@@ -86,7 +86,7 @@ export async function launchLinux(
             build,
         );
     }
-    if (others.length || !instanceLock(dataDir, running.pid)) throw new Error(requiresExit);
+    if (others.length || !instanceLock(dataDir, running.pid)) throw linuxIssue("quit");
     if (enhanced) return reuseEnhanced(previous, running.pid);
     if (
         !urls.length &&
@@ -94,7 +94,7 @@ export async function launchLinux(
             (arg) => arg.startsWith("--remote-debugging") || arg === `--class=${linuxEnhancedId}`,
         )
     )
-        throw new Error(requiresExit);
+        throw linuxIssue("quit");
     const child = startLinux(urls, false);
     await forwardToInstance(child);
     return null;
@@ -102,7 +102,7 @@ export async function launchLinux(
 
 async function reuseEnhanced(previous: OfficialLaunch | null, pid: number) {
     if (previous?.pid === pid && (await ownedPage(previous))) return previous;
-    throw new Error(requiresExit);
+    throw linuxIssue("quit");
 }
 
 async function ownedPage(launch: OfficialLaunch) {
@@ -114,7 +114,7 @@ export async function focusLinux(pid: number) {
     const { withOfficialAttachment } = await import("./attach.js");
     await withOfficialAttachment(pid, async ({ connection }) => {
         const result = await connection.call("Page.bringToFront");
-        if (result.error) throw new Error(result.error.message ?? "无法聚焦 Codex 增强版");
+        if (result.error) throw new Error(result.error.message ?? linuxText("focus"));
     });
 }
 
@@ -132,7 +132,7 @@ function forwardToInstance(child: ReturnType<typeof startLinux>): Promise<void> 
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
             child.unref();
-            reject(new Error(requiresExit));
+            reject(linuxIssue("quit"));
         }, 5000);
         child.once("error", (error) => {
             clearTimeout(timer);
@@ -141,7 +141,7 @@ function forwardToInstance(child: ReturnType<typeof startLinux>): Promise<void> 
         child.once("exit", (code) => {
             clearTimeout(timer);
             if (code === 0) resolve();
-            else reject(new Error(requiresExit));
+            else reject(linuxIssue("quit"));
         });
         child.ref();
         timer.unref();
@@ -149,13 +149,13 @@ function forwardToInstance(child: ReturnType<typeof startLinux>): Promise<void> 
 }
 
 function launchedDesktop(child: ReturnType<typeof startLinux>) {
-    if (child.exitCode !== null || child.signalCode !== null) throw new Error(requiresExit);
+    if (child.exitCode !== null || child.signalCode !== null) throw linuxIssue("quit");
     const candidates = linuxDesktopProcesses(binary);
     if (!candidates.length) return;
     const running = candidates.find(({ pid }) => pid === child.pid);
-    if (!running || running.group !== child.pid) throw new Error(requiresExit);
+    if (!running || running.group !== child.pid) throw linuxIssue("quit");
     if (candidates.some((other) => other !== running && other.parent !== running.pid))
-        throw new Error(requiresExit);
+        throw linuxIssue("quit");
     return candidates.length === 1 ? running : undefined;
 }
 
@@ -187,5 +187,5 @@ async function waitForInstance(
         return owned;
     });
     if (launch) return launch;
-    throw new Error(`Codex 未能完成启动，请查看 ${join(logs, "official.log")}。`);
+    throw linuxIssue("incomplete", { path: join(logs, "official.log") });
 }

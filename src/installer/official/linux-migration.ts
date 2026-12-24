@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
+import { linuxIssue } from "../../i18n/command/linux.js";
 import { digest, directory, readRegular, regularFile } from "../../migration/files.js";
 import { readLegacyMigration, verifyLegacyMigration } from "../../migration/legacy.js";
 import { inPlaceUserDirectory } from "../paths.js";
@@ -18,9 +19,9 @@ function copyValidated(from: string, to: string) {
     const bytes = readRegular(from);
     const value: unknown = JSON.parse(bytes.toString("utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value))
-        throw new Error(`看板数据格式无效：${from}`);
+        throw linuxIssue("dataInvalid", { file: from });
     copyFileSync(from, to);
-    if (!readRegular(to).equals(bytes)) throw new Error(`迁移期间看板数据发生变化：${from}`);
+    if (!readRegular(to).equals(bytes)) throw linuxIssue("dataChanged", { file: from });
 }
 
 function copySnapshot(from: string, to: string) {
@@ -34,7 +35,7 @@ function copySnapshot(from: string, to: string) {
         } else {
             const before = digest(source);
             copyFileSync(source, target);
-            if (digest(target) !== before) throw new Error(`迁移期间旧快照发生变化：${source}`);
+            if (digest(target) !== before) throw linuxIssue("snapshotChanged", { file: source });
         }
     }
 }
@@ -43,8 +44,7 @@ export function migrateLinuxBoard(state: string, old = inPlaceUserDirectory()): 
     const source = join(old, "session-board");
     const target = join(state, "session-board");
     if (!directory(source)) return;
-    if (directory(target) && readdirSync(target).length > 0)
-        throw new Error("迁移目标非空，请用独立恢复工具核对两份数据。");
+    if (directory(target) && readdirSync(target).length > 0) throw linuxIssue("migrationOccupied");
     withTemporaryDirectorySync(join(state, ".migrating-"), (staging) => {
         const staged = join(staging, "session-board");
         mkdirSync(staged, { mode: 0o700 });

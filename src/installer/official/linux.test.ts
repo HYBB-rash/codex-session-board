@@ -152,7 +152,7 @@ test("a second desktop, changed process group or missing original process cannot
     const { launch, samples, main, fork, lock } = startingDesktop(t);
     for (const conflict of [[main, { ...fork, parent: 1 }], [{ ...main, group: 19 }], [fork]]) {
         samples.push(conflict);
-        await assert.rejects(launch(), /完全退出/);
+        await assert.rejects(launch(), { issue: "quit" });
         samples.push([]);
     }
     assert.equal(lock.mock.callCount(), 0);
@@ -248,7 +248,7 @@ test("old board data publishes as a unit and retains destination edits on retry"
     migrateLinuxBoard(state, old);
     assert.deepEqual(readdirSync(target).sort(), ["config.json", "ledger.json"]);
     writeFileSync(join(target, "config.json"), '{"port":12345}');
-    assert.throws(() => migrateLinuxBoard(state, old), /目标非空/);
+    assert.throws(() => migrateLinuxBoard(state, old), { issue: "migrationOccupied" });
     assert.equal(readFileSync(join(target, "config.json"), "utf8"), '{"port":12345}');
     assert.equal(readFileSync(join(source, "config.json"), "utf8"), "{}");
 });
@@ -352,7 +352,7 @@ test("a running enhanced RPM window blocks launcher replacement before touching 
             binary: "ChatGPT",
         },
     ]);
-    assert.throws(install, /完全退出/);
+    assert.throws(install, { issue: "quitEnhanced" });
 });
 
 test("a modified shortcut, historical dist and release evidence survive official uninstallation", {
@@ -363,8 +363,8 @@ test("a modified shortcut, historical dist and release evidence survive official
     const original = readFileSync(path, "utf8");
     const custom = original.replace("desktop start", "desktop start --enable-wayland-ime");
     writeFileSync(path, custom);
-    assert.throws(install, /已保留/);
-    assert.throws(uninstall, /已保留/);
+    assert.throws(install, { issue: "custom" });
+    assert.throws(uninstall, { issue: "custom" });
     assert.equal(readFileSync(path, "utf8"), custom);
     writeFileSync(path, original);
     const unknown = join(root, "dist", "unknown");
@@ -427,7 +427,7 @@ test("a Fedora launcher update preserves both entries if the destination changes
         saved = String(args[1]);
         writeFileSync(path, "second edit", { flag: "wx" });
     });
-    assert.throws(install, /已保留两端/);
+    assert.throws(install, { issue: "conflict" });
     assert.equal(readFileSync(path, "utf8"), "second edit");
     assert.equal(readFileSync(saved, "utf8"), "first edit");
 });
@@ -442,8 +442,8 @@ test("an enhanced launcher symlink cannot touch a user stock entry", {
     const enhanced = join(applications, "codex-enhancer.desktop");
     writeFileSync(stock, "custom user entry");
     symlinkSync(stock, enhanced);
-    assert.throws(install, /已保留/);
-    assert.throws(uninstall, /已保留/);
+    assert.throws(install, { issue: "custom" });
+    assert.throws(uninstall, { issue: "custom" });
     assert.equal(readFileSync(enhanced, "utf8"), "custom user entry");
     assert.equal(readFileSync(stock, "utf8"), "custom user entry");
 });
@@ -504,39 +504,41 @@ test("a stopped controller can change only the runtime of its single verified Fe
     const probe = t.mock.method(attach, "evaluate", async () => retired);
     const command = (...args: string[]) => cli.linuxOfficialCommand(args, () => assert.fail());
     const update = () => command("update", root, "--keep-window");
-    assert.throws(install, /完全退出/);
-    assert.throws(uninstall, /完全退出/);
-    await assert.rejects(command("update", root), /完全退出/);
-    await assert.rejects(command("install-launcher", "--keep-window"), /参数无效/);
+    assert.throws(install, { issue: "quitEnhanced" });
+    assert.throws(uninstall, { issue: "quitEnhanced" });
+    await assert.rejects(command("update", root), { issue: "quitEnhanced" });
+    await assert.rejects(command("install-launcher", "--keep-window"), {
+        issue: "invalidArguments",
+    });
     for (const lock of ["start", "controller", "installation"] as const)
         await acquire(lock, () => assert.rejects(update(), { issue: "busy" }), locks);
     writeFileSync(board, "{}");
-    await assert.rejects(update(), /停止/);
+    await assert.rejects(update(), { issue: "stop" });
     rmSync(board);
     running.mock.mockImplementation(() => [host, { ...host, pid: 23 }]);
-    await assert.rejects(update(), /停止/);
+    await assert.rejects(update(), { issue: "stop" });
     running.mock.mockImplementation(() => [host]);
     await assert.rejects(update(), /旧版编辑器/);
     probe.mock.mockImplementationOnce(async () => true);
     await assert.rejects(update(), /原生桥接/);
     probe.mock.mockImplementationOnce(async () => true);
     probe.mock.mockImplementationOnce(async () => true, probe.mock.callCount() + 1);
-    await assert.rejects(update(), /完整退出/);
+    await assert.rejects(update(), { issue: "active" });
     retired = true;
-    await assert.rejects(update(), /完整退出/);
+    await assert.rejects(update(), { issue: "active" });
     assert.deepEqual(pointer(), previous);
     current = true;
     probe.mock.mockImplementationOnce(async () => {
         writeFileSync(board, "{}");
         return true;
     });
-    await assert.rejects(update(), /停止/);
+    await assert.rejects(update(), { issue: "stop" });
     rmSync(board);
     probe.mock.mockImplementationOnce(async () => {
         writeFileSync(path, "custom");
         return true;
     });
-    await assert.rejects(update(), /保留/);
+    await assert.rejects(update(), { issue: "custom" });
     assert.equal(readFileSync(path, "utf8"), "custom");
     writeFileSync(path, shortcut);
     assert.deepEqual(pointer(), previous);
