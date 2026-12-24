@@ -16,6 +16,10 @@ The native mode menu can render outside the sidebar. A custom shortcut can also 
 
 The native composer can request focus when its layout changes size. The host suspends native interaction in the area covered by the board and releases focus control when the native conversation becomes available again. [Focus regression](../../acceptance/verify-host-mount.mjs)
 
+The workspace and the [row that sizes the panes](../../src/runtime/conversation-frame.ts) can share one element. Reading the constrained width as the board width would shrink it again on each pass. Sidebar state can also change before the animation moves the boundary. Release the frame constraints before measuring again so their own offsets, hiding or clipping cannot influence the next measurement.
+
+[Overlay recovery](../../src/runtime/host.ts) changes presentation only. Brief reflows must leave input uninterrupted. Layout failures cannot establish session identity. The original navigation must still be valid to show the session. After the user navigates away, a late check must never restore the old board or take focus.
+
 ## Request acceptance and page readiness
 
 When the host accepts navigation, the page can still be loading or on a temporary draft route. Confirm the current session identity independently before treating it as displayed. Sending the first message can produce a final session in the same overlay. Archive protects the native return to home caused by that write to the current session. Other navigation hands control back to the host page. [Route adapter](../../src/extensions/desktop/conversation-route.ts) · [Public contract](../../src/navigation/contract.ts)
