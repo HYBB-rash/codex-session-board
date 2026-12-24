@@ -24,11 +24,11 @@ The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presen
 
 ## Edit drafts
 
-[Dictation](../extensions/desktop/sticky-dictation.ts) borrows an idle recorder on [verified builds](../extensions/desktop/fedora-modules.ts), leaving Composer untouched. Each [press](edit/board-voice.ts) binds one deferral and account grant. Refresh and recovery cannot replay it. Drafts exclude provisional transcripts.
+[Dictation](../extensions/desktop/sticky-dictation.ts) borrows an idle recorder on [verified builds](../extensions/desktop/fedora-modules.ts), leaving Composer untouched. Each [press](edit/board-voice.ts) binds one deferral and account grant. Never replay it or retain partials. Only explicit [card stops](shared/card/StickyRecorder.tsx) save final speech. Editors require confirmation.
 
 [Deferral](edit/edits.ts) and [reasons](edit/StickyEditor.vue) save separately. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
 
-The desktop [editor](edit/SessionEditor.vue) and all sticky notes await confirmation. Other Web and MCP forms close on submission. Disconnect closes the form. Late receipts cannot end newer edits.
+Desktop [editors](edit/SessionEditor.vue) and sticky editors await receipts. Other Web and MCP forms close on submission. Disconnect closes forms. Late receipts cannot end newer edits.
 
 Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work also checks origin. Ordinary notes have memory fallback. [Interrupted reasons](../runtime/board/cloud-drafts.test.ts) require matching record and input versions and manual review. [Placement tests](../../acceptance/board-interaction.test.mjs) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
 

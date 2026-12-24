@@ -24,11 +24,11 @@
 
 ## 编辑草稿
 
-[桌面听写](../extensions/desktop/sticky-dictation.ts)仅在[已核实的版本](../extensions/desktop/fedora-modules.ts)借用当前窗口空闲的录音器，不操作会话输入框。一次[麦克风按下](edit/board-voice.ts)只对当时的搁置和账号授权有效。刷新和恢复草稿都不能延续这次意图。识别结果可能反复修订，中间文本不写入可恢复草稿。
+[桌面听写](../extensions/desktop/sticky-dictation.ts)仅在[已核实的版本](../extensions/desktop/fedora-modules.ts)借用当前窗口空闲的录音器，不操作会话输入框。一次[麦克风按下](edit/board-voice.ts)只对当时的搁置和账号授权有效。刷新和恢复草稿都不能延续这次意图。识别结果可能反复修订，中间文本不写入可恢复草稿。只有用户主动在[卡片](shared/card/StickyRecorder.tsx)上停止听写才直接保存最终结果。编辑器内听写仍需确认。
 
 看板与侧栏[拖入待处理](edit/edits.ts)只提交搁置决定。搁置原因通过看板[便利贴](edit/StickyEditor.vue)单独编辑。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)留在本机，避免刷新时换句或把提示写入会话。
 
-桌面[编辑器](edit/SessionEditor.vue)与各端便利贴等待保存确认，网页和 MCP 的其他表单提交后关窗。断线撤下表单，旧回执不能结束后续编辑。
+桌面[编辑器](edit/SessionEditor.vue)与各端便利贴编辑器等待保存回执，网页和 MCP 的其他表单提交后关窗。断线撤下表单，旧回执不能结束后续编辑。
 
 [草稿](edit/drafts.ts)按字段、账号、主机和会话隔离，Work 另核来源。普通备注在存储不可用时保留内存副本。[中断的便签](../runtime/board/cloud-drafts.test.ts)须匹配账本版本与输入版本，交由用户核对。[落位回归](../../acceptance/board-interaction.test.mjs) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
