@@ -168,7 +168,7 @@ function listenerIdentity() {
     assert.equal(running.ino, installed.ino);
     assert.equal(owner.binary, binary);
     for (const arg of [
-        `--lang=${process.env.APP_LOCALE}`,
+        `--lang=${process.env.SYSTEM_LOCALE}`,
         "--user-data-dir=/home/tester/profile",
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
@@ -219,6 +219,8 @@ async function officialPage() {
     return { target, initial, deadline };
 }
 
+const identityOptions = { localTurn: process.env.LANGUAGE_PROBE !== "native" };
+
 async function session(roles, { target, initial: host, deadline }, client, startup) {
     const proof = await committed(client, target, deadline);
     assert.deepEqual(listenerIdentity(), host);
@@ -226,7 +228,7 @@ async function session(roles, { target, initial: host, deadline }, client, start
     const context = await pinMainWorld(client, target, proof);
     record("committed-document", { ...proof, context });
     await configureLocale(client);
-    const identity = await seedIdentity(client, false, process.env.APP_LOCALE, { localTurn: true });
+    const identity = await seedIdentity(client, false, process.env.APP_LOCALE, identityOptions);
     assert(identity.userId && identity.accountId);
     await confirmDocument(client, target, proof);
     const factories = await cache(client, roles);

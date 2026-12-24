@@ -471,6 +471,11 @@ async function qualify() {
     const result = await trial(
         "window",
         async () => {
+            if (process.env.LANGUAGE_PROBE === "native") {
+                const { nativeLanguages } = await import("./language-window.mjs");
+                await nativeLanguages(ui, { button, menu, items, tasks });
+                return { status: "pass", probe: "native" };
+            }
             const result = await trial(
                 "preflight",
                 () => preflight(ui),

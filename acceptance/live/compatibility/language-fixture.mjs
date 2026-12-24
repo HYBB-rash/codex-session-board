@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { record } from "./trial.mjs";
 
-function isolatedCatalog() {
+function isolatedCatalog(system) {
     if (
         window.top !== window ||
         location.origin !== "app://-" ||
@@ -12,7 +12,7 @@ function isolatedCatalog() {
         throw Error(
             `unexpected language fixture target: top=${window.top === window}, origin=${location.origin}, path=${location.pathname}`,
         );
-    if (navigator.language !== "zh-CN")
+    if (navigator.language !== system)
         throw Error(`unexpected browser locale ${navigator.language}`);
     function bootstrap(client) {
         const name = "72216192";
@@ -92,7 +92,9 @@ export async function configureLocale(client) {
     assert.equal(locale ?? "en-US", process.env.APP_LOCALE);
     if (localeFixture === undefined) return;
     assert.equal(localeFixture, "offline-native-catalog");
-    assert.equal(locale, "zh-CN");
+    if (!process.env.LANGUAGE_PROBE) assert.equal(locale, "zh-CN");
+    const system = process.env.SYSTEM_LOCALE;
+    assert(["zh-CN", "en-US"].includes(system));
     assert.equal(process.env.HOME, "/home/tester");
     assert(
         Object.values(networkInterfaces())
@@ -103,7 +105,7 @@ export async function configureLocale(client) {
         auth_mode: "apikey",
         OPENAI_API_KEY: "offline-test-key-not-secret",
     });
-    const proof = await client.call(isolatedCatalog);
+    const proof = await client.call(isolatedCatalog, system);
     record("language-fixture", proof);
     assert(proof.sameUser && proof.success && proof.enabled);
 }
