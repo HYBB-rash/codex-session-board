@@ -5,6 +5,7 @@ import type {
     ArchiveTask,
 } from "../extensions/desktop/archive-operation.js";
 import type { DesktopAccount } from "../extensions/desktop/identity.js";
+import type { ArchiveWindowDiagnostic } from "../i18n/wire/archiveWindow.js";
 
 type Scope = { get(atom: unknown, key?: string | { hostId: string; threadId: string }): unknown };
 type Schedule = {
@@ -112,7 +113,14 @@ export async function windowArchive(
     const target = { hostId, threadId };
     const scopedSchedules = scheduleMode !== "legacy";
     const countedSchedules = scheduleMode === "counted";
-    const unavailable = "请在该会话的官方菜单中归档，当前窗口无法核实归档影响";
+    const unavailable =
+        "请在该会话的官方菜单中归档，当前窗口无法核实归档影响" satisfies ArchiveWindowDiagnostic;
+    const refusal = Symbol();
+    const refuse = (message: ArchiveWindowDiagnostic) =>
+        Object.assign(new Error(message), { [refusal]: true });
+    function message(error: unknown) {
+        return error instanceof Error && refusal in error ? error.message : unavailable;
+    }
     const rejected = (message: string): ArchiveReply => ({ status: "rejected", message });
     function check() {
         const auth = load("SPnB");
@@ -122,7 +130,7 @@ export async function windowArchive(
             scope.get(auth.chatGptAuthenticatedAccountId$) !== accountId ||
             scope.get(auth.chatGptAuthenticatedUserId$) !== userId
         )
-            throw new Error("账号或原生连接已变更，请刷新后重试");
+            throw refuse("账号或原生连接已变更，请刷新后重试" satisfies ArchiveWindowDiagnostic);
     }
     function scheduleTools() {
         const queries = load("qKlE");
@@ -235,7 +243,7 @@ export async function windowArchive(
         if (typeof open !== "function" || typeof dismiss !== "function")
             throw new Error(unavailable);
         if (!modal || !occupied || scope.get(occupied))
-            throw new Error("请先处理客户端中已打开的对话框");
+            throw refuse("请先处理客户端中已打开的对话框" satisfies ArchiveWindowDiagnostic);
         return new Promise<boolean>((resolve) => {
             const close = () => dismiss(scope, modal);
             open(
@@ -272,8 +280,11 @@ export async function windowArchive(
         const before = impact(active, await refreshSchedule());
         if (before.running || before.tasks.length) {
             if (!interactive)
-                return rejected("此操作需要确认停止执行或移除定时任务，请在桌面客户端归档");
-            if (!(await confirm(before))) return rejected("已取消归档");
+                return rejected(
+                    "此操作需要确认停止执行或移除定时任务，请在桌面客户端归档" satisfies ArchiveWindowDiagnostic,
+                );
+            if (!(await confirm(before)))
+                return rejected("已取消归档" satisfies ArchiveWindowDiagnostic);
             check();
         }
         return { status: "approved", impact: before };
@@ -285,11 +296,6 @@ export async function windowArchive(
             "code" in error &&
             [-32600, -32601, -32602].includes(Number(error.code))
         );
-    }
-    function message(error: unknown) {
-        return error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)
-            ? error.message
-            : unavailable;
     }
     let sent = false;
     let undoToken: string | undefined;
@@ -309,7 +315,9 @@ export async function windowArchive(
     } catch (error) {
         if (!sent) return rejected(message(error));
         if (request.action === "restore" && rejectedWrite(error))
-            return rejected("客户端拒绝了操作，请在官方会话中核对权限和状态");
+            return rejected(
+                "客户端拒绝了操作，请在官方会话中核对权限和状态" satisfies ArchiveWindowDiagnostic,
+            );
         return { status: "pending" };
     }
     async function restore() {
@@ -327,7 +335,9 @@ export async function windowArchive(
         if (request.action !== "archive") return rejected(unavailable);
         const currentImpact = impact(request.active, await refreshSchedule());
         if (JSON.stringify(currentImpact) !== JSON.stringify(request.approved))
-            return rejected("执行或定时任务已变化，请重新确认归档");
+            return rejected(
+                "执行或定时任务已变化，请重新确认归档" satisfies ArchiveWindowDiagnostic,
+            );
         const archive = load("PupU").Q;
         const feedback = load("H4Rl").W;
         if (typeof archive !== "function" || typeof feedback !== "function")
@@ -365,7 +375,7 @@ export async function windowArchive(
             await archive(scope, options);
         } catch {
             check();
-            return rejected("归档会话失败");
+            return rejected("归档会话失败" satisfies ArchiveWindowDiagnostic);
         }
         if (receipts) {
             check();

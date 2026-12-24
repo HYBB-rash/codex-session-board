@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import type { ArchiveImpact } from "../extensions/desktop/archive-operation.js";
 import type { HostId, ThreadId } from "../extensions/desktop/identity.js";
+import { archiveWindowIssue } from "../i18n/wire/archiveWindow.js";
 import { type UndoReceipts, windowArchive } from "./window-archive.js";
 
 const owner = { accountId: "a", userId: "u" };
@@ -155,8 +157,8 @@ function fixture(
     };
     const table: Record<string, unknown> = currentRenderer ? current : modules;
     const load = ((key: string) => table[key]) as Parameters<typeof windowArchive>[0];
-    const run = (operation: Parameters<typeof windowArchive>[2]) =>
-        windowArchive(
+    const run = (operation: Parameters<typeof windowArchive>[2], invoke = windowArchive) =>
+        invoke(
             load,
             scope,
             operation,
@@ -362,7 +364,7 @@ test("counted native archive checks the whole set, independent of list order", a
     old.state.tasks = [task, other];
     const unsupported = await old.prepare();
     assert(unsupported.status === "rejected");
-    assert.match(unsupported.message, /官方菜单/);
+    assert.equal(unsupported.message, archiveWindowIssue.unavailable);
     assert.deepEqual(old.state.dialogs, []);
     const { state, prepare, archive } = fixture(true, undefined, true);
     state.tasks = [task, other];
@@ -422,7 +424,7 @@ test("unverifiable current tasks require the official menu before confirmation o
         state.query = query;
         for (const result of [await prepare(), await archive(before.impact)]) {
             assert(result.status === "rejected");
-            assert.match(result.message, /官方菜单/);
+            assert.equal(result.message, archiveWindowIssue.unavailable);
         }
     }
     assert.deepEqual(state.dialogs, []);
@@ -476,7 +478,7 @@ test("a native rejection for a child writer releases the parent without issuing 
         };
         const reply = await archive(approved.impact);
         assert(reply.status === "rejected");
-        assert.equal(reply.message, "归档会话失败");
+        assert.equal(reply.message, archiveWindowIssue.failed);
     }
     assert.equal(receipts.size, 0);
 });
@@ -490,4 +492,26 @@ test("a stale native rejection cannot resolve the archive after disconnection", 
         throw { code: -32600 };
     };
     assert.equal((await archive(approved.impact)).status, "pending");
+});
+
+for (const detail of ["directory unavailable", "目录不可用"]) {
+    test(`untrusted renderer error text does not select archive guidance: ${detail}`, async () => {
+        const { state, prepare } = fixture();
+        state.refresh = () => {
+            throw new Error(detail);
+        };
+        const denied = await prepare();
+        assert.equal(denied.status, "rejected");
+        assert.equal(denied.message, archiveWindowIssue.unavailable);
+        assert.deepEqual(state.writes, []);
+    });
+}
+
+test("serialized archive authorization has no translation or module dependencies", async () => {
+    const isolated = runInNewContext(`(${windowArchive.toString()})`) as typeof windowArchive;
+    const { state, run } = fixture();
+    state.live = false;
+    const reply = await run({ ...target, action: "restore" }, isolated);
+    assert.equal(reply.status, "rejected");
+    assert.equal(reply.message, archiveWindowIssue.connection);
 });

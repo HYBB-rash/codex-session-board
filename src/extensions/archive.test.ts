@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { archiveIssue } from "../i18n/wire/archive.js";
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import {
     type ArchiveBatch,
     type ArchiveItem,
@@ -120,7 +122,7 @@ test("reopening an incomplete archive batch checks submitted items and never res
             ["awaiting", undefined],
         ],
     );
-    await assert.rejects(reopened.single(untouched, batchId), /归档操作编号已使用/);
+    await assert.rejects(reopened.single(untouched, batchId), { message: archiveIssue.idUsed });
     assert.deepEqual(fixture.checked, [first.id]);
     assert.equal(fixture.writes(), 0);
 });
@@ -160,7 +162,7 @@ test("a disconnected archive host leaves its receipt pending and does not block 
 });
 
 test("a native archive check still stops on an account authority failure", async () => {
-    const failure = new Error("Codex 账号已变更");
+    const failure = new Error(serviceHostIssue.account);
     let authorized = true;
     const fixture = harness(undefined, undefined, () => {
         if (!authorized) throw failure;
@@ -195,7 +197,7 @@ test("a successful archive readback cannot write after the account changes", asy
         const archive = fixture.create();
         if (replay) fixture.loadBatch(id, [{ ...candidate, status: "pending" }]);
         const result = replay ? archive.check(id) : archive.single(candidate, id);
-        await assert.rejects(result, /账号已变更/);
+        await assert.rejects(result, { message: serviceHostIssue.archiveAccount });
         assert.deepEqual(fixture.checked, [candidate.id]);
         assert.equal(archive.batches()[0]?.items[0]?.status, "pending");
         assert.equal(fixture.writes(), replay ? 0 : 1);
@@ -221,7 +223,7 @@ test("an archive ledger update queued before an account switch cannot commit aft
     const archive = fixture.create();
     const task = archive.single(item("stale"));
     fixture.changeScope();
-    await assert.rejects(task, /账号已变更/);
+    await assert.rejects(task, { message: serviceHostIssue.archiveAccount });
     assert.deepEqual(archive.batches(), []);
 });
 
@@ -231,7 +233,9 @@ test("a lost native receipt after an account switch leaves the registered item p
         throw new Error("receipt lost");
     });
     const archive = fixture.create();
-    await assert.rejects(archive.single(item("sent")), /账号已变更/);
+    await assert.rejects(archive.single(item("sent")), {
+        message: serviceHostIssue.archiveAccount,
+    });
     const [batch] = archive.batches();
     assert.equal(batch?.items[0]?.status, "pending");
     assert.equal(batch?.items[0]?.archivedAt, undefined);
@@ -243,7 +247,9 @@ test("a lost native receipt after an account switch leaves the registered item p
 test("a successful native archive receipt cannot update a pending item after an account switch", async () => {
     const fixture = harness(undefined, async () => fixture.changeScope());
     const archive = fixture.create();
-    await assert.rejects(archive.single(item("sent")), /账号已变更/);
+    await assert.rejects(archive.single(item("sent")), {
+        message: serviceHostIssue.archiveAccount,
+    });
     const [batch] = archive.batches();
     assert.equal(batch?.items[0]?.status, "pending");
     assert.equal(batch?.items[0]?.archivedAt, undefined);
@@ -287,7 +293,9 @@ test("an archive attempt keeps its original target and can be replayed without s
         { ...first, sectionVersion: "unexpected" },
         item("different session"),
     ]) {
-        await assert.rejects(original.single(replacement, batchId), /名单已固定/);
+        await assert.rejects(original.single(replacement, batchId), {
+            message: archiveIssue.fixed,
+        });
     }
     assert.deepEqual(original.batches()[0]?.items, [result]);
     assert.equal(fixture.writes(), 1);

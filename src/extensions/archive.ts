@@ -1,4 +1,5 @@
 import { errorText } from "../error-text.js";
+import { archiveIssue } from "../i18n/wire/archive.js";
 import { withInFlight } from "../runtime/requests.js";
 import {
     type BoardLedger,
@@ -109,10 +110,10 @@ export function archivePrecondition(error: unknown) {
     if (!reason) return new ArchivePreconditionError(errorText(error));
     const message =
         reason === "checking-route" || reason === "reading-record"
-            ? "正在同步会话，这次未归档。请稍后再点一次“归档”。"
+            ? archiveIssue.syncing
             : reason === "unsupported"
-              ? "此连接不支持归档，请在会话所在的设备上操作。"
-              : "暂时无法确认会话状态，这次未归档。请刷新后再试。";
+              ? archiveIssue.unsupported
+              : archiveIssue.unverified;
     return new ArchivePreconditionError(message, reason);
 }
 
@@ -200,19 +201,19 @@ export function createArchive(ports: ArchivePorts) {
 
     function requireBatch(id: string): ArchiveBatch {
         const batch = batches().find((entry) => entry.id === id);
-        if (!batch) throw new Error("找不到归档批次");
+        if (!batch) throw new Error(archiveIssue.batchMissing);
         return batch;
     }
 
     function register(id: string, candidate: ArchiveTarget): Promise<ArchiveBatch> {
-        if (!/^[\da-f-]{36}$/i.test(id)) throw new Error("归档批次不合法");
+        if (!/^[\da-f-]{36}$/i.test(id)) throw new Error(archiveIssue.batchInvalid);
         return change((old) => {
             const previous = old.batches.find((entry) => entry.id === id);
-            if (previous && !previous.single) throw new Error("归档操作编号已使用");
+            if (previous && !previous.single) throw new Error(archiveIssue.idUsed);
             const registered = previous?.items[0];
             if (previous) {
                 if (previous.items.length !== 1 || !sameArchiveTarget(candidate, registered))
-                    throw new Error("归档批次名单已固定");
+                    throw new Error(archiveIssue.fixed);
                 return { next: old, result: previous };
             }
             const batch: ArchiveBatch = {
@@ -237,7 +238,7 @@ export function createArchive(ports: ArchivePorts) {
         return change<{ item: ArchiveItem; changed: boolean }>((old) => {
             const batch = requireBatch(id);
             const current = batch.items.find((row) => row.id === item.id);
-            if (!current) throw new Error("会话不在此归档批次");
+            if (!current) throw new Error(archiveIssue.differentBatch);
             if (current.status !== from || (from === "awaiting" && batch.finishedAt !== null))
                 return { next: old, result: { item: current, changed: false } };
             const next = archiveItemStatus(current, status, Date.now() / 1000, message);
@@ -310,19 +311,18 @@ export function createArchive(ports: ArchivePorts) {
     ): Promise<ArchiveItem> {
         const requireScope = captureScope();
         const existing = batches().find(({ id }) => id === attemptId);
-        if (existing && !existing.single) throw new Error("归档操作编号已使用");
+        if (existing && !existing.single) throw new Error(archiveIssue.idUsed);
         const registration = await register(attemptId, candidate);
         const registered = registration.items[0] as ArchiveItem;
         requireScope();
         if (existing || registration.finishedAt !== null) return registered;
         const batch = requireBatch(attemptId);
         const item = batch.items.find(({ id }) => id === registered.id);
-        if (!item || !sameCardRevision(item, registered))
-            throw new Error("归档请求版本与批次登记不符");
+        if (!item || !sameCardRevision(item, registered)) throw new Error(archiveIssue.version);
         let result = item;
         if (item.status === "awaiting") {
             if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id))
-                throw new Error("这条会话已有归档记录，请先核对");
+                throw new Error(archiveIssue.previous);
             result = await withInFlight(submitted, item.id, () =>
                 submitItem(attemptId, item, submission),
             );
@@ -447,7 +447,7 @@ export function createArchive(ports: ArchivePorts) {
             matchingItem((item) => item.id === id && confirmedArchive(item)),
         reconcile,
         rejectUnconfirmed: (batch: string, item: ArchiveItem) =>
-            rejectItem(batch, item, "pending", "归档未生效，请重试"),
+            rejectItem(batch, item, "pending", archiveIssue.retry),
         check,
         single,
         submitting: (id: string) => submitted.has(id),
