@@ -12,6 +12,8 @@
 
 两端共用[生命周期决策](../../src/extensions/lifecycle.ts)，分别保存管理决定。Codex 只为用户操作、已证实的搁置接管及主动停止等必要凭证提交版本。普通阶段、输入和预览直接取自本次访问。
 
+修改备注或搁置原因时保留原决定的时间和轮次。否则，[稍后才读到的新执行](../../src/extensions/defer-reason.test.ts)可能被误判为早于决定，无法接管。清空原因仍保留搁置。保存原因前须复验原搁置仍然有效，避免旧编辑器恢复已失效的决定。[隔离桌面验证](../../acceptance/live/board-sticky.mjs)
+
 编辑重发会替换有效分支。Codex 在同一次账号访问和连接中，重读分支、主状态、最新轮次与输入。两次读数一致才可跨轮接管。同轮终态禁止倒退。读取冲突时暂停受影响的动作。[分支回归](../../src/extensions/host-attention.test.ts)
 
 Work 不按目录时间推断轮次结束。核不清轮次时保留管理决定，原生资格按[产品原则](../product-principles.zh.md#connectivity-and-recovery)独立判断。[客户端投影](../../src/runtime/board/authority/cloud-board.ts)

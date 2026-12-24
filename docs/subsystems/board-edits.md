@@ -12,6 +12,8 @@ The visit tracks [input revisions and reminders](../../src/extensions/host-input
 
 Both stores share [lifecycle rules](../../src/extensions/lifecycle.ts). Codex commits user actions and durable evidence such as superseded deferrals and confirmed stops. Routine phases, input and reply previews come from the current visit.
 
+Editing a note or deferral reason must preserve the original decision time and turn. Otherwise, a [new execution reported after the edit](../../src/extensions/defer-reason.test.ts) may appear to predate the decision and lose its chance to take over. Clearing the reason keeps the deferral. Recheck the original deferral before saving a reason so a stale editor cannot reinstate it. [Isolated desktop check](../../acceptance/live/board-sticky.mjs)
+
 Editing can replace the active branch. Codex checks branch, main status, latest turn and input twice within one account visit and connection. Agreement permits takeover. Same-turn terminal facts cannot regress. Conflicts suspend affected actions. [Branch tests](../../src/extensions/host-attention.test.ts)
 
 Work cannot infer completion from catalog time. Unverified turns preserve choices. Check native actions [independently](../product-principles.md#connectivity-and-recovery). [Projection](../../src/runtime/board/authority/cloud-board.ts)

@@ -22,7 +22,9 @@
 
 ## 编辑草稿
 
-看板与任务侧栏共用[编辑器](edit/SessionEditor.vue)。桌面保存期间保留表单，拒绝后可重新核对、保存或取消。断线撤下表单，同一会话的旧回执不能结束后续编辑。网页和 MCP 提交后关窗，失败可重开恢复。[备注草稿](edit/drafts.ts)按账号、主机和会话隔离，存储不可用时保留内存副本。Work 草稿另核来源。在同一窗口重载后，只有账本版本与输入版本均未变化时，才提示核对未确认的管理选择，禁止自动重放。[中断回归](../runtime/board/cloud-drafts.test.ts) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
+看板与任务侧栏共用[编辑器](edit/SessionEditor.vue)。桌面表单与各端的[便利贴](edit/StickyEditor.vue)等待保存确认，网页和 MCP 的其他表单提交后关窗。断线撤下表单，同一会话的旧回执不能结束后续编辑。
+
+[草稿](edit/drafts.ts)按字段、账号、主机和会话隔离，Work 另核来源。普通备注在存储不可用时保留内存副本。中断的便签和重载后未确认的管理选择都须匹配账本版本与输入版本，交由用户核对。[配色](shared/card/sticky-color.ts)仅在本机保存，避免滚动引起账本变更。[中断回归](../runtime/board/cloud-drafts.test.ts) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement updates immediately and reconciles without internal status feedback` 覆盖无回执时的即时落位、已生效但丢失的回执、旧回执回退和草稿恢复。
 

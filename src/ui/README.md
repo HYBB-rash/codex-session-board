@@ -22,7 +22,9 @@ For a new session, [target selection](connection/new/target.ts) asks the officia
 
 ## Edit drafts
 
-Board and sidebar share the [editor](edit/SessionEditor.vue). Desktop awaits confirmation, allowing recheck, retry or cancellation after rejection. Disconnect closes the form. Late receipts cannot end newer edits. Web and MCP close on submission and recover rejected drafts. [Notes](edit/drafts.ts) bind account, host and session with memory fallback. Work drafts also bind origin. Reloaded choices require matching record and input versions and manual review. [Interrupted saves](../runtime/board/cloud-drafts.test.ts) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
+Board and sidebar share the [editor](edit/SessionEditor.vue). Desktop and [sticky notes](edit/StickyEditor.vue) await confirmation. Other Web and MCP forms close on submission. Disconnect closes the form. Late receipts cannot end newer edits.
+
+Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work also checks origin. Ordinary notes have memory fallback. Interrupted reasons and reloaded placements require matching record and input versions and manual review. [Colors](shared/card/sticky-color.ts) stay local so scrolling never changes a record. [Interrupted saves](../runtime/board/cloud-drafts.test.ts) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
 
 The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement updates immediately and reconciles without internal status feedback` covers optimistic placement, lost confirmations, stale receipts and draft recovery.
 
