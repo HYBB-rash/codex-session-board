@@ -28,6 +28,7 @@ export type RecentResult = ResultOutcome & {
     target: ResultTarget;
     time: number;
     unread: boolean;
+    shownInBubble: boolean;
 };
 
 export interface ArchiveAttempt {
@@ -68,7 +69,14 @@ function createAccountResults(scope: string) {
     }
 
     function record(key: string, target: ResultTarget, outcome: ResultOutcome, show: boolean) {
-        const result = { ...outcome, key, target, time: Date.now() / 1000, unread: true };
+        const result = {
+            ...outcome,
+            key,
+            target,
+            time: Date.now() / 1000,
+            unread: true,
+            shownInBubble: show,
+        };
         entries.value = [result, ...entries.value.filter((entry) => entry.key !== key)].slice(
             0,
             20,

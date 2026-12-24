@@ -51,7 +51,6 @@ export interface ConversationOpenAttempt {
 }
 
 export interface ConversationCommands {
-    failure?: string | undefined;
     url?: string | undefined;
     archive?: (() => void) | undefined;
     reason?: string | undefined;

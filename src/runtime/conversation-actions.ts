@@ -80,19 +80,6 @@ const styles = `
     `;
 
 function sessionButtons(group: HTMLElement, active: () => boolean) {
-    const alert = document.createElement("span");
-    alert.setAttribute("role", "alert");
-    alert.style.cssText =
-        "position:absolute;right:100%;bottom:0;width:max-content;max-width:min(320px,65vw);background:Canvas;color:CanvasText;padding:8px;border-radius:8px;font-size:13px;box-shadow:0 2px 8px #0002";
-    let hideAlert: number | undefined;
-    function showError(message?: string) {
-        window.clearTimeout(hideAlert);
-        alert.remove();
-        if (!message) return;
-        alert.textContent = message;
-        group.append(alert);
-        hideAlert = window.setTimeout(() => alert.remove(), 5000);
-    }
     const field = document.createElement("input");
     field.readOnly = true;
     field.setAttribute("aria-label", "请手动复制会话链接");
@@ -133,7 +120,6 @@ function sessionButtons(group: HTMLElement, active: () => boolean) {
         } catch {
             if (!active() || url !== commands.url || !group.isConnected) return;
             resetLink();
-            showError();
             field.value = url;
             group.append(field);
             field.select();
@@ -151,12 +137,10 @@ function sessionButtons(group: HTMLElement, active: () => boolean) {
     return {
         reset() {
             resetLink();
-            showError();
         },
         update(next: ConversationCommands) {
             const previous = commands;
             commands = next;
-            if (previous.failure !== next.failure) showError(active() ? next.failure : undefined);
             if (link.button.hidden || previous.url !== next.url) resetLink();
             link.button.hidden = archive.button.hidden = false;
             link.button.disabled = !next.url;

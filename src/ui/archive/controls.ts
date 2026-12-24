@@ -15,6 +15,7 @@ import { resultTarget } from "./recent-results";
 
 interface ActionPorts extends BoardWritePorts {
     announce(message: string, error?: boolean, session?: BoardSession): void;
+    dismissNotice?(): void;
     windowRequest: BoardRequest;
     request: BoardRequest;
     dragActive(): boolean;
@@ -335,6 +336,7 @@ export function createArchiveActions(ports: ActionPorts) {
             ports.announce(live.archiveReason ?? "会话已变更，请核对后再归档", true, live);
             return;
         }
+        ports.dismissNotice?.();
         const attemptId = crypto.randomUUID();
         await whileSubmitting(live, true, () => archive(live, attemptId), attemptId);
     }
@@ -437,7 +439,7 @@ export function createArchiveActions(ports: ActionPorts) {
             (result) => result.key === attemptId && matchesSession(result.target, session),
         );
         if (receipt?.kind !== "archive-rejected") return;
-        if (owner.bubble.value !== attemptId) ports.announce(receipt.message, true, session);
+        if (!receipt.shownInBubble) ports.announce(receipt.message, true, session);
     }
 
     function finished(data: BoardSnapshot, id: string, entry: PendingArchive) {

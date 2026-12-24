@@ -406,7 +406,7 @@ async function rollback(view, fixture, both, key, target, intent) {
     await until(
         () =>
             placed(card.state) &&
-            view.find("#feedback.error,.task-error")?.textContent.includes("写入失败"),
+            view.find(".recent-bubble:popover-open")?.textContent.includes("写入失败"),
         "failed move not restored",
     );
     const row = both[0].row(card);

@@ -290,6 +290,21 @@ dialog textarea,
 .recent-bubble {
     z-index: 5;
 }
+.recent-bubble[popover] {
+    position-anchor: none;
+    position-area: none;
+    inset: 16px 16px auto auto;
+    margin: 0;
+    max-height: calc(100dvh - 32px);
+    pointer-events: auto;
+    -webkit-app-region: no-drag;
+}
+.recent-bubble[popover] .recent-heading {
+    justify-content: end;
+}
+.recent-bubble[popover] .recent-reason {
+    color: var(--ink);
+}
 .recent-heading {
     display: flex;
     align-items: center;
@@ -1596,7 +1611,6 @@ dialog label {
     color: var(--danger);
 }
 .health.error,
-.feedback.error,
 #reply-status.error {
     color: var(--danger);
 }

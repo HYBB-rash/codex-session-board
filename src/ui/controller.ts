@@ -288,12 +288,28 @@ export function startBoardPage(
         );
     }
 
-    const announce = (message: string, error = false) => {
+    let noticeId = 0;
+    const notice = shallowRef<{ key: number; message: string; card?: BoardSession }>();
+    function dismissNotice() {
+        notice.value = undefined;
+    }
+    function currentNotice() {
+        const card = notice.value?.card;
+        if (!card) return notice.value;
+        const data = snapshot();
+        const recovery = data.recoveringSessions?.find((row) => row.id === card.id);
+        return matchesSession(card, sessionById(card.id) ?? recovery?.archiveTarget)
+            ? notice.value
+            : undefined;
+    }
+    function announce(message: string, error = false, card?: BoardSession) {
         if (lifetime.signal.aborted) return;
-        const feedback = byId("feedback");
-        feedback.textContent = message;
-        feedback.className = error ? "feedback error" : "feedback";
-    };
+        byId("feedback").textContent = error ? "" : message;
+        if (!error || !message || !visible.value) return dismissNotice();
+        const account = desktopResults?.active.value;
+        if (account && account.scope === snapshot().accountScope) account.bubble.value = undefined;
+        notice.value = { key: ++noticeId, message, ...(card && { card }) };
+    }
     const canChangeColumnSort = () => !busy() && !dragActive() && !editorOpen();
     const filtersLocked = (): boolean =>
         Boolean(
@@ -550,6 +566,7 @@ export function startBoardPage(
         const withdrawn = !visible.value && withdrawsSessions(next, true);
         if (dragActive() && withdrawsSessions(next)) board.drag.cancel();
         accepted.value = next;
+        if (notice.value && !currentNotice()) dismissNotice();
         observedAt = performance.now();
         sessionLinks?.update();
         archive.update();
@@ -649,14 +666,11 @@ export function startBoardPage(
             void load();
         }
     }
-    const archiveFailure = shallowRef<{ card: BoardSession; message: string }>();
     const archive = createBoardArchive({
         windowRequest: transport,
         ...page,
-        announce(message, error, card) {
-            announce(message, error);
-            if (error && card) archiveFailure.value = { card, message };
-        },
+        announce,
+        dismissNotice,
         displaySnapshot,
         changes,
         project: browse.projectPresentation,
@@ -667,15 +681,12 @@ export function startBoardPage(
     });
     function sessionCommands(live: BoardSession) {
         const status = archive.cardActions(live);
-        const failure = archiveFailure.value;
         function submit() {
             if (lifetime.signal.aborted || readError.value) return;
-            archiveFailure.value = undefined;
             void archive.submitCard(live);
         }
         return {
             url: currentSessionLink(live.id),
-            failure: failure && matchesSession(failure.card, live) ? failure.message : undefined,
             reason: status.progress ?? status.archiveMessage ?? live.archiveReason,
             archive: status.canSubmit ? submit : undefined,
         };
@@ -690,7 +701,6 @@ export function startBoardPage(
         );
     }
     conversation?.bindTools?.((id) => {
-        archiveFailure.value = undefined;
         let selected = id ? sessionById(id) : undefined;
         return (target, update) =>
             watchEffect(
@@ -758,6 +768,7 @@ export function startBoardPage(
         () =>
             root.isConnected &&
             root.checkVisibility() &&
+            !(rootNode instanceof ShadowRoot && rootNode.host.closest("[inert]")) &&
             !document.hidden &&
             document.hasFocus() &&
             !root.querySelector("dialog[open], #recent-results-list:popover-open"),
@@ -769,6 +780,7 @@ export function startBoardPage(
     const stopResults =
         desktopResults &&
         watch([() => desktopResults.active.value, () => recent()?.entries.value], () => {
+            if (recent()?.bubble.value) dismissNotice();
             archive.update();
             render();
         });
@@ -799,6 +811,7 @@ export function startBoardPage(
     function setVisible(next: boolean) {
         if (lifetime.signal.aborted || visible.value === next) return;
         visible.value = next;
+        if (!next) dismissNotice();
         window.clearInterval(poll);
         poll = next ? window.setInterval(checkSnapshot, 4000) : undefined;
         pluginUpdate.setVisible(next);
@@ -888,6 +901,8 @@ export function startBoardPage(
             progress: () => snapshot().cloudSync,
         },
         recent,
+        currentNotice,
+        dismissNotice,
         locateResult,
         announce,
         preview: {

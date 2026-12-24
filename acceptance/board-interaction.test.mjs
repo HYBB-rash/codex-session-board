@@ -774,7 +774,7 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
     release("stale");
     await until(
         () =>
-            find("#feedback.error")?.textContent.includes("草稿已保留") &&
+            find(".recent-bubble:popover-open")?.textContent.includes("草稿已保留") &&
             !find(".card").textContent.includes(draft),
         "failed edit did not restore its note",
     );
@@ -846,7 +846,7 @@ async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
     );
     release("rejected");
     await until(
-        () => !button.disabled && find("#feedback").textContent.includes("拒绝"),
+        () => !button.disabled && find(".recent-bubble:popover-open")?.textContent.includes("拒绝"),
         "missing rejection or retry",
     );
 }
@@ -1254,7 +1254,7 @@ async function checkColumnSort({ child, find }, { calls, holdSort }) {
     await until(() => !trigger.disabled, "rejected sort did not settle");
     expectOrder("asc", "较早更新");
     requireInBrowser(
-        find("#feedback").textContent === "排序保存失败",
+        find(".recent-bubble:popover-open")?.textContent.includes("排序保存失败"),
         "sort failure was not shown",
     );
 }
@@ -2297,7 +2297,10 @@ async function previewReadbackAndOpen(host) {
             "pending session navigation was duplicated or closed the preview",
         );
         pending.resolve(Response.json({ error: "宿主暂不可用" }, { status: 503 }));
-        await until(() => find("#feedback").textContent === "宿主暂不可用", "missing open error");
+        await until(
+            () => find(".recent-bubble:popover-open")?.textContent.includes("宿主暂不可用"),
+            "missing open error",
+        );
         requireInBrowser(!find("#reply-reader").hidden, "failed navigation closed the preview");
         open.click();
         (await until(() => jumps[1], "navigation failed to retry")).resolve(
@@ -2850,7 +2853,9 @@ async function retryRecoveryFixture(mount) {
         requireInBrowser(attempts() === 1, "repeated click sent another retry");
         pending.reject(new Error("重新读取失败"));
         await until(
-            () => !button.disabled && root.querySelector("#feedback")?.textContent.includes("失败"),
+            () =>
+                !button.disabled &&
+                root.querySelector(".recent-bubble:popover-open")?.textContent.includes("失败"),
             "retry failure was silent",
         );
         requireInBrowser(
@@ -3408,7 +3413,7 @@ async function pilotHistoryLimit(host) {
     const lost = writes.at(-1);
     lost.reject(new Error("连接暂不可用"));
     await until(
-        () => find("#feedback.error")?.textContent.includes("可用「刷新」核对"),
+        () => find(".recent-bubble:popover-open")?.textContent.includes("可用「刷新」核对"),
         "lost receipt guidance missing",
     );
     find("#refresh").click();
@@ -3526,7 +3531,10 @@ async function cloudUndoFixture(mount, connect) {
     (await until(button, "missing summary archive")).click();
     const first = await until(() => writes[0], "missing archive action");
     first.resolve({ item: { status: "awaiting" } });
-    await until(() => find("#feedback").textContent.includes("待核对"), "missing pending notice");
+    await until(
+        () => find(".recent-bubble:popover-open")?.textContent.includes("待核对"),
+        "missing pending notice",
+    );
     observeCloud(work.id, false);
     requireInBrowser(
         cloudTargets().includes(work.threadId),
@@ -5508,7 +5516,7 @@ async function floatingToolsFixture(mount) {
             };
         if (path === "/api/archive") {
             calls.push(body);
-            current = { ...current, accessId: "replacement" };
+            if (calls.length > 1) current = { ...current, accessId: "replacement" };
             return { item: { id: card.id, status: "rejected", message: "拒绝" } };
         }
         return {};
@@ -5533,12 +5541,31 @@ async function floatingToolsFixture(mount) {
     wrong();
     const stop = subscribe(card, update);
     requireInBrowser(controls.url === url && controls.archive, "missing session actions");
+    panel.firstElementChild.inert = true;
+    controls.archive();
+    const bubble = () =>
+        panel
+            .querySelector("[data-result-host]")
+            ?.shadowRoot.querySelector(".recent-bubble:popover-open");
+    await until(
+        () => bubble()?.textContent.includes("拒绝") && controls.archive,
+        "floating refusal missing",
+    );
+    requireInBrowser(
+        !root.querySelector("#feedback").textContent && !controls.failure,
+        "duplicate feedback",
+    );
+    const closeButton = bubble().querySelector(".quiet");
+    closeButton.focus();
+    requireInBrowser(closeButton.matches(":focus"), "floating feedback is inert");
+    closeButton.click();
+    await until(() => !bubble(), "floating feedback stayed open");
     const submit = controls.archive;
     submit();
     requireInBrowser(!controls.archive, "duplicate archive enabled");
     await until(() => !controls.url, "replaced session kept toolbar access");
     submit();
-    requireInBrowser(calls.length === 1 && calls[0].id === card.id, "wrong archive");
+    requireInBrowser(calls.length === 2 && calls[0].id === card.id && !bubble(), "wrong archive");
     stop();
     close();
 }

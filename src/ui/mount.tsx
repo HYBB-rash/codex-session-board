@@ -26,6 +26,7 @@ const boardStyles = [
 export interface BoardPageOptions {
     dictation?: OpenDictation;
     visible?: Readonly<Ref<boolean>>;
+    floatingResults?: () => HTMLElement | undefined;
     close?: () => void;
     collapse?: () => void;
     conversation?: BoardConversation;

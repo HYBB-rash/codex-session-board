@@ -1,5 +1,9 @@
 <template>
 <div class="board-page" ref="page">
+    <Teleport v-if="resultNotice" :to="resultNotice.destination ?? page" :disabled="!resultNotice.destination">
+        <ResultBubble :key="resultNotice.key" floating :title="resultNotice.card?.title ?? ''" :message="resultNotice.message"
+                      :duration="7000" @dismiss="board?.dismissNotice()" />
+    </Teleport>
     <main class="shell">
         <header class="page-header">
             <div id="board-filters">
@@ -306,6 +310,7 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
+import ResultBubble from "./archive/ResultBubble.vue";
 import type { RecentResult } from "./archive/recent-results";
 import { ActiveFilters, BoardControls } from "./browse/board-controls";
 import { EmptyBoard } from "./browse/empty";
@@ -382,6 +387,10 @@ const connectionTitle = computed(() => [props.conversation ? "连接与同步" :
 function manageProjects() {
     projectManager.value?.open();
 }
+const resultNotice = computed(() => {
+    const current = board.value?.currentNotice();
+    return current && { ...current, destination: props.floatingResults?.() };
+});
 const recent = computed(() => board.value?.recent());
 const summaries = computed(() => board.value?.filters.view.summaries ?? []);
 

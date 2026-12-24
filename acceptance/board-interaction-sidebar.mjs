@@ -219,7 +219,10 @@ export async function exerciseCloud() {
         );
         check(writes.length === 1, "duplicate native action");
         pending.resolve("undone");
-        await until(() => q(".task-toast")?.textContent.includes("撤销"), "native undo lost");
+        await until(
+            () => q(".recent-bubble:popover-open")?.textContent.includes("撤销"),
+            "native undo lost",
+        );
         await action();
         const sent = await until(() => writes[1], "retry after undo unavailable");
         sent.resolve("archived");
@@ -547,7 +550,8 @@ export async function exerciseSidebar() {
         click(button);
         await wait(60);
         check(
-            calls.length === count && q(".task-toast")?.textContent.includes("变更"),
+            calls.length === count &&
+                q(".recent-bubble:popover-open")?.textContent.includes("变更"),
             "old gesture submitted a new turn",
         );
         await wait(600);
@@ -556,7 +560,7 @@ export async function exerciseSidebar() {
         await wait(50);
         check(
             calls[count]?.body?.turnId === "changed" &&
-                q(".task-toast")?.textContent.includes("原生拒绝"),
+                q(".recent-bubble:popover-open")?.textContent.includes("原生拒绝"),
             "a deliberate retry at the same point stayed blocked",
         );
         const next = calls.length;
@@ -567,7 +571,8 @@ export async function exerciseSidebar() {
         click(replacement);
         await wait(50);
         check(
-            calls.length === next && q(".task-toast")?.textContent.includes("移开指针"),
+            calls.length === next &&
+                q(".recent-bubble:popover-open")?.textContent.includes("移开指针"),
             "replacement click was silent or submitted another target",
         );
         title.focus();
@@ -586,9 +591,12 @@ export async function exerciseSidebar() {
         check(
             calls[next]?.path === "/api/archive" &&
                 calls[next].body.id === "ssh-session" &&
-                q(".task-toast")?.textContent.includes("原生拒绝"),
+                q(".recent-bubble:popover-open")?.textContent.includes("原生拒绝"),
             "wrong host or missing recovery",
         );
+        check(!q(".task-toast,.task-error"), "duplicate inline error");
+        q(".recent-bubble .quiet").click();
+        await until(() => !q(".recent-bubble"), "bubble did not close");
     } finally {
         dispose();
     }

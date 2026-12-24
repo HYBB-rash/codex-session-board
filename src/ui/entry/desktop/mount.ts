@@ -5,6 +5,7 @@ import { bindDesktopResults } from "../../archive/pilot";
 import { createWindowResults, type WindowResults } from "../../archive/recent-results";
 import type { BoardFilterMemory } from "../../browse/filters";
 import { mountBoardPage } from "../../mount";
+import boardStyles from "../../page.css?inline";
 
 declare global {
     interface Window {
@@ -28,12 +29,23 @@ export const mountEnhancerBoard: MountBoard = (
     container.style.setProperty("--board-height", "100%");
     const root = container.attachShadow({ mode: "open" });
     panel.append(container);
+    const resultHost = document.createElement("div");
+    resultHost.setAttribute("data-result-host", "");
+    resultHost.style.display = "contents";
+    const styles = document.createElement("style");
+    styles.textContent = boardStyles;
+    const resultSurface = document.createElement("div");
+    resultSurface.className = "board-page";
+    resultSurface.style.display = "contents";
+    resultHost.attachShadow({ mode: "open" }).append(styles, resultSurface);
+    panel.append(resultHost);
     const visible = shallowRef(!panel.hidden);
     const visibility = new MutationObserver(() => {
         visible.value = !panel.hidden;
     });
     const unmount = mountBoardPage(root, request, {
         visible,
+        floatingResults: () => (container.inert ? resultSurface : undefined),
         dictation: desktopDictation,
         close,
         conversation,
@@ -46,6 +58,7 @@ export const mountEnhancerBoard: MountBoard = (
     return () => {
         visibility.disconnect();
         unmount();
+        resultHost.remove();
         container.remove();
     };
 };

@@ -225,13 +225,6 @@ details[open] > .task-disclosure::after {
     font-size: var(--text-xs, 0.75rem);
 }
 
-.task-error {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
-    color: var(--danger);
-    background: var(--color-token-bg-primary, Canvas);
-}
 .task-tools {
     display: flex;
     align-items: center;
@@ -265,19 +258,6 @@ details[open] > .task-disclosure::after {
 .task-tools .board-handle#board-expand:where(:hover, :focus-visible) {
     color: var(--ink);
     box-shadow: inset 0 0 0 30px var(--task-hover);
-}
-
-.task-toast {
-    position: sticky;
-    top: 0;
-    height: 0;
-    z-index: 2;
-    pointer-events: none;
-}
-
-.task-toast p {
-    box-shadow: var(--shadow);
-    border-radius: var(--task-radius);
 }
 
 .task-row {

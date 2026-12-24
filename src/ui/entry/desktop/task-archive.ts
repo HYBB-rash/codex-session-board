@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, type ShallowRef, shallowRef, watch } from "vue";
+import { nextTick, onBeforeUnmount, type ShallowRef, watch } from "vue";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import { attemptKey } from "../../archive/attempts";
 import { createArchiveActions } from "../../archive/controls";
@@ -13,6 +13,7 @@ interface SidebarPorts {
     snapshot(): BoardSnapshot;
     active(): boolean;
     dragging(): boolean;
+    feedback(card: BoardSession, message: string): void;
 }
 
 function credentialIssue(card: BoardSession) {
@@ -31,30 +32,12 @@ function credentialIssue(card: BoardSession) {
 
 export function useTaskArchive(ports: SidebarPorts) {
     const { board, model, changes } = ports;
-    const failure = shallowRef<{ card: BoardSession; text: string }>();
-    const message = computed(() => {
-        const current = failure.value;
-        return current &&
-            ports.active() &&
-            ports
-                .snapshot()
-                .sessions.some((row) => !row.archived && matchesSession(current.card, row))
-            ? current.text
-            : "";
-    });
-    let timeout: number | undefined;
     let disposed = false;
     function announce(text: string, error?: boolean, card?: BoardSession) {
-        if (!error || !card || disposed || !ports.active()) return;
-        failure.value = { card, text };
-        window.clearTimeout(timeout);
-        timeout = window.setTimeout(() => {
-            failure.value = undefined;
-        }, 5000);
+        if (error && card && !disposed && ports.active()) ports.feedback(card, text);
     }
     onBeforeUnmount(() => {
         disposed = true;
-        window.clearTimeout(timeout);
     });
     async function request(path: string, body?: object) {
         if (path === "/api/archive" && body && "id" in body) {
@@ -111,7 +94,7 @@ export function useTaskArchive(ports: SidebarPorts) {
     const gestures = archiveGestures(
         async (card) => {
             if (disposed || board.accountScope() !== card.accountScope) return;
-            failure.value = undefined;
+            ports.feedback(card, "");
             const current = ports
                 .snapshot()
                 .sessions.find((row) => !row.archived && matchesSession(card, row));
@@ -122,7 +105,7 @@ export function useTaskArchive(ports: SidebarPorts) {
         },
         (card) => announce("位置已变更，请移开指针后重新选择要归档的会话", true, card),
     );
-    return { status, message, update: actions.update, ...gestures };
+    return { status, update: actions.update, ...gestures };
 }
 
 function archiveGestures(

@@ -1,6 +1,7 @@
 <template>
 <div ref="taskList" v-show="showEnhancer" class="tasks" @pointercancel="archive.reset">
-    <div v-if="archiveMessage" class="task-toast" role="alert"><p class="task-hint task-error">{{ archiveMessage }}</p></div>
+    <ResultBubble v-if="showEnhancer && failure && current(failure.card)" :key="failure.key" floating
+                  :title="failure.card.title" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
     <div class="task-tools">
         <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
                    :selected="scope" :search="projectSearch" @choose="scope = $event" />
@@ -14,7 +15,6 @@
     <p v-for="row in summaries" :key="row.id" class="task-hint session-summary">
         {{ row.title }} · {{ row.hostLabel }}
     </p>
-    <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
         v-for="host in model?.health.unsupportedRemoteHosts"
         :key="host.hostId"
@@ -103,6 +103,7 @@ import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { labels } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
+import ResultBubble from "../../archive/ResultBubble.vue";
 import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } from "../../browse/project-choices";
 import {
     confirmedSidebarProject,
@@ -140,8 +141,11 @@ watch(() => model.value?.accountScope, (next, previous) => {
 const openByStatus = ref<Record<string, boolean>>({});
 const showEnhancer = computed(() => active.value);
 const loading = ref("正在读取会话…");
-const failure = shallowRef<{ card: BoardSession; message: string }>();
-const message = computed(() => failure.value && current(failure.value.card) ? failure.value.message : "");
+const failure = shallowRef<{ key: number; card: BoardSession; message: string }>();
+let noticeId = 0;
+function feedback(card: BoardSession, message: string) {
+    failure.value = message && current(card) ? { key: ++noticeId, card, message } : undefined;
+}
 const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
@@ -160,11 +164,10 @@ const projected = computed(() => {
     }, "sidebar");
 });
 const archive = useTaskArchive({
-    board, model, changes,
+    board, model, changes, feedback,
     snapshot: () => projected.value ?? { states: labels, sessions: [], health: {}, projectCatalog: {loaded:false,items:[]} },
     active: () => showEnhancer.value, dragging: () => !!dragged.value,
 });
-const archiveMessage = archive.message;
 const links = useTaskLinks(taskList, () => showEnhancer.value ? projected.value?.sessions : undefined, board.accountScope);
 const summaries = computed(() => projected.value
     ? sessionSummaries(projected.value).filter((row) => matchesSidebarScope(row, scope.value, currentSession.value))
@@ -232,7 +235,7 @@ function info(card: BoardSession, event: Event) {
 watch(
     showEnhancer,
     (visible) => {
-        if (!visible) { closeInfo(); archive.reset(); endDrag(); }
+        if (!visible) { failure.value = undefined; closeInfo(); archive.reset(); endDrag(); }
         setEnhancerVisible(visible);
         if (visible) {
             loading.value = "正在读取会话…";
@@ -268,7 +271,7 @@ async function open(card: BoardSession) {
         await board.open(card.id);
     } catch (error) {
         if (scope && board.accountScope() === scope && attempt === opening && showEnhancer.value)
-            failure.value = { card, message: errorText(error) };
+            feedback(card, errorText(error));
     }
 }
 
@@ -334,7 +337,7 @@ function drop(state: string, event: DragEvent) {
     if (!accepts(card, state) || !canStart(card)) return;
     void save(card, state).catch((error) => {
         if (!current(card)) return;
-        failure.value = { card, message: errorText(error) };
+        feedback(card, errorText(error));
         void board.refresh().catch(() => undefined);
     });
 }
