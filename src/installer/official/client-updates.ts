@@ -1,5 +1,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { fedoraUpdateModules } from "../../extensions/client-updates.js";
+import { updatesText } from "../../i18n/command/updates.js";
+import { getLocale } from "../../i18n/core.js";
 import { fedoraVersions, officialLauncher } from "../official-rpm.js";
 import { bundledDesktop } from "../paths.js";
 import { officialEnvironment } from "./host-integrity.js";
@@ -18,10 +20,10 @@ function announce(message: string) {
     execFile(
         "/usr/bin/notify-send",
         [
-            "--app-name=Codex 增强版",
+            `--app-name=${updatesText("app")}`,
             `--icon=${linuxHostIcon}`,
             "--expire-time=30000",
-            "官方客户端更新与看板兼容性",
+            updatesText("title"),
             message,
         ],
         { timeout: 2500, env: officialEnvironment() },
@@ -33,20 +35,30 @@ function version(name: string) {
     return /^chatgpt-(\d+\.\d+\.\d+)-1\.x86_64$/.exec(name)?.[1];
 }
 
-function advice(previous: string, current?: string) {
-    const support = `已登记的官方版本包括 ${fedoraVersions.join("、")}`;
+type Advice = "pending" | "recheck" | "unsupported";
+
+function advice(previous: string, current?: string): { kind: Advice; message: string } {
+    const support = updatesText("supported", {
+        versions: new Intl.ListFormat(getLocale()).format(fedoraVersions),
+    });
     if (!current)
-        return `官方更新已就绪。当前版本为 ${previous}，更新目标尚无法确认。\n若依赖看板，建议暂缓重启并确认兼容性。你仍可使用官方升级按钮。\n${support}`;
-    const next = fedoraVersions.includes(current)
-        ? "请保存工作并完全退出，从增强版重新打开以核验新安装。"
-        : "该版本尚未适配。请保存工作并完全退出，暂时使用原版，等待增强版更新。";
-    return `官方客户端已从 ${previous} 变为 ${current}。\n${next}\n${support}`;
+        return {
+            kind: "pending",
+            message: [updatesText("pending", { previous }), support].join("\n"),
+        };
+    const kind = fedoraVersions.includes(current) ? "recheck" : "unsupported";
+    return {
+        kind,
+        message: [updatesText("changed", { previous, current }), updatesText(kind), support].join(
+            "\n",
+        ),
+    };
 }
 
 export function clientUpdateNotice(
     build: string | undefined,
     read = installedPackage,
-    notify = announce,
+    notify: (message: string, kind: Advice) => void = announce,
 ) {
     const previous = version(build?.split(":")[0] ?? "");
     let sent = false;
@@ -62,7 +74,8 @@ export function clientUpdateNotice(
         const changed = current && current !== previous ? current : undefined;
         if (!changed && source === "retired") return;
         sent = true;
-        notify(advice(previous, changed));
+        const { message, kind } = advice(previous, changed);
+        notify(message, kind);
     };
 }
 

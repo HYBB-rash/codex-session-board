@@ -500,7 +500,7 @@ test("a stopped controller can change only the runtime of its single verified Fe
     await assert.rejects(command("update", root), /完全退出/);
     await assert.rejects(command("install-launcher", "--keep-window"), /参数无效/);
     for (const lock of ["start", "controller", "installation"] as const)
-        await acquire(lock, () => assert.rejects(update(), /其他增强入口/), locks);
+        await acquire(lock, () => assert.rejects(update(), { issue: "busy" }), locks);
     writeFileSync(board, "{}");
     await assert.rejects(update(), /停止/);
     rmSync(board);

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { getLocale, setLocale } from "../../i18n/core.js";
 import {
     acknowledgeLocalDebug,
     exclusiveControl,
@@ -19,7 +20,7 @@ function directory(t: TestContext) {
 
 test("the launcher requires explicit local risk acceptance and refuses links", (t) => {
     const root = directory(t);
-    assert.throws(() => requireTrustedDevice(root), /其他本机进程/);
+    assert.throws(() => requireTrustedDevice(root), { issue: "consent" });
     acknowledgeLocalDebug(true, root);
     requireTrustedDevice(root);
     if (process.platform !== "win32") {
@@ -41,7 +42,7 @@ test("two independent entry processes cannot acquire the same controller and a c
             assert.equal(attempt(), 23);
             await assert.rejects(
                 exclusiveControl("controller", async () => {}, root),
-                /其他增强入口/,
+                { issue: "busy" },
             );
         },
         root,
@@ -63,6 +64,23 @@ test("a pre-existing installation is isolated before any official start or ledge
         const current = join(root, "window-v2");
         requireIsolatedState(current);
         mkdirSync(join(root, previous));
-        assert.throws(() => requireIsolatedState(current), /旧写入端/);
+        assert.throws(() => requireIsolatedState(current), { issue: "legacy" });
     }
+});
+
+test("language changes neither replace a consent receipt nor authorize an untrusted device", (t) => {
+    const root = directory(t);
+    const locale = getLocale();
+    t.after(() => setLocale(locale));
+    setLocale("zh-CN");
+    const warning = acknowledgeLocalDebug(true, root).warning;
+    assert.match(warning, /本机其他进程/);
+    const receipt = join(root, "local-debug.json");
+    const first = readFileSync(receipt);
+    setLocale("en-US");
+    requireTrustedDevice(root);
+    assert.deepEqual(readFileSync(receipt), first);
+    assert.match(acknowledgeLocalDebug(false, root).warning, /debugging port/);
+    setLocale("zh-CN");
+    assert.throws(() => requireTrustedDevice(root), { issue: "consent" });
 });

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
+import "../i18n/command/initialize.js";
 import { resolve } from "node:path";
 import { desktopWorldSource } from "../extensions/desktop/world-source.js";
 import { cliIssue, cliText } from "../i18n/command/cli.js";
-import { initializeCommandLocale } from "../i18n/command/locale.js";
 import {
     acknowledgeLocalDebug,
     exclusiveControl,
@@ -198,5 +198,4 @@ async function main() {
     process.exitCode = command ? 1 : 0;
 }
 
-initializeCommandLocale();
 void main().catch(reportCliFailure);

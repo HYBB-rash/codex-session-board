@@ -23,7 +23,9 @@ test("installed programs keep per-user state and logs outside the immutable rele
         "C:\\Local\\CodexEnhancer",
     );
     for (const value of [undefined, "C:relative", "\\\\server\\share"]) {
-        assert.throws(() => desktopStateRoot("win32", home, { LOCALAPPDATA: value }), /本机用户/);
+        assert.throws(() => desktopStateRoot("win32", home, { LOCALAPPDATA: value }), {
+            issue: "privateData",
+        });
     }
 });
 

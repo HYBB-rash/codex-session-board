@@ -42,7 +42,7 @@ test("build verification does not reuse a digest across file replacement or mixe
                 writeFileSync(file, "next");
                 return "N+1";
             }),
-        /更新/,
+        { reason: "package" },
     );
     assert.throws(
         () =>
@@ -90,10 +90,10 @@ test("an official profile may be new but cannot be redirected or writable by oth
     const profile = join(root, "Codex");
     assert.doesNotThrow(() => checkDebugProfile(profile));
     symlinkSync(root, profile);
-    assert.throws(() => checkDebugProfile(profile), /资料目录/);
-    assert.throws(() => checkDebugProfile(join(profile, "subdir")), /资料目录/);
+    assert.throws(() => checkDebugProfile(profile), { issue: "profile" });
+    assert.throws(() => checkDebugProfile(join(profile, "subdir")), { issue: "profile" });
     chmodSync(root, 0o777);
-    assert.throws(() => checkDebugProfile(root), /资料目录/);
+    assert.throws(() => checkDebugProfile(root), { issue: "profile" });
 });
 
 test("environment proxy selection prevents local discovery", (t) => {

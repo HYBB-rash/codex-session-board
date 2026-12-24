@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import "../i18n/command/initialize.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -8,7 +9,6 @@ import { connectBoard, stopBoard } from "../compat/client.js";
 import { serveMcp } from "../compat/mcp.js";
 import { assetsDirectory, object } from "../compat/operations.js";
 import { cliIssue, cliText } from "../i18n/command/cli.js";
-import { initializeCommandLocale } from "../i18n/command/locale.js";
 import {
     windowStateDir as defaultStateDir,
     stateDir as legacyStateDir,
@@ -164,5 +164,4 @@ async function main() {
     }
 }
 
-initializeCommandLocale();
 void main().catch(reportCliFailure);

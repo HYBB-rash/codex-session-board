@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { controlIssue, controlText } from "../../i18n/command/control.js";
 import { sha256 } from "../file-hash.js";
 import { atomicWrite } from "../system-files.js";
 import { environmentProxyEnabled } from "./host-integrity.js";
@@ -17,7 +18,7 @@ function privatePath(path: string, directory: boolean) {
         realpathSync.native(path) !== path ||
         (process.platform !== "win32" && (info.uid !== process.getuid?.() || info.mode & 0o022))
     )
-        throw new Error("增强启动器控制目录、权限或文件类型异常。");
+        throw controlIssue("unsafe");
 }
 
 function ensureControl(root: string) {
@@ -39,7 +40,7 @@ export async function exclusiveControl<T>(
         try {
             db.exec("BEGIN IMMEDIATE");
         } catch {
-            throw new Error("其他增强入口正在处理本次操作，请稍后重试。");
+            throw controlIssue("busy");
         }
         return await run();
     } finally {
@@ -59,12 +60,12 @@ export function acknowledgeLocalDebug(allowed: boolean, root = controlRoot()) {
     atomicWrite(join(root, "local-debug.json"), { consent: allowed ? disclosureId() : null });
     return {
         allowed,
-        warning: "仅限可信个人设备。本机其他进程也可能访问调试端口，完全退出官方应用才会关闭端口。",
+        warning: controlText("warning"),
     };
 }
 
 export function hasLocalDebugConsent(root = controlRoot()) {
-    if (environmentProxyEnabled()) throw new Error("无法保证本机连接直连，请从官方入口启动。");
+    if (environmentProxyEnabled()) throw controlIssue("proxy");
     try {
         privatePath(root, true);
         const file = join(root, "local-debug.json");
@@ -77,9 +78,7 @@ export function hasLocalDebugConsent(root = controlRoot()) {
 
 export function requireTrustedDevice(root = controlRoot()) {
     if (hasLocalDebugConsent(root)) return;
-    throw new Error(
-        "本机调试端口无客户端认证，其他本机进程也可能访问。共用或不可信设备请使用官方入口。仅在确认可信个人环境并了解风险后运行 official trust-local。",
-    );
+    throw controlIssue("consent");
 }
 
 export function requireIsolatedState(directory: string) {
@@ -92,10 +91,7 @@ export function requireIsolatedState(directory: string) {
         "test-app",
         "Codex Enhancer.app",
     ]) {
-        if (lstatSync(join(root, legacy), { throwIfNoEntry: false }))
-            throw new Error(
-                "存在旧安装或旧写入端，请先保全原目录并使用独立恢复工具核对。增强未启动。",
-            );
+        if (lstatSync(join(root, legacy), { throwIfNoEntry: false })) throw controlIssue("legacy");
     }
     for (const folder of [
         root,

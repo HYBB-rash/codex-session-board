@@ -1,13 +1,13 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
+import { controlIssue, controlText } from "../../i18n/command/control.js";
 import { sha256 } from "../file-hash.js";
 import { allowErrno } from "../system-files.js";
 import { launcherFault } from "./proof.js";
 
 function identity(file: string): string {
     const info = lstatSync(file, { bigint: true });
-    if (!info.isFile() || realpathSync.native(file) !== file)
-        throw new Error(`官方文件路径无法核实：${file}`);
+    if (!info.isFile() || realpathSync.native(file) !== file) throw controlIssue("path", { file });
     return [file, info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.size].join(":");
 }
 
@@ -19,8 +19,7 @@ export function buildVerifier() {
         if (checked?.fingerprint !== fingerprint) {
             checked = undefined;
             const version = verify();
-            if (inspect() !== fingerprint)
-                throw launcherFault("package", "官方文件正在更新，请稍后重新启动。");
+            if (inspect() !== fingerprint) throw launcherFault("package", controlText("updating"));
             checked = { version, fingerprint };
         }
         return `${checked.version}:${fingerprint}`;
@@ -66,19 +65,17 @@ export function checkDebugProfile(dataDir: string) {
                 (process.platform !== "win32" &&
                     (info.uid !== process.getuid?.() || info.mode & 0o022))
             )
-                throw new Error("默认资料目录存在重定向或其他用户可能写入，请从官方图标启动。");
+                throw controlIssue("profile");
             break;
         }
         const parent = dirname(current);
-        if (current === parent) throw new Error("无法核实默认资料目录。");
+        if (current === parent) throw controlIssue("directory");
         current = parent;
     }
 }
 
 export function discloseLocalDebug() {
-    console.warn(
-        "仅限可信个人设备。本机其他进程也可能连接调试端口，退出增强功能后端口可能保持开放，请完全退出 Codex 以关闭端口。",
-    );
+    console.warn(controlText("debugging"));
 }
 
 export function environmentProxyEnabled() {

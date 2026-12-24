@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { controlIssue } from "../i18n/command/control.js";
 
 export function packagedNode(root: string, platform = process.platform) {
     if (platform === "darwin") return path.resolve(root, "../../MacOS/node");
@@ -22,5 +23,5 @@ export function desktopStateRoot(
     const { LOCALAPPDATA: data } = env;
     if (platform === "win32" && data && /^[a-z]:\\/i.test(data))
         return path.win32.join(data, "CodexEnhancer");
-    throw new Error("找不到本机用户专用的数据目录，请使用官方入口。");
+    throw controlIssue("privateData");
 }
