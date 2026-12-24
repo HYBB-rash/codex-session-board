@@ -201,6 +201,7 @@ function itemFor(
                 id,
                 name,
                 path: roots.join("、"),
+                roots,
             })),
         }),
         ...(intent && { operationId: intent.id, message: projectIssue.sync }),

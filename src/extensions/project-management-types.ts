@@ -57,7 +57,7 @@ export interface ManagedProject {
     revision: string;
     actions: Exclude<ProjectAction, "create">[];
     native: "linked" | "unlinked" | "ambiguous" | "pending";
-    candidates?: Array<{ id: string; name: string; path: string }>;
+    candidates?: Array<{ id: string; name: string; path: string; roots?: string[] }>;
     message?: string;
     operationId?: string;
 }

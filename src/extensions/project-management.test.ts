@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getLocale, setLocale } from "../i18n/core.js";
 import {
     createProjectManagement,
     desiredNativeProject,
@@ -354,6 +355,30 @@ test("a changed target blocks deletion after the preview", async () => {
     );
     assert.deepEqual(data.writes, []);
     assert.equal(data.native.size, 1);
+});
+
+test("project candidates retain exact paths and the historical description across languages", async (t) => {
+    const previous = getLocale();
+    t.after(() => setLocale(previous));
+    const data = fixture("local");
+    const roots = ["/fixture/name、with、separator", "/fixture/user {folder}"];
+    const project = { ...original, roots };
+    data.targets.set(project.id, project);
+    for (const id of ["first", "second"]) data.native.set(id, { ...project, id, hostId: "local" });
+    const projects = createProjectManagement(data.ports);
+    const before = data.journal();
+    setLocale("zh-CN");
+    const item = await onlyItem(projects);
+    assert.equal(item.native, "ambiguous");
+    assert.equal(item.candidates?.length, 2);
+    for (const candidate of item.candidates ?? []) {
+        assert.deepEqual(candidate.roots, roots);
+        assert.equal(candidate.path, roots.join("、"));
+    }
+    setLocale("en-US");
+    assert.deepEqual(await onlyItem(projects), item);
+    assert.deepEqual(data.writes, []);
+    assert.deepEqual(data.journal(), before);
 });
 
 test("ambiguous native entries require an explicit selection before linking", async () => {
