@@ -16,8 +16,10 @@ import {
     type ArchiveSettlement,
     type ArchiveTarget,
     archiveHistory,
+    archivePrecondition,
     createArchive,
     NewInputError,
+    type TaskCheckFailure,
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
 import {
@@ -972,18 +974,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return undefined;
     }
 
+    function taskTargetError(taskCheck: TaskCheckFailure) {
+        return Object.assign(new Error("目标主机的任务记录尚未确认"), { taskCheck });
+    }
+
+    function checkTaskRecord(issue: TaskReadIssue | undefined) {
+        if (issue) throw taskTargetError(issue.reading ? "reading-record" : "record-unavailable");
+    }
+
     function currentTaskTarget(connection: HostConnection, threadId: ThreadId) {
         const host = runtime.hosts.get(connection.hostId);
         const error = taskRouteError(host);
-        if (
-            error ||
-            host?.checkingRoute ||
-            !supportsTaskWrites(connection.hostId) ||
-            host?.tasks?.store.connection.epoch !== connection.epoch ||
-            host.tasks.store.scope !== requiredScope() ||
-            host.tasks.unverified.has(threadId)
-        )
-            throw new Error(error ?? "目标主机的任务记录尚未确认");
+        if (error) throw new Error(error);
+        if (host?.checkingRoute) throw taskTargetError("checking-route");
+        if (!supportsTaskWrites(connection.hostId)) throw taskTargetError("unsupported");
+        if (!host?.tasks) throw taskTargetError("missing-store");
+        if (host.tasks.store.connection.epoch !== connection.epoch)
+            throw taskTargetError("connection-changed");
+        if (host.tasks.store.scope !== requiredScope()) throw taskTargetError("scope-changed");
+        checkTaskRecord(host.tasks.unverified.get(threadId));
         return host.tasks.store;
     }
 
@@ -4608,8 +4617,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             if (submitStarted && !definiteArchiveFailure(error)) throw error;
             if (releaseClaim) await releaseClaim();
-            if (error instanceof ArchivePreconditionError) throw error;
-            throw new ArchivePreconditionError(errorText(error));
+            throw archivePrecondition(error);
         }
     }
 
@@ -4981,11 +4989,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             case "/api/archive":
                 if (args.batchId === undefined && args.attemptId && args.updatedAt !== undefined)
                     return {
-                        item: await submitArchive(
-                            args as ArchiveTarget,
-                            args.attemptId,
-                            interactive,
-                            boardRoute,
+                        item: publicArchiveItem(
+                            await submitArchive(
+                                args as ArchiveTarget,
+                                args.attemptId,
+                                interactive,
+                                boardRoute,
+                            ),
                         ),
                     };
                 break;
@@ -5005,8 +5015,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    function publicArchiveItem({ taskCheck: _diagnostic, ...item }: ArchiveItem) {
+        return item;
+    }
+
     function visibleArchiveBatch(batch: ArchiveBatch) {
-        const items = batch.items.filter(({ id }) => cardHostOnline(id));
+        const items = batch.items.filter(({ id }) => cardHostOnline(id)).map(publicArchiveItem);
         return items.length ? { ...batch, items } : undefined;
     }
 

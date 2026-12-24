@@ -778,7 +778,7 @@ test("an SSH edit can be replayed through a verified local owner without publish
 });
 
 async function sshWindow(context: TestContext, shared: boolean) {
-    const { native, service, desktop, settings } = fixture(context);
+    const { native, service, desktop, settings, ledgers } = fixture(context);
     const root = await taskFilesFixture(context, native);
     settings.taskState = "host";
     native.hosts = shared ? [localHostId, remoteName] : [remoteName];
@@ -802,8 +802,57 @@ async function sshWindow(context: TestContext, shared: boolean) {
             note: "confirmed",
         });
     const directory = join(root, "one", `enhancer-tasks-v2-${card.accountScope}`);
-    return { native, service, desktop, directory, id, save };
+    return { native, service, desktop, directory, id, save, ledgers };
 }
+
+test("SSH archive during route refresh explains how to retry and keeps diagnostics private", async (context) => {
+    const { native, service, ledgers } = await sshWindow(context, false);
+    const checking = deferred<void>();
+    const resume = deferred<void>();
+    context.after(() => resume.resolve());
+    let writes = 0;
+    native.archive = () => {
+        writes++;
+    };
+    native.history = completedHistory;
+    const list = native.list;
+    native.list = async (host, args) => {
+        if (host === remoteName && args.archived && !args.includedThreadIds) {
+            checking.resolve();
+            await resume.promise;
+        }
+        return list(host, writes ? { ...args, archived: !args.archived } : args);
+    };
+    const refresh = service.refresh();
+    await checking.promise;
+    const click = () => {
+        const [card] = service.snapshot().sessions;
+        assert.ok(card?.canArchive);
+        return archiveClick(card);
+    };
+    const attempt = click();
+    const submit = (args: typeof attempt) =>
+        service.request("/api/archive", args) as Promise<{
+            item: { status: string; message?: string };
+        }>;
+    const result = await submit(attempt);
+    assert.equal(writes, 0);
+    assert.equal(result.item.status, "rejected");
+    assert.equal(result.item.message, "正在同步会话，这次未归档。请稍后再点一次“归档”。");
+    assert.ok(!("taskCheck" in result.item));
+    const batch = [...ledgers.values()]
+        .flatMap((ledger) => ledger.batches)
+        .find(({ id }) => id === attempt.attemptId);
+    assert.equal(batch?.items[0]?.taskCheck, "checking-route");
+    const history = await service.request("/api/archive-batches");
+    assert.doesNotMatch(JSON.stringify(history), /taskCheck/);
+    resume.resolve();
+    await refresh;
+    assert.deepEqual(await submit(attempt), result);
+    assert.equal(writes, 0);
+    assert.equal((await submit(click())).item.status, "archived");
+    assert.equal(writes, 1);
+});
 
 async function interruptedSshRestore(context: TestContext) {
     const { native, service, desktop, id, save } = await sshWindow(context, false);

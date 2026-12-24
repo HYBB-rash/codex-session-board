@@ -26,7 +26,19 @@ export const archiveStates = [
     "rejected",
 ] as const;
 export type ArchiveState = (typeof archiveStates)[number];
+const taskCheckFailures = [
+    "checking-route",
+    "unsupported",
+    "missing-store",
+    "connection-changed",
+    "scope-changed",
+    "reading-record",
+    "record-unavailable",
+] as const;
+export type TaskCheckFailure = (typeof taskCheckFailures)[number];
+
 export type ArchiveItem = ArchiveTarget & {
+    taskCheck?: TaskCheckFailure;
     status: ArchiveState;
     message?: string;
     checkedAt?: number;
@@ -79,7 +91,31 @@ export type ArchiveSettlement =
     | ({ kind: "archive" } & ArchiveRejection)
     | { kind: "restore"; id: string; attemptId: string };
 
-export class ArchivePreconditionError extends Error {}
+export class ArchivePreconditionError extends Error {
+    constructor(
+        message: string,
+        readonly taskCheck?: TaskCheckFailure,
+    ) {
+        super(message);
+    }
+}
+
+export function archivePrecondition(error: unknown) {
+    if (error instanceof ArchivePreconditionError) return error;
+    const reason =
+        error instanceof Error && "taskCheck" in error
+            ? taskCheckFailures.find((value) => value === error.taskCheck)
+            : undefined;
+    if (!reason) return new ArchivePreconditionError(errorText(error));
+    const message =
+        reason === "checking-route" || reason === "reading-record"
+            ? "正在同步会话，这次未归档。请稍后再点一次“归档”。"
+            : reason === "unsupported"
+              ? "此连接不支持归档，请在会话所在的设备上操作。"
+              : "暂时无法确认会话状态，这次未归档。请刷新后再试。";
+    return new ArchivePreconditionError(message, reason);
+}
+
 export class NewInputError extends ArchivePreconditionError {}
 
 export class ArchiveReadUnavailable extends Error {}
@@ -196,7 +232,7 @@ export function createArchive(ports: ArchivePorts) {
         from: "awaiting" | "pending",
         status: ArchiveState,
         message?: string,
-        archivedAt?: number,
+        detail: Pick<ArchiveItem, "archivedAt" | "taskCheck"> = {},
     ): Promise<{ item: ArchiveItem; changed: boolean }> {
         return change<{ item: ArchiveItem; changed: boolean }>((old) => {
             const batch = requireBatch(id);
@@ -205,7 +241,8 @@ export function createArchive(ports: ArchivePorts) {
             if (current.status !== from || (from === "awaiting" && batch.finishedAt !== null))
                 return { next: old, result: { item: current, changed: false } };
             const next = archiveItemStatus(current, status, Date.now() / 1000, message);
-            if (archivedAt !== undefined) next.archivedAt = archivedAt;
+            if (detail.taskCheck) next.taskCheck = detail.taskCheck;
+            if (detail.archivedAt !== undefined) next.archivedAt = detail.archivedAt;
             const updated = {
                 ...batch,
                 items: batch.items.map((row) => (row.id === item.id ? next : row)),
@@ -340,15 +377,10 @@ export function createArchive(ports: ArchivePorts) {
             verifyUndo = undefined;
         }
         requireScope();
-        const archivedAt = message === undefined ? Date.now() / 1000 : undefined;
-        const pending = await set(batch, item, "pending", "pending", message, archivedAt);
-        return confirmSubmission(
-            batch,
-            pending.item,
-            requireScope,
-            archivedAt !== undefined,
-            verifyUndo,
-        );
+        const acknowledged = message === undefined;
+        const detail = acknowledged ? { archivedAt: Date.now() / 1000 } : {};
+        const pending = await set(batch, item, "pending", "pending", message, detail);
+        return confirmSubmission(batch, pending.item, requireScope, acknowledged, verifyUndo);
     }
 
     async function reserveArchive(
@@ -378,7 +410,9 @@ export function createArchive(ports: ArchivePorts) {
         from: "awaiting" | "pending",
         error: unknown,
     ) {
-        return (await set(batch, item, from, rejectedStatus(error), errorText(error))).item;
+        const taskCheck = error instanceof ArchivePreconditionError && error.taskCheck;
+        const detail = taskCheck ? { taskCheck } : {};
+        return (await set(batch, item, from, rejectedStatus(error), errorText(error), detail)).item;
     }
 
     async function confirmSubmission(
