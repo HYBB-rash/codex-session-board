@@ -4,7 +4,8 @@ import { decideInteraction, type InteractionState } from "../navigation/interact
 const escapeBoundary = "data-codex-escape-boundary";
 const openPopup = ":popover-open:not(#board-expand)";
 const nativePopup = `dialog[open], [role=dialog][data-state=open], [role=menu][data-state=open],
-    [role=listbox][data-state=open], [data-slot=popover-content][data-state=open]`;
+    [role=listbox][data-state=open], [data-slot=popover-content][data-state=open],
+    [data-composer-overlay-floating-ui=true]`;
 const nativeEditor = `[data-history-message-id] [${escapeBoundary}] [contenteditable=true],
     [data-inline-rename-input][${escapeBoundary}]`;
 
