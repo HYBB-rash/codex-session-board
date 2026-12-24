@@ -4118,6 +4118,65 @@ for (const outcome of ["restored", "no-receipt", "missing", "re-archived"] as co
         assert.equal(card()?.archived, true);
     });
 
+test("native archive failure immediately releases the claim for a new click", async (t) => {
+    const { native, service, desktop } = fixture(t);
+    const { writes } = archiveFixture(native);
+    const invoke = desktop.nativeArchive;
+    desktop.nativeArchive = async (connection, operation) =>
+        operation.action === "archive"
+            ? { status: "rejected", message: "归档会话失败" }
+            : invoke(connection, operation);
+    await service.refresh();
+    const card = () => availableCard(service.snapshot(), second);
+    const click = archiveClick(card());
+    const result = await service.request("/api/archive", click);
+    assert.partialDeepStrictEqual(result, {
+        item: { status: "rejected", message: "归档会话失败" },
+    });
+    assert.equal(card().archivePending, false);
+    assert.equal(card().canArchive, true);
+    desktop.nativeArchive = invoke;
+    assert.deepEqual(await service.request("/api/archive", click), result);
+    assert.deepEqual(writes, []);
+    await service.request("/api/archive", archiveClick(card()));
+    assert.deepEqual(writes, [second]);
+});
+
+test("a lost archive reply releases the card only after fresh active and archive reads", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { native, service, desktop } = fixture(t);
+    const { writes } = archiveFixture(native);
+    const invoke = desktop.nativeArchive;
+    desktop.nativeArchive = async (connection, operation) =>
+        operation.action === "archive" ? { status: "pending" } : invoke(connection, operation);
+    await service.refresh();
+    const card = () => availableCard(service.snapshot(), second);
+    const click = archiveClick(card());
+    const replay = () => service.request("/api/archive", click);
+    assert.partialDeepStrictEqual(await replay(), { item: { status: "pending" } });
+    t.mock.timers.tick(60_000);
+    const list = native.list;
+    native.list = (host, request) => {
+        if (request.archived) throw new Error("offline");
+        return list(host, request);
+    };
+    await service.refresh();
+    assert.partialDeepStrictEqual(await replay(), { item: { status: "pending" } });
+    native.list = (host, request) =>
+        request.archived ? { data: [row(second)], nextCursor: null } : list(host, request);
+    await service.refresh();
+    assert.partialDeepStrictEqual(await replay(), { item: { status: "pending" } });
+    native.list = list;
+    await service.refresh();
+    assert.partialDeepStrictEqual(await replay(), { item: { status: "rejected" } });
+    assert.equal(card().archivePending, false);
+    assert.equal(card().canArchive, true);
+    assert.deepEqual(writes, []);
+    desktop.nativeArchive = invoke;
+    await service.request("/api/archive", archiveClick(card()));
+    assert.deepEqual(writes, [second]);
+});
+
 test("an unconfirmed archive stays in the board until late native readback and never sends again", async (testContext) => {
     const { native, service } = fixture(testContext);
     const { archivedThreads } = archiveFixture(native);

@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, type ShallowRef, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, type ShallowRef, shallowRef, watch } from "vue";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import { attemptKey } from "../../archive/attempts";
 import { createArchiveActions } from "../../archive/controls";
@@ -17,7 +17,7 @@ interface SidebarPorts {
 
 function credentialIssue(card: BoardSession) {
     if (card.archiveRestorePending) return "恢复操作待核对";
-    if (card.archivePending) return card.archiveMessage ?? "归档结果待核对";
+    if (card.cloudSource && card.archivePending) return card.archiveMessage ?? "归档结果待核对";
     if (card.archiveReason) return card.archiveReason;
     if (card.readOnly !== false) return "此会话当前只读";
     if (card.cloudSource)
@@ -92,6 +92,13 @@ export function useTaskArchive(ports: SidebarPorts) {
                 model.value = next;
         },
     });
+    if (board.desktopResults)
+        watch(
+            () => board.desktopResults?.active.value?.entries.value,
+            () => {
+                if (model.value && ports.active()) actions.update(true);
+            },
+        );
     function status(card: BoardSession) {
         const { progress, canSubmit, archiveMessage } = actions.cardActions(card);
         const blocked =

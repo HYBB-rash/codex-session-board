@@ -1,3 +1,4 @@
+import { errorText } from "../error-text.js";
 import { withInFlight } from "../runtime/requests.js";
 import {
     type BoardLedger,
@@ -377,7 +378,7 @@ export function createArchive(ports: ArchivePorts) {
         from: "awaiting" | "pending",
         error: unknown,
     ) {
-        return (await set(batch, item, from, rejectedStatus(error), String(error))).item;
+        return (await set(batch, item, from, rejectedStatus(error), errorText(error))).item;
     }
 
     async function confirmSubmission(
@@ -411,6 +412,8 @@ export function createArchive(ports: ArchivePorts) {
         confirmedItem: (id: string) =>
             matchingItem((item) => item.id === id && confirmedArchive(item)),
         reconcile,
+        rejectUnconfirmed: (batch: string, item: ArchiveItem) =>
+            rejectItem(batch, item, "pending", "归档未生效，请重试"),
         check,
         single,
         submitting: (id: string) => submitted.has(id),

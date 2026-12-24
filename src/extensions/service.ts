@@ -1718,6 +1718,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             await verifyConnection(connection);
             await reconcileArchiveDirectory(connection, host);
+            if (host.scanComplete && !host.archiveError)
+                await reconcileActiveArchives(connection, host);
         } catch (error) {
             host.archiveStatus = "readBeforeFailure";
             host.archiveError = errorText(error);
@@ -4664,6 +4666,39 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         host.archived = archived;
         host.archiveStatus = "confirmed";
+    }
+
+    async function reconcileActiveArchives(connection: HostConnection, host: HostSnapshot) {
+        const owner = requiredContext();
+        const cutoff = (Date.now() - nativeRequestTimeoutMs) / 1000;
+        for (const batch of archive.batches()) {
+            if (batch.finishedAt === null || batch.finishedAt > cutoff) continue;
+            for (const item of batch.items) {
+                if (item.status !== "pending" || item.archivedAt !== undefined) continue;
+                await checkUnconfirmedArchive(connection, host, owner, batch.id, item);
+            }
+        }
+    }
+
+    async function checkUnconfirmedArchive(
+        connection: HostConnection,
+        host: HostSnapshot,
+        owner: BoardAccountContext,
+        batch: string,
+        item: ArchiveItem,
+    ) {
+        const { hostId, threadId } = cardThread(item.id);
+        if (hostId !== connection.hostId || !host.currentActive.has(threadId)) return;
+        if (archive.submitting(item.id) || !host.tasks) return;
+        const claim = host.tasks.claims.get(threadId);
+        if (!(await listedThread(connection, false, threadId))) return;
+        if (await listedThread(connection, true, threadId)) return;
+        await verifyConnection(connection, owner);
+        if (host !== runtime.hosts.get(hostId) || archive.pendingItem(item.id) !== item) return;
+        if (claim)
+            await taskStore.settleArchiveClaim(currentTaskTarget(connection, threadId), claim);
+        await verifyConnection(connection, owner);
+        await archive.rejectUnconfirmed(batch, item);
     }
 
     async function reconcileArchiveDirectory({ hostId }: HostConnection, host: HostSnapshot) {

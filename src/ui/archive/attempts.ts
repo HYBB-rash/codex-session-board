@@ -10,12 +10,12 @@ type PendingArchive = {
     attemptId: string | undefined;
     owner: AccountResults | undefined;
     submitting: boolean;
-    finish(): void;
+    finish: (() => void) & { rollback(): void };
 };
 
 export function createArchiveAttempts() {
     const pending = shallowReactive(new Map<string, PendingArchive>());
-    const uncertain = new Map<string, { attemptId: string; message: string }>();
+    const uncertain = new Map<string, string>();
     function settle(key: string) {
         const entry = pending.get(key);
         pending.delete(key);

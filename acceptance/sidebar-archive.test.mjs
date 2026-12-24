@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createArchiveActions } from "../dist/ui/archive/controls.js";
+import { bindDesktopResults } from "../dist/ui/archive/pilot.js";
+import { createWindowResults } from "../dist/ui/archive/recent-results.js";
 import { createSessionChanges } from "../dist/ui/session-changes.js";
 
 function fixture() {
@@ -41,8 +43,9 @@ function fixture() {
         writes.push(body);
         return result.promise;
     };
-    const bind = () =>
+    const bind = (desktopResults) =>
         createArchiveActions({
+            desktopResults,
             changes,
             windowRequest: request,
             request,
@@ -55,7 +58,7 @@ function fixture() {
             invalidateSnapshot() {},
             render() {},
         });
-    return { card, data, changes, writes, messages, result, bind, batches };
+    return { card, data, changes, writes, messages, result, bind, batches, request };
 }
 
 test("one window locks a session across mounts while only the board projects an optimistic archive", async () => {
@@ -116,7 +119,8 @@ test("lost native receipts are reconciled by attempt after remount without a sec
     await pending;
     assert.equal(changes.busy("scope", card), true);
     const next = bind();
-    assert.equal(next.cardActions(card).progress, "待核对");
+    assert.equal(next.cardActions(card).progress, undefined);
+    assert.equal(next.cardActions(card).canSubmit, false);
     assert(writes[0]);
     batches.push({
         id: writes[0].attemptId,
@@ -161,9 +165,47 @@ test("a receipt for another session cannot settle the active attempt", async () 
     batches.push({ id: writes[0].attemptId, items: [wrong] });
     result.resolve({ item: wrong });
     await submitted;
-    assert.equal(actions.cardActions(card).progress, "待核对");
+    assert.equal(actions.cardActions(card).canSubmit, false);
     batches[0].items = [{ ...wrong, id: card.id }];
     actions.update();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(actions.cardActions(card).canSubmit, true);
+});
+
+for (const local of [false, true]) {
+    test(`a pending ${local ? "local" : "SSH"} archive restores the card and unlocks after rejection`, async () => {
+        const { card, data, changes, writes, result, bind, batches, request, messages } = fixture();
+        const results = createWindowResults();
+        const desktop = bindDesktopResults(results, { owns: () => true, request });
+        const account = results.select(card.accountScope);
+        if (local) Object.assign(card, { hostId: "local", remote: false });
+        data.recentResults = true;
+        const actions = bind(desktop);
+        const pending = actions.submitCard(card);
+        result.resolve({ item: { id: card.id, status: "pending" } });
+        await pending;
+        assert.deepEqual(changes.project(data).sessions, [card]);
+        assert.equal(actions.cardActions(card).progress, undefined);
+        assert.equal(actions.cardActions(card).canSubmit, false);
+        assert.deepEqual(messages, []);
+        batches.push({
+            id: writes[0].attemptId,
+            items: [{ id: card.id, status: "rejected", message: "原生拒绝" }],
+        });
+        await desktop.reconcile();
+        actions.update();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(actions.cardActions(card).canSubmit, true);
+        assert.equal(account.archives.size, 0);
+        assert.equal(writes.length, 1);
+        assert.deepEqual(messages, ["原生拒绝"]);
+    });
+}
+
+test("an offline Codex archive does not replace the title with a persistent status", () => {
+    const { card, bind } = fixture();
+    const actions = bind().cardActions({ ...card, archivePending: true, archiveMessage: "待核对" });
+    assert.equal(actions.progress, undefined);
+    assert.equal(actions.archiveMessage, undefined);
+    assert.equal(actions.canSubmit, false);
 });

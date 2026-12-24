@@ -308,7 +308,8 @@ export async function windowArchive(
         return { status: "done", ...(undoToken && { undoToken }) };
     } catch (error) {
         if (!sent) return rejected(message(error));
-        if (rejectedWrite(error)) return rejected("客户端拒绝了操作，请在官方会话中核对权限和状态");
+        if (request.action === "restore" && rejectedWrite(error))
+            return rejected("客户端拒绝了操作，请在官方会话中核对权限和状态");
         return { status: "pending" };
     }
     async function restore() {
@@ -337,8 +338,7 @@ export async function windowArchive(
             settle = resolve;
         });
         let retried = false;
-        sent = true;
-        await archive(scope, {
+        const options: Parameters<typeof archive>[1] = {
             hostId,
             conversationId: threadId,
             archiveSource: "sidebar_context_menu",
@@ -359,7 +359,14 @@ export async function windowArchive(
                     conversationId: threadId,
                     isSideChat: request.sideChat,
                 }),
-        });
+        };
+        sent = true;
+        try {
+            await archive(scope, options);
+        } catch {
+            check();
+            return rejected("归档会话失败");
+        }
         if (receipts) {
             check();
             const token = crypto.randomUUID();

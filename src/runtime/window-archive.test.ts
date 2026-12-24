@@ -454,7 +454,40 @@ test("native archive waits for sync and retains an early Undo only for an acknow
     state.synced = async () => {
         throw new Error("sync lost");
     };
-    assert.equal((await archive(approved.impact)).status, "pending");
+    assert.equal((await archive(approved.impact)).status, "rejected");
     assert.equal(state.writes.length, 2);
     assert.equal(receipts.size, 1);
+});
+
+test("a native rejection for a child writer releases the parent without issuing Undo", async () => {
+    const receipts: UndoReceipts = new Map();
+    const { state, prepare, archive } = fixture(true, receipts, true);
+    const approved = await prepare();
+    assert(approved.status === "approved");
+    const message = `thread ${crypto.randomUUID()} already has an active writer`;
+    for (const error of [
+        new Error(message),
+        { message },
+        { code: -32600 },
+        new Error("native archive failed"),
+    ]) {
+        state.synced = async () => {
+            throw error;
+        };
+        const reply = await archive(approved.impact);
+        assert(reply.status === "rejected");
+        assert.equal(reply.message, "归档会话失败");
+    }
+    assert.equal(receipts.size, 0);
+});
+
+test("a stale native rejection cannot resolve the archive after disconnection", async () => {
+    const { state, prepare, archive } = fixture(true);
+    const approved = await prepare();
+    assert(approved.status === "approved");
+    state.synced = async () => {
+        state.live = false;
+        throw { code: -32600 };
+    };
+    assert.equal((await archive(approved.impact)).status, "pending");
 });
