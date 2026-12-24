@@ -1,12 +1,12 @@
-import { errorText } from "../../error-text.js";
 import {
     type ArchiveBatch,
     type ArchiveItem,
     ArchivePreconditionError,
 } from "../../extensions/archive.js";
 import { hostId, isSshHost } from "../../extensions/desktop/identity.js";
-import { archiveText } from "../../i18n/archive.js";
-import { displayDiagnostic } from "../../i18n/diagnostics.js";
+import { archiveText, resultLabel } from "../../i18n/archive.js";
+import { type LiveText, readText } from "../../i18n/core.js";
+import { diagnosticText, displayDiagnostic, localizedError } from "../../i18n/diagnostics.js";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, canMoveSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
@@ -16,7 +16,7 @@ import type { DesktopResults } from "./pilot";
 import { resultTarget } from "./recent-results";
 
 interface ActionPorts extends BoardWritePorts {
-    announce(message: string, error?: boolean, session?: BoardSession): void;
+    announce(message: LiveText, error?: boolean, session?: BoardSession): void;
     dismissNotice?(): void;
     windowRequest: BoardRequest;
     request: BoardRequest;
@@ -53,7 +53,7 @@ function archiveProgress(
     session: BoardSession,
     operation: PendingArchive | undefined,
     waiting: boolean,
-) {
+): "archiving" | "pending" | undefined {
     if (operation?.archived && operation.submitting) return "archiving";
     if (!operation?.archived && session.archiveChecking) return "archiving";
     if (session.cloudSource && (operation?.archived || session.archivePending || waiting))
@@ -106,7 +106,7 @@ export function createBoardArchive(ports: ArchivePorts) {
             at - last.at < 500 &&
             Math.hypot(x - last.x, y - last.y) <= 6;
         if (event.detail > 1 || replaced || !selected || !matchesSession(selected, session)) {
-            ports.announce("请重新选择要归档的会话", true, session);
+            ports.announce(() => archiveText("chooseAgain"), true, session);
             return;
         }
         last = { key, x, y, at };
@@ -240,7 +240,7 @@ export function createArchiveActions(ports: ActionPorts) {
 
     function announceRejection(item: ArchiveOutcome | undefined, session?: BoardSession) {
         if (item?.status !== "newInput" && item?.status !== "rejected") return;
-        ports.announce(item.message ?? "宿主拒绝归档", true, session);
+        ports.announce(item.message ?? (() => archiveText("hostRejected")), true, session);
     }
 
     async function archive(session: BoardSession, attemptId: string) {
@@ -254,18 +254,18 @@ export function createArchiveActions(ports: ActionPorts) {
 
     function confirmedReceipt(session: BoardSession, item?: ArchiveOutcome) {
         if (item?.id !== undefined && item.id !== session.id)
-            throw new Error("归档回执与目标会话不符");
+            throw localizedError(() => archiveText("wrongTarget"));
         if (item?.status === "undone") {
-            ports.announce("会话已恢复");
+            ports.announce(() => resultLabel("restored"));
             return true;
         }
         if (item?.status === "archived" || item?.status === "verified") {
-            ports.announce("已归档会话");
+            ports.announce(() => resultLabel("archived"));
             return true;
         }
         announceRejection(item, session);
         if (session.cloudSource && !rejected(item))
-            ports.announce("归档结果待核对，请刷新查看", true, session);
+            ports.announce(() => archiveText("checkArchive"), true, session);
         return rejected(item);
     }
 
@@ -282,7 +282,7 @@ export function createArchiveActions(ports: ActionPorts) {
         } catch (error) {
             if (pending.get(key)?.attemptId !== attemptId) return {};
             if (session.cloudSource || error instanceof ArchivePreconditionError) {
-                ports.announce(errorText(error), true, session);
+                ports.announce(diagnosticText(error), true, session);
                 return {};
             }
             uncertain.set(key, attemptId);
@@ -314,7 +314,7 @@ export function createArchiveActions(ports: ActionPorts) {
             cloudWriteRetry === true,
         );
         if (outcome.unconfirmed && pilot.owns(account)) {
-            const message = archived ? "归档结果待核对，请刷新查看" : "恢复结果待核对，请刷新查看";
+            const message = () => archiveText(archived ? "checkArchive" : "checkRestore");
             if (inline()) return { ...outcome, result: message };
             ports.announce(message, true, session);
         }
@@ -329,7 +329,13 @@ export function createArchiveActions(ports: ActionPorts) {
     ) {
         await pilot.archive(account, { target: resultTarget(session), attemptId, body });
         const waiting = account.archives.get(session.id);
-        if (waiting?.message && pilot.owns(account)) ports.announce(waiting.message, true, session);
+        const loss = waiting?.loss;
+        if (loss && pilot.owns(account))
+            ports.announce(
+                () => archiveText("lostReceipt", { reason: readText(loss.reason) }),
+                true,
+                session,
+            );
         return { unconfirmed: waiting !== undefined };
     }
 
@@ -341,7 +347,7 @@ export function createArchiveActions(ports: ActionPorts) {
                 ?.archiveTarget;
         if (!live || ports.dragActive() || ports.editorOpen()) return;
         if (!sameArchiveRevision(session, live) || !cardActions(live).canSubmit) {
-            ports.announce(live.archiveReason ?? "会话已变更，请核对后再归档", true, live);
+            ports.announce(live.archiveReason ?? (() => archiveText("sessionChanged")), true, live);
             return;
         }
         ports.dismissNotice?.();
@@ -384,7 +390,7 @@ export function createArchiveActions(ports: ActionPorts) {
         if (rejected(item) || item.status === "undone") settle(id);
     }
 
-    function restorePlacement(id: string): Promise<string | undefined> | undefined {
+    function restorePlacement(id: string) {
         const session = ports.snapshot().sessions.find((session) => session.id === id);
         return session ? restore(session) : undefined;
     }
@@ -401,16 +407,13 @@ export function createArchiveActions(ports: ActionPorts) {
             );
         if (pilot)
             return whileSubmitting(session, false, async () => {
-                const message = await pilot.pilot.restore(
+                const outcome = await pilot.pilot.restore(
                     pilot.account,
                     resultTarget(session),
                     inline,
                 );
-                if (message && !inline()) ports.announce(message, true);
-                return {
-                    result: message,
-                    unconfirmed: message?.startsWith("未能确认恢复结果") === true,
-                };
+                if (outcome.result && !inline()) ports.announce(outcome.result, true);
+                return outcome;
             });
         if (ports.desktopResults && usesPilot(session)) return Promise.resolve(undefined);
         return whileSubmitting(session, false, () => restoreLegacy(origin, attemptKey(session)));
@@ -422,7 +425,7 @@ export function createArchiveActions(ports: ActionPorts) {
             sectionVersion?: string | null;
         },
         key: string,
-    ): Promise<{ result?: string; unconfirmed?: boolean }> {
+    ): Promise<{ result?: LiveText; unconfirmed?: boolean }> {
         const entry = pending.get(key);
         try {
             const result = (await ports.request("/api/archive-restore", origin)) as {
@@ -431,11 +434,12 @@ export function createArchiveActions(ports: ActionPorts) {
             };
             if (pending.get(key) !== entry) return {};
             if (result.pending) return { unconfirmed: true };
-            ports.announce(result.message ?? "会话已恢复", Boolean(result.message));
-            return { result: result.message ?? "会话已恢复" };
+            const message = result.message ?? (() => resultLabel("restored"));
+            ports.announce(message, Boolean(result.message));
+            return { result: message };
         } catch (error) {
             if (pending.get(key) !== entry) return {};
-            const reason = errorText(error);
+            const reason = diagnosticText(error);
             ports.announce(reason, true);
             return { result: reason };
         }

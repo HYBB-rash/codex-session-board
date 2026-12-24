@@ -1,4 +1,6 @@
 import { shallowRef } from "vue";
+import { type LiveText, readText } from "../../i18n/core";
+import { displayDiagnostic } from "../../i18n/diagnostics";
 import { type BoardSession, cloudSourceLabels, type SessionAccess } from "../session";
 import { matchesSession } from "../session-changes";
 
@@ -21,7 +23,7 @@ export type ResultTarget = ReturnType<typeof resultTarget>;
 
 export type ResultOutcome =
     | { kind: "archived" | "restored" }
-    | { kind: "archive-rejected" | "restore-rejected" | "restore-partial"; message: string };
+    | { kind: "archive-rejected" | "restore-rejected" | "restore-partial"; message: LiveText };
 
 export type RecentResult = ResultOutcome & {
     key: string;
@@ -35,7 +37,7 @@ export interface ArchiveAttempt {
     target: ResultTarget;
     attemptId: string;
     body: object;
-    message?: string;
+    loss?: { reason: LiveText };
 }
 
 export interface CloudArchiveAttempt {
@@ -106,17 +108,6 @@ export function createWindowResults() {
 
 export type WindowResults = ReturnType<typeof createWindowResults>;
 
-export function resultLabel(kind: ResultOutcome["kind"]) {
-    switch (kind) {
-        case "archived":
-            return "已归档会话";
-        case "archive-rejected":
-            return "归档未完成";
-        case "restored":
-            return "会话已恢复";
-        case "restore-rejected":
-            return "恢复未完成";
-        case "restore-partial":
-            return "会话已恢复，尚未归位";
-    }
+export function resultReason(outcome: ResultOutcome) {
+    return "message" in outcome ? displayDiagnostic(readText(outcome.message)) : "";
 }

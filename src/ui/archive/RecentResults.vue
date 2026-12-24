@@ -19,7 +19,7 @@
             <strong>{{ resultLabel(result.kind) }}</strong>
             <p>{{ result.target.title }}</p>
             <p class="muted-caption">{{ result.target.hostLabel || "本机" }} · {{ sessionDate(result.time) }}</p>
-            <p v-if="'message' in result" class="recent-reason">{{ result.message }}</p>
+            <p v-if="'message' in result" class="recent-reason">{{ resultReason(result) }}</p>
             <button type="button" class="row-action" @click="follow(result)">{{ actionLabel(result) }}</button>
         </li>
     </ul>
@@ -34,10 +34,11 @@
 
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from "vue";
+import { resultLabel } from "../../i18n/archive";
 import { BoardIcon } from "../browse/icon";
 import { sessionDate } from "../session";
 import ResultBubble from "./ResultBubble.vue";
-import { type AccountResults, type RecentResult, resultLabel } from "./recent-results";
+import { type AccountResults, type RecentResult, resultReason } from "./recent-results";
 
 const { account, openResult } = defineProps<{
     account: AccountResults;
@@ -51,7 +52,7 @@ const bubble = computed(() => account.entries.value.find((item) => item.key === 
 const announcement = computed(() => {
     const result = bubble.value;
     return result
-        ? [resultLabel(result.kind), result.target.title, "message" in result && result.message]
+        ? [resultLabel(result.kind), result.target.title, resultReason(result)]
             .filter(Boolean).join("。")
         : "";
 });

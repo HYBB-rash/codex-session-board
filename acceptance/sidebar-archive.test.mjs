@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getLocale, setLocale } from "../dist/i18n/core.js";
+import { getLocale, readText, setLocale } from "../dist/i18n/core.js";
 import { cloudIssue } from "../dist/i18n/wire/cloud.js";
 import { createArchiveActions } from "../dist/ui/archive/controls.js";
 import { bindDesktopResults } from "../dist/ui/archive/pilot.js";
@@ -52,7 +52,7 @@ function fixture() {
             windowRequest: request,
             request,
             snapshot: () => data,
-            announce: (text) => messages.push(text),
+            announce: (text) => messages.push(readText(text)),
             busy: () => false,
             dragActive: () => false,
             editorOpen: () => false,
@@ -268,4 +268,41 @@ test("SSH rejection appears once in the active result bubble without inline feed
     actions.update();
     assert.equal(account.bubble.value, undefined);
     assert.deepEqual(account.entries.value, []);
+});
+
+test("restore certainty follows receipts and survives locale changes and similar external text", async (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const { card } = fixture();
+    const results = createWindowResults();
+    const account = results.select(card.accountScope);
+    const detail = "未能确认恢复结果。E_503";
+    let calls = 0;
+    const desktop = bindDesktopResults(results, {
+        owns: () => true,
+        async request(path, body) {
+            assert.equal(path, "/api/archive-restore");
+            assert.deepEqual(body, { id: card.id });
+            calls++;
+            if (calls === 1) throw Error(detail);
+            return { restored: false, message: detail };
+        },
+    });
+    setLocale("en-US");
+    const lost = await desktop.restore(account, card, () => true);
+    assert.equal(lost.unconfirmed, true);
+    assert.equal(account.entries.value.length, 0);
+    assert.equal(readText(lost.result), `Couldn’t confirm the restore result. ${detail}`);
+    setLocale("zh-CN");
+    assert.equal(readText(lost.result), `未能确认恢复结果。${detail}`);
+    assert.equal(calls, 1);
+    const denied = await desktop.restore(account, card, () => true);
+    assert.equal(denied.unconfirmed, undefined);
+    assert.equal(account.entries.value[0].kind, "restore-rejected");
+    assert.equal(readText(denied.result), `恢复未完成。${detail}`);
+    setLocale("en-US");
+    assert.equal(readText(denied.result), `Restore incomplete. ${detail}`);
+    assert.equal(calls, 2);
+    assert.equal(account.restoring.size, 0);
+    assert.equal(account.entries.value[0].message, detail);
 });

@@ -1,16 +1,18 @@
-import { errorText } from "../../error-text";
 import {
     type ArchiveBatch,
     type ArchiveItem,
     ArchivePreconditionError,
 } from "../../extensions/archive";
+import { archiveText, resultLabel } from "../../i18n/archive";
+import { type LiveText, readText } from "../../i18n/core";
+import { diagnosticText, localizedError } from "../../i18n/diagnostics";
 import {
     type AccountResults,
     type ArchiveAttempt,
     type CloudArchiveAttempt,
     type ResultOutcome,
     type ResultTarget,
-    resultLabel,
+    resultReason,
     type WindowResults,
 } from "./recent-results";
 
@@ -59,7 +61,7 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
     }
 
     async function submitArchive(account: AccountResults, attempt: ArchiveAttempt) {
-        delete attempt.message;
+        delete attempt.loss;
         try {
             const { item } = (await run(account, "/api/archive", attempt.body)) as {
                 item?: ArchiveItem;
@@ -70,11 +72,11 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
                 settleArchive(account, attempt, {
                     id: attempt.target.id,
                     status: "rejected",
-                    message: errorText(error),
+                    message: error.message,
                 });
                 return;
             }
-            attempt.message = `未收到归档回执。可用「刷新」核对：${errorText(error)}`;
+            attempt.loss = { reason: diagnosticText(error) };
         }
         await reconcile();
     }
@@ -83,10 +85,10 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         const account = results.active.value;
         if (!account || !owns(account)) return;
         await reconcile();
-        const lost = [...account.archives.values()].filter((attempt) => attempt.message);
+        const lost = [...account.archives.values()].filter((attempt) => attempt.loss);
         for (const attempt of lost) {
             if (!owns(account)) return;
-            if (account.archives.get(attempt.target.id) === attempt && attempt.message)
+            if (account.archives.get(attempt.target.id) === attempt && attempt.loss)
                 await submitArchive(account, attempt);
         }
     }
@@ -110,16 +112,25 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         }
     }
 
-    async function restore(account: AccountResults, target: ResultTarget, inline: () => boolean) {
-        if (!owns(account) || account.restoring.has(target.id)) return;
+    async function restore(
+        account: AccountResults,
+        target: ResultTarget,
+        inline: () => boolean,
+    ): Promise<{ result?: LiveText; unconfirmed?: boolean }> {
+        if (!owns(account) || account.restoring.has(target.id)) return {};
         account.restoring.set(target.id, target);
         const current = () => owns(account) && account.restoring.get(target.id) === target;
         try {
             const result = await run(account, "/api/archive-restore", { id: target.id });
-            if (!current()) return;
+            if (!current()) return {};
             return recordRestore(account, target, restoreOutcome(result), inline());
         } catch (error) {
-            return current() ? `未能确认恢复结果。${errorText(error)}` : undefined;
+            if (!current()) return {};
+            const reason = diagnosticText(error);
+            return {
+                unconfirmed: true,
+                result: () => archiveText("restoreUnconfirmed", { reason: readText(reason) }),
+            };
         } finally {
             if (current()) account.restoring.delete(target.id);
         }
@@ -136,7 +147,7 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         );
         const key = (outcome.kind !== "restore-rejected" && previous?.key) || crypto.randomUUID();
         account.record(key, target, outcome, !inline && canBubble?.() === true);
-        return inline ? resultMessage(outcome) : undefined;
+        return inline ? { result: resultMessage(outcome) } : {};
     }
 
     function settleCloud(
@@ -156,7 +167,7 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         attempt: CloudArchiveAttempt,
         submit: () => Promise<unknown>,
         retry = false,
-    ): Promise<{ result?: string; unconfirmed?: boolean }> {
+    ): Promise<{ result?: LiveText; unconfirmed?: boolean }> {
         if (!owns(account)) return {};
         const previous = account.cloudArchives.get(attempt.target.id);
         if (previous && (!retry || previous.archived !== attempt.archived)) return {};
@@ -209,7 +220,10 @@ function archiveOutcome(item: Pick<ArchiveItem, "status" | "message">): ResultOu
     if (item.status === "undone") return { kind: "restored" };
     if (item.status === "archived" || item.status === "verified") return { kind: "archived" };
     if (item.status === "newInput" || item.status === "rejected")
-        return { kind: "archive-rejected", message: item.message ?? "宿主拒绝归档" };
+        return {
+            kind: "archive-rejected",
+            message: item.message ?? (() => archiveText("hostRejected")),
+        };
     return undefined;
 }
 
@@ -230,11 +244,14 @@ function restoreOutcome(value: unknown): ResultOutcome {
     if (restored === true)
         return message ? { kind: "restore-partial", message } : { kind: "restored" };
     if (restored === false && message) return { kind: "restore-rejected", message };
-    throw new Error("宿主未提供可确认的恢复回执");
+    throw localizedError(() => archiveText("missingReceipt"));
 }
 
 function resultMessage(outcome: ResultOutcome) {
-    return "message" in outcome
-        ? `${resultLabel(outcome.kind)}。${outcome.message}`
-        : resultLabel(outcome.kind);
+    return () => {
+        const label = resultLabel(outcome.kind);
+        return "message" in outcome
+            ? archiveText("outcome", { label, reason: resultReason(outcome) })
+            : label;
+    };
 }

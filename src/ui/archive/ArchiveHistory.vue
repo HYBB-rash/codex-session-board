@@ -7,7 +7,7 @@
         <h2 id="archive-history-title">{{ reading?.session.title ?? "已归档会话" }}</h2>
         <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">关闭</button>
     </header>
-    <p class="feedback archive-feedback" role="status">{{ message }}</p>
+    <p class="feedback archive-feedback" role="status">{{ displayDiagnostic(readText(message)) }}</p>
     <template v-if="reading">
         <button ref="readerBack" type="button" class="quiet" data-side-chat-fallback @click="returnToHistory">返回已归档会话</button>
         <SideChatActivity v-if="selectedActivity" :activity="selectedActivity" />
@@ -62,6 +62,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
+import { type LiveText, readText } from "../../i18n/core";
+import { displayDiagnostic } from "../../i18n/diagnostics";
 import { withInFlight } from "../../runtime/requests.js";
 import { BoardIcon } from "../browse/icon";
 import type { CloudHistoryStatus } from "../controller";
@@ -79,7 +81,7 @@ const props = defineProps<{
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
     read(id: string, signal: AbortSignal): Promise<unknown>;
-    restore(session: BoardSession, inline: () => boolean): Promise<string | undefined>;
+    restore(session: BoardSession, inline: () => boolean): Promise<LiveText | undefined>;
 }>();
 type Reading = { request: AbortController; session: BoardSession; turns?: ArchiveTranscript["turns"]; loading: boolean; scroll: number };
 const dialog = ref<HTMLDialogElement>();
@@ -88,7 +90,7 @@ const moreButton = ref<HTMLButtonElement>();
 const readerBack = ref<HTMLButtonElement>();
 const reading = shallowRef<Reading>();
 const loadingArchive = ref(false);
-const message = ref("");
+const message = ref<LiveText>("");
 const restoring = reactive(new Set<string>());
 let visit = 0;
 
