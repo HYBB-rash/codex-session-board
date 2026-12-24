@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nativeModeControl } from "../../runtime/sidebar-tasks.js";
+import { nativeStopLabel } from "./native-copy.js";
 
 test("presentation changes cannot reassign the native trigger to a different menu", (t) => {
     const location = { origin: "https://fixture.invalid" };
@@ -65,6 +66,27 @@ test("presentation changes cannot reassign the native trigger to a different men
         nodes[1] = { ...control, textContent: "ChatGPTChatGPT", ariaLabel };
         assert.equal(nativeModeControl(), undefined);
     }
+    for (const [title, ariaLabel] of [
+        ["ChatGPT Work", "Switch mode, current mode: ChatGPT Work"],
+        ["ChatGPT 工作", "切换模式，当前模式：ChatGPT 工作"],
+        ["Codex", "Switch mode, current mode: Codex"],
+        ["Codex", "切换模式，当前模式：Codex"],
+    ] as const) {
+        nodes[1] = { ...control, textContent: title, ariaLabel };
+        assert.equal(nativeModeControl(), nodes[1]);
+    }
+    for (const [title, ariaLabel] of [
+        ["Codex", "Current mode: Codex / Codex"],
+        ["ChatGPT Work", "Current mode: ChatGPT / ChatGPT Work"],
+        ["ChatGPT 工作", "切换模式，当前模式：ChatGPT 工作 / ChatGPT"],
+        ["ChatGPT", "Current mode: ChatGPT 未知"],
+        ["Codex", "Dark mode: Codex"],
+        ["Codex", "切换模式，当前模式：未知"],
+        ["Codex", "Changer de mode, mode actuel : Codex"],
+    ] as const) {
+        nodes[1] = { ...control, textContent: title, ariaLabel };
+        assert.equal(nativeModeControl(), undefined, ariaLabel);
+    }
     nodes[1] = control;
     nodes.push({ ...control });
     assert.equal(nativeModeControl(), undefined);
@@ -77,4 +99,11 @@ test("presentation changes cannot reassign the native trigger to a different men
     control.ariaLabel = "Current: ChatGPT Work";
     window.__officialPlatform = "darwin";
     assert.equal(nativeModeControl(), undefined);
+});
+
+test("Work accepts its own stop labels independently from the sidebar mode", () => {
+    for (const label of ["Stop", "Stop generating", "停止", "停止生成", "停止回答"])
+        assert.equal(nativeStopLabel("work", label), true);
+    for (const label of [null, "停止录音", "Stop recording", "Interrupt", "中断", "Send"])
+        assert.equal(nativeStopLabel("work", label), false);
 });

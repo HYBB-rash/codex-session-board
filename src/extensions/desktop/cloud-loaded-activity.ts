@@ -24,6 +24,7 @@ import {
 import type { RetryBranch } from "./cloud-regeneration.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
+import { nativeStopLabel } from "./native-copy.js";
 import type { DesktopScope } from "./world.js";
 
 const acknowledgementWaitMs = 1250;
@@ -331,9 +332,7 @@ export function loadedBranchSignals(
                     "[data-app-action-timeline-scroll] [data-composer-trailing-controls]",
                 ) ||
                 !button.checkVisibility({ visibilityProperty: true }) ||
-                !/^(?:Stop|Stop response|Stop generating|停止|停止回复|停止生成|停止回答|停止响应)$/i.test(
-                    button.getAttribute("aria-label") ?? "",
-                )
+                !nativeStopLabel("work", button.getAttribute("aria-label"))
             )
                 return;
             try {

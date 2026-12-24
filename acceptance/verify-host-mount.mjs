@@ -1885,6 +1885,13 @@ const fixture = `<!doctype html>
     toggle.click();
     if (getComputedStyle(nativeSection).display !== "none" || toggle.getAttribute("aria-pressed") !== "true")
       throw new Error("the contract example did not hide native sections");
+    for (const name of ["Projects", "项目", "最近", "进行中", "待处理", "待归档", "Recents"]) {
+      nativeSection.setAttribute("data-app-action-sidebar-section-heading", name);
+      if (getComputedStyle(nativeSection).display !== "none") throw Error("a native session section remained visible");
+    }
+    nativeSection.setAttribute("data-app-action-sidebar-section-heading", "A new feature");
+    if (getComputedStyle(nativeSection).display === "none") throw Error("an unknown native feature was hidden");
+    nativeSection.setAttribute("data-app-action-sidebar-section-heading", "Recents");
     toggle.focus();
     if (!primary.querySelector("button").checkVisibility())
       throw Error("navigation containing a thread shortcut was hidden");
@@ -1968,6 +1975,7 @@ const modules = [
     "./interactions.js",
     "../sidebar/contract.js",
     "../sidebar/scrollbar.js",
+    "../extensions/desktop/native-copy.js",
     "../extensions/desktop/mode-control.js",
     "./mode-menu.js",
     "./sidebar-tasks.js",

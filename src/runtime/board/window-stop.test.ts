@@ -4,7 +4,7 @@ import { setImmediate as next } from "node:timers/promises";
 import { createDesktopConnection } from "../../extensions/desktop/connection.js";
 import { accountKey, isThreadId, localHostId } from "../../extensions/desktop/identity.js";
 import { sha256Hex } from "../../extensions/encoding.js";
-import { createWindowStops } from "./window-stop.js";
+import { createWindowStops, stopButtonThread } from "./window-stop.js";
 
 const rawId = "00000000-0000-4000-8000-000000000001";
 const threadId = isThreadId(rawId) ? rawId : assert.fail("invalid thread");
@@ -191,3 +191,36 @@ for (const cause of ["clear", "scope", "unlisted", "missing-click", "terminal-ch
         await result;
         assert.deepEqual(state.receipts, []);
     });
+
+function control(label: string | null, ids = [threadId]) {
+    const timeline = {
+        closest: (selector: string) => selector === '[data-app-shell-active-page="true"]',
+        querySelectorAll: () => ids.map((id) => ({ getAttribute: () => id })),
+    };
+    return {
+        disabled: false,
+        getAttribute: (name: string) => (name === "aria-label" ? label : null),
+        checkVisibility: () => true,
+        closest: (selector: string) =>
+            selector === "[data-app-action-timeline-scroll]" ||
+            selector ===
+                "[data-thread-find-composer] [data-codex-composer-root] [data-composer-trailing-controls]"
+                ? timeline
+                : null,
+    } as unknown as HTMLButtonElement;
+}
+
+test("the local stop observer requires an exact native label on one visible composer", () => {
+    for (const label of ["Stop", "Stop response", "Interrupt", "停止", "中断", "停止响应"])
+        assert.equal(stopButtonThread(control(label)), threadId);
+    for (const label of [null, "停止录音", "Stop recording", "Stop generating", "发送", "Send"])
+        assert.equal(stopButtonThread(control(label)), undefined);
+    for (const button of [
+        control("Stop", []),
+        control("停止", [threadId, threadId]),
+        Object.assign(control("Stop"), { disabled: true }),
+        Object.assign(control("停止"), { checkVisibility: () => false }),
+        Object.assign(control("停止"), { closest: () => null }),
+    ])
+        assert.equal(stopButtonThread(button), undefined);
+});

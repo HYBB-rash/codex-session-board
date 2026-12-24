@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { nativeSessionHeadings } from "../extensions/desktop/native-copy.js";
 import { sidebarBuild } from "../extensions/desktop/renderer.js";
 
 import { labels, oldArchiveSection } from "../extensions/placement.js";
@@ -36,14 +37,7 @@ function locateScroll(checked: boolean) {
 }
 
 function sectionVisibilityStyle() {
-    const labelsToHide = [
-        ...Object.values(labels),
-        oldArchiveSection,
-        "Projects",
-        "Recents",
-        "项目",
-        "最近",
-    ];
+    const labelsToHide = [...Object.values(labels), oldArchiveSection, ...nativeSessionHeadings];
     const headings = labelsToHide.map(
         (label) => `[data-app-action-sidebar-section-heading="${CSS.escape(label)}"]`,
     );

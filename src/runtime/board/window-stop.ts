@@ -10,6 +10,7 @@ import {
     localHostId,
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
+import { nativeStopLabel } from "../../extensions/desktop/native-copy.js";
 import { sha256Hex } from "../../extensions/encoding.js";
 
 export type WindowStopRead = {
@@ -50,13 +51,7 @@ type Pending = Click & { probe: WindowStopRead };
 const intervals = [40, 100, 250, 600, 1200, 2400];
 
 export function stopButtonThread(button: HTMLButtonElement) {
-    if (
-        button.disabled ||
-        !/^(?:Stop|Stop response|Interrupt|停止|停止响应|停止回复|停止生成|中断)$/i.test(
-            button.getAttribute("aria-label") ?? "",
-        )
-    )
-        return;
+    if (button.disabled || !nativeStopLabel("codex", button.getAttribute("aria-label"))) return;
     if (
         !button.closest(
             "[data-thread-find-composer] [data-codex-composer-root] [data-composer-trailing-controls]",

@@ -1,36 +1,24 @@
+import { nativeModeCaption, nativeModeTitles } from "./native-copy.js";
 import type { ProductMode } from "./product-mode.js";
 import { sidebarBuild } from "./renderer.js";
 
-const titles = new Map<string, ProductMode>([
-    ["ChatGPT", "work"],
-    ["ChatGPT Work", "work"],
-    ["ChatGPT 工作", "work"],
-    ["Codex", "codex"],
-]);
-const labels = [...titles.keys(), "Enhancer"];
 const inactive = '[hidden], [aria-hidden="true"], [data-app-shell-active-page="false"]';
 
 export function modeTitle(button: HTMLButtonElement) {
     const text = button.textContent?.trim();
-    return [...titles.keys()].find((name) => text === name || text === name + name);
+    return [...nativeModeTitles.keys()].find((name) => text === name || text === name + name);
 }
 
 function triggerMode(button: HTMLButtonElement) {
     const title = modeTitle(button);
-    const mode = title && titles.get(title);
+    const mode = title && nativeModeTitles.get(title);
     if (!mode || !button.id || !["true", "false"].includes(button.ariaExpanded ?? "")) return;
     const label = button.ariaLabel;
-    if (!label) return;
-    const matches = labels.filter((name) => label.includes(name));
-    const distinct = matches.filter(
-        (name) => !matches.some((other) => other.length > name.length && other.startsWith(name)),
-    );
-    const [value, other] = distinct;
-    if (!value || other) return;
-    const description = label.replace(value, "").trim();
-    if (!/(?:\bmode\b|模式|^current[:：]$|^当前[:：]$)/iu.test(description)) return;
-    if (value === title) return mode;
-    if (value === "Enhancer" && button.getAttribute("data-codex-enhancer-mode") === mode)
+    if (nativeModeCaption(label, title)) return mode;
+    if (
+        button.getAttribute("data-codex-enhancer-mode") === mode &&
+        nativeModeCaption(label, "Enhancer")
+    )
         return mode;
     return undefined;
 }
@@ -101,7 +89,7 @@ function modePopup(button: HTMLButtonElement, native: ProductMode): ModePopup | 
             rowLabels(row)[0]?.textContent?.trim() ?? row.innerText?.split("\n")[0]?.trim() ?? "",
     );
     if (names.includes("Enhancer")) return;
-    const modes = names.map((name) => titles.get(name));
+    const modes = names.map((name) => nativeModeTitles.get(name));
     if (
         modes[rows.indexOf(selected)] !== native ||
         !modes.includes("work") ||
