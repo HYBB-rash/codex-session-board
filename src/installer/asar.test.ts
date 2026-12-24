@@ -126,7 +126,7 @@ test("an unregistered legacy overlay cannot serve as installer stock", (context)
                     Buffer.from(loaderStub()),
                     contaminated,
                 ),
-            /stock renderer/,
+            { issue: "stock" },
         );
         assert.equal(sha256File(archivePath), contaminated);
     }
@@ -140,15 +140,14 @@ test("startup installation rejects a mismatched original or a duplicate loader",
     const stock = sha256File(archivePath);
     const loader = Buffer.from(loaderStub());
     const patch = (hash: string) => patchStartupArchive(archivePath, "main.js", loader, hash);
-    assert.throws(() => patch("0".repeat(64)), /checksum/);
-    assert.throws(
-        () => patchStartupArchive(archivePath, "main.js", Buffer.from("bad"), stock),
-        /sentinel/,
-    );
+    assert.throws(() => patch("0".repeat(64)), { issue: "checksum" });
+    assert.throws(() => patchStartupArchive(archivePath, "main.js", Buffer.from("bad"), stock), {
+        issue: "sentinel",
+    });
     assert.equal(sha256File(archivePath), stock);
     assert.deepEqual(patch(stock), Buffer.concat([loader, Buffer.from("start()")]));
     const installed = sha256File(archivePath);
-    assert.throws(() => patch(installed), /already contains/);
+    assert.throws(() => patch(installed), { issue: "loaded" });
     assert.equal(sha256File(archivePath), installed);
 });
 

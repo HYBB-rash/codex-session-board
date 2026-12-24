@@ -1,10 +1,11 @@
+import { archiveCheckIssue } from "../../i18n/command/archiveCheck.js";
 import type { EntryTransform } from "../asar.js";
 
 export function patchAnchors(source: string, ...replacements: (readonly [string, string])[]) {
     for (const [anchor, replacement] of replacements) {
         const offset = source.indexOf(anchor);
         if (offset === -1 || offset !== source.lastIndexOf(anchor))
-            throw new Error("Session notice renderer anchor changed");
+            throw archiveCheckIssue("anchor");
         source = source.slice(0, offset) + replacement + source.slice(offset + anchor.length);
     }
     return source;

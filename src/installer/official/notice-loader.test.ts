@@ -64,9 +64,9 @@ test("unknown renderer, duplicate factory or ambiguous anchor cannot install a n
     assert.throws(() => noticeFactories([[before, chunk("other(){}")]]), {
         issue: "noticeFactory",
     });
-    assert.throws(() => patchAnchors("x+x", ["x", "y"]), /anchor/);
+    assert.throws(() => patchAnchors("x+x", ["x", "y"]), { issue: "anchor" });
     for (const [, transform] of macNoticeRenderers.flatMap(({ entries }) => entries))
-        assert.throws(() => transform(Buffer.from("other")), /anchor/);
+        assert.throws(() => transform(Buffer.from("other")), { issue: "anchor" });
 });
 
 function noticeWindow() {
@@ -207,7 +207,7 @@ test("Mac resume notices keep each renderer bound to the originating host and th
         assert.ok(transform && anchor);
         const other = anchors[1 - index];
         assert.ok(other);
-        assert.throws(() => transform(Buffer.from(other)), /anchor/);
+        assert.throws(() => transform(Buffer.from(other)), { issue: "anchor" });
         const patched = transform(Buffer.from(anchor)).toString();
         const notices: string[] = [];
         const observe = (conflict: boolean) =>

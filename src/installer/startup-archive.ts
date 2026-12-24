@@ -1,3 +1,4 @@
+import { archiveCheckIssue } from "../i18n/command/archiveCheck.js";
 import { lookup, patchEntries, readEntry, sha256File, withArchive } from "./asar.js";
 import { PATCH_VERSION, SENTINEL } from "./constants.js";
 
@@ -11,21 +12,19 @@ export function patchStartupArchive(
     loader: Buffer,
     originalHash: string,
 ): Buffer {
-    if (sha256File(archive) !== originalHash) throw new Error("startup archive checksum changed");
-    if (hasRetiredRenderer(archive))
-        throw new Error("restore the stock renderer before installing a loader");
-    if (!loader.includes(SENTINEL)) throw new Error("loader sentinel is missing");
+    if (sha256File(archive) !== originalHash) throw archiveCheckIssue("checksum");
+    if (hasRetiredRenderer(archive)) throw archiveCheckIssue("stock");
+    if (!loader.includes(SENTINEL)) throw archiveCheckIssue("sentinel");
     const [startup] = patchEntries(archive, [
         [
             entry,
             (current) => {
-                if (current.includes(SENTINEL))
-                    throw new Error("startup archive already contains a loader");
+                if (current.includes(SENTINEL)) throw archiveCheckIssue("loaded");
                 return Buffer.concat([loader, current]);
             },
         ],
     ]);
-    if (!startup) throw new Error("startup loader was not installed");
+    if (!startup) throw archiveCheckIssue("missing");
     return startup;
 }
 

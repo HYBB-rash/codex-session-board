@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { archiveCheckIssue } from "../../i18n/command/archiveCheck.js";
 import { sha256File } from "../asar.js";
 import { extractPlist } from "./plist.js";
 
@@ -21,7 +22,7 @@ export function verifyMacSignature(bundle: string, official = false): string {
     });
     if (result.error) throw result.error;
     const hash = result.status === 0 && /^CDHash=([a-f0-9]{40})$/m.exec(result.stderr)?.[1];
-    if (!hash) throw new Error("missing macOS code directory hash");
+    if (!hash) throw archiveCheckIssue("codeHash");
     return hash;
 }
 
@@ -31,7 +32,7 @@ export function verifyOfficialCopy(bundle: string, archive: string): string {
     const relative = path.relative(path.join(bundle, "Contents"), archive);
     const seal = extractPlist(resources, `files2.${relative.replaceAll(".", "\\.")}.hash2`);
     if (Buffer.from(seal.trim(), "base64").toString("hex") !== sha256File(archive)) {
-        throw new Error("ASAR bytes do not match OpenAI's resource seal");
+        throw archiveCheckIssue("seal");
     }
     return codeHash;
 }

@@ -59,7 +59,7 @@ export function withFileDescriptor<Result>(
 }
 
 type FileReader = Pick<typeof fs, "readSync">;
-type FileExtent = { dataStart: number; size: number; truncated: string };
+type FileExtent = { dataStart: number; size: number; truncated: () => Error };
 
 export function* fileChunks(file: number, files: FileReader, extent?: FileExtent) {
     const buffer = Buffer.alloc(1024 * 1024);
@@ -68,7 +68,7 @@ export function* fileChunks(file: number, files: FileReader, extent?: FileExtent
         const maximum = Math.min(buffer.length, end - offset);
         const length = files.readSync(file, buffer, 0, maximum, offset);
         if (length <= 0) {
-            if (extent) throw new Error(extent.truncated);
+            if (extent) throw extent.truncated();
             return;
         }
         yield buffer.subarray(0, length);
@@ -76,9 +76,9 @@ export function* fileChunks(file: number, files: FileReader, extent?: FileExtent
     }
 }
 
-export function readExactBytes(file: number, length: number, position: number, error: string) {
+export function readExactBytes(file: number, length: number, position: number, error: () => Error) {
     const bytes = Buffer.alloc(length);
-    if (fs.readSync(file, bytes, 0, length, position) !== length) throw new Error(error);
+    if (fs.readSync(file, bytes, 0, length, position) !== length) throw error();
     return bytes;
 }
 

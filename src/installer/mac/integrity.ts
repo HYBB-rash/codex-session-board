@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { archiveCheckIssue } from "../../i18n/command/archiveCheck.js";
 import { sha256ArchiveHeader } from "../asar.js";
 import { type Detection, readFuses } from "../detect.js";
 import { isSha256 } from "../file-hash.js";
@@ -9,7 +10,7 @@ import { bundlePlist, extractPlist, replacePlistString } from "./plist.js";
 
 export const sentinel = Buffer.from("AGbevlPCksUGKNL8TSn7wGmJEuJsXb2A");
 const slotLength = sentinel.length + 2 + 32;
-const truncatedFramework = "truncated Electron framework";
+const truncatedFramework = () => archiveCheckIssue("framework");
 
 function embeddedDigestOffsets(binary: string): number[] {
     return withFileDescriptor(binary, "r", (file) => {
