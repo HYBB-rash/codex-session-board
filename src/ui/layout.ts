@@ -116,7 +116,7 @@ function captureExpanded(cards: HTMLElement[]) {
         cards.map((card) => [
             card.getAttribute("data-id"),
             {
-                project: requiredElement<HTMLDetailsElement>(card, ".project-tag").open,
+                project: card.querySelector<HTMLDetailsElement>("details.project-tag")?.open,
                 note: Boolean(card.querySelector(".note-details[open]")),
             },
         ]),
@@ -125,7 +125,8 @@ function captureExpanded(cards: HTMLElement[]) {
         for (const card of cards) {
             const previous = expanded.get(card.getAttribute("data-id"));
             if (!previous) continue;
-            requiredElement<HTMLDetailsElement>(card, ".project-tag").open = previous.project;
+            const project = card.querySelector<HTMLDetailsElement>("details.project-tag");
+            if (project) project.open = previous.project === true;
             const note = card.querySelector<HTMLDetailsElement>(".note-details");
             if (note) {
                 note.open = previous.note;

@@ -334,7 +334,10 @@ export function startBoardPage(
                 return preview()?.selectedId;
             },
             savingSessionId: movingId(),
-            sessionLinksStale: readError.value !== null,
+            stale: readError.value !== null || Boolean(data.offline),
+            allProjects: browse.filters.state.project === "all",
+            allHosts: browse.filters.state.host === "all",
+            allSources: browse.filters.state.source === "all",
         };
     }
 

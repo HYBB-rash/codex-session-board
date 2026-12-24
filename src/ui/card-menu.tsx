@@ -1,8 +1,7 @@
 import { defineComponent, onMounted, ref } from "vue";
 import { BoardIcon } from "./browse/icon";
 import type { BoardControls, BoardModel } from "./columns";
-import type { BoardSession } from "./session";
-import { cloudSourceLabels } from "./session";
+import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
 import { type Command, CommandMenu } from "./shared/command-menu";
 import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
 
@@ -44,6 +43,13 @@ function commands({ session, actions, dependencies, model }: SessionCardActions,
             disabled: !actions.canOpenEditor,
             run: () => dependencies.edit(session, "rename"),
         });
+    if (session.state === "in_progress" && canResumeCloud(session))
+        entries.push({
+            id: "resume-automatic",
+            name: "恢复自动归列",
+            disabled: !actions.canAdjust,
+            run: () => dependencies.move(session, null),
+        });
     if (dependencies.canAssign(session))
         entries.push({
             id: "assign-project",
@@ -79,6 +85,8 @@ const SessionInfo = defineComponent(
                             ` · ${session.hostLabel}`}
                     </p>
                     <p>{project.info.join("\n")}</p>
+                    {session.cloudManaged && <p>{session.cloudStatus ?? "执行状态未确认"}</p>}
+                    {session.codexStatus && <p>{session.codexStatus}</p>}
                     {fields.map((field) => {
                         const value = cardSortTime(session, field);
                         if (!validTime(value)) return null;

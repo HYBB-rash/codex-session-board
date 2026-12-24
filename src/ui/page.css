@@ -959,12 +959,34 @@ dialog {
     text-align: left;
     white-space: normal;
 }
+.in_progress .card:not(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--line) 70%, transparent);
+}
+.in_progress .card-title {
+    font-weight: 400;
+    color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+}
+.card-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted);
+    margin-top: 6px;
+}
+.blocked .card-excerpt {
+    color: color-mix(in srgb, var(--danger) 70%, var(--ink));
+}
 .card-title:hover {
     background: none;
     color: inherit;
 }
 .project-tag {
     min-width: 0;
+    color: var(--muted);
     font-size: 12px;
 }
 .project-tag summary,
@@ -997,7 +1019,12 @@ dialog {
 .card-properties {
     align-items: start;
     gap: 6px;
-    margin-top: 6px;
+}
+.card-properties:has(> :not(.side-chat-activity), > .side-chat-activity > [data-visible="true"]) {
+    margin-top: 8px;
+}
+.card .side-chat-activity :is(.side-chat-activity-icon, .side-chat-activity-value) {
+    animation: none;
 }
 .card-properties > :is(.project-tag, .side-chat-activity) {
     max-width: 100%;
@@ -1013,14 +1040,8 @@ dialog {
 .card-properties .side-chat-activity-content {
     padding-block-start: 0;
 }
-.card-properties > .project-tag > summary {
-    width: fit-content;
-    min-height: 27px;
-    padding: 3px 8px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    font-size: 12px;
-    background: color-mix(in srgb, var(--purple) 12%, transparent);
+.project-tag summary:hover {
+    color: var(--ink);
 }
 .card-note {
     margin-top: 10px;

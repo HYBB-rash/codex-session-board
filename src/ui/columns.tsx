@@ -19,7 +19,10 @@ export interface BoardModel {
     busy: boolean;
     selectedId: string | undefined;
     savingSessionId: string | undefined;
-    sessionLinksStale?: boolean;
+    stale: boolean;
+    allProjects: boolean;
+    allHosts: boolean;
+    allSources: boolean;
 }
 
 export interface BoardDependencies {

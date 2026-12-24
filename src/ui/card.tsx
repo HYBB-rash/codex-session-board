@@ -17,7 +17,11 @@ function CardNotices({ session, actions }: { session: BoardSession; actions: Car
             session.followUp &&
             (session.cloudSource ? "有新输入，待复核" : "有新输入"),
         archive: actions.archiveMessage,
-        readOnly: actions.readOnly && !session.canVerifyCloudEdit && "当前仅供查看",
+        readOnly:
+            session.state !== "in_progress" &&
+            actions.readOnly &&
+            !session.canVerifyCloudEdit &&
+            "当前仅供查看",
         project: session.projectIssue && "项目归属待确认",
     }).filter(([, message]) => message);
     return (
@@ -110,8 +114,52 @@ function EditNote({ session, dependencies, actions }: SessionCardActions) {
     );
 }
 
+function sessionExcerpt({ session, model }: SessionCardProps) {
+    if (
+        model.stale ||
+        session.archived ||
+        session.canOpen === false ||
+        session.presence === "cachedUnknown" ||
+        session.catalogCurrent === false
+    )
+        return;
+    if (session.source === "cloud") {
+        if (
+            session.cloudSource === "work" &&
+            session.state === "blocked" &&
+            session.cloudExecution === "blocked"
+        )
+            return session.reason?.trim();
+        return;
+    }
+    if (session.source !== "codex" || session.manual || session.automaticState !== session.state)
+        return;
+    if (session.state === "blocked") return session.reason?.trim();
+    if (session.state === "review" && session.previewTurnId && !session.readOnly)
+        return session.reviewExcerpt?.trim();
+    return;
+}
+
+function Origin({ session, model, dependencies }: SessionCardProps) {
+    if (session.state === "in_progress") return null;
+    if (model.allProjects && session.projectId) {
+        const project = dependencies.project(session);
+        const source = model.allSources && session.cloudSource;
+        const summary = source
+            ? `${project.summary} · ${cloudSourceLabels[source]}`
+            : project.summary;
+        return <CardProject project={{ ...project, summary }} />;
+    }
+    if (model.allSources && session.cloudSource && !session.projectId)
+        return <span class="project-tag">{cloudSourceLabels[session.cloudSource]}</span>;
+    if (model.allHosts && session.remote && !session.projectId && session.hostLabel)
+        return <span class="project-tag">{session.hostLabel}</span>;
+    return null;
+}
+
 function CardStatus(props: SessionCardActions) {
     const { session, actions } = props;
+    const excerpt = sessionExcerpt(props);
     const cached = session.catalogCurrent
         ? "上次目录快照，当前状态待确认"
         : "历史缓存，当前目录未确认此会话";
@@ -123,17 +171,14 @@ function CardStatus(props: SessionCardActions) {
             {session.remote && session.presence === "cachedUnknown" && (
                 <div class="follow">{cached}</div>
             )}
-            {session.cloudManaged && (session.cloudStatus || !session.cloudExecution) && (
-                <div class="muted-caption">{session.cloudStatus ?? "执行状态未确认"}</div>
+            {session.state !== "in_progress" && session.note?.trim() && (
+                <EditNote {...props} actions={actions} />
             )}
-            {session.cloudManaged && !session.cloudStatus && session.manual && session.reason && (
-                <div class="muted-caption">{session.reason}</div>
-            )}
-            {session.note?.trim() && <EditNote {...props} />}
-            {!session.cloudStatus &&
-                session.reason &&
-                session.state === "blocked" &&
-                !session.manual && <div class="card-note muted-caption">{session.reason}</div>}
+            {excerpt && <div class="card-excerpt">{excerpt}</div>}
+            {session.cloudManaged &&
+                !session.cloudExecution &&
+                session.cloudStatus &&
+                session.state !== "in_progress" && <div class="follow">{session.cloudStatus}</div>}
             <CardNotices session={session} actions={actions} />
         </>
     );
@@ -142,7 +187,7 @@ function CardStatus(props: SessionCardActions) {
 function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
     const { sessionLink } = session;
     if (!dependencies.copySessionLink || !sessionLink) return null;
-    const url = "url" in sessionLink && !model.sessionLinksStale ? sessionLink.url : undefined;
+    const url = "url" in sessionLink && !model.stale ? sessionLink.url : undefined;
     const title = url ? "复制会话链接" : "会话暂不可打开";
     const tooltip =
         "unavailable" in sessionLink && sessionLink.unavailable === "disconnected"
@@ -190,12 +235,12 @@ function CardTitle(props: SessionCardActions) {
                 title={`${preview ? "预览回复" : "打开会话"}：${session.title}`}
                 aria-controls={preview ? "reply-reader" : undefined}
                 aria-expanded={preview ? model.selectedId === session.id : undefined}>
-                {session.hasUnreadTurn && <UnreadTurn />}
+                {session.state !== "in_progress" && session.hasUnreadTurn && <UnreadTurn />}
                 {session.title}
             </button>
             <div class="card-actions" draggable={true}>
                 {session.state === "deferred" && !session.deferReason?.trim() && (
-                    <StickyNote {...props} />
+                    <StickyNote {...props} actions={actions} />
                 )}
                 <CardSessionLink session={session} model={model} dependencies={dependencies} />
                 <button
@@ -213,7 +258,7 @@ function CardTitle(props: SessionCardActions) {
                         {!actions.spinning && <BoardIcon name="archive" />}
                     </span>
                 </button>
-                <CardMenu {...props} />
+                <CardMenu {...props} actions={actions} />
             </div>
         </div>
     );
@@ -233,6 +278,9 @@ function openFromCard({ session, model, dependencies }: SessionCardProps, event:
 export default function SessionCard(props: SessionCardProps) {
     const { session, dependencies } = props;
     const actions = dependencies.actions(session);
+    const activity = session.sideChatActivity;
+    const showActivity =
+        session.state !== "in_progress" || activity?.items.some((item) => item.state !== "running");
     const gestures = {
         onClick: (event: MouseEvent) => openFromCard(props, event),
         onDragstart: (event: DragEvent) => dependencies.drag.start(session, event),
@@ -256,11 +304,10 @@ export default function SessionCard(props: SessionCardProps) {
                 <StickyNote {...props} actions={actions} />
             )}
             <CardTitle {...props} actions={actions} />
+            <CardStatus {...props} actions={actions} />
             <div class="card-properties">
-                {session.cloudSource && (
-                    <span class="project-tag">{cloudSourceLabels[session.cloudSource]}</span>
-                )}
-                {canResumeCloud(session) && (
+                <Origin session={session} dependencies={dependencies} model={props.model} />
+                {session.state !== "in_progress" && canResumeCloud(session) && (
                     <button
                         type="button"
                         class="manual-state"
@@ -272,17 +319,14 @@ export default function SessionCard(props: SessionCardProps) {
                         人工管理
                     </button>
                 )}
-                <CardProject project={dependencies.project(session)} />
                 {session.hasSideChatError && <SideChatFailure />}
-                {session.sideChatActivity && (
-                    <SideChatActivity activity={session.sideChatActivity} />
-                )}
+                {activity && showActivity && <SideChatActivity activity={activity} />}
             </div>
-            <CardStatus {...props} actions={actions} />
             {session.archiveRestorePending && (
                 <button
                     type="button"
                     class="row-action"
+                    data-action="finish-restore"
                     disabled={props.model.busy || !session.canOpen}
                     onClick={() => dependencies.restorePlacement(session.id)}>
                     完成恢复
