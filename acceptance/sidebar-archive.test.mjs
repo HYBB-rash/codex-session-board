@@ -5,6 +5,7 @@ import { cloudIssue } from "../dist/i18n/wire/cloud.js";
 import { createArchiveActions } from "../dist/ui/archive/controls.js";
 import { bindDesktopResults } from "../dist/ui/archive/pilot.js";
 import { createWindowResults, resultTarget } from "../dist/ui/archive/recent-results.js";
+import { createBoardBrowse } from "../dist/ui/browse/scope.js";
 import { sessionHost, sessionTitle } from "../dist/ui/session.js";
 import { createSessionChanges } from "../dist/ui/session-changes.js";
 
@@ -327,5 +328,42 @@ test("archive results keep title provenance and unread state across locale chang
         assert.equal(sessionTitle(target), locale === "en-US" ? "Untitled session" : "未命名会话");
         assert.equal(sessionHost(target), locale === "en-US" ? "Source unconfirmed" : "来源待确认");
         assert.equal(target.hostLabel, undefined);
+    }
+});
+
+test("archive project labels retain every origin alias without formatting unrelated project paths", (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const { card, data } = fixture();
+    const project = {
+        id: "a",
+        remote: true,
+        hostLabel: "Example",
+        hostId: card.hostId,
+        origin: "targetServer",
+        label: "Lab · Example",
+        paths: ["/a"],
+    };
+    const other = {
+        ...project,
+        id: "unrelated",
+        label: "Other",
+        get paths() {
+            throw new Error("unexpected path lookup");
+        },
+    };
+    data.projectCatalog.items.push(project, { ...project, id: "b" }, other);
+    const browse = createBoardBrowse({}, { snapshot: () => data });
+    const en = "Lab · Host project · /a · a";
+    const zh = "Lab · 主机项目 · /a · a";
+    for (const [lang, expected] of [
+        ["en-US", en],
+        ["zh-CN", zh],
+    ]) {
+        setLocale(lang);
+        const presentation = browse.projectPresentation({ ...card, projectId: project.id });
+        assert.equal(presentation.label, expected);
+        assert.ok(presentation.searchLabels.includes(en));
+        assert.ok(presentation.searchLabels.includes(zh));
     }
 });

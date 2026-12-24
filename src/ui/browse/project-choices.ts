@@ -17,12 +17,15 @@ type ProjectFacts = {
     source?: string;
 };
 
-export function localProjectFacts(project: CatalogProject): ProjectFacts {
+export function localProjectName(project: CatalogProject) {
     const suffix = ` · ${project.hostLabel}`;
-    const name =
-        project.remote && project.label.endsWith(suffix)
-            ? project.label.slice(0, -suffix.length)
-            : project.label;
+    return project.remote && project.label.endsWith(suffix)
+        ? project.label.slice(0, -suffix.length)
+        : project.label;
+}
+
+export function localProjectFacts(project: CatalogProject): ProjectFacts {
+    const name = localProjectName(project);
     const host = project.remote
         ? {
               id: project.hostId ?? "remote",

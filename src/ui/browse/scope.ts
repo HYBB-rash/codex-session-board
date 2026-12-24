@@ -6,7 +6,7 @@ import type { BoardSnapshot } from "../controller";
 import { type BoardSession, cloudProjectName } from "../session";
 import type { ProjectTag } from "../shared/card/details";
 import { type BoardFilterMemory, createBoardFilters } from "./filters";
-import { localProjectFacts } from "./project-choices";
+import { localProjectName } from "./project-choices";
 
 export interface HostIdentity {
     hostId?: string;
@@ -96,23 +96,16 @@ function sessionsOnHost({ sessions }: BoardSnapshot, host: string) {
     );
 }
 
-function labelForProject(
-    item: CatalogProject,
-    snapshot: BoardSnapshot,
-    origin = item.origin && scopeText(item.origin),
-) {
-    const name = (entry: CatalogProject) => localProjectFacts(entry).name;
-    const itemName = name(item);
+function projectSuffix(item: CatalogProject, snapshot: BoardSnapshot, name: string) {
     const duplicates = projectsOnHost(snapshot, hostValue(item.hostId, !item.remote)).filter(
-        (candidate) => name(candidate) === itemName,
+        (candidate) => localProjectName(candidate) === name,
     );
-    const label = itemName + (origin ? ` · ${origin}` : "");
-    if (duplicates.length < 2) return label;
+    if (duplicates.length < 2) return "";
     const paths = item.paths.join(" · ");
     const identical = duplicates.filter(
         (candidate) => candidate.origin === item.origin && candidate.paths.join(" · ") === paths,
     );
-    return `${label} · ${paths}${identical.length > 1 ? ` · ${item.id}` : ""}`;
+    return ` · ${paths}${identical.length > 1 ? ` · ${item.id}` : ""}`;
 }
 
 function sessionProjectLabel(
@@ -121,11 +114,23 @@ function sessionProjectLabel(
     pending: boolean,
     item?: CatalogProject,
 ) {
-    if (item) return labelForProject(item, snapshot);
-    if (pending) return scopeText("unknown");
-    return session.remote
-        ? `${scopeText("workspace")} · ${hostLabel(session)}`
-        : scopeText("workspace");
+    if (!item) {
+        const key = pending ? "unknown" : "workspace";
+        const suffix = !pending && session.remote ? ` · ${hostLabel(session)}` : "";
+        return {
+            label: scopeText(key) + suffix,
+            aliases: () => Object.values(scopeText.catalog[key]).map((name) => name + suffix),
+        };
+    }
+    const { origin } = item;
+    const name = localProjectName(item);
+    const suffix = projectSuffix(item, snapshot, name);
+    const format = (text: string) => `${name} · ${text}${suffix}`;
+    return {
+        label: origin ? format(scopeText(origin)) : name + suffix,
+        aliases: () =>
+            origin ? Object.values(scopeText.catalog[origin]).map(format) : [name + suffix],
+    };
 }
 
 function projectDetails(
@@ -180,19 +185,6 @@ function projectSummary(name: string, pending: boolean, cached: boolean) {
     return cached ? scopeText("cached", { name }) : name;
 }
 
-function projectSearchLabels(
-    snapshot: BoardSnapshot,
-    item: CatalogProject | undefined,
-    label: string,
-    pending: boolean,
-) {
-    if (!item) return Object.values(scopeText.catalog[pending ? "unknown" : "workspace"]);
-    if (!item.origin) return [label];
-    return Object.values(scopeText.catalog[item.origin]).map((origin) =>
-        labelForProject(item, snapshot, origin),
-    );
-}
-
 function presentProject(
     session: BoardSession,
     snapshot: BoardSnapshot,
@@ -206,7 +198,7 @@ function presentProject(
             (!session.remote && !catalog.loaded),
     );
     const cached = Boolean(item && (item.cached || (!session.remote && catalog.error)));
-    const label = sessionProjectLabel(session, snapshot, pending, item);
+    const { label, aliases } = sessionProjectLabel(session, snapshot, pending, item);
     const hostSuffix = session.remote && host === "all" ? ` · ${hostLabel(session)}` : "";
     const summaryLabel = label.includes(hostSuffix) ? label : label + hostSuffix;
     return {
@@ -215,7 +207,7 @@ function presentProject(
         pending: pending || cached,
         info: projectDetails(session, label, pending || cached, item),
         get searchLabels() {
-            return projectSearchLabels(snapshot, item, label, pending);
+            return aliases();
         },
     };
 }
