@@ -181,14 +181,14 @@ test("copy receipts normalize optional fields and report the first invalid field
     assert.deepEqual(app.readState(), removed);
 
     write({ ...installed, patchVersion: 1, source: null, files: null });
-    assert.throws(app.readState, { message: "install state files is not an object" });
+    assert.throws(app.readState, { issue: "object", field: "files" });
 
     const badMac = { ...mac, bootedAt: false };
     write({ ...installed, loader: { ...installed.loader, runtime: 0 }, mac: badMac });
-    assert.throws(app.readState, { message: "install state loader.runtime is not a string" });
+    assert.throws(app.readState, { issue: "string", field: "loader.runtime" });
 
     write({ ...installed, target: { ...installed.target, path: "/wrong" }, mac: badMac });
-    assert.throws(app.readState, { message: "install state mac.bootedAt is not a string" });
+    assert.throws(app.readState, { issue: "string", field: "mac.bootedAt" });
 });
 
 test("a fresh copy starts the stock program once and preserves the native composer", (context) => {
@@ -239,10 +239,10 @@ test("a 0.4.3 copy drops the legacy renderer by rebuilding only from the verifie
     app.writeState(old);
     const backup = state.backup.archive;
     fs.renameSync(backup, `${backup}.absent`);
-    assert.throws(app.install, /ENOENT|backup/);
+    assert.throws(app.install, { code: "ENOENT" });
     assert.equal(sha256File(app.target), patchedSha256);
     fs.writeFileSync(backup, "changed");
-    assert.throws(app.install, /checksum/);
+    assert.throws(app.install, { issue: "checksum" });
     assert.deepEqual(app.readState(), old);
     assert.equal(sha256File(app.target), patchedSha256);
     fs.renameSync(`${backup}.absent`, backup);
@@ -256,13 +256,14 @@ test("an unverified original or replaced installation cannot be patched over", (
     const app = fixture(context);
     const { state } = app.install();
     app.writeState({ ...state, patchVersion: "0.4.3" });
+    const unknown = new Error("unknown build");
     app.stock.mock.mockImplementation(() => {
-        throw new Error("unknown build");
+        throw unknown;
     });
-    assert.throws(app.install, /unknown build/);
+    assert.throws(app.install, (error) => error === unknown);
     assert.equal(sha256File(app.target), state.files.archive.patchedSha256);
     fs.copyFileSync(app.archive, app.target);
-    assert.throws(app.install, /changed after installation/);
+    assert.throws(app.install, { issue: "changed" });
     assert.equal(sha256File(app.target), state.files.archive.originalSha256);
 });
 
@@ -305,7 +306,7 @@ test("a changed Linux renderer blocks first installation before any startup alte
     const original = sha256File(app.archive);
     const renderer = path.join(path.dirname(app.archive), "webview.asar");
     createArchive(renderer, [{ path: "other.js", data: "changed()" }]);
-    assert.throws(app.install, /verified RPM/);
+    assert.throws(app.install, { issue: "rpm" });
     assert.equal(sha256File(app.target), original);
     assert.equal(sha256File(app.archive), original);
     assert.equal(app.readState(), null);

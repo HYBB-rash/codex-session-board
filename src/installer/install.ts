@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { copyFilesIssue } from "../i18n/command/copyFiles.js";
+import { copySetupIssue, copySetupText } from "../i18n/command/copySetup.js";
+import { macCheckIssue } from "../i18n/command/macCheck.js";
 import { isRecord } from "../object.js";
 import { readEntry, sha256File, withArchive } from "./asar.js";
 import { LINK_NAME, loaderStub, PATCH_VERSION, SENTINEL } from "./constants.js";
@@ -58,12 +61,15 @@ export interface InstallResult {
 
 function expectFields(value: unknown, label = ""): Record<string, unknown> {
     if (!isRecord(value))
-        throw new Error(`install state${label ? ` ${label}` : ""} is not an object`);
+        throw label
+            ? Object.assign(copySetupIssue("object", { field: label }), { field: label })
+            : copySetupIssue("record");
     return value;
 }
 
 function expectString(value: unknown, label: string): string {
-    if (typeof value !== "string") throw new Error(`install state ${label} is not a string`);
+    if (typeof value !== "string")
+        throw Object.assign(copySetupIssue("string", { field: label }), { field: label });
     return value;
 }
 
@@ -99,13 +105,12 @@ function readMac(value: unknown) {
 function parseState(value: unknown) {
     const receipt = expectFields(value);
     const { schema, status, removedAt: rawRemovedAt } = receipt;
-    if (schema !== 1) throw new Error("install state schema is not 1");
-    if (status !== "installed" && status !== "removed")
-        throw new Error("install state status is not installed or removed");
+    if (schema !== 1) throw copySetupIssue("schema");
+    if (status !== "installed" && status !== "removed") throw copySetupIssue("status");
     const removedAt = optionalString(rawRemovedAt, "removedAt");
     const { target, files, backup, loader, source, app, mac, patchVersion, installedAt } = receipt;
     const { kind, path: targetPath } = expectFields(target, "target");
-    if (kind !== "test-copy") throw new Error("install state target.kind is not test-copy");
+    if (kind !== "test-copy") throw copySetupIssue("kind");
     const { archive } = expectFields(files, "files");
     const backupFields = expectFields(backup, "backup");
     const loaderFields = expectFields(loader, "loader");
@@ -133,8 +138,7 @@ function parseState(value: unknown) {
 function readStateFile(file: string): InstallState | null {
     if (!fs.existsSync(file)) return null;
     const state = parseState(JSON.parse(fs.readFileSync(file, "utf8")));
-    if (state.target.path !== paths.testApp)
-        throw new Error("install state belongs to a different Enhancer copy");
+    if (state.target.path !== paths.testApp) throw copySetupIssue("other");
     return state;
 }
 
@@ -180,7 +184,7 @@ function writeAtomic(file: string, value: string | Buffer, mode: number): void {
 
 function backupBaseline(archivePath: string, version: string, currentHash: string): string {
     if (version !== path.basename(version) || version === "." || version === "..") {
-        throw new Error("invalid baseline version");
+        throw copySetupIssue("baseline");
     }
     const directory = path.join(paths.backupDir, version);
     fs.mkdirSync(directory, { recursive: true });
@@ -204,7 +208,7 @@ function writeLink(file: string): void {
 function readLink(file: string): { bytes: Buffer; mode: number } | null {
     const status = fs.lstatSync(file, { throwIfNoEntry: false });
     if (!status) return null;
-    if (!status.isFile()) throw new Error(`Enhancer loader link is not a file: ${file}`);
+    if (!status.isFile()) throw copySetupIssue("loader", { path: file });
     return { bytes: fs.readFileSync(file), mode: status.mode & 0o777 };
 }
 
@@ -220,7 +224,10 @@ function recover(error: unknown, steps: ReadonlyArray<() => void>): never {
     if (failures.length > 0) {
         throw new AggregateError(
             [error, ...failures],
-            `${String(error)}; recovery failed: ${failures.map(String).join("; ")}`,
+            copySetupText("recovery", {
+                error: String(error),
+                failures: failures.map(String).join("\n"),
+            }),
             { cause: error },
         );
     }
@@ -239,14 +246,13 @@ export function assertBackupDigest(state: InstallState): void {
         !fs.lstatSync(state.backup.archive).isFile() ||
         sha256File(state.backup.archive) !== state.files.archive.originalSha256
     )
-        throw new Error("stored archive backup no longer matches its checksum");
+        throw copySetupIssue("checksum");
 }
 
 function previousPatch(currentHash: string): InstallState | null {
     const state = readState();
     if (state?.status !== "installed") return null;
-    if (state.files.archive.patchedSha256 !== currentHash)
-        throw new Error("the copy archive changed after installation");
+    if (state.files.archive.patchedSha256 !== currentHash) throw copyFilesIssue("changed");
     assertMacMetadataAvailable(state.backup.archive);
     assertBackupDigest(state);
     return state;
@@ -260,20 +266,17 @@ function verifyPatch(
 ): void {
     withArchive(backupPath, (backup) =>
         withArchive(archivePath, (patched) => {
-            if (!readEntry(patched, entry).equals(expectedStartup))
-                throw new Error("patched startup entry differs from the expected program");
+            if (!readEntry(patched, entry).equals(expectedStartup)) throw copySetupIssue("program");
             const manifest = readEntry(backup, "package.json");
             if (!readEntry(patched, "package.json").equals(manifest))
-                throw new Error("patched archive changed package.json");
+                throw copySetupIssue("manifest");
         }),
     );
 }
 
 function assertUnpatched(copy: Detection): void {
     if (hasStartupLoader(copy.archive.archivePath, copy.archive.main)) {
-        throw new Error(
-            "startup entry already contains the loader but the archive is not the recorded patch; uninstall first",
-        );
+        throw copySetupIssue("existing");
     }
 }
 
@@ -281,7 +284,7 @@ function backupCopy(copy: Detection, currentHash: string): string {
     const { archivePath } = copy.archive;
     const backupPath = backupBaseline(archivePath, copy.codexVersion, currentHash);
     if (sha256File(backupPath) !== currentHash) {
-        throw new Error("backup does not match the archive that will be patched");
+        throw copySetupIssue("backup");
     }
     backupMacMetadata(copy, backupPath);
     return backupPath;
@@ -327,7 +330,7 @@ function activateInitialRelease(): void {
     const candidate = path.dirname(paths.outputDir);
     const manifest = path.join(candidate, "release.json");
     if (fs.existsSync(manifest)) selectRelease(candidate);
-    else if (existing) throw new Error("upgrade this copy with a verified session-only package");
+    else if (existing) throw copySetupIssue("session");
 }
 
 function verifyCopyUpgrade(state: InstallState, source: Detection, copy: Detection) {
@@ -337,7 +340,7 @@ function verifyCopyUpgrade(state: InstallState, source: Detection, copy: Detecti
         state.files.archive.path !== copy.archive.relativeArchive ||
         !hasStartupLoader(copy.archive.archivePath, copy.archive.main)
     )
-        throw new Error("the copy no longer matches the recorded build");
+        throw copySetupIssue("version");
     const hash = state.files.archive.originalSha256;
     if (copy.platform === "darwin") {
         verifyOfficialCopy(source.appDir, source.archive.archivePath);
@@ -345,7 +348,7 @@ function verifyCopyUpgrade(state: InstallState, source: Detection, copy: Detecti
             source.codexVersion !== copy.codexVersion ||
             sha256File(source.archive.archivePath) !== hash
         )
-            throw new Error("the macOS source differs from the original signed build");
+            throw copySetupIssue("signed");
     }
 }
 
@@ -359,7 +362,7 @@ function verifyLinuxBuild(copy: Detection, hash: string) {
         sha256File(path.join(copy.appDir, "resources/codex")) !== build.backendSha256 ||
         sha256File(locateApp(copy.appDir).startScript) !== build.launcherSha256
     )
-        throw new Error("the copy does not match the verified RPM build");
+        throw copySetupIssue("rpm");
 }
 
 function installLegacy(source: Detection): InstallResult {
@@ -417,10 +420,7 @@ function backUpOfficialBundle(source: Detection, destination: string, codeHash: 
     if (!reused) dittoBundle(source.appDir, candidate);
     const archive = path.join(candidate, source.archive.relativeArchive);
     if (verifyOfficialCopy(candidate, archive) !== codeHash) {
-        const message = reused
-            ? "official macOS backup does not match the source signature"
-            : "source signature changed while copying the official app";
-        throw new Error(message);
+        throw copySetupIssue(reused ? "stock" : "changed");
     }
     if (!reused) fs.renameSync(candidate, destination);
 }
@@ -434,7 +434,7 @@ function stageEmbeddedPatch(source: Detection, framework: string): InstallState 
     dittoBundle(backup, macCandidate);
     const copy = detect(macCandidate);
     const binary = embeddedFramework(copy.appDir);
-    if (!binary) throw new Error("verified macOS stock backup lost its framework digest");
+    if (!binary) throw copySetupIssue("noDigest");
     const integrity = verifyEmbeddedIntegrity(copy, binary);
     const backupPath = path.join(backup, source.archive.relativeArchive);
     const originalSha256 = sha256File(backupPath);
@@ -465,7 +465,7 @@ function unchangedEmbeddedMac(source: Detection, state: InstallState): InstallRe
             state.patchVersion,
         )
     )
-        throw new Error("loader upgrade requires the verified original macOS build");
+        throw copySetupIssue("original");
     activateInitialRelease();
     return { action: "unchanged", state, source, copy: detect(paths.testApp) };
 }
@@ -477,7 +477,7 @@ function installEmbeddedMac(
 ): InstallResult {
     const targetExists = hasBundle(paths.testApp);
     if (targetExists) {
-        if (!previous?.mac) throw new Error("existing macOS app copy has no signed bundle receipt");
+        if (!previous?.mac) throw copySetupIssue("missingReceipt");
         verifyBundleState(paths.testApp, previous);
         if (previous.status === "installed") {
             const archive = path.join(paths.testApp, previous.files.archive.path);
@@ -489,7 +489,7 @@ function installEmbeddedMac(
             const original = previous.mac.originalCodeHash;
             verifyBundleState(officialBackup(original), { ...previous, status: "removed" });
             if (verifyOfficialCopy(source.appDir, source.archive.archivePath) !== original)
-                throw new Error("loader upgrade requires the original signed macOS build");
+                throw copySetupIssue("signature");
         }
     }
     activateInitialRelease();
@@ -515,7 +515,7 @@ export function install(): InstallResult {
         if (framework) return installEmbeddedMac(source, previous, framework);
         if (hasBundle(paths.testApp) && embeddedFramework(paths.testApp)) {
             if (previous?.status !== "installed" || !previous.mac) {
-                throw new Error("embedded ASAR copy must be restored against a supported source");
+                throw copySetupIssue("embedded");
             }
             verifyBundleState(paths.testApp, previous);
             return unchangedEmbeddedMac(source, previous);
@@ -526,10 +526,10 @@ export function install(): InstallResult {
 
 export function restoreEmbeddedMac(previous: InstallState): InstallState {
     const receipt = previous.mac;
-    if (!receipt) throw new Error("missing macOS bundle receipt");
+    if (!receipt) throw macCheckIssue("receipt");
     const bundle = officialBackup(receipt.originalCodeHash);
     if (previous.backup.archive !== path.join(bundle, previous.files.archive.path)) {
-        throw new Error("macOS backup path differs from the installation receipt");
+        throw copySetupIssue("path");
     }
     verifyBundleState(paths.testApp, previous);
     if (previous.status === "removed") return previous;
