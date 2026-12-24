@@ -335,7 +335,11 @@ export function createCloudHost(
                 item.origin === current.origin &&
                 current.archived === item.archived &&
                 sameSummaryTime(current, item);
-            rows.set(item.id, matches ? { ...item, ...current } : { ...item, storedOnly: true });
+            const selected: CloudConversation = matches
+                ? { ...item, ...current }
+                : { ...item, storedOnly: true };
+            if (matches && item.titleMissing && !current.titleMissing) delete selected.titleMissing;
+            rows.set(item.id, selected);
         }
         const conflicts = [...new Set([...directory.conflicts, ...(stored.conflicts ?? [])])];
         return {

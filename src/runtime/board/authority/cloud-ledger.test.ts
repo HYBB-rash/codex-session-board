@@ -1640,3 +1640,29 @@ for (const [label, origin] of views)
             cloudIssue.newTurn,
         );
     });
+
+test("a live title does not inherit a placeholder marker from a more precise snapshot", async (t) => {
+    const { read, catalogue } = accessFixture(t, "tpp");
+    const { activity: _activity, ...base } = detailRow("tpp");
+    const currentRow = {
+        ...base,
+        id: thread,
+        title: "未命名会话",
+        updatedAt: 1797389679.087,
+    } as CloudConversation;
+    const stored = { ...currentRow, titleMissing: true as const, updatedAt: 1797389679.087337 };
+    catalogue.merge(current.scope, { checkedAt: 1, conversations: [stored], projects: [] });
+    const directory = (await read("client-directory", {
+        coverage: "local",
+        conversations: [currentRow],
+        projects: [],
+        conflicts: [],
+        issues: [],
+    })) as CloudDirectory;
+    const row = directory.conversations[0];
+    assert.ok(row);
+    assert.equal(row.title, currentRow.title);
+    assert.equal(row.storedOnly, undefined);
+    assert.equal(row.titleMissing, undefined);
+    assert.deepEqual(catalogue.snapshot(current.scope)?.conversations, [stored]);
+});
