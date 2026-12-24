@@ -115,3 +115,29 @@ test("business dependencies distinguish stable wire facts from translated displa
         );
     }
 });
+
+import { checkSelectors } from "./check-localized-selectors.mjs";
+
+test("browser checks locate state independently from localized assertions or fixture data", () => {
+    const labels = new Set();
+    const catalog = 'messages({review:{"zh-CN":"待审阅","en-US":"To review"}})';
+    assert.deepEqual(checkCatalog("example.ts", catalog, labels), []);
+    const check = (text) => checkSelectors("board.mjs", text, labels);
+    for (const invalid of [
+        'await until(()=>column.textContent.includes("待审阅"));',
+        'rows.find(x=>x.ariaLabel==="To review")?.click();',
+        'if (node.innerText.trim() === "待审阅") return;',
+        "find('[aria-label=\"To review\"]').click();",
+    ])
+        assert.equal(check(invalid).length, 1, invalid);
+    assert.deepEqual(
+        check(`
+        await until(()=>row.dataset.state==="review");
+        requireInBrowser(row.textContent==="To review","wrong language");
+        assert.equal(title.ariaLabel,"待审阅");
+        await until(()=>reply.textContent==="Example user data");
+        list.find(row=>row.dataset.id===title.id)?.click();
+    `),
+        [],
+    );
+});

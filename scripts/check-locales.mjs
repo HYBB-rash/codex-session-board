@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { checkLocaleBoundaries } from "./check-locale-boundaries.mjs";
+import { checkBoardSelectors } from "./check-localized-selectors.mjs";
 import { checkSurfaces } from "./check-localized-surfaces.mjs";
 
 const { locales } = createRequire(import.meta.url)("../src/i18n/core.ts");
@@ -46,13 +47,14 @@ function names(node, locale) {
     return [...new Set([...text.matchAll(slots)].map((match) => match[1]))].sort();
 }
 
-function validateEntry(node) {
+function validateEntry(node, captions) {
     let parameters;
     for (const [locale, value] of requireFields(node, locales)) {
         const plural = ts.isObjectLiteralExpression(value);
         const texts = plural ? requireFields(value, categories.get(locale)).values() : [value];
         for (const text of texts) {
             const args = names(text, locale);
+            if (!args.length) captions?.add(text.text);
             if (plural && !args.includes("count")) throw Error(`plural needs {count} in ${locale}`);
             parameters ??= args;
             if (String(parameters) !== String(args))
@@ -61,7 +63,7 @@ function validateEntry(node) {
     }
 }
 
-export function checkCatalog(path, source) {
+export function checkCatalog(path, source, captions) {
     const tree = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
     const errors = [];
     function visit(node) {
@@ -70,7 +72,7 @@ export function checkCatalog(path, source) {
         try {
             for (const [key, entry] of fields(node.arguments[0])) {
                 try {
-                    validateEntry(entry);
+                    validateEntry(entry, captions);
                 } catch (error) {
                     const line = tree.getLineAndCharacterOfPosition(entry.getStart()).line + 1;
                     errors.push(`${path}:${line} ${key}: ${error.message}`);
@@ -89,10 +91,15 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
         console.error(error);
         process.exitCode = 1;
     }
+    const captions = new Set();
     for (const path of globSync("src/i18n/**/*.ts").filter((file) => !file.endsWith(".test.ts"))) {
-        for (const error of checkCatalog(path, readFileSync(path, "utf8"))) {
+        for (const error of checkCatalog(path, readFileSync(path, "utf8"), captions)) {
             console.error(error);
             process.exitCode = 1;
         }
+    }
+    for (const error of checkBoardSelectors(captions)) {
+        console.error(error);
+        process.exitCode = 1;
     }
 }

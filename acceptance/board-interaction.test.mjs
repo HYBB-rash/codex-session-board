@@ -522,7 +522,8 @@ async function checkMcpLanguage({ child, title, find }, { calls }) {
     const before = calls.length;
     session.focus();
     notify({ locale: "en-GB" });
-    await until(() => label() === "To review", "MCP locale notification ignored");
+    await until(() => find(".board-page").lang === "en-US", "MCP locale notification ignored");
+    requireInBrowser(label() === "To review", "MCP review label missing");
     requireInBrowser(child.document.activeElement === session, "host locale moved focus");
     notify({ theme: "dark" });
     await until(
@@ -543,7 +544,11 @@ async function checkMcpLanguage({ child, title, find }, { calls }) {
     );
     requireInBrowser(label() === "To review", "host replaced explicit preference");
     chooseOption(field, "auto");
-    await until(() => label() === "待审阅", "MCP did not restore the latest host locale");
+    await until(
+        () => find(".board-page").lang === "zh-CN",
+        "MCP did not restore the latest host locale",
+    );
+    requireInBrowser(label() === "待审阅", "MCP review label did not change back");
     requireInBrowser(
         title() === session && calls.length === before && !find("#in-progress-visibility"),
         "host locale changed identity, capability or tool traffic",
@@ -1890,7 +1895,8 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
         "reopen lost language or visibility",
     );
     chooseOption(reopened("#language-filter"), "en-US");
-    await until(() => toggle.textContent === "Show In progress", "English hidden action missing");
+    await until(() => reopened(".board-page").lang === "en-US", "English choice ignored on reopen");
+    requireInBrowser(toggle.textContent === "Show In progress", "English hidden action missing");
     chooseOption(reopened("#language-filter"), "auto");
     await until(() => reopened("#language-filter").dataset.value === "auto", "follow failed");
     const child = replacement.contentWindow;
