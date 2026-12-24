@@ -54,6 +54,8 @@ The [presentation layer](../src/ui/language.ts) shares one language subscription
 
 In [isolated Fedora windows](../acceptance/live/run-languages.mjs), the official document language tracked client settings while the browser language tracked the system. Treat this as a property of tested builds. A new display language grants no authority to identify a native control. Verify [native compatibility](../src/runtime/mode-menu.ts) independently, including transitions with conflicting signals.
 
+Chrome can ask users to review an app update when an installed PWA changes its name. Keep the [installation name](../src/ui/assets/manifest.webmanifest) stable and localize the page title and [app description](../src/i18n/standalone.ts).
+
 ## Board state boundary
 
 The [session board](subsystems/session-board.md) verifies [session identity](../src/extensions/desktop/identity.ts) against the Codex host or ChatGPT workspace independently of window mode and execution environment. The [product ownership rules](product-principles.md#session-ownership) distinguish the owning Codex host from the installation-local management record for Work. The [edit](subsystems/board-edits.md) and [recovery](subsystems/recovery.md) contracts describe ordering constraints across these sources and the board's persistent state. See [source navigation](../src/README.md) for entry points and [acceptance](../acceptance/README.md) for native results.

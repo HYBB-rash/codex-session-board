@@ -54,6 +54,8 @@ flowchart TD
 
 在[隔离的 Fedora 窗口](../acceptance/live/run-languages.mjs)里，官方文档语言反映客户端设置，浏览器语言跟随系统。这一观察仅适用于已验构建。新增界面语言不授予识别原生控件的资格。[原生适配](../src/runtime/mode-menu.ts)需独立核验，包括切换过程中不同信号互相冲突的情形。
 
+Chrome 会把已安装 PWA 的名称变化当作应用更新，要求用户审阅。[安装名称](../src/ui/assets/manifest.webmanifest)固定为产品名，页面标题和[应用说明](../src/i18n/standalone.ts)随语言切换。
+
 ## 看板状态的边界
 
 [会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
