@@ -979,18 +979,46 @@ const fixture = `<!doctype html>
     mainHeader.style.insetInlineStart = "340px";
     const nativeContentStyle = content.style.cssText;
     content.style.cssText = "height:100%;width:100%;overflow-y:auto";
+    const operations = [];
+    let updateTools;
     const cardOpened = openConversation({
       openCard: async () => ({
         accountId: "account", userId: "user", hostId: "local", threadId: "thread",
       }),
       findCardTrigger: () => input.parentElement.querySelector("button"),
-    }, card);
+    }, card, { tools(target, update) {
+      if (target.threadId !== "thread") throw Error("unexpected toolbar target");
+      updateTools = update;
+      update({
+        url: "codex://threads/thread",
+        archive: () => operations.push("archive"),
+      });
+      return () => operations.push("stop");
+    } });
     openPage.querySelector(loading).getAnimations()[0].finish();
     if (!await cardOpened) throw new Error("the native session card did not open");
     const toggleLayout = document.querySelector("[data-codex-enhancer-conversation-toggle]");
     if (!toggleLayout) throw new Error("the native session card did not get a layout control");
     const capsule = toggleLayout.parentElement;
     const closeLayout = capsule.querySelector("[data-codex-enhancer-conversation-close]");
+    const link = capsule.querySelector("[data-codex-enhancer-conversation-link]");
+    const archive = capsule.querySelector("[data-codex-enhancer-conversation-archive]");
+    if (!link || !archive || !isClickable(link) || !isClickable(archive))
+      throw Error("missing floating session actions");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async url => operations.push(url),
+    } });
+    link.click();
+    await settle();
+    archive.click();
+    if (operations.join() !== "codex://threads/thread,archive" || link.title !== "已复制会话链接")
+      throw Error("floating session action failed");
+    updateTools({});
+    archive.click();
+    link.click();
+    if (operations.length !== 2 || !archive.disabled || !link.disabled)
+      throw Error("revoked floating session actions stayed active");
+    delete navigator.clipboard;
     const initialSummary = summary.getBoundingClientRect();
     function checkCapsule() {
       const frame = conversation.getBoundingClientRect();
@@ -1072,6 +1100,7 @@ const fixture = `<!doctype html>
     const refreshedCard = card.cloneNode(true);
     card.replaceWith(refreshedCard);
     closeConversation();
+    if (operations.at(-1) !== "stop") throw Error("toolbar outlived route");
     if (document.activeElement !== refreshedCard)
       throw new Error("closing the floating layout did not focus the refreshed card");
     if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
@@ -1254,6 +1283,18 @@ const fixture = `<!doctype html>
     expand.click();
     const covered = document.querySelector(page);
     const boardRoot = covered.firstElementChild.shadowRoot;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const slide = covered.getAnimations()[0];
+      if (!slide) throw new Error("missing drawer slide");
+      slide.pause();
+      slide.currentTime = 0;
+      if (covered.getBoundingClientRect().right > workspace.getBoundingClientRect().left + 1)
+        throw new Error("drawer did not start off the left edge");
+      slide.currentTime = slide.effect.getTiming().duration / 2;
+      const edge = covered.getBoundingClientRect().right;
+      if (edge <= workspace.getBoundingClientRect().left || edge >= workspace.getBoundingClientRect().right)
+        throw new Error("drawer did not slide across the workspace");
+    }
     if (covered.getBoundingClientRect().width !== workspace.getBoundingClientRect().width ||
         !workspace.inert || getComputedStyle(rail).visibility !== "hidden" ||
         getComputedStyle(left).visibility !== "hidden" || boardRoot.activeElement?.id !== "board-collapse")
@@ -1920,5 +1961,5 @@ try {
     }
 } finally {
     await new Promise((done) => server.close(done));
-    await rm(profile, { force: true, recursive: true });
+    await rm(profile, { force: true, recursive: true, maxRetries: 3 });
 }

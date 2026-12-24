@@ -93,12 +93,14 @@ button.primary:enabled:active {
 :is(#board-collapse, #board-expand).board-handle {
     position: fixed;
     z-index: 10;
-    inset: 50% max(0px, 100vw - 100cqw) auto auto;
+    inset: 36vh max(0px, 100vw - 100cqw) auto auto;
     translate: 0 -50%;
     margin: 0;
-    width: 20px;
+    width: max-content;
+    min-width: 22px;
+    gap: 0;
     height: 58px;
-    padding: 0;
+    padding: 0 7px;
     border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
     border-radius: 11px 0 0 11px;
     border-right: 0;
@@ -115,6 +117,38 @@ button.primary:enabled:active {
 :is(#board-collapse, #board-expand).board-handle:is(:hover, :focus-visible) {
     color: var(--ink);
     background: color-mix(in srgb, var(--bg) 85%, currentColor);
+}
+.board-handle::after {
+    content: attr(aria-label);
+    max-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.5;
+    opacity: 0;
+    pointer-events: none;
+}
+#board-collapse::after {
+    order: -1;
+}
+.board-handle:is(:hover, :focus-visible)::after {
+    max-width: 9em;
+    margin-inline: 6px 12px;
+    opacity: 1;
+}
+#board-collapse:is(:hover, :focus-visible)::after {
+    margin-inline: 12px 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .board-handle::after {
+        transition:
+            max-width 180ms ease-out,
+            margin 180ms ease-out,
+            opacity 130ms;
+    }
+    .board-handle:is(:hover, :focus-visible)::after {
+        transition-delay: 100ms;
+    }
 }
 button:disabled {
     opacity: 0.5;

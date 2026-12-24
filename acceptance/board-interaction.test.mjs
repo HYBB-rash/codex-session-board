@@ -5066,7 +5066,7 @@ test("sidebar scrollbars appear independently and restore native styling", (cont
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
-test("drawer handle follows the project row outside the native scroll clip", (context) =>
+test("drawer handle stays fixed outside the native scroll clip", (context) =>
     publicationCheck(
         context,
         "exerciseHandle",

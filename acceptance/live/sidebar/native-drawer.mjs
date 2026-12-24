@@ -128,10 +128,6 @@ function handlePosition(client, trigger) {
         const button = ${trigger};
         const bar = window.drawerProbe.sidebar.closest('aside').getBoundingClientRect();
         const rect = button.getBoundingClientRect();
-        const scroll = window.drawerProbe.sidebar.parentElement;
-        const tools = button.parentElement.getBoundingClientRect();
-        const view = scroll.getBoundingClientRect();
-        const anchor = Math.max(view.top, Math.min(view.bottom, tools.top + tools.height / 2));
         const root = button.getRootNode();
         const y = rect.top + rect.height / 2;
         const hits = Array.from({ length: Math.floor(rect.width) }, (_, x) =>
@@ -139,7 +135,7 @@ function handlePosition(client, trigger) {
         return {
             hit: rect.width >= 14 && hits.every(Boolean),
             rightGap: rect.left - bar.right,
-            offset: y - anchor,
+            y, offset: y - innerHeight * .36,
         };
     })()`);
 }
@@ -422,7 +418,7 @@ async function checkReentry(client, actions, expected, trigger, visible) {
         await until(async () => {
             const { rightGap, offset, hit } = await handlePosition(client, trigger);
             return hit && Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2;
-        }, "launcher at the project row after re-entry");
+        }, "fixed launcher after re-entry");
         await actions.clickControl(client, trigger);
         await until(() => client.evaluate(`!!${visible}`), "reopen after mode change");
         const view = await boardView(client, actions.boardRoot);
@@ -502,8 +498,9 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
         () => client.evaluate(`Boolean(${visible} && ${boardRoot}?.getElementById('board'))`),
         "board opened from the task sidebar",
     );
-    const geometry = await client.evaluate(`(() => {
+    const geometry = await client.evaluate(`(async () => {
         const panel = document.querySelector("${pageRoot}");
+        await Promise.all(panel.getAnimations().map(animation => animation.finished));
         const rect = panel.getBoundingClientRect();
         const close = ${boardRoot}.getElementById('board-collapse');
         const handle = close.getBoundingClientRect();
@@ -512,7 +509,7 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
             close.getRootNode().elementFromPoint(handle.left + handle.width * ratio, y) === close);
         window.drawerProbe.input.focus();
         return {
-            accessible, closeGap: rect.left + panel.clientWidth - handle.right, closeOffset: y - innerHeight / 2,
+            accessible, closeGap: rect.left + panel.clientWidth - handle.right, closeOffset: y - ${position.y},
             top: rect.top, width: rect.width, height: rect.height,
             withinWindow: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
             frozen: document.activeElement !== window.drawerProbe.input,

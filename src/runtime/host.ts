@@ -128,6 +128,7 @@ interface BoardDrawer {
     style: HTMLStyleElement;
     focus?: HTMLElement;
     restoreScroll?: () => void;
+    stopSlide?: () => void;
     stopWatching(): void;
 }
 
@@ -647,6 +648,7 @@ function mountConversation(
     returnFocus: () => void,
     closed?: () => void,
 ) {
+    page.drawer?.stopSlide?.();
     const { panel } = page;
     const content = panel.firstElementChild;
     const background = isHtmlElement(content) && !content.inert ? content : null;
@@ -948,6 +950,7 @@ function collapseBoard(host: HostState) {
     const page = host.page;
     if (!page?.drawer || !allowed(host, "collapse")) return;
     const { panel, drawer } = page;
+    drawer.stopSlide?.();
     drawer.restoreScroll = rememberDrawerScroll(panel);
     const focus = panel.firstElementChild?.shadowRoot?.activeElement;
     if (isHtmlElement(focus) && focus.id !== BOARD_COLLAPSE) drawer.focus = focus;
@@ -1006,14 +1009,22 @@ function revealDrawer(panel: HTMLElement, drawer: BoardDrawer) {
         focus.focus({ preventScroll: true });
     if (!root?.activeElement) root?.getElementById(BOARD_COLLAPSE)?.focus({ preventScroll: true });
     drawer.origin.setAttribute("aria-expanded", "true");
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-        panel.firstElementChild?.animate(
-            [
-                { opacity: 0.5, clipPath: "inset(0 12% 0 0)" },
-                { opacity: 1, clipPath: "inset(0 0% 0 0)" },
-            ],
-            { duration: 180, easing: "cubic-bezier(.22,.78,.24,1)" },
-        );
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const offset = panel.scrollTop - panel.getBoundingClientRect().top;
+    const timing = { duration: 300, easing: "cubic-bezier(.2,.75,.25,1)" };
+    const slide = panel.animate({ transform: ["translateX(-100%)", "translateX(0)"] }, timing);
+    const anchor = root
+        ?.getElementById(BOARD_COLLAPSE)
+        ?.animate({ transform: [`translateY(${offset}px)`, `translateY(${offset}px)`] }, timing);
+    const stop = () => {
+        slide.cancel();
+        anchor?.cancel();
+        delete drawer.stopSlide;
+    };
+    drawer.stopSlide = stop;
+    slide.onfinish = () => {
+        if (drawer.stopSlide === stop) delete drawer.stopSlide;
+    };
 }
 
 function retainedDrawer(host: HostState, id: string) {

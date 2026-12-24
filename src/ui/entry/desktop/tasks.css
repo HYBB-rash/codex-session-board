@@ -253,7 +253,7 @@ details[open] > .task-disclosure::after {
 
 .task-tools .board-handle#board-expand {
     --tint: var(--app-shell-sidebar-docked-background, transparent);
-    inset: auto;
+    right: auto;
     border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
     border-left: 0;
     border-radius: 0 11px 11px 0;

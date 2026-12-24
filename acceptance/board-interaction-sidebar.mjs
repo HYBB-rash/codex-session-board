@@ -432,18 +432,17 @@ export async function exerciseHandle() {
         host.style.minHeight = "600px";
         function aligned() {
             const box = button.getBoundingClientRect();
-            const tools = q(".task-tools").getBoundingClientRect();
             const y = box.top + box.height / 2;
             const edge = sidebar.getBoundingClientRect().right;
             return (
                 Math.abs(box.left - edge) < 1 &&
-                Math.abs(y - tools.top - tools.height / 2) < 1 &&
+                Math.abs(y - innerHeight * 0.36) < 1 &&
                 root.elementFromPoint(box.left + box.width / 2, y) === button
             );
         }
         await until(
             aligned,
-            "handle must extend outside the clipped native sidebar at the project row",
+            "handle must extend outside the clipped native sidebar at a fixed height",
         );
         check(!host.hasAttribute("data-codex-escape-boundary"), "handle trapped native escape");
         check(!interactionState("native", root).popup, "handle blocked native shortcuts");
@@ -454,7 +453,7 @@ export async function exerciseHandle() {
         scroll.scrollTop = 60;
         sidebar.style.width = "300px";
         scroll.dispatchEvent(new Event("scroll"));
-        await until(aligned, "handle did not follow scrolling and resizing");
+        await until(aligned, "handle drifted after scrolling and resizing");
         surface.reconcile(false, true);
         check(!button.checkVisibility(), "handle covered the native menu");
         surface.reconcile(false);
