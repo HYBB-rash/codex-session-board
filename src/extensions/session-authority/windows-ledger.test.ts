@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { authorityIssue } from "../../i18n/wire/authority.js";
 import { createDesktopConnection, localHostId } from "../desktop/connection.js";
 import { hostId } from "../desktop/identity.js";
 import { sha256Hex } from "../encoding.js";
@@ -71,15 +72,15 @@ test("unverified ACL, command receipt, native read/write probe and remote paths 
     for (const deny of ["open", "inspect", "receipt", "probe"]) {
         const { state, files, controller } = fixture();
         state.deny = deny;
-        await assert.rejects(controller().open(), /未能核验/);
+        await assert.rejects(controller().open(), { message: authorityIssue.windowsVerify });
         assert.equal(files.size, 0);
     }
     const { state, controller } = fixture();
     const ssh = hostId("remote-ssh:fixture");
     assert.ok(ssh);
-    await assert.rejects(controller(ssh).open(), /本机固定磁盘/);
+    await assert.rejects(controller(ssh).open(), { message: authorityIssue.windowsDisk });
     state.home = "\\\\server\\share\\.codex";
-    await assert.rejects(controller().open(), /本机固定磁盘/);
+    await assert.rejects(controller().open(), { message: authorityIssue.windowsDisk });
     assert.equal(state.commands, 0);
 });
 

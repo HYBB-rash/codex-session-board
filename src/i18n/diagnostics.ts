@@ -1,6 +1,7 @@
 import { errorText } from "../error-text.js";
 import type { LiveText } from "./core.js";
 import { activityDiagnostics } from "./issues/activity.js";
+import { authorityDiagnostics } from "./issues/authority.js";
 import { bridgeDetail, bridgeDiagnostics } from "./issues/bridge.js";
 import { cloudDetail, cloudDiagnostics } from "./issues/cloud.js";
 import { compatDetail, compatDiagnostics } from "./issues/compat.js";
@@ -13,6 +14,7 @@ import { serviceHostDiagnostics } from "./issues/serviceHost.js";
 import { sideChatDiagnostics } from "./issues/sideChat.js";
 
 const known = new Map([
+    ...authorityDiagnostics,
     ...migrationDiagnostics,
     ...sideChatDiagnostics,
     ...serviceArchiveDiagnostics,

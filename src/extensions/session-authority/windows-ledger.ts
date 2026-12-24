@@ -1,3 +1,4 @@
+import { authorityIssue } from "../../i18n/wire/authority.js";
 import type { DesktopConnection, HostConnection } from "../desktop/connection.js";
 import { dataHomePath, ledgerPath } from "../desktop/host-path.js";
 import { type DesktopAccount, isUuid, localHostId } from "../desktop/identity.js";
@@ -143,7 +144,7 @@ try {
 `;
 
 function conflict() {
-    return Object.assign(new Error("Windows 账本身份或修订已变更，请刷新后重新核对"), {
+    return Object.assign(new Error(authorityIssue.windowsConflict), {
         name: "TaskConflict",
     });
 }
@@ -193,7 +194,7 @@ async function execute({ desktop, connection, home, directory }: Location, actio
         !/^S-1-5-21-(?:\d+-){3}\d+$/.test(sid) ||
         extra.length
     )
-        throw new Error("Windows 账本未能核验 NTFS、所有者、私有权限或排他提交");
+        throw new Error(authorityIssue.windowsVerify);
     if (action.mode !== "open" && (id !== action.id || sid !== action.sid)) throw conflict();
     return { id, sid };
 }
@@ -221,7 +222,7 @@ async function publish(
     const destination = name ?? `.probe-${crypto.randomUUID()}`;
     const path = ledgerPath(directory, destination);
     if (name !== undefined && !/^[a-f0-9-]{36}\.[0-9]+\.(?:json|archive(?:\.settled)?)$/.test(name))
-        throw new Error("Windows 账本修订名无效");
+        throw new Error(authorityIssue.windowsName);
     const digest = await sha256Hex(data);
     await inspect(location, identity);
     try {
@@ -269,7 +270,7 @@ export async function openWindowsLedger(location: Location) {
         !directory.startsWith(`${home}\\`) ||
         !/^enhancer-tasks-v2-[a-f0-9]{64}$/.test(directory.slice(home.length + 1))
     )
-        throw new Error("Windows 账本需要可核验的本机固定磁盘");
+        throw new Error(authorityIssue.windowsDisk);
     const target = { ...location, owner: { accountId: owner.accountId, userId: owner.userId } };
     const identity = await execute(target, { mode: "open" });
     await publish(target, identity, crypto.randomUUID());

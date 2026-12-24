@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { authorityIssue } from "../../i18n/wire/authority.js";
 import { createDesktopConnection, localHostId } from "../desktop/connection.js";
 import { createHostStore } from "./task-store.js";
 
@@ -48,5 +49,7 @@ test("the host task journal opens only its own private account directory", {
     assert.equal(statSync(directory).mode & 0o777, 0o700);
     rmSync(directory, { recursive: true });
     symlinkSync(root, directory);
-    await assert.rejects(store.open(connection, scope, identity), /私有任务目录/);
+    await assert.rejects(store.open(connection, scope, identity), {
+        message: authorityIssue.directory,
+    });
 });

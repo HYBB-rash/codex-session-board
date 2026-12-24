@@ -1,3 +1,5 @@
+import { authorityIssue } from "../../i18n/wire/authority.js";
+import { serviceEditIssue } from "../../i18n/wire/serviceEdit.js";
 import { hasRetiredCardFields, readCardRecord } from "../../migration/session-placement.js";
 import { sameJsonValue } from "../../object.js";
 import { emptyRecord, isExecutionPhase } from "../activity.js";
@@ -39,7 +41,7 @@ const publishOwnedFile =
 
 const conflictName = "TaskConflict";
 
-function taskConflict(message = "任务已在另一端更新，请刷新后再保存") {
+function taskConflict(message: string = authorityIssue.conflict) {
     return Object.assign(new Error(message), {
         name: conflictName,
     });
@@ -99,7 +101,7 @@ export async function localEditOperation(
     edit: SessionEdit,
 ): Promise<HostEditOperation> {
     if (target.connection.hostId !== localHostId || !isThreadId(edit.id))
-        throw new Error("本机会话或任务版本无效");
+        throw new Error(authorityIssue.localRevision);
     return hostEditOperation(target, edit, edit.id);
 }
 
@@ -115,7 +117,7 @@ export async function hostEditOperation(
         edit.id !== encodeCardId(route, thread) ||
         !validRevision(thread, version)
     )
-        throw new Error("宿主会话或任务版本无效");
+        throw new Error(authorityIssue.hostRevision);
     const { scope, id: ledger } = target;
     const source = "codex";
     const hash = await sha256Hex(
@@ -163,7 +165,7 @@ function requireOperation(
         !validRevision(operation.thread, operation.version) ||
         !isUuid(operation.id)
     )
-        throw taskConflict("目标主机账本归属或操作标识不符，请重新核对");
+        throw taskConflict(authorityIssue.ownership);
 }
 
 function requireEditResult(edit: HostEditOperation, record: CardRecord) {
@@ -179,7 +181,7 @@ function requireEditResult(edit: HostEditOperation, record: CardRecord) {
                 record.legacyPlacement === "deferred")) ||
         (edit.deferReason !== undefined && edit.deferReason !== (record.deferred?.reason ?? ""))
     )
-        throw taskConflict("同版本的宿主任务读回与原操作不符，请重新核对");
+        throw taskConflict(authorityIssue.operation);
 }
 
 interface Revision {
@@ -201,7 +203,7 @@ function validRevision(id: string, version: number) {
 }
 
 function storeIdentity(id: string): string {
-    if (!uuidPattern.test(id)) throw new Error("目标主机的任务存储标识无效");
+    if (!uuidPattern.test(id)) throw new Error(authorityIssue.storage);
     return id;
 }
 
@@ -276,7 +278,7 @@ function parseRevision(
         typeof value.confirmedAt !== "number" ||
         !Number.isFinite(value.confirmedAt)
     )
-        throw new Error("目标主机的任务记录无效");
+        throw new Error(authorityIssue.record);
     const source = record.execution?.observedOn;
     if (
         source !== undefined &&
@@ -289,7 +291,7 @@ function parseRevision(
             !isUuid(source.epoch) ||
             !isUuid(source.visit))
     )
-        throw new Error("执行证据与会话身份、账号或宿主账本不符");
+        throw new Error(authorityIssue.evidence);
     return { record: readCardRecord(record), operation: value.operation };
 }
 
@@ -336,7 +338,7 @@ export function createHostStore<Stored, Observed>(
             if (binary || target.id !== target.windows.id) throw taskConflict();
             return target.windows.publish(name, data, beforeCommit);
         }
-        if (!target.directory.startsWith("/")) throw new Error("Windows 账本没有有效的权限回执");
+        if (!target.directory.startsWith("/")) throw new Error(authorityIssue.permission);
         return publishPosix(target, name, data, binary, beforeCommit);
     }
 
@@ -367,10 +369,10 @@ export function createHostStore<Stored, Observed>(
                 });
             }
             if (id && result.exitCode === ledgerIdentityChangedExit)
-                throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+                throw taskConflict(authorityIssue.reconnect);
             if (result.exitCode !== 0)
                 return await confirm().catch(() => {
-                    throw new Error(result.stderr?.trim() || "目标主机未提交任务记录");
+                    throw new Error(result.stderr?.trim() || authorityIssue.commit);
                 });
             return await confirm();
         } finally {
@@ -383,7 +385,7 @@ export function createHostStore<Stored, Observed>(
         scope: string,
         identity: Pick<SidebarContext, "accountId" | "userId">,
     ) {
-        if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error("任务账号标识无效");
+        if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error(authorityIssue.account);
         const home = await desktop.dataHome(connection, identity);
         return {
             home,
@@ -416,7 +418,7 @@ export function createHostStore<Stored, Observed>(
             "enhancer-task-directory",
             target.directory,
         ]);
-        if (result.exitCode !== 0) throw new Error("目标主机无法准备私有任务目录");
+        if (result.exitCode !== 0) throw new Error(authorityIssue.directory);
         const id = (await fileNames(target)).includes("identity")
             ? await read(target, "identity")
             : await publish(target, "identity", crypto.randomUUID());
@@ -429,7 +431,7 @@ export function createHostStore<Stored, Observed>(
         owner: SidebarContext,
     ) {
         const { home: _home, ...target } = await locate(connection, scope, owner);
-        if (!target.directory.startsWith("/")) throw new Error("不能通过远程控制认领 Windows 账本");
+        if (!target.directory.startsWith("/")) throw new Error(authorityIssue.remote);
         return { ...target, id: storeIdentity(await read(target, "identity")) };
     }
 
@@ -456,7 +458,7 @@ export function createTaskStore(desktop: DesktopConnection) {
             (names && !names.includes("identity")) ||
             (await journal.read(current, "identity")) !== current.id
         )
-            throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+            throw taskConflict(authorityIssue.reconnect);
     }
 
     async function verifiedNames(current: Target) {
@@ -494,7 +496,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     }
 
     async function read(current: Target, thread: string, version: number) {
-        if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        if (!validRevision(thread, version)) throw new Error(authorityIssue.target);
         return (await journal.revision(current, thread, version)).record;
     }
 
@@ -510,12 +512,11 @@ export function createTaskStore(desktop: DesktopConnection) {
         if (head === version - 1) return;
         if (head < version) throw taskConflict();
         const saved = await journal.revision(current, thread, version);
-        if (saved.operation !== operation.id)
-            throw taskConflict("卡片位置或输入已更新，请刷新后重新确认");
+        if (saved.operation !== operation.id) throw taskConflict(authorityIssue.position);
         const record = head === version ? saved.record : await read(current, thread, head);
         await verifyIdentity(current);
         if (confirmed?.version === record.version && !sameJsonValue(record, confirmed))
-            throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
+            throw taskConflict(authorityIssue.readback);
         requireEditResult(operation, saved.record);
         return { committed: saved.record, latest: record };
     }
@@ -530,8 +531,7 @@ export function createTaskStore(desktop: DesktopConnection) {
 
     async function confirmRecord(current: Target, expected: CardRecord, actual: CardRecord) {
         await verifyIdentity(current);
-        if (!sameJsonValue(actual, expected))
-            throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
+        if (!sameJsonValue(actual, expected)) throw taskConflict(authorityIssue.readback);
     }
 
     function verifyObservation(current: Target, thread: string, change?: HostLifecycleWrite) {
@@ -552,7 +552,7 @@ export function createTaskStore(desktop: DesktopConnection) {
             source.route !== current.connection.hostId ||
             source.epoch !== current.connection.epoch
         )
-            throw new Error("本轮执行证据与当前会话或连接不符");
+            throw new Error(authorityIssue.turn);
     }
 
     function validateWrite(
@@ -564,16 +564,16 @@ export function createTaskStore(desktop: DesktopConnection) {
         edit?: HostEditOperation,
     ) {
         const { version } = record;
-        if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        if (!validRevision(thread, version)) throw new Error(authorityIssue.target);
         verifyObservation(current, thread, lifecycle);
         const projected = decideHostWrite(previous ?? emptyRecord, lifecycle);
         if (hasRetiredCardFields(record) || !sameLifecycle(projected, record))
-            throw new Error("无效的会话生命周期提交");
+            throw new Error(serviceEditIssue.transition);
         if (
             edit?.intent === "edit-defer-reason" &&
             !sameJsonValue({ ...projected, version }, record)
         )
-            throw taskConflict("搁置原因不能覆盖其他会话信息");
+            throw taskConflict(authorityIssue.defer);
         if (version !== (previous?.version ?? 0) + 1) throw taskConflict();
         if (edit) {
             requireOperation(current, edit, thread, version);
@@ -606,15 +606,14 @@ export function createTaskStore(desktop: DesktopConnection) {
     }
 
     async function archiveClaim(current: Target, threadId: string, beforeCommit?: () => void) {
-        if (!uuidPattern.test(threadId)) throw new Error("归档任务标识无效");
+        if (!uuidPattern.test(threadId)) throw new Error(authorityIssue.archiveId);
         const previous = (await heads(current)).claims.get(threadId);
-        if (previous && !previous.settled)
-            throw new Error("其他设备已提交归档意图，请核对实际结果");
+        if (previous && !previous.settled) throw new Error(authorityIssue.archive);
         const operation = crypto.randomUUID();
         const sequence = (previous?.sequence ?? -1) + 1;
         const name = `${threadId}.${sequence}.archive`;
         if ((await journal.publish(current, name, operation, false, beforeCommit)) !== operation)
-            throw new Error("其他设备已提交归档意图，请核对实际结果");
+            throw new Error(authorityIssue.archive);
         return { sequence, name, settled: false };
     }
 

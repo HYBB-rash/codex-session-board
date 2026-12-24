@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
+import { authorityIssue } from "../../i18n/wire/authority.js";
 import { isTaskConflict } from "./task-store.js";
 import { sandboxHomeRead } from "./windows-ledger.js";
 import { controller, powershell } from "./windows-ledger-fixture.js";
@@ -110,8 +111,8 @@ test("native Windows rejects replaced ledger identity and inherited permissions 
     await exec(powershell, ["-NoProfile", "-NonInteractive", "-Command", inherit], {
         cwd: directory,
     });
-    await assert.rejects(controller(home), /未能核验/);
-    await assert.rejects(controller(home), /未能核验/);
+    await assert.rejects(controller(home), { message: authorityIssue.windowsVerify });
+    await assert.rejects(controller(home), { message: authorityIssue.windowsVerify });
 });
 
 function writer(t: TestContext, home: string, key: string, mode: string) {
