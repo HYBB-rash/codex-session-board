@@ -87,15 +87,13 @@ function isDisabled(element: HTMLElement | undefined) {
     return element instanceof HTMLButtonElement && element.disabled;
 }
 
-function reviewNeighbor(card: Element, pending: BoardModel["archiveChanges"]) {
-    const id = card.getAttribute("data-id");
-    if (![...pending.values()].some((entry) => entry.archived && entry.session.id === id)) return;
+function reviewNeighbor(card: Element, action: string) {
     const following = card.nextElementSibling;
     const previous = card.previousElementSibling;
     return () => {
         if (following?.isConnected)
             return (
-                following.querySelector<HTMLElement>(".archive-check:enabled") ??
+                following.querySelector<HTMLElement>(`[data-action="${action}"]:enabled`) ??
                 following.querySelector<HTMLElement>(".card-title:enabled")
             );
         if (previous?.isConnected)
@@ -108,6 +106,7 @@ function captureCardFocus(
     root: ShadowRoot | Document,
     fallback: () => HTMLElement,
     pending: BoardModel["archiveChanges"],
+    moving: WeakSet<Element>,
 ) {
     const active = root.activeElement;
     if (!(active instanceof HTMLElement)) return;
@@ -118,13 +117,16 @@ function captureCardFocus(
     const action =
         active.getAttribute("data-action") ||
         (active.closest(".project-tag") ? "project" : "preview");
-    const neighbor = action === "archive" ? reviewNeighbor(card, pending) : undefined;
+    const archiving =
+        action === "archive" &&
+        [...pending.values()].some((entry) => entry.archived && entry.session.id === id);
+    const neighbor = archiving || moving.has(active) ? reviewNeighbor(card, action) : undefined;
     return (cards: HTMLElement[], columns: HTMLElement[]) => {
-        if (active === root.activeElement && !isDisabled(active)) return;
-        const card = cards.find((item) => item.getAttribute("data-id") === id);
+        if (card.contains(root.activeElement) && !isDisabled(active)) return;
+        const current = cards.find((item) => item.getAttribute("data-id") === id);
         const selector =
             action === "project" ? ".project-tag summary" : `[data-action="${action}"]`;
-        const target = card ? card.querySelector<HTMLElement>(selector) : neighbor?.();
+        const target = neighbor ? neighbor() : current?.querySelector<HTMLElement>(selector);
         const previousColumn = columns.find(
             (column) => column.getAttribute("data-state") === state,
         );
@@ -159,7 +161,10 @@ function captureExpanded(cards: HTMLElement[]) {
     };
 }
 
-export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: BoardElements) {
+export function createBoardLayout(
+    { viewport, unplaced, plain, jump, filters }: BoardElements,
+    moving: WeakSet<Element>,
+) {
     viewport.tabIndex = 0;
     const root = viewport.getRootNode() as ShadowRoot | Document;
     const unplacedCards = requiredElement(unplaced, ".cards");
@@ -205,7 +210,7 @@ export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: 
             }),
         );
         const restoreUnplacedScroll = captureScroll(unplacedCards);
-        const restoreFocus = captureCardFocus(root, fallback, model.archiveChanges);
+        const restoreFocus = captureCardFocus(root, fallback, model.archiveChanges, moving);
         const restoreExpanded = captureExpanded(previous);
         const work = model.unplaced.filter((session) => session.cloudSource).length;
         unplaced.hidden = !work;

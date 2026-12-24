@@ -4,7 +4,7 @@ import { createCardDrag } from "./drag";
 import type { CardField, EditorPorts } from "./edit/edits";
 import { type BoardElements, createBoardLayout } from "./layout";
 import BoardColumns from "./SessionColumns.vue";
-import type { BoardSession } from "./session";
+import { type BoardSession, cardSelector } from "./session";
 import type { ProjectTag } from "./shared/card/details";
 import type { groupSessionColumns, SortMenuProps } from "./sorting";
 
@@ -49,16 +49,30 @@ export interface BoardDependencies {
     editorOpen: () => boolean;
     refresh: () => void;
     announce: (message: string, error?: boolean) => void;
-    move: (session: BoardSession, state: string | null) => void;
+    move: (session: BoardSession, state: string | null) => Promise<void>;
 }
 
 export type BoardControls = BoardDependencies & { drag: ReturnType<typeof createCardDrag> };
 
 export function mountBoard(elements: BoardElements, dependencies: BoardDependencies) {
     const { viewport } = elements;
-    const layout = createBoardLayout(elements);
+    const moving = new WeakSet<Element>();
+    const layout = createBoardLayout(elements, moving);
     const drag = createCardDrag(viewport, dependencies);
-    const controls = { ...dependencies, drag };
+    const controls: BoardControls = {
+        ...dependencies,
+        drag,
+        async move(session, state) {
+            const trigger = viewport.querySelector(`${cardSelector(session.id)} .card-more:focus`);
+            if (!trigger) return dependencies.move(session, state);
+            moving.add(trigger);
+            try {
+                await dependencies.move(session, state);
+            } finally {
+                moving.delete(trigger);
+            }
+        },
+    };
     return {
         drag,
         revealMatches: layout.revealMatches,

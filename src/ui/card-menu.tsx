@@ -1,7 +1,12 @@
 import { defineComponent, onMounted, ref } from "vue";
 import { BoardIcon } from "./browse/icon";
 import type { BoardControls, BoardModel } from "./columns";
-import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
+import {
+    type BoardSession,
+    canChooseSessionState,
+    canResumeCloud,
+    cloudSourceLabels,
+} from "./session";
 import { type Command, CommandMenu } from "./shared/command-menu";
 import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
 
@@ -19,8 +24,41 @@ interface CardCommand extends Command {
     run(): void;
 }
 
-function commands({ session, actions, dependencies, model }: SessionCardActions, info: () => void) {
+function placementCommands(props: SessionCardActions) {
+    const { session, actions, dependencies, model } = props;
     const entries: CardCommand[] = [];
+    if (!actions.canAdjust || model.stale) return entries;
+    const valid = () =>
+        dependencies.currentMove(session) &&
+        dependencies.actions(session).canAdjust &&
+        session.cloudExecution === props.session.cloudExecution &&
+        !dependencies.editorOpen() &&
+        !dependencies.drag.source;
+    for (const { state, label } of model.columns) {
+        if (session.state === state || !canChooseSessionState(session, state)) continue;
+        const move = {
+            id: `move-${state}`,
+            name:
+                !session.cloudManaged && session.state === "deferred" ? "取消搁置" : `移到${label}`,
+            valid,
+            run: () => dependencies.move(session, state),
+        };
+        if (state === "deferred") entries.unshift(move);
+        else entries.push(move);
+    }
+    if (canResumeCloud(session))
+        entries.push({
+            id: "resume-automatic",
+            name: "恢复自动归列",
+            valid,
+            run: () => dependencies.move(session, null),
+        });
+    return entries;
+}
+
+function commands(props: SessionCardActions, info: () => void) {
+    const { session, actions, dependencies, model } = props;
+    const entries = placementCommands(props);
     if (!actions.readOnly || session.canVerifyCloudEdit) {
         if (session.state === "deferred" && session.lifecycleManaged)
             entries.push({
@@ -42,13 +80,6 @@ function commands({ session, actions, dependencies, model }: SessionCardActions,
             name: "修改会话标题",
             disabled: !actions.canOpenEditor,
             run: () => dependencies.edit(session, "rename"),
-        });
-    if (session.state === "in_progress" && canResumeCloud(session))
-        entries.push({
-            id: "resume-automatic",
-            name: "恢复自动归列",
-            disabled: !actions.canAdjust,
-            run: () => dependencies.move(session, null),
         });
     if (dependencies.canAssign(session))
         entries.push({

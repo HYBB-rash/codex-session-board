@@ -6,6 +6,11 @@ export interface Command {
     name: string;
     dangerous?: boolean;
     disabled?: boolean;
+    valid?(): boolean;
+}
+
+function preventRepeatedEnter(event: KeyboardEvent) {
+    if (event.repeat && event.key === "Enter") event.preventDefault();
 }
 
 interface CommandMenuProps<Item extends Command> {
@@ -30,13 +35,25 @@ export const CommandMenu = defineComponent(
             opened = props.commands;
             panel.show();
         }
+        function execute(item: Item, index: number) {
+            if (unavailable() || item.disabled || !panel.expanded.value || !trigger.value) return;
+            const selected = opened[index];
+            panel.close();
+            if (selected?.id !== item.id || selected.disabled || selected.valid?.() === false)
+                return;
+            props.onExecute(item, trigger.value);
+        }
         onBeforeUpdate(() => {
             if (!panel.expanded.value) return;
             const changed =
                 opened.length !== props.commands.length ||
                 opened.some((item, index) => {
                     const next = props.commands[index];
-                    return item.id !== next?.id || item.disabled !== next.disabled;
+                    return (
+                        item.id !== next?.id ||
+                        item.disabled !== next.disabled ||
+                        item.valid?.() === false
+                    );
                 });
             if (changed || unavailable()) panel.close(!unavailable());
         });
@@ -49,6 +66,7 @@ export const CommandMenu = defineComponent(
                     type="button"
                     class="dropdown-trigger"
                     aria-label={props.label}
+                    {...{ onKeydownCapture: preventRepeatedEnter }}
                     disabled={unavailable()}>
                     {content?.() ?? "⋯"}
                 </button>
@@ -57,7 +75,7 @@ export const CommandMenu = defineComponent(
                     id={id}
                     label={props.label}
                     kind="menu">
-                    {props.commands.map((item) => (
+                    {props.commands.map((item, index) => (
                         <button
                             type="button"
                             key={item.id}
@@ -71,17 +89,8 @@ export const CommandMenu = defineComponent(
                             data-choice=""
                             data-command={item.id}
                             disabled={item.disabled}
-                            onClick={() => {
-                                if (
-                                    unavailable() ||
-                                    item.disabled ||
-                                    !panel.expanded.value ||
-                                    !trigger.value
-                                )
-                                    return;
-                                panel.close();
-                                props.onExecute(item, trigger.value);
-                            }}>
+                            onKeydown={preventRepeatedEnter}
+                            onClick={() => execute(item, index)}>
                             {item.name}
                         </button>
                     ))}

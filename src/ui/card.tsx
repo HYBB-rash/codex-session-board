@@ -260,6 +260,7 @@ function CardTitle(props: SessionCardActions) {
 function openFromCard({ session, model, dependencies }: SessionCardProps, event: MouseEvent) {
     if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
     const origin = event.currentTarget as HTMLElement;
+    if (!origin.contains(event.target)) return;
     const control = event.target.closest(
         "button,a,input,select,textarea,details,dialog,[popover],.card-actions,.side-chat-activity,.sticky-paper",
     );
