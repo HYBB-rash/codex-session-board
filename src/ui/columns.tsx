@@ -24,6 +24,7 @@ export interface BoardModel {
 }
 
 export interface BoardDependencies {
+    signal: AbortSignal;
     canSort: SortMenuProps["canChange"];
     saveSort: SortMenuProps["save"];
     savePriority: (edit: BoardPriorityEdit, card: BoardSession) => Promise<string | undefined>;

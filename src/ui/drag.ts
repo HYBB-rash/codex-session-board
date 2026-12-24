@@ -14,7 +14,7 @@ function leftSticky(button: HTMLElement, start: PointerEvent, event: PointerEven
     );
 }
 
-function guardStickyPress(viewport: HTMLElement) {
+function guardStickyPress(viewport: HTMLElement, signal: AbortSignal) {
     let press: { button: HTMLButtonElement; start: PointerEvent } | undefined;
     let blocked: number | undefined;
 
@@ -39,10 +39,11 @@ function guardStickyPress(viewport: HTMLElement) {
         press = undefined;
     }
 
-    viewport.addEventListener("pointerdown", begin, true);
-    viewport.addEventListener("pointermove", track, true);
-    viewport.addEventListener("pointerup", finish, true);
-    viewport.addEventListener("pointercancel", finish, true);
+    const options = { signal, capture: true };
+    viewport.addEventListener("pointerdown", begin, options);
+    viewport.addEventListener("pointermove", track, options);
+    viewport.addEventListener("pointerup", finish, options);
+    viewport.addEventListener("pointercancel", finish, options);
     viewport.addEventListener(
         "click",
         (event) => {
@@ -52,7 +53,7 @@ function guardStickyPress(viewport: HTMLElement) {
             event.preventDefault();
             event.stopImmediatePropagation();
         },
-        true,
+        options,
     );
 
     return () => {
@@ -76,7 +77,7 @@ function scrollAtPoint(viewport: HTMLElement, point: { x: number; y: number }) {
 }
 
 export function createCardDrag(viewport: HTMLElement, dependencies: BoardDependencies) {
-    const blockStickyDrag = guardStickyPress(viewport);
+    const blockStickyDrag = guardStickyPress(viewport, dependencies.signal);
     const dragged = shallowRef<BoardSession | null>(null);
     const destination = ref<string | null>(null);
     let dragPoint: { x: number; y: number } | null = null;
@@ -111,6 +112,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         destination.value = null;
         dragPoint = null;
         cancelAnimationFrame(frame);
+        dependencies.announce("");
     }
 
     function start(session: BoardSession, event: DragEvent) {

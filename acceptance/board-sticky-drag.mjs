@@ -138,6 +138,7 @@ function positions() {
     }
     return {
         note: center(sticky),
+        tape: { x: center(sticky).x, y: sticky.getBoundingClientRect().top - 2 },
         neighbor: center(neighbor),
         title: center(sticky.closest(".card").querySelector(".card-title")),
         review: center(root.querySelector("#column-review .column-heading")),
@@ -189,6 +190,8 @@ test("sticky presses cannot move or open a card while title drags still work", a
     const editor = "board.root.querySelector('dialog[open]')?.className ?? false";
     const report = () => evaluate(socket, `[...board.actions, ${editor}]`);
     const shift = { ...note, x: note.x + 16 };
+    await mouse(points.tape, shift, review, review);
+    assert.deepEqual(await report(), [false], "dragging from tape moved the session");
     await mouse(note, shift, review, review);
     assert.deepEqual(await report(), [false], "dragged the sticky to another column");
     await mouse(note, shift);
@@ -213,6 +216,10 @@ test("sticky presses cannot move or open a card while title drags still work", a
         ["sticky-dialog"],
         "keyboard activation after restoring focus",
     );
+    await key("Escape", 27);
+    assert.ok(await restored());
+    await mouse(points.tape, points.tape);
+    assert.deepEqual(await report(), ["sticky-dialog"], "tape was not part of the sticky");
     await key("Escape", 27);
     assert.ok(await restored());
     await mouse(title, note, review, review);

@@ -604,6 +604,10 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     dialog.querySelector("#cancel").click();
     await until(() => !find("#editor[open]"), "cancel did not close the form");
     requireInBrowser(calls.length === 0 && column() === initial.state, "cancel saved the card");
+    requireInBrowser(
+        !find("#feedback").textContent.includes("松开鼠标"),
+        "drag instruction survived drop",
+    );
     drag(title(), "dragstart");
     dialog = await open();
     setReason(" 等回复 ");
@@ -620,14 +624,35 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
             !find("article.card").textContent.includes("搁置原因："),
         "reason absent",
     );
+    const before = current();
+    const sticky = () => find('[data-action="edit-defer-reason"]:enabled');
+    (await until(sticky, "deferred card did not settle")).click();
+    await until(() => find("#editor[open] .sticky-sheet"), "MCP sticky did not open");
+    setReason("重新核对后回复");
+    dialog.querySelector("#save").click();
+    await until(() => {
+        for (const animation of dialog.getAnimations()) animation.finish();
+        return calls.length === 2 && !dialog.open;
+    }, "MCP reason edit did not finish");
+    const { name, args } = calls[1];
+    requireInBrowser(
+        name === "board_update" &&
+            args.intent === "edit-defer-reason" &&
+            args.version === before.version &&
+            args.deferReason === "重新核对后回复" &&
+            !Object.hasOwn(args, "note") &&
+            current().note === initial.note &&
+            sticky()?.textContent === args.deferReason,
+        "MCP mixed a reason edit with placement or notes",
+    );
     drag(title(), "dragstart");
     drop("blocked");
-    requireInBrowser(calls.length === 1 && column() === "deferred", "blocked drop saved");
+    requireInBrowser(calls.length === 2 && column() === "deferred", "blocked drop saved");
     requireInBrowser(!find("#editor[open]"), "blocked drop opened a reason form");
     drag(title(), "dragstart");
     drop("review");
     await until(
-        () => calls.length === 2 && column() === "review",
+        () => calls.length === 3 && column() === "review",
         "automatic placement did not resume",
     );
     requireInBrowser(current().note === initial.note, "resuming lost the saved note");

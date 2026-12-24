@@ -317,6 +317,7 @@ export function startBoardPage(
                 filters: byId("board-filters"),
             },
             {
+                signal: lifetime.signal,
                 date,
                 project: browse.projectPresentation,
                 actions: archive.cardActions,

@@ -119,6 +119,9 @@
         filter: brightness(0.92) drop-shadow(0 3px 3px #0003);
     }
 }
+.sticky-note::before {
+    pointer-events: auto;
+}
 .sticky-note span {
     min-width: 0;
     display: -webkit-box;
