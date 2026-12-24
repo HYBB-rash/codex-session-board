@@ -252,6 +252,9 @@ function CardTitle(props: SessionCardActions) {
                     aria-busy={actions.spinning}
                     title={archiveLabel}
                     disabled={!actions.canSubmit}
+                    onKeydown={(event) => {
+                        if (event.repeat && event.key === "Enter") event.preventDefault();
+                    }}
                     onPointerdown={() => dependencies.pressArchive(session)}
                     onClick={(event) => dependencies.archive(session, event)}>
                     <span aria-hidden="true">

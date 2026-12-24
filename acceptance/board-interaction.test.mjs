@@ -8,6 +8,7 @@ import { build } from "vite";
 
 import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
+import { continuousReview } from "./board-cards.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
@@ -4099,6 +4100,9 @@ async function remoteProjectReadLifetime(host) {
 
 test("the cross-host project filter retains a temporarily disconnected owner's selection", (context) =>
     isolatedWebCheck(context, remoteProjectReadLifetime));
+
+test("explicit archive keeps the next review reachable without repeating on held Enter", (context) =>
+    desktopBoardCheck(context, continuousReview, []));
 
 async function archiveMotion(mount) {
     const panel = document.querySelector("main");
