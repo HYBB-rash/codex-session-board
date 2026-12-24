@@ -3,7 +3,7 @@
     ref="dialog"
     id="editor"
     :aria-labelledby="sticky ? undefined : 'editor-heading'"
-    :aria-label="sticky ? '编辑搁置原因 · ' + session?.title : undefined"
+    :aria-label="sticky && session ? editorText('sticky', { title: session.title }) : undefined"
     :class="{ 'sticky-dialog': sticky }"
     :aria-busy="busy"
     :closedby="busy ? 'none' : 'closerequest'"
@@ -18,12 +18,12 @@
         @busy="busy = $event"
         @close="dismiss" />
     <form v-else id="edit-form" @submit.prevent="submit('save')">
-        <h2 id="editor-heading">{{ renaming ? "修改会话标题" : "编辑备注" }}</h2>
+        <h2 id="editor-heading">{{ editorText(renaming ? "rename" : "editNote") }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
         <template v-if="renaming">
-            <label for="cloud-title">会话标题</label>
+            <label for="cloud-title">{{ editorText("title") }}</label>
             <input id="cloud-title" v-model="title" type="text" maxlength="200" :readonly="busy">
             <button
                 id="cloud-rename"
@@ -31,27 +31,29 @@
                 class="quiet"
                 :disabled="busy || renameLocked || !title.trim() || title.trim() === session?.title"
                 @click="rename">
-                保存标题
+                {{ titleText("save") }}
             </button>
         </template>
         <template v-else>
-            <label for="note">备注（可选）</label>
+            <label for="note">{{ editorText("note") }}</label>
             <textarea
                 id="note"
                 :value="note"
                 maxlength="2000"
                 :readonly="busy"
-                placeholder="记录下一步"
+                :placeholder="editorText('nextStep')"
                 @input="changeNote(($event.target as HTMLTextAreaElement).value)"></textarea>
         </template>
-        <div id="notice" class="notice" role="alert">{{ notice }}</div>
+        <div id="notice" class="notice" role="alert" :data-notice="notice?.id">
+            {{ notice && readText(notice.message) }}
+        </div>
         <div class="dialog-actions">
             <button v-if="failed" type="button" :disabled="busy" @click="submit('refresh')">
-                重新核对
+                {{ editorText("refresh") }}
             </button>
-            <button id="cancel" type="button" :disabled="busy" @click="cancel">{{ renaming ? "关闭" : "取消" }}</button>
+            <button id="cancel" type="button" :disabled="busy" @click="cancel">{{ common(renaming ? "close" : "cancel") }}</button>
             <button v-if="!renaming" id="save" type="submit" class="primary" :disabled="busy">
-                保存备注
+                {{ editorText("saveNote") }}
             </button>
         </div>
     </form>
@@ -59,7 +61,11 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { errorText } from "../../error-text";
+import { common } from "../../i18n/common";
+import { type LiveText, readText } from "../../i18n/core";
+import { diagnosticText } from "../../i18n/diagnostics";
+import { editorNotice, editorText } from "../../i18n/edit";
+import { titleText } from "../../i18n/edit-title";
 import type { BoardSession } from "../session";
 import { readDraft, titleDraft, writeDraft } from "./drafts";
 import type { CardField, EditorPorts } from "./edits";
@@ -87,10 +93,15 @@ const renameLocked = computed(() => {
 });
 const editedNote = ref<string>();
 const note = computed(() => editedNote.value ?? session.value?.note ?? "");
-const notice = ref("");
+type Notice = keyof typeof editorNotice.catalog;
+const notice = shallowRef<{ id: Notice | "error" | "unsaved"; message: LiveText }>();
 const busy = ref(false);
 const failed = ref(false);
 let retained: string | null = null;
+
+function inform(id: Notice) {
+    notice.value = { id, message: () => editorNotice(id) };
+}
 
 async function open(card: BoardSession, ports: EditorPorts, field: CardField) {
     if (active.value || !dialog.value || !ports.present(card)) return;
@@ -98,7 +109,7 @@ async function open(card: BoardSession, ports: EditorPorts, field: CardField) {
     active.value = { card, ports, field, visit };
     if (renaming.value) {
         title.value = titleDraft(card) ?? card.title;
-        if (title.value !== card.title) notice.value = "已恢复未保存的标题，请核对。";
+        if (title.value !== card.title) inform("restoredTitle");
     } else if (!sticky.value) loadFields(card);
     await nextTick();
     if (active.value?.visit !== visit || !dialog.value) return;
@@ -111,7 +122,7 @@ async function open(card: BoardSession, ports: EditorPorts, field: CardField) {
 function loadFields(card: BoardSession) {
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
-    if (retained !== null) notice.value = "已恢复上次未保存的备注，请核对后保存。";
+    if (retained !== null) inform("restoredNote");
 }
 
 watch(
@@ -166,7 +177,7 @@ function closed() {
     awaitingRename.value = undefined;
     title.value = "";
     failed.value = false;
-    notice.value = "";
+    notice.value = undefined;
     editedNote.value = undefined;
     retained = null;
     if (edit) edit.ports.closed(edit.card, edit.field);
@@ -176,10 +187,7 @@ function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
     active.value = { ...edit, card: latest };
     failed.value = false;
-    notice.value =
-        editedNote.value === undefined
-            ? "已读取当前状态和备注，请核对后保存。"
-            : "已读取当前状态，备注草稿已保留。请核对后保存。";
+    inform(editedNote.value === undefined ? "refreshed" : "keptDraft");
 }
 
 function acceptRename(edit: Edit, confirmed: string, submitted: string) {
@@ -188,7 +196,7 @@ function acceptRename(edit: Edit, confirmed: string, submitted: string) {
     titleDraft(edit.card, null);
     if (title.value.trim() === submitted) {
         title.value = confirmed;
-        notice.value = "会话标题已保存。";
+        inform("titleSaved");
     }
 }
 
@@ -210,7 +218,7 @@ async function rename() {
     if (!edit?.ports.rename || busy.value || renameLocked.value) return;
     awaitingRename.value = undefined;
     busy.value = true;
-    notice.value = "";
+    notice.value = undefined;
     const desired = title.value.trim();
     active.value = { ...edit, card: { ...edit.card, title: desired } };
     const current = active.value;
@@ -225,7 +233,7 @@ async function rename() {
     } catch (error) {
         if (active.value === current) {
             active.value = edit;
-            notice.value = errorText(error);
+            notice.value = { id: "error", message: diagnosticText(error) };
         }
     } finally {
         if (active.value?.visit === edit.visit) busy.value = false;
@@ -237,7 +245,7 @@ async function refresh(edit: Edit) {
     try {
         applyLatest(edit, await edit.ports.refresh(edit.card));
     } catch (error) {
-        if (active.value === edit) notice.value = errorText(error);
+        if (active.value === edit) notice.value = { id: "error", message: diagnosticText(error) };
     } finally {
         if (active.value?.visit === edit.visit) busy.value = false;
     }
@@ -262,10 +270,11 @@ async function submit(action: "save" | "refresh") {
         if (props.confirmBeforeClose) dismiss();
     } catch (error) {
         if (!current()) return;
-        const message = `修改未保存，草稿已保留。${errorText(error)}`;
+        const detail = diagnosticText(error);
+        const message = () => editorText("unsaved", { detail: readText(detail) });
         if (props.confirmBeforeClose) {
             failed.value = true;
-            notice.value = message;
+            notice.value = { id: "unsaved", message };
         }
         ports.failed(message, card);
     } finally {

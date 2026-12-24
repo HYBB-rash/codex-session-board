@@ -431,7 +431,7 @@ async function verifyPendingNote(client, controls, original, mode, text) {
         await until(
             () =>
                 client.evaluate(
-                    `${editor}.ariaBusy === 'false' && ${control("notice")}.textContent.includes('修改未保存')`,
+                    `${editor}.ariaBusy === 'false' && ${control("notice")}.dataset.notice === 'unsaved'`,
                 ),
             "failed note remained editable",
         );

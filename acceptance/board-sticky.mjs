@@ -39,6 +39,15 @@ export async function stickyBoard(mount, session) {
         input.value = text;
         input.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    async function language(locale) {
+        const key = "codex-enhancer.language";
+        localStorage.setItem(key, locale);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+        await until(
+            () => find(".board-page").lang === locale,
+            "external preference did not reach the editor",
+        );
+    }
     async function lift() {
         (await until(() => sticky() && !sticky().disabled && sticky(), "missing sticky")).click();
         return until(() => find("#editor[open] #defer-reason"), "sticky did not open");
@@ -66,6 +75,7 @@ export async function stickyBoard(mount, session) {
         set,
         lift,
         change,
+        language,
         writes,
         refresh,
         openings,
@@ -86,18 +96,44 @@ export async function stickyEdits(mount) {
     const view = await stickyBoard(mount, card);
     const { find, sticky, lift, dialog, confirm, close, cancel, writes, set } = view;
     const paper = () => sticky().closest(".sticky-paper");
+    async function checkNoteLanguages(note) {
+        note.setSelectionRange(1, 3);
+        const heading = find("#editor-heading");
+        const notice = find("#notice");
+        for (const [locale, title, button, guidance] of [
+            ["en-US", "Edit note", "Save note", "Your unsaved note was restored."],
+            ["zh-CN", "编辑备注", "保存备注", "已恢复上次未保存的备注"],
+        ]) {
+            await view.language(locale);
+            requireInBrowser(
+                view.root.activeElement === note &&
+                    note.value === "只改备注" &&
+                    note.selectionStart === 1 &&
+                    note.selectionEnd === 3 &&
+                    sessionStorage.getItem(key) === note.value &&
+                    !writes.length &&
+                    notice.dataset.notice === "restoredNote",
+                "editor lost an unsaved note, its selection or its restored status",
+            );
+            requireInBrowser(
+                heading.textContent === title &&
+                    find("#save").textContent.trim() === button &&
+                    notice.textContent.includes(guidance),
+                "editing instructions did not follow the language",
+            );
+        }
+    }
     async function switchLanguages(editing, tone) {
         editing.setSelectionRange(1, 2);
         const prompt = editing.placeholder;
         const choices = localStorage.getItem("enhancer:sticky-prompts:v1");
         for (const locale of ["en-US", "zh-CN"]) {
-            const key = "codex-enhancer.language";
-            localStorage.setItem(key, locale);
-            window.dispatchEvent(new StorageEvent("storage", { key }));
-            await until(
-                () => find(".board-page").lang === locale,
-                "external preference did not reach the editor",
-            );
+            await view.language(locale);
+            const label =
+                locale === "zh-CN"
+                    ? "编辑搁置原因 · " + card.title
+                    : "Edit reason for deferring " + card.title;
+            requireInBrowser(dialog().ariaLabel === label, "untranslated dialog title");
             requireInBrowser(
                 view.root.activeElement === editing &&
                     editing.value === "待取消" &&
@@ -200,6 +236,7 @@ export async function stickyEdits(mount) {
             "note opened placement fields",
         );
         set(note, "只改备注");
+        await checkNoteLanguages(note);
         confirm();
         const update = await until(() => writes[0], "note not submitted");
         requireInBrowser(
@@ -244,7 +281,19 @@ export async function stickyRecovery(mount) {
             "write failure lost text",
         );
         confirm();
-        const pending = await until(() => writes[1], "retry missing");
+        const missing = await until(() => writes[1], "retry missing");
+        missing.resolve({ ok: true });
+        await until(() => !input.readOnly, "invalid receipt blocked another attempt");
+        await view.language("en-US");
+        requireInBrowser(
+            find(".sticky-message")?.textContent.includes("valid card") &&
+                input.value === "仍在编辑" &&
+                !input.readOnly &&
+                writes.length === 2,
+            "invalid receipt did not retain its draft and update its message",
+        );
+        confirm();
+        const pending = await until(() => writes[2], "retry after invalid receipt missing");
         view.change({ deferReason: "仍在编辑" });
         pending.reject(Error("回执断开"));
         await close();
@@ -266,7 +315,7 @@ export async function stickyRecovery(mount) {
         );
         confirm();
         requireInBrowser(
-            writes.length === 2 && resumed.readOnly && resumed.value === "保留草稿",
+            writes.length === 3 && resumed.readOnly && resumed.value === "保留草稿",
             "new turn lost text or allowed stale write",
         );
         cancel();

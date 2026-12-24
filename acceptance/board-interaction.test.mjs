@@ -3980,7 +3980,23 @@ async function confirmedCloudRename(host, receipt) {
     sessionStorage.setItem(draftKey, noteDraft);
     const field = () => find("#editor[open] #cloud-title");
     const save = () => find("#editor[open] #cloud-rename");
-    const notice = () => find("#editor[open] #notice").textContent;
+    const saved = () => find("#editor[open] #notice").dataset.notice === "titleSaved";
+    async function language(locale) {
+        const key = "codex-enhancer.language";
+        const editor = field();
+        const draft = [editor.value, editor.selectionStart, editor.selectionEnd];
+        localStorage.setItem(key, locale);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+        await until(() => find(".board-page").lang === locale, "rename language not updated");
+        requireInBrowser(
+            field() === editor &&
+                field().value === draft[0] &&
+                field().selectionStart === draft[1] &&
+                field().selectionEnd === draft[2] &&
+                host.renames.length === 1,
+            "language change discarded a rename or sent it twice",
+        );
+    }
     const input = (node, text) => {
         node.value = text;
         node.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3999,13 +4015,17 @@ async function confirmedCloudRename(host, receipt) {
             request.body.sectionVersion === host.card.sectionVersion,
         "rename lost its confirmed title or card confirmation",
     );
+    await language("en-US");
+    requireInBrowser(!saved() && field().readOnly, "rename confirmation was bypassed");
     Object.assign(host.card, { title: desired, confirmedCloudTitle: original, canRename: false });
     if (receipt === "disconnected") request.reject(new Error("App 回执连接已断开"));
     else request.resolve({ status: "pending" });
     await until(() => !field().readOnly, "the title field stayed locked");
-    requireInBrowser(!notice().includes("已保存"), "editor claimed an unconfirmed title was saved");
+    requireInBrowser(!saved(), "editor claimed an unconfirmed title was saved");
     requireInBrowser(field().value === desired, "editor discarded the submitted title");
     if (receipt === "disconnected") input(field(), laterDraft);
+    await language("zh-CN");
+    requireInBrowser(!saved(), "a language change confirmed an outstanding rename");
     delete host.card.confirmedCloudTitle;
     host.card.canRename = true;
     find("#refresh").click();
@@ -4020,15 +4040,20 @@ async function confirmedCloudRename(host, receipt) {
     requireInBrowser(host.renames.length === 1, "readback repeated the rename");
     if (receipt === "disconnected") {
         requireInBrowser(field().value === laterDraft, "readback replaced a newer title draft");
+        requireInBrowser(!saved() && !save().disabled, "newer draft was treated as saved");
+    } else {
+        requireInBrowser(saved(), "editor did not confirm the saved title");
+        const notice = find("#editor[open] #notice");
         requireInBrowser(
-            !notice().includes("已保存") && !save().disabled,
-            "newer draft was treated as saved",
+            notice.textContent.trim() === "会话标题已保存。",
+            "missing Chinese confirmation",
         );
-    } else
+        await language("en-US");
         requireInBrowser(
-            notice().includes("会话标题已保存"),
-            "editor did not confirm the saved title",
+            saved() && notice.textContent.trim() === "Session title saved.",
+            "existing confirmation did not switch language",
         );
+    }
 }
 
 for (const receipt of ["pending", "disconnected"])

@@ -31,8 +31,9 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
-import { errorText } from "../../error-text";
 import { common } from "../../i18n/common";
+import { readText } from "../../i18n/core";
+import { diagnosticText } from "../../i18n/diagnostics";
 import { voiceIssue, voiceText } from "../../i18n/edit-voice";
 import type { BoardSession } from "../session";
 import { matchesSessionMove } from "../session-changes";
@@ -147,7 +148,8 @@ async function save() {
     } catch (error) {
         if (retired) return;
         lock(false);
-        notice.value = () => errorText(error);
+        const detail = diagnosticText(error);
+        notice.value = () => readText(detail);
         input.value?.focus();
     }
 }

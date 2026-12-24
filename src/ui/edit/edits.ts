@@ -1,7 +1,9 @@
 import { nextTick } from "vue";
-import { errorText } from "../../error-text.js";
 import type { CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import type { BoardService } from "../../extensions/service.js";
+import type { LiveText } from "../../i18n/core.js";
+import { diagnosticText, localizedError } from "../../i18n/diagnostics.js";
+import { editIssue } from "../../i18n/edit.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import {
     type BoardSession,
@@ -45,7 +47,7 @@ export interface EditorPorts {
         canRetry(session: BoardSession): boolean;
     };
     closed(session: BoardSession, field: CardField): void;
-    failed(message: string, session: BoardSession): void;
+    failed(message: LiveText, session: BoardSession): void;
 }
 
 export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
@@ -85,14 +87,14 @@ export function confirmedSessionState(
         !Number.isSafeInteger(confirmed.inputVersion) ||
         !(confirmed.state === null || Object.hasOwn(data.states, confirmed.state))
     )
-        throw new Error("保存回执缺少有效卡片，请刷新核对。");
+        throw localizedError(() => editIssue("missingCard"));
     const current = data.sessions.find(matches);
     if (
         confirmed.version <= version ||
         confirmed.version < (current?.version ?? 0) ||
         confirmed.inputVersion < Math.max(inputVersion, current?.inputVersion ?? 0)
     )
-        throw new Error("收到旧保存回执，请重新核对当前卡片。");
+        throw localizedError(() => editIssue("outdated"));
     return confirmed;
 }
 
@@ -122,13 +124,13 @@ function sessionEditRequest(session: BoardSession, edit: SessionEdit, sessions: 
     const { state } = edit;
     if (state === undefined) return { ...revision, intent: "save-note", note: edit.note };
     const current = sessions.find((row) => matchesSession(session, row));
-    if (!matchesSessionMove(session, current)) throw new Error("会话状态已变化，请重新选择。");
+    if (!matchesSessionMove(session, current)) throw localizedError(() => editIssue("changed"));
     if (state === null) {
-        if (!current || !canResumeCloud(current)) throw new Error("当前无法恢复自动归列");
+        if (!current || !canResumeCloud(current)) throw localizedError(() => editIssue("resume"));
         return { ...revision, intent: "resume-automatic" };
     }
     if (state === session.state || !canChooseSessionState(session, state))
-        throw new Error("当前无法移入此状态列");
+        throw localizedError(() => editIssue("move"));
     if (session.cloudManaged) return { ...revision, intent: "set-cloud-state", cloudState: state };
     return { ...revision, intent: state === "deferred" ? "defer" : "resume-automatic" };
 }
@@ -157,7 +159,7 @@ export async function saveSessionEdit(
         const receipt = await ports.request("/api/state", request);
         rollbackOnFailure = false;
         const data = ports.snapshot();
-        if (data.accountScope !== accountScope) throw new Error("看板账号已变更");
+        if (data.accountScope !== accountScope) throw localizedError(() => editIssue("account"));
         const confirmed = confirmedSessionState(data, session, receipt);
         const next =
             edit.state === undefined
@@ -203,7 +205,7 @@ async function saveReason(ports: EditsPorts, session: BoardSession, reason: stri
         !matchesSessionMove(session, current) ||
         !ports.canOpenEditor(current)
     )
-        throw new Error("原搁置已变化，请重新核对当前会话。");
+        throw localizedError(() => editIssue("deferral"));
     if (reason === (current.deferReason ?? "")) return;
     const done = ports.changes.patch(accountScope, session, { deferReason: reason || null });
     const confirmedReason = retainCloudReason(session, reason);
@@ -223,7 +225,7 @@ async function saveReason(ports: EditsPorts, session: BoardSession, reason: stri
             !latest ||
             (!matchesSessionMove(session, latest) && !reasonSaved(latest, session, reason))
         )
-            throw new Error("原搁置已变化，请重新核对当前会话。");
+            throw localizedError(() => editIssue("deferral"));
         ports.accept({
             ...latest,
             version: confirmed.version,
@@ -280,7 +282,7 @@ export function createBoardEdits(
             await ports.load();
             return currentSession(session);
         } catch (error) {
-            if (root.isConnected) ports.announce(errorText(error), true);
+            if (root.isConnected) ports.announce(diagnosticText(error), true);
             return undefined;
         } finally {
             verifyingEdit = false;
@@ -343,10 +345,10 @@ export function createBoardEdits(
             confirmedTitle: (session) => confirmedTitle(currentSession(session)),
             canRetry: (session) => currentSession(session)?.cloudWriteRetry === true,
             async submit(session, title) {
-                if (ports.busy()) throw new Error("已有操作正在执行，请稍后改名。");
+                if (ports.busy()) throw localizedError(() => editIssue("busyRename"));
                 const desired = title.trim();
                 if (!desired || desired.length > 200)
-                    throw new Error("请输入 1 至 200 字的会话标题");
+                    throw localizedError(() => editIssue("titleLength"));
                 const done = ports.changes.patch(ports.snapshot().accountScope, session, {
                     title: desired,
                 });
@@ -360,14 +362,14 @@ export function createBoardEdits(
             },
         },
         async save(session, note) {
-            if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
+            if (ports.busy()) throw localizedError(() => editIssue("busySave"));
             await saveSessionEdit(ports, session, { note });
         },
         async refresh(session) {
             const data = (await ports.request("/api/sessions")) as BoardSnapshot;
             const latest = data.sessions.find((row) => matchesSession(session, row));
             if (!latest || !ports.canOpenEditor(latest))
-                throw new Error("当前会话无法编辑，请关闭并刷新。");
+                throw localizedError(() => editIssue("unavailable"));
             return latest;
         },
         failed(message) {
@@ -399,7 +401,7 @@ export function createBoardEdits(
                 : selected;
             if (!session || !root.isConnected || ports.busy()) return;
             if (!ports.canOpenEditor(session) || !canEditField(session, field)) {
-                ports.announce("当前会话仅供查看，不能修改状态或备注。", true);
+                ports.announce(() => editIssue("readOnly"), true);
                 return;
             }
             await openEditor(session, editor, field);
@@ -412,7 +414,7 @@ export function createBoardEdits(
                 ports.announce("");
                 await saveSessionEdit(ports, session, { state });
             } catch (error) {
-                ports.announce(errorText(error), true);
+                ports.announce(diagnosticText(error), true);
             }
         },
     };
