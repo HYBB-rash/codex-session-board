@@ -10,7 +10,7 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 Make running work unobtrusive, recognizable and inspectable on demand. Show titles alone. Only confirmed native execution permits a slow, steadily rotating light gray ring, static under reduced motion.
 
-Only **In progress** defaults to five cards plus stacked edges. Show total and remaining counts. Search reveals every match. Reviews and blockers surface without expansion.
+Only the board’s **In progress** column defaults to five cards plus stacked edges. Show total and remaining counts. Search reveals every match. Reviews and blockers surface without expansion.
 
 Deferred cards keep context and colored stickies, even blank. Reasons are optional. Skippable dictation cleanup preserves intent. Review and unblock sequentially using verified native details. Preserve reading positions and targets.
 
@@ -105,15 +105,16 @@ The sidebar and board classify each Codex session once using current native fact
 
 ## 7. Interaction continuity
 
-- The enhanced launcher defaults to the Enhancer sidebar after verifying the mode control. Preserve later choices across remounts in that window. Enter with the drawer closed and keep the current conversation and main content.
-- Show presses, departures, moves and rollbacks without delaying actions, implying success or losing reading position. Respect reduced motion.
-- Prefer single-line sidebar titles. Reveal shortcuts on hover or keyboard focus. Hover uses cached details without requests.
-- Sidebar and overlay independently check card link and archive eligibility. Copy without navigating. Recheck the original archive target. When archiving returns the client home, dismiss only that session’s overlay.
-- Slide the board over the workspace from the left. Fix its handle to the sidebar’s right edge during scrolling, yielding to the mode menu. Align the return handle opposite it on the board’s usable right edge. On hover or keyboard focus, expand handles into available space to explain opening the full board or returning to the sidebar. Slide the board back to the left when the user clicks the return handle or presses Escape. Ignore outside clicks. Freeze underlying interactions while preserving mounts and agent execution.
-- Reuse native content within verified source capabilities, consistent interactions, focus mode and opening and closing animations. Allow one session overlay. Throughout overlay and focus mode, block mouse and keyboard attempts to switch modes or collapse the drawer. Preserve return path, filters, ordering, scroll and view state.
-- Keep fixed margins around the session within the board, with room for external controls. The native client arranges summaries, subagent details and other panes inside. If the frame stays unusable and the same session is still verified, show it in the native page with a return to the board. Keep that view until the user leaves.
-- Close overlays by outside click, close button or Escape. Escape dismisses inner popups and edits first, then focus mode, then the overlay. Preserve edits until users save or cancel, including during mode changes.
-- Offer one creation entry. After source selection reuse native creation in the overlay. Add a card only after a successful first send and confirmed identity. Enter In progress on execution and keep the overlay open.
+- On enhanced launch, verify the mode control before defaulting to the Enhancer sidebar. Preserve window choices across remounts. Enter with the drawer closed and native conversation and content unchanged.
+- Show presses, departures, moves and rollbacks immediately. Preserve reading position, respect reduced motion and never imply confirmation.
+- Use the sidebar for scanning and switching, the board for project management. Put **Blocked** first, **To review** beside **Deferred** for dragging, and **In progress** last. Keep empty headings. Update counts without moving pressed or dragged targets. After keyboard archive, focus a neighboring title unless focus moved.
+- Local pins follow session identities across states, newest pin first per group. Preserve unread status, placement, native pins and board order. Prefer single-line titles. Reveal shortcuts on hover or keyboard focus, with touch access. Hover uses cached details without requests.
+- Sidebar and overlay share board eligibility. Check links and archiving independently. Copy without navigating. Recheck archive targets. If archiving returns home, dismiss only that overlay.
+- Slide the board over the workspace from the left. Fix its handle to the sidebar’s right edge, yielding to the mode menu. Align the return handle opposite on the board’s usable right edge. On hover or focus, expand handles within available space to explain navigation. Slide back on return or Escape. Ignore outside clicks. Freeze underlying interactions while preserving mounts and execution.
+- Reuse native content, focus mode and transitions within verified capabilities. Allow one session overlay. During overlay or focus mode, block mouse and keyboard mode changes and drawer collapse. Preserve navigation, filters, order, scroll and view state.
+- Keep fixed overlay margins for external controls. Leave summaries, subagent details and panes to native layout. On persistent frame failure, retain the verified session’s native page and board return until exit.
+- Close overlays by outside click, close button or Escape. Escape dismisses inner popups and edits before focus mode, then the overlay. Preserve edits until save or cancellation, including during mode changes.
+- Use one creation entry. After source selection, reuse native creation in the overlay. Require successful first send and confirmed identity before adding a card. Enter In progress on execution. Keep the overlay open.
 
 ## 8. Development and review constraints
 
