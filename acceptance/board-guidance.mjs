@@ -56,6 +56,8 @@ export const guidanceHelpers = [
     healthyRemote,
     checkAlert,
     checkDiagnosticLanguage,
+    checkRuntimeAlert,
+    checkFailureLanguage,
     checkSearchLanguage,
     checkEmptyLanguage,
 ];
@@ -313,9 +315,15 @@ async function checkDiagnosticLanguage(scene, remote, row) {
     const detail = row.querySelector('[data-diagnostic="sessions"]');
     const status = row.querySelector(".host-status");
     const effects = row.querySelector(".diagnostics p");
-    for (const [lang, label, message, action] of [
-        ["en-US", "Session list: ", "No sessions loaded. Check the connection.", "Check again"],
-        ["zh-CN", "会话列表：", "尚未读取会话，请检查连接", "重新检查"],
+    for (const [lang, label, message, action, summary] of [
+        [
+            "en-US",
+            "Session list: ",
+            "No sessions loaded. Check the connection.",
+            "Check again",
+            "1 host needs attention",
+        ],
+        ["zh-CN", "会话列表：", "尚未读取会话，请检查连接", "重新检查", "1 台主机需检查"],
     ]) {
         document.documentElement.lang = lang;
         await until(() => find(".board-page").lang === lang, "language did not update");
@@ -330,6 +338,7 @@ async function checkDiagnosticLanguage(scene, remote, row) {
         );
         requireInBrowser(
             detail?.textContent === label + remote.error &&
+                find("#health-summary").textContent === summary &&
                 status.dataset.status === "readFailed" &&
                 status.textContent === message &&
                 effects.textContent.startsWith(label) &&
@@ -341,11 +350,38 @@ async function checkDiagnosticLanguage(scene, remote, row) {
     return diagnostic;
 }
 
+async function checkRuntimeAlert({ refresh, find }, remote, row) {
+    remote.runtimeError = "本地看板服务未连接";
+    remote.lastSuccessAt = 0;
+    refresh();
+    await until(() => row.querySelector('[data-diagnostic="runtime"]'), "missing runtime detail");
+    requireInBrowser(!row.hasAttribute("data-affected"), "unobserved runtime raised a fault");
+    remote.lastSuccessAt = 100;
+    refresh();
+    await until(() => row.hasAttribute("data-affected"), "runtime fault suppressed after a read");
+    document.documentElement.lang = "en-US";
+    await until(() => find(".board-page").lang === "en-US", "language did not update");
+    requireInBrowser(
+        find("#health-summary").textContent === "2 hosts need attention" &&
+            row
+                .querySelector('[data-diagnostic="runtime"]')
+                .textContent.includes("The local board service is disconnected."),
+        "host plural or known wire diagnostic missing",
+    );
+    remote.runtimeError = undefined;
+    remote.deferredSectionError = "E_SECTION";
+    refresh();
+    await until(() => row.querySelector('[data-status="deferredStale"]'), "missing section issue");
+    requireInBrowser(row.hasAttribute("data-affected"), "deferred issue lost");
+    remote.deferredSectionError = undefined;
+    refresh();
+    await until(() => !row.hasAttribute("data-affected"), "section issue persisted");
+}
+
 export async function hostDetails(mount) {
     const scene = guidanceBoard(mount);
     const { data, find, root, refresh, calls, unmount } = scene;
     const first = () => find(".health-host");
-    const details = () => find("#health-details");
     try {
         const remote = await healthyRemote(scene);
         find("#health-more").click();
@@ -372,9 +408,10 @@ export async function hostDetails(mount) {
                 row.open &&
                 find(".diagnostics").open &&
                 root.activeElement === diagnostic &&
-                details().open,
+                find("#health-details").open,
             "live change moved hosts or reset focus and disclosure",
         );
+        await checkRuntimeAlert(scene, remote, row);
         find("#health-close").click();
         find("#health-more").click();
         requireInBrowser(first().dataset.key === "local" && first().open, "stale issue on reopen");
@@ -427,6 +464,25 @@ export async function scopedConnection(mount) {
     }
 }
 
+async function checkFailureLanguage({ find, root, calls }, button) {
+    const error = find("#health-details .connection-error");
+    const before = calls.length;
+    for (const [lang, label] of [
+        ["en-US", "Connection check failed. Try again later."],
+        ["zh-CN", "重新检查失败，请稍后再试。"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "language did not update");
+        requireInBrowser(
+            root.activeElement === button &&
+                calls.length === before &&
+                error === find("#health-details .connection-error"),
+            "translating a failed check moved focus, changed the alert or retried",
+        );
+        requireInBrowser(error.textContent === label, "failure did not update in place");
+    }
+}
+
 export async function connectionChecks(mount) {
     const { data, find, root, run, reason, checks, calls, refresh, unmount } =
         guidanceActions(mount);
@@ -447,6 +503,7 @@ export async function connectionChecks(mount) {
         pending.reject(new Error("fixture read failed"));
         await until(() => find("#health-details [role=alert]"), "error hidden behind modal");
         requireInBrowser(root.activeElement === button, "failed recheck lost focus");
+        await checkFailureLanguage({ find, root, calls }, button);
         requireInBrowser(!find(".work-issues").open, "technical details shown by default");
         find(".work-issues summary").click();
         requireInBrowser(

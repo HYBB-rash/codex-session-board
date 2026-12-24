@@ -1,6 +1,15 @@
-import { Fragment, onScopeDispose, render as renderVue, shallowReactive, watch } from "vue";
+import {
+    Fragment,
+    onScopeDispose,
+    render as renderVue,
+    shallowReactive,
+    shallowRef,
+    watch,
+} from "vue";
+import { emptyText } from "../../i18n/browse.js";
 import { stateName } from "../../i18n/common.js";
 import { getLocale } from "../../i18n/core.js";
+import { diagnosticText, displayDiagnostic } from "../../i18n/diagnostics.js";
 import { diagnosticLabel, healthStatus, healthText } from "../../i18n/health.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type HealthReport, type HealthSources, healthReports } from "./report";
@@ -17,11 +26,14 @@ function connectionNotice(
     { error, loaded }: ReturnType<HealthPorts["readState"]>,
     reports: HealthReport[],
 ) {
-    if (snapshot.offline) return snapshot.health.error || "看板离线";
-    if (error) return loaded ? "会话列表暂时无法更新，显示上次结果" : "暂时无法读取会话";
+    if (snapshot.offline)
+        return snapshot.health.error
+            ? displayDiagnostic(snapshot.health.error)
+            : healthText("offline");
+    if (error) return healthText(loaded ? "stale" : "noSessions");
     const issues = reports.filter((host) => host.attention);
-    if (issues.some((host) => host.key === "service")) return "部分数据尚未更新";
-    return issues.length ? `${issues.length} 台主机需检查` : "";
+    if (issues.some((host) => host.key === "service")) return healthText("outdated");
+    return issues.length ? healthText("issues", { count: issues.length }) : undefined;
 }
 
 function orderReports(reports: HealthReport[], selected: string, list: HTMLElement) {
@@ -47,6 +59,7 @@ export function createBoardHealth(
     list: HTMLElement,
     ports: HealthPorts,
 ) {
+    const failure = shallowRef<"stillUnavailable" | "connectFailed" | "recheckFailed">();
     const view = shallowReactive({
         message: "",
         workFirst: false,
@@ -56,7 +69,9 @@ export function createBoardHealth(
         unavailable: "",
         incomplete: false,
         checking: false,
-        error: "",
+        get error() {
+            return failure.value ? healthText(failure.value) : "";
+        },
     });
     const connecting = new Set<string>();
 
@@ -73,7 +88,7 @@ export function createBoardHealth(
             if (view.checking) return false;
             view.checking = true;
         }
-        view.error = "";
+        failure.value = undefined;
         return true;
     }
 
@@ -90,16 +105,14 @@ export function createBoardHealth(
             else await ports.request("/api/refresh", {});
             await ports.load();
             if (ports.readState().error) {
-                view.error = "仍然无法读取会话，请稍后再试。";
+                failure.value = "stillUnavailable";
             } else if (recovery?.open) {
                 recovery.close();
-                ports.announce("已重新检查连接。");
+                ports.announce(() => healthText("checked"));
             }
         } catch (error) {
-            view.error = hostId
-                ? "未能连接这台主机，请检查远程连接设置。"
-                : "重新检查失败，请稍后再试。";
-            ports.announce(error instanceof Error ? error.message : String(error), true);
+            failure.value = hostId ? "connectFailed" : "recheckFailed";
+            ports.announce(diagnosticText(error), true);
         } finally {
             if (hostId) {
                 connecting.delete(hostId);
@@ -128,7 +141,7 @@ export function createBoardHealth(
             return (
                 <span key={kind} data-diagnostic={kind}>
                     {index > 0 && "\n"}
-                    {healthText("detail", { label, reason })}
+                    {healthText("detail", { label, reason: displayDiagnostic(reason) })}
                 </span>
             );
         });
@@ -147,16 +160,18 @@ export function createBoardHealth(
                         data-focus={`connect:${key}`}
                         aria-disabled={connecting.has(action)}
                         onClick={() => recheck({ hostId: action })}>
-                        连接这台主机
+                        {healthText("connect")}
                     </button>
                 )}
                 {!host.unsupported && (
                     <details class="diagnostics" data-key={diagnostic}>
                         <summary data-focus={diagnostic}>
-                            {details.length ? "读取详情与技术诊断" : "读取详情"}
+                            {healthText(details.length ? "diagnostics" : "details")}
                         </summary>
                         <p>{host.effects.join("\n")}</p>
-                        {host.lastRead ? <p>上次成功读取：{ports.date(host.lastRead)}</p> : null}
+                        {host.lastRead ? (
+                            <p>{healthText("lastRead", { date: ports.date(host.lastRead) })}</p>
+                        ) : null}
                         {details.length > 0 && <p>{details}</p>}
                     </details>
                 )}
@@ -198,9 +213,11 @@ export function createBoardHealth(
     function updateReadStatus({ readState, reports, selectedHost }: ReturnType<typeof read>) {
         view.reading = !readState.loaded && !readState.error;
         view.unavailable = "";
-        if (ports.snapshot().offline) view.unavailable = "看板暂时离线";
+        if (ports.snapshot().offline) view.unavailable = healthText("offlineNow");
         else if (readState.error)
-            view.unavailable = readState.loaded ? "会话列表暂时无法更新" : "暂时无法读取会话";
+            view.unavailable = readState.loaded
+                ? healthStatus("listUnavailable")
+                : healthText("noSessions");
         view.incomplete = reports.some((host) => {
             if (host.key === selectedHost && host.canConnect) return true;
             if (selectedHost !== "all" && host.key !== selectedHost) return false;
@@ -213,19 +230,20 @@ export function createBoardHealth(
         const { reports, readState } = reading;
         updateReadStatus(reading);
         const ready = reports.length > 0 && reports.every((host) => host.ready);
-        view.notice = connectionNotice(ports.snapshot(), readState, reports);
-        view.tone = view.notice ? "error" : ready ? "ready" : "";
-        view.message = view.notice || (view.reading ? "正在读取会话…" : "");
+        const notice = connectionNotice(ports.snapshot(), readState, reports);
+        view.notice = notice ?? "";
+        view.tone = notice !== undefined ? "error" : ready ? "ready" : "";
+        view.message = notice ?? (view.reading ? emptyText("reading") : "");
         if (detail.open) renderDetails(reading);
     }
 
     function openDetails() {
         if (detail.open) return;
-        view.error = "";
+        failure.value = undefined;
         const snapshot = ports.snapshot();
         const sync = snapshot.cloudSync;
         view.workFirst =
-            (!view.notice || ports.workOnly()) &&
+            (view.tone !== "error" || ports.workOnly()) &&
             Boolean(snapshot.cloudIssues?.length || (sync && sync.state !== "read"));
         renderVue(null, list);
         renderDetails(read());

@@ -122,6 +122,35 @@ export const healthStatus = messages({
 });
 
 export const healthText = messages({
+    offline: { "en-US": "Board offline", "zh-CN": "看板离线" },
+    offlineNow: { "en-US": "The board is temporarily offline", "zh-CN": "看板暂时离线" },
+    stale: {
+        "en-US": "Can’t refresh sessions. Showing the last results.",
+        "zh-CN": "会话列表暂时无法更新，显示上次结果",
+    },
+    noSessions: { "en-US": "Can’t load sessions right now", "zh-CN": "暂时无法读取会话" },
+    outdated: { "en-US": "Some data is out of date", "zh-CN": "部分数据尚未更新" },
+    issues: {
+        "en-US": { one: "{count} host needs attention", other: "{count} hosts need attention" },
+        "zh-CN": "{count} 台主机需检查",
+    },
+    stillUnavailable: {
+        "en-US": "Still can’t load sessions. Try again later.",
+        "zh-CN": "仍然无法读取会话，请稍后再试。",
+    },
+    checked: { "en-US": "Connection checked.", "zh-CN": "已重新检查连接。" },
+    connectFailed: {
+        "en-US": "Couldn’t connect to this host. Check the remote connection settings.",
+        "zh-CN": "未能连接这台主机，请检查远程连接设置。",
+    },
+    recheckFailed: {
+        "en-US": "Connection check failed. Try again later.",
+        "zh-CN": "重新检查失败，请稍后再试。",
+    },
+    connect: { "en-US": "Connect to this host", "zh-CN": "连接这台主机" },
+    diagnostics: { "en-US": "Loading details and diagnostics", "zh-CN": "读取详情与技术诊断" },
+    details: { "en-US": "Loading details", "zh-CN": "读取详情" },
+    lastRead: { "en-US": "Last successful load: {date}", "zh-CN": "上次成功读取：{date}" },
     cached: { "en-US": "{status} · Cached on {date}", "zh-CN": "{status} · {date} 的缓存" },
     prior: { "en-US": "Last known status · {status}", "zh-CN": "上次记录 · {status}" },
     detail: { "en-US": "{label}: {reason}", "zh-CN": "{label}：{reason}" },

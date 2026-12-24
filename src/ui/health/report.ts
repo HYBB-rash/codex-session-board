@@ -1,4 +1,5 @@
 import type { BoardService } from "../../extensions/service.js";
+import { displayDiagnostic } from "../../i18n/diagnostics.js";
 import { type diagnosticLabel, healthDetail, type healthStatus } from "../../i18n/health.js";
 import type { BoardCatalog, HostCatalog, HostIdentity, HostOption } from "../browse/scope";
 import type { BoardSnapshot } from "../controller";
@@ -335,7 +336,7 @@ export function healthReports(
             key: hostId,
             label: hostLabel,
             status: "unsupported",
-            advice: reason,
+            advice: displayDiagnostic(reason),
             attention: true,
             effects: [],
             diagnostics: [],
