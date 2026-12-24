@@ -1,21 +1,9 @@
 import { matchLocale, resolveLocale, setLocale } from "../core.js";
 
-export function commandLocale(env: NodeJS.ProcessEnv, system: string) {
-    const {
-        LC_ALL,
-        LC_MESSAGES,
-        LANG,
-        LANGUAGE,
-        CODEX_ENHANCER_LANGUAGE,
-        CODEX_ENHANCER_UI_LANGUAGES: native,
-    } = env;
-    const posix = LC_ALL || LC_MESSAGES || LANG;
+import { chooseCommandLocale } from "./environment.js";
 
-    const preferred = !native && !/^(?:C|POSIX)(?:\.|$)/i.test(posix ?? "") ? LANGUAGE : undefined;
-    return resolveLocale(matchLocale(CODEX_ENHANCER_LANGUAGE), undefined, [
-        ...(native || preferred || "").split(":"),
-        posix || system,
-    ]);
+export function commandLocale(env: NodeJS.ProcessEnv, system: string) {
+    return chooseCommandLocale({ matchLocale, resolveLocale }, env, system);
 }
 
 export function initializeCommandLocale() {

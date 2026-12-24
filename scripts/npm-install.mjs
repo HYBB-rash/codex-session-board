@@ -11,7 +11,10 @@ function installStep(program, args) {
 if (["run", "run-script"].includes(process.env.npm_command)) {
     const args = process.argv.slice(2);
     if (process.platform === "win32") {
-        if (args.length) throw new Error("仅支持官方窗口安装，请保留旧数据。");
+        if (args.length) {
+            const { installMessage } = await import("./install-message.mjs");
+            throw new Error(installMessage("official"));
+        }
         if (existsSync("release.json") || installStep(process.execPath, ["scripts/build.mjs"]))
             installStep(process.execPath, ["dist/bin/codex-enhancer.js", "install"]);
     } else installStep("bash", ["scripts/install.sh", ...args]);
