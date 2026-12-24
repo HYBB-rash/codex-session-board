@@ -28,6 +28,17 @@ function Wave({ levels, elapsed }: { levels: number[]; elapsed: number }) {
     );
 }
 
+function Progress({ phase, preview }: { phase: string; preview: string }) {
+    if (phase === "润色中")
+        return (
+            <span class="sticky-polishing" role="status">
+                润色中
+                <span>{preview}</span>
+            </span>
+        );
+    return <span role="status">{phase === "启动中" ? "正在准备中…" : "正在转录…"}</span>;
+}
+
 function useCardSpeech(props: RecorderProps) {
     const { session, dependencies, run } = props;
     const { reason } = dependencies;
@@ -37,9 +48,23 @@ function useCardSpeech(props: RecorderProps) {
         if (!dependencies.currentMove(session) || dependencies.editorOpen()) return;
         return reason.dictate(session)?.run === run ? run : undefined;
     }
-    const voice = useVoiceSession(available, notice);
+    const preview = ref("");
+    const { polish } = reason;
+    const voice = useVoiceSession(
+        available,
+        notice,
+        polish && ((text, signal) => polish(session, text, session.deferReason ?? "", signal)),
+    );
+
+    function retainFailedDraft(text: string) {
+        if (!dependencies.currentMove(session)) return;
+        const draft = reasonDraft(session);
+        if (draft === undefined || draft === text)
+            reasonDraft(session, text, "保存失败，已保留草稿。请点铅笔核对。");
+    }
 
     async function commit(part: string, stoppedByUser: boolean) {
+        if (reasonDraft(session) !== undefined) return;
         const text = [session.deferReason?.trimEnd(), part.trim()].filter(Boolean).join("\n");
         if (!stoppedByUser || text.length > 2000) {
             reasonDraft(
@@ -54,10 +79,7 @@ function useCardSpeech(props: RecorderProps) {
         try {
             await reason.save(session, text);
         } catch {
-            if (!dependencies.currentMove(session)) return;
-            const draft = reasonDraft(session);
-            if (draft === undefined || draft === text)
-                reasonDraft(session, text, "保存失败，已保留草稿。请点铅笔核对。");
+            retainFailedDraft(text);
         }
     }
     function start(event: MouseEvent) {
@@ -79,18 +101,23 @@ function useCardSpeech(props: RecorderProps) {
             level: (value) => {
                 levels.value = [...levels.value.slice(1), value];
             },
+            preview(text) {
+                preview.value = text;
+            },
             commit,
             closed() {
+                preview.value = "";
                 levels.value = [];
             },
         });
     }
-    return { ...voice, start, notice, levels };
+    return { ...voice, start, notice, levels, preview };
 }
 
 export const StickyRecorder = defineComponent(
     (props: RecorderProps) => {
-        const { phase, elapsed, levels, start, stop, cancel, notice } = useCardSpeech(props);
+        const { phase, elapsed, levels, start, stop, skip, cancel, notice, preview } =
+            useCardSpeech(props);
         const mic = ref<HTMLButtonElement>();
         const area = ref<HTMLElement>();
         watch(notice, (message, _, cleanup) => {
@@ -123,7 +150,10 @@ export const StickyRecorder = defineComponent(
         watch(phase, async (current, previous) => {
             const restore = area.value?.matches(":focus-within");
             await nextTick();
-            if (current && (!previous || (restore && current === "转录中")))
+            if (
+                current &&
+                (!previous || (restore && (current === "转录中" || current === "润色中")))
+            )
                 area.value?.focus({ preventScroll: true });
             if (!current && restore) mic.value?.focus({ preventScroll: true });
         });
@@ -132,6 +162,12 @@ export const StickyRecorder = defineComponent(
             event.stopPropagation();
             event.preventDefault();
             cancel();
+        }
+        function trusted(action: () => void) {
+            return (event: MouseEvent) => {
+                event.stopPropagation();
+                if (event.isTrusted) action();
+            };
         }
         return () => {
             const recording = phase.value === "录音中";
@@ -147,9 +183,7 @@ export const StickyRecorder = defineComponent(
                         {recording ? (
                             <Wave elapsed={elapsed.value} levels={levels.value} />
                         ) : (
-                            <span role="status">
-                                {phase.value === "启动中" ? "正在准备中…" : "正在转录…"}
-                            </span>
+                            <Progress phase={phase.value} preview={preview.value} />
                         )}
                         <button
                             type="button"
@@ -170,16 +204,22 @@ export const StickyRecorder = defineComponent(
                                 />
                             </svg>
                         </button>
+                        {phase.value === "润色中" && (
+                            <button
+                                type="button"
+                                class="voice-skip"
+                                aria-label="跳过润色，使用原文"
+                                onClick={trusted(skip)}>
+                                用原文
+                            </button>
+                        )}
                         {recording && (
                             <button
                                 type="button"
                                 class="sticky-stop"
                                 aria-label="停止并保存"
                                 title="停止并保存"
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    if (event.isTrusted) stop();
-                                }}
+                                onClick={trusted(stop)}
                             />
                         )}
                     </fieldset>

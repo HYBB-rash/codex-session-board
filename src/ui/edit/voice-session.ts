@@ -31,8 +31,27 @@ function meter(signal: AbortSignal, level: VoiceTarget["level"]) {
     };
 }
 
-export function useVoiceSession(available: () => Dictate | undefined, notice: Ref<string>) {
-    const phase = ref<"启动中" | "录音中" | "转录中">();
+type Polish = (text: string, signal: AbortSignal) => Promise<string>;
+
+async function clean(polish: Polish, raw: string, signal: AbortSignal) {
+    const fallback = new Promise<string>((resolve) => {
+        signal.addEventListener("abort", () => resolve(raw), { once: true });
+    });
+    try {
+        const result = await Promise.race([fallback, polish(raw, signal)]);
+        return !signal.aborted && result.trim() ? result : raw;
+    } catch {
+        return raw;
+    }
+}
+
+export function useVoiceSession(
+    available: () => Dictate | undefined,
+    notice: Ref<string>,
+    polish?: Polish,
+) {
+    const phase = ref<"启动中" | "录音中" | "转录中" | "润色中">();
+    let polishing: AbortController | undefined;
     const elapsed = ref(0);
     let active: AbortController | undefined;
     let finish: (() => void) | undefined;
@@ -54,6 +73,7 @@ export function useVoiceSession(available: () => Dictate | undefined, notice: Re
         let ticking: number | undefined;
         let requested = false;
         const current = () => !signal.aborted && !retired && available() === run;
+        const recording = () => current() && !polishing;
         const timeout = () => {
             if (signal.aborted) return;
             notice.value = "听写超时，原文已保留。";
@@ -74,6 +94,8 @@ export function useVoiceSession(available: () => Dictate | undefined, notice: Re
                 unwatch();
                 window.clearTimeout(timer);
                 window.clearInterval(ticking);
+                polishing?.abort();
+                polishing = undefined;
                 active = undefined;
                 finish = undefined;
                 phase.value = undefined;
@@ -81,6 +103,29 @@ export function useVoiceSession(available: () => Dictate | undefined, notice: Re
             },
             { once: true },
         );
+        async function deliver(transcript: string) {
+            if (!current()) return;
+            if (!transcript.trim()) {
+                notice.value = "没听清，再说一次吧。";
+                return;
+            }
+            notice.value = "";
+            let text = transcript;
+            if (polish) {
+                window.clearTimeout(timer);
+                window.clearInterval(ticking);
+                finish = undefined;
+                phase.value = "润色中";
+                target.preview?.(transcript);
+                const task = new AbortController();
+                polishing = task;
+                timer = window.setTimeout(() => task.abort(), 8000);
+                text = await clean(polish, transcript, task.signal);
+                if (!current()) return;
+            }
+            unwatch();
+            target.commit(text, requested);
+        }
         try {
             const transcript = await run({
                 signal,
@@ -99,7 +144,7 @@ export function useVoiceSession(available: () => Dictate | undefined, notice: Re
                     window.clearTimeout(timer);
                 },
                 stopping() {
-                    if (!current() || phase.value === "转录中") return;
+                    if (!recording() || phase.value === "转录中") return;
                     window.clearInterval(ticking);
                     window.clearTimeout(timer);
                     phase.value = "转录中";
@@ -108,17 +153,10 @@ export function useVoiceSession(available: () => Dictate | undefined, notice: Re
                 },
                 ...meter(signal, target.level),
                 preview(value) {
-                    if (current() && typeof value === "string" && value) target.preview?.(value);
+                    if (recording() && typeof value === "string" && value) target.preview?.(value);
                 },
             });
-            if (!current()) return;
-            if (!transcript.trim()) {
-                notice.value = "没听清，再说一次吧。";
-                return;
-            }
-            notice.value = "";
-            unwatch();
-            target.commit(transcript, requested);
+            await deliver(transcript);
         } catch (error) {
             if (current()) notice.value = failure(error);
         } finally {
@@ -130,5 +168,12 @@ export function useVoiceSession(available: () => Dictate | undefined, notice: Re
         retired = true;
         cancel();
     });
-    return { phase, elapsed, start, stop: () => finish?.(), cancel };
+    return {
+        phase,
+        elapsed,
+        start,
+        stop: () => finish?.(),
+        skip: () => polishing?.abort(),
+        cancel,
+    };
 }

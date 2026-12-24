@@ -8,8 +8,13 @@ export function useStickyVoice(
     notice: Ref<string>,
     dictate: Readonly<Ref<Dictate | undefined>>,
     disabled: Ref<boolean>,
+    polish?: (transcript: string, signal: AbortSignal) => Promise<string>,
 ) {
-    const voice = useVoiceSession(() => (disabled.value ? undefined : dictate.value), notice);
+    const voice = useVoiceSession(
+        () => (disabled.value ? undefined : dictate.value),
+        notice,
+        polish,
+    );
     const partial = ref<string>();
     const display = computed({
         get: () => partial.value ?? text.value,

@@ -27,6 +27,12 @@ export interface EditorPorts {
     present(session: BoardSession): boolean;
     reason: {
         dictate: BoardDictation;
+        polish?(
+            session: BoardSession,
+            transcript: string,
+            existingText: string,
+            signal: AbortSignal,
+        ): Promise<string>;
         save(session: BoardSession, reason: string): Promise<void>;
         paper(session: BoardSession): HTMLElement | undefined;
         current(session: BoardSession): BoardSession | undefined;
@@ -47,6 +53,7 @@ export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
 type SessionEdit = { state: string | null; note?: never } | { note: string; state?: never };
 
 interface EditsPorts extends BoardWritePorts {
+    polish?: EditorPorts["reason"]["polish"];
     dictate: BoardDictation;
     request(
         path: "/api/sessions" | "/api/state" | "/api/cloud-rename" | "/api/cloud-verify-edit",
@@ -318,6 +325,7 @@ export function createBoardEdits(
     const editor: EditorPorts = {
         reason: {
             dictate: ports.dictate,
+            ...(ports.polish && { polish: ports.polish }),
             save: (session, reason) => saveReason(ports, session, reason),
             current: (session) =>
                 ports.snapshot().sessions.find((row) => matchesSession(session, row)),

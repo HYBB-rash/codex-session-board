@@ -6,6 +6,7 @@ import navigationStyles from "./browse/navigation.css?inline";
 import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
 import type { OpenDictation } from "./edit/board-voice";
+import type { EditorPorts } from "./edit/edits";
 import type { BoardInstall } from "./install";
 import sharedStyles from "./page.css?inline";
 import type { BoardSession } from "./session";
@@ -25,6 +26,7 @@ const boardStyles = [
 ].join("\n");
 
 export interface BoardPageOptions {
+    polish?: EditorPorts["reason"]["polish"];
     titles?: {
         available?(session: BoardSession): boolean;
         suggest(session: BoardSession, signal: AbortSignal): Promise<string | null>;

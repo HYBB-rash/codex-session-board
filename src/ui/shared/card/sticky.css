@@ -149,6 +149,21 @@
     touch-action: pan-y;
     font-size: 14px;
 }
+.sticky-recorder:has(.voice-skip) {
+    padding-right: 10px;
+    gap: 4px;
+}
+.sticky-polishing {
+    min-width: 0;
+    margin-right: auto;
+}
+.sticky-polishing span {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font-size: 12px;
+}
 .sticky-recorder .voice-state {
     display: flex;
     align-items: center;
@@ -369,6 +384,7 @@ dialog.sticky-dialog::backdrop {
         scale: 0.88;
     }
 }
+.sticky-actions .voice-skip,
 .sticky-actions .voice-stop,
 .sticky-actions #save {
     color: var(--paper-light);
@@ -376,6 +392,20 @@ dialog.sticky-dialog::backdrop {
 }
 .sticky-actions button:enabled:hover {
     box-shadow: 0 0 0 1px var(--paper-ink);
+}
+#board .sticky-recorder:has(.voice-skip) .sticky-cancel {
+    position: static;
+    translate: none;
+    flex-shrink: 0;
+}
+#board .sticky-recorder .voice-skip {
+    color: var(--paper-light);
+    background: var(--paper-ink);
+    border: 0;
+    border-radius: 20px;
+    padding: 6px 10px;
+    font-size: 13px;
+    flex-shrink: 0;
 }
 .card .note-entry {
     border: 0;

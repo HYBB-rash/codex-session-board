@@ -16,6 +16,7 @@
             {{ phase }}<span v-if="phase === '录音中'" aria-hidden="true"> · {{ elapsed }} 秒</span>
         </span>
         <button type="button" aria-label="取消听写" @click="cancel">取消</button>
+        <button v-if="phase === '润色中'" type="button" class="voice-skip" aria-label="跳过润色，使用原文" @click="skip">用原文</button>
         <button v-if="phase === '录音中'" type="button" class="voice-stop" @click="stop">停止</button>
     </div>
     <div v-else class="sticky-actions">
@@ -53,12 +54,14 @@ const busy = ref(false);
 const notice = ref(draft === undefined ? "" : "已恢复未保存的便签，请核对。");
 const changed = computed(() => !busy.value && !matchesSessionMove(card, ports.current(card)));
 const grant = computed(() => ports.dictate(card));
-const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(
+const { polish } = ports;
+const { phase, display, dictate, start, stop, skip, cancel, elapsed } = useStickyVoice(
     input,
     text,
     notice,
     computed(() => grant.value?.run),
     computed(() => busy.value || changed.value),
+    polish && ((transcript, signal) => polish(card, transcript, text.value, signal)),
 );
 const tooLong = computed(() => text.value.length > 2000);
 const message = computed(() => {

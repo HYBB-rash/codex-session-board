@@ -117,7 +117,7 @@ export function startBoardPage(
     filterMemory?: BoardFilterMemory,
     subscribedChanges?: SessionChanges,
     openDictation?: OpenDictation,
-    assistance: { titles?: BoardPageOptions["titles"] } = {},
+    assistance: { titles?: BoardPageOptions["titles"]; polish?: BoardPageOptions["polish"] } = {},
 ) {
     const openConversation = conversation?.open;
     const changes = subscribedChanges ?? createSessionChanges();
@@ -746,6 +746,7 @@ export function startBoardPage(
         changes,
         accept,
         dictate,
+        ...(assistance.polish && { polish: assistance.polish }),
         canOpenEditor: (session) => archive.cardActions(session).canOpenEditor,
         canAdjust: (session) =>
             archive.cardActions(session).canAdjust &&
