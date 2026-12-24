@@ -107,22 +107,22 @@ export async function suggestedTitles(mount) {
         type("字".repeat(61));
         key("Enter");
         requireInBrowser(!renames.length, "silently truncated overlength title");
-        type("我改的标题");
+        type("我改的   标题");
         key("Enter");
         key("Enter");
         const rename = await until(() => renames[0], "edited title was not submitted");
         requireInBrowser(
-            rename.title === "我改的标题" &&
+            rename.title === "我改的 标题" &&
                 rename.session.title === card.title &&
                 renames.length === 1,
             "incorrect rename payload",
         );
         rename.reject(new Error("拒绝改名"));
         await until(() => input() && !confirm().disabled, "retry unavailable");
-        requireInBrowser(input().value === "我改的标题", "save failure discarded edits");
+        requireInBrowser(input().value === "我改的   标题", "save failure discarded edits");
         confirm().focus();
         confirm().click();
-        card.title = "我改的标题";
+        card.title = "我改的 标题";
         renames[1].resolve();
         await until(() => title() === card.title, "confirmed title did not render");
         requireInBrowser(root.activeElement === start(), "save lost focus");

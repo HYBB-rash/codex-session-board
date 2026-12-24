@@ -4069,6 +4069,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             client,
             card,
             check,
+            async recent() {
+                check();
+                const result = await desktop.turns(
+                    connection,
+                    card.threadId,
+                    "summary",
+                    null,
+                    4500,
+                    6,
+                );
+                check();
+                return result.data;
+            },
             refresh() {
                 if (!isCurrentConnection(desktop, connection)) return;
                 notice(connection.hostId, card.threadId);

@@ -25,9 +25,13 @@ function confirmedTitle(card: BoardSession) {
     return card.confirmedCloudTitle ?? card.title;
 }
 
+function submittedTitle(card: BoardSession, text: string) {
+    return card.source === "codex" ? text.trim().replace(/\s+/gu, " ") : text.trim();
+}
+
 function lengthIssue(card: BoardSession, text: string) {
     const limit = card.source === "cloud" ? 200 : 60;
-    return text.trim().length > limit ? `标题过长，请精简至 ${limit} 字以内。` : "";
+    return submittedTitle(card, text).length > limit ? `标题过长，请精简至 ${limit} 字以内。` : "";
 }
 
 function authorized(card: BoardSession) {
@@ -186,7 +190,7 @@ export function createTitleEdits(
 
     async function submit(draft: TitleDraft) {
         const { card, phase } = draft;
-        const title = draft.text.trim();
+        const title = submittedTitle(card, draft.text);
         if (
             !title ||
             phase === "saving" ||

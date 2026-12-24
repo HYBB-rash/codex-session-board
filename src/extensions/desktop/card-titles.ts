@@ -1,6 +1,7 @@
 import { isRecord } from "../../object.js";
 import { whileActive } from "../../runtime/requests.js";
 import type { BoardService } from "../service.js";
+import type { Turn } from "./connection.js";
 import { type GenerationAccess, generationAccess } from "./generation-access.js";
 import { isRemoteControl } from "./identity.js";
 import { type Dialogue, suggestedTitle, suggestionPrompt } from "./title-generation.js";
@@ -21,28 +22,48 @@ export async function codexAccess(target: TitleTarget, signal: AbortSignal) {
     };
 }
 
-function recentMessages(turns: unknown) {
+function lastReply(turn: Turn) {
+    if (turn.status !== "completed" || turn.error) return;
+    const last = turn.items.findLast(
+        (item) => item.type === "agentMessage" || item.type === "userMessage",
+    );
+    if (
+        last?.type === "agentMessage" &&
+        (last.phase == null || last.phase === "final_answer") &&
+        last.text?.trim()
+    )
+        return last.text.trim().slice(0, 2500);
+    return;
+}
+
+export function recentMessages(turns: Turn[]) {
     const messages: Dialogue[] = [];
-    if (Array.isArray(turns))
-        for (const row of turns.slice(-6)) {
-            if (!isRecord(row)) continue;
-            const { userMessage, assistantMessage } = row;
-            if (typeof userMessage === "string" && userMessage.trim())
-                messages.push({ role: "user", text: userMessage.trim() });
-            if (typeof assistantMessage === "string" && assistantMessage.trim())
-                messages.push({ role: "assistant", text: assistantMessage.trim() });
+    for (const turn of turns.slice(0, 6).reverse()) {
+        if (!Array.isArray(turn.items)) continue;
+        for (const item of turn.items) {
+            if (item.type !== "userMessage") continue;
+            const text = item.content
+                ?.filter((part) => part.type === "text")
+                .map((part) => part.text)
+                .join("\n")
+                .trim();
+            if (text) messages.push({ role: "user", text: text.slice(0, 2500) });
         }
+        const text = lastReply(turn);
+        if (text) messages.push({ role: "assistant", text });
+    }
     return messages;
 }
 
-export async function codexContext(access: GenerationAccess, id: string) {
+export async function codexContext(access: GenerationAccess, target: TitleTarget) {
+    access.check();
+    const turns = await whileActive(access.signal, target.recent);
     access.check();
     const history = await whileActive(access.signal, () =>
-        access.manager.getRecentTurnMessageContext(id, { userRequestOnly: true }),
+        access.manager.getRecentTurnMessageContext(target.card.threadId, { userRequestOnly: true }),
     );
     access.check();
-    if (!isRecord(history)) throw new Error("无法读取最近对话");
-    const { turns, modelProvider, serviceName, cwd } = history;
+    const { modelProvider, serviceName, cwd } = isRecord(history) ? history : {};
     return {
         messages: recentMessages(turns),
         modelProvider: typeof modelProvider === "string" ? modelProvider : null,
