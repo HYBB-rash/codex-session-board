@@ -223,7 +223,7 @@ for (const userId of [null, "", 42]) {
         });
         await service.refresh();
         const card = unclassified(service.snapshot(), state.thread.id);
-        assert.equal(card.priorityRevision, undefined);
+        assert.equal(card.canDefer, false);
         const { id, version, inputVersion, sectionVersion } = card;
         await assert.rejects(
             service.update({ id, version, inputVersion, sectionVersion, intent: "defer" }),

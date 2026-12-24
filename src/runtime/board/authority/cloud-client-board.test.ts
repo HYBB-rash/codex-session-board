@@ -326,7 +326,7 @@ test("Work reconnect invalidates the old form even when the session and version 
     const row = { ...complete, origin: "tpp" as const };
     rows(row);
     const [old] = (await snapshot()).sessions;
-    assert.ok(old?.priorityRevision && old.sectionVersion);
+    assert.ok(old?.sectionVersion);
     const { id, version, inputVersion, sectionVersion } = old;
     const saved = structuredClone(records);
     const write = (versionKey: string) =>
@@ -343,12 +343,12 @@ test("Work reconnect invalidates the old form even when the session and version 
     await assert.rejects(write(sectionVersion));
     rows(row);
     const [fresh] = (await snapshot()).sessions;
-    assert.ok(fresh?.priorityRevision && fresh.sectionVersion);
+    assert.ok(fresh?.sectionVersion);
     assert.equal(fresh.id, id);
     assert.equal(fresh.version, version);
     await assert.rejects(write(sectionVersion), /云端会话已更新/);
     assert.deepEqual(records, saved);
-    assert.notEqual(fresh.priorityRevision.editScope, old.priorityRevision.editScope);
+    assert.notEqual(fresh.sectionVersion, old.sectionVersion);
     await write(fresh.sectionVersion);
     assert.equal(records[id]?.note, "new note");
 });
@@ -783,7 +783,6 @@ for (const order of [
         assert.equal(card.canArchive, false);
         assert.equal(card.readOnly, true);
         assert.equal(card.canRename, false);
-        assert.equal(card.priorityRevision, undefined);
         assert.equal(card.sessionLink, undefined);
         assert.equal(card.cloudArchiveTurn, undefined);
         await assert.rejects(board.verifyEdit(card.id), /确认首发/);

@@ -57,7 +57,7 @@ function coverage(view, scope) {
         canonical: keys.size,
         work: count((row) => row.cloudSource === "work"),
         managed: count(
-            (row) => row.cloudManaged && !row.readOnly && row.priorityRevision && row.canDefer,
+            (row) => row.cloudManaged && !row.readOnly && row.sectionVersion && row.canDefer,
         ),
         execution: count((row) => row.cloudExecution),
         open: count((row) => row.canOpen),

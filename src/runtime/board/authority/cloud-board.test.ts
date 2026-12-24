@@ -532,19 +532,9 @@ for (const { change, archived } of lostWriteCases) {
         assert.equal(routeProtected, false);
         assert(journal);
         if (archiving) {
-            assert(card.priorityRevision);
             await assert.rejects(board.open(card.id), /等待客户端|归档待核对/);
             await assert.rejects(
                 board.edit(base, { ...sessionRevision(card), intent: "save-note", note: "Stale" }),
-                /等待客户端|归档待核对/,
-            );
-            await assert.rejects(
-                board.priority(card.id, {
-                    ...card.priorityRevision,
-                    accountScope: owner.accountScope,
-                    kind: "cloud",
-                    value: "high",
-                }),
                 /等待客户端|归档待核对/,
             );
         }

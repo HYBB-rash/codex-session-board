@@ -330,7 +330,6 @@ function readOnlyCard(service, saved) {
     assert.ok(current.canOpen && current.readOnly);
     assert.equal(current.canArchive, false);
     assert.equal(current.canDefer, false);
-    assert.equal(current.priorityRevision, undefined);
     assert.equal(service.nativeSendTarget(ssh, first), undefined);
     return current;
 }

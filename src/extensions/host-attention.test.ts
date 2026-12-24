@@ -57,7 +57,7 @@ test("passive host activity changes the projection without publishing phase hist
 });
 
 test("only a scoped, verified current head can replace a decision after a branch change", () => {
-    const before: CardRecord = { ...emptyRecord, note: "keep", priority: "medium" };
+    const before: CardRecord = { ...emptyRecord, note: "keep" };
     const done = fact("first", "completed");
     const chosen = apply(before, done);
     const next = fact("replacement", "run");
@@ -73,7 +73,6 @@ test("only a scoped, verified current head can replace a decision after a branch
     const taken = observe(chosen, next);
     assert.equal(taken.decision, undefined);
     assert.equal(taken.note, "keep");
-    assert.equal(taken.priority, "medium");
     assert.equal(chosen.deferred?.reason, "later");
     assert.equal(observe(taken, next), taken);
     assert.equal(observe(taken, done), taken);

@@ -167,7 +167,7 @@ function session(root) {
     };
     return { board, step, state, read: async () => (await access(scope))[cid] };
 }
-const actions = ["verify", "note", "priority", "defer", "open", "archive", "rename"];
+const actions = ["verify", "note", "defer", "open", "archive", "rename"];
 async function attempt(board, op, latest, old) {
     const form = sessionRevision(latest);
     switch (op) {
@@ -175,13 +175,6 @@ async function attempt(board, op, latest, old) {
             return board.verifyEdit(cid);
         case "note":
             return board.edit(base, { ...form, intent: "save-note", note: "synthetic" }, true);
-        case "priority":
-            return board.priority(cid, {
-                ...latest.priorityRevision,
-                kind: "cloud",
-                accountScope: scope,
-                value: "high",
-            });
         case "defer":
             return board.edit(base, { ...form, intent: "defer" }, true);
         case "open":
@@ -221,12 +214,8 @@ async function verifyAction(event, op) {
         const saved = await session(dir).read();
         assert.deepEqual(saved.execution, initial.execution);
         assert.equal(state.dispatch, op === "open" ? 1 : 0);
-        assert.equal(
-            saved.version,
-            initial.version + Number(["note", "defer", "priority"].includes(op)),
-        );
+        assert.equal(saved.version, initial.version + Number(["note", "defer"].includes(op)));
         if (op === "note") assert.equal(saved.note, "synthetic");
-        if (op === "priority") assert.equal(saved.priority, "high");
         if (op === "defer") assert.equal(saved.cloudChoice, "deferred");
     } finally {
         rmSync(dir, { recursive: true, force: true });

@@ -36,7 +36,6 @@ test("legacy manual placement without a confirmed boundary requires explicit ver
         inputVersion: 0,
         note: "Keep",
         manual: true,
-        priority: "high",
     };
     assert.equal(observeCloudRecord(existing, activity("earlier", "review", 10), 50), undefined);
     const running = activity("new", "in_progress", 70);
@@ -44,7 +43,7 @@ test("legacy manual placement without a confirmed boundary requires explicit ver
     assert(running.phase);
     const restored = applySessionIntent(existing, "resume-automatic", running.phase, "test");
     assert.equal(projected(restored), "in_progress");
-    assert.equal(restored.priority, "high");
+    assert.equal(restored.note, "Keep");
     assert.equal(restored.deferred, undefined);
 });
 
@@ -75,7 +74,7 @@ test("a legacy deferral survives uncertain clock ordering while the next phase i
 test("a confirmed turn started and finished during closure replaces the saved running turn", () => {
     const running = observeCloudRecord(undefined, activity("before-close", "in_progress", 90), 80);
     assert(running);
-    const saved: CardRecord = { ...running, note: "Keep", priority: "high" };
+    const saved: CardRecord = { ...running, note: "Keep" };
     for (const state of ["review", "blocked"] as const) {
         const result = { ...activity("during-close", state, 150), promptAt: 110 };
         const updated = observeCloudRecord(saved, result, 180);
@@ -83,7 +82,6 @@ test("a confirmed turn started and finished during closure replaces the saved ru
         assert.equal(updated?.inputKey, "during-close");
         assert.equal(updated?.inputVersion, saved.inputVersion + 1);
         assert.equal(updated?.note, "Keep");
-        assert.equal(updated?.priority, "high");
         assert.equal(observeCloudRecord(updated, result, 180), undefined);
 
         const { execution: _execution, ...legacy } = saved;

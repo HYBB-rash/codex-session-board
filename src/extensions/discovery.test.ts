@@ -385,7 +385,6 @@ function readOnlyCard(view: BoardView, id: string) {
     assert.equal(card.readOnly, true);
     assert.equal(card.canArchive, false);
     assert.equal(card.canDefer, false);
-    assert.equal(card.priorityRevision, undefined);
     return card;
 }
 
@@ -985,7 +984,7 @@ for (const paired of [false, true]) {
         if (paired) native.hosts.push(controlHost);
         await service.refresh();
         const [prior] = service.snapshot().sessions;
-        assert.ok(prior?.id === id && prior.canOpen && prior.priorityRevision);
+        assert.ok(prior?.id === id && prior.canOpen && !prior.readOnly);
         const route = hostId(remoteName);
         assert.ok(route);
         for (const state of ["disconnected", "connected"])
@@ -1615,17 +1614,6 @@ test("an unreadable host task recovers separately from other sessions on the sam
         /只读|核对/,
     );
     await verifyOpening(service, first, localHostId);
-    await assert.rejects(
-        service.request("/api/priority", {
-            accountScope: snapshot.accountScope,
-            hostId: localHostId,
-            kind: "session",
-            id: first,
-            priority: "high",
-            revision: 0,
-        }),
-        /不可修改/,
-    );
     const other = await service.update({
         ...revision(second),
         intent: "save-note",
@@ -1884,15 +1872,6 @@ for (const projects of [false, true]) {
         await assert.rejects(
             service.request("/api/archive", archiveClick(isolated)),
             /只读|尚未核对/,
-        );
-        await assert.rejects(
-            service.request("/api/priority", {
-                kind: "session",
-                id: first,
-                hostId: controlHost,
-                accountScope: view.accountScope,
-            }),
-            /不可修改/,
         );
         const [archived] = view.archivedSessions;
         assert.ok(archived && !archived.canRestore);
@@ -3889,28 +3868,26 @@ test("a notified side chat cannot publish the older in-flight read", {
             started.resolve();
             return earlier.promise;
         }
-        setImmediate(() => completed.resolve());
-        return { ...old, status: { type: "idle" } };
+        return { ...old, status: { type: "active", activeFlags: ["waitingOnUserInput"] } };
     };
     const refresh = service.refresh();
     await started.promise;
-    const counts: number[] = [];
+    const states: string[][] = [];
     const unsubscribe = service.subscribe(({ sessions }) => {
         const card = sessions.find(({ id }) => id === second);
         if (!card) return;
-        counts.push(card.sideChatActivity.items.length);
+        const items = card.sideChatActivity.items.map((item) => item.state);
+        states.push(items);
+        if (items.includes("waitingInput")) completed.resolve();
     });
     testContext.after(unsubscribe);
     service.notice(localHostId, sideRunning, true);
     earlier.resolve(old);
     await refresh;
     await completed.promise;
-    assert.ok(counts.length > 1);
-    assert.deepEqual(
-        service.snapshot().sessions.find(({ id }) => id === second)?.sideChatActivity.items,
-        [],
-    );
-    assert.ok(counts.every((total) => total === 0));
+    assert.deepEqual(states[0], []);
+    assert.deepEqual(states.at(-1), ["waitingInput"]);
+    assert.ok(states.every((items) => !items.includes("running")));
     assert.equal(count, 2);
 });
 
@@ -5077,121 +5054,6 @@ for (const mode of ["compatibility", "host"] as const) {
     });
 }
 
-test("priority rejects the still-visible revision of an externally archived card", async (context) => {
-    const { native, service } = fixture(context);
-    const directory = await taskFilesFixture(context, native);
-    await mkdir(join(directory, "one"));
-    const { archivedThreads } = archiveFixture(native);
-    await service.refresh();
-    const snapshot = service.snapshot();
-    const card = snapshot.sessions.find(({ id }) => id === second);
-    assert(card?.priorityRevision);
-    archivedThreads.add(second);
-    await assert.rejects(
-        service.request("/api/priority", {
-            ...card.priorityRevision,
-            accountScope: snapshot.accountScope,
-            id: card.id,
-            hostId: card.hostId,
-            kind: "session",
-            operation: crypto.randomUUID(),
-            value: "high",
-        }),
-        /已归档/,
-    );
-    const files = await readdir(directory, { recursive: true });
-    assert(!files.some((path) => path.endsWith(`/session.${card.id}.1.json`)));
-});
-
-test("a replacement service rejects a priority edit from the previous connection", async (context) => {
-    const writer = fixture(context);
-    const directory = await taskFilesFixture(context, writer.native);
-    await mkdir(join(directory, "one"));
-    archiveFixture(writer.native);
-    const reader = fixture(context);
-    Object.assign(reader.native, writer.native);
-    writer.settings.taskState = reader.settings.taskState = "host";
-
-    function editBasis(service: typeof writer.service) {
-        const { sessions, accountScope } = service.snapshot();
-        const card = sessions.find(({ id }) => id === second);
-        assert(card?.priorityRevision && accountScope);
-        return {
-            ...card.priorityRevision,
-            accountScope,
-            id: card.id,
-            hostId: card.hostId,
-            kind: "session",
-        };
-    }
-
-    await writer.service.refresh();
-    await writer.service.request("/api/priority", {
-        ...editBasis(writer.service),
-        value: "medium",
-        operation: crypto.randomUUID(),
-    });
-    const previous = editBasis(writer.service);
-    await reader.service.refresh();
-    const current = editBasis(reader.service);
-    assert.equal(current.version, previous.version);
-    assert.equal(current.recordKey, previous.recordKey);
-    const card = () => reader.service.snapshot().sessions.find(({ id }) => id === second);
-    assert.equal(card()?.priority, "medium");
-    await assert.rejects(
-        reader.service.request("/api/priority", {
-            ...previous,
-            value: "high",
-            operation: crypto.randomUUID(),
-        }),
-        /优先级暂不可修改/,
-    );
-    assert.equal(card()?.priority, "medium");
-    await reader.service.request("/api/priority", {
-        ...current,
-        value: "low",
-        operation: crypto.randomUUID(),
-    });
-    assert.equal(card()?.priority, "low");
-
-    reader.settings.writableThreadIds = [first];
-    await reader.service.refresh();
-    assert.equal(card()?.priority, "low");
-    assert.equal(card()?.priorityRevision, undefined);
-});
-
-test("priority edits from the previous account visit cannot reuse an unchanged record version", async (context) => {
-    const board = fixture(context);
-    const { native, service } = board;
-    const directory = await taskFilesFixture(context, native);
-    await mkdir(join(directory, "one"));
-    archiveFixture(native);
-    await service.refresh();
-    const card = () => service.snapshot().sessions.find(({ id }) => id === second);
-    const previous = card();
-    assert(previous?.priorityRevision);
-    await switchAwayAndBack(board);
-    const current = card();
-    assert(current?.priorityRevision);
-    assert.equal(current.priorityRevision.version, previous.priorityRevision.version);
-    assert.equal(current.priorityRevision.recordKey, previous.priorityRevision.recordKey);
-    const request = {
-        accountScope: previous.accountScope,
-        id: previous.id,
-        hostId: previous.hostId,
-        kind: "session",
-        value: "high",
-        operation: crypto.randomUUID(),
-    };
-    await assert.rejects(
-        service.request("/api/priority", { ...request, ...previous.priorityRevision }),
-        /优先级暂不可修改/,
-    );
-    assert.equal(card()?.priority, undefined);
-    await service.request("/api/priority", { ...request, ...current.priorityRevision });
-    assert.equal(card()?.priority, "high");
-});
-
 test("externally archived Codex history can be read and restored without changing placement", async (context) => {
     const { native, service, ledgers } = fixture(context);
     const { archivedThreads, writes } = archiveFixture(native);
@@ -5924,7 +5786,6 @@ for (const [host, version, inputVersion, tail, manual] of [
         const inputKey = JSON.stringify([turn.id, ["message"]]);
         const record: CardRecord = {
             note: "keep",
-            priority: "medium",
             inputVersion,
             inputKey,
             manual,
@@ -6024,7 +5885,6 @@ for (const [host, version, inputVersion, tail, manual] of [
         assert.equal(saved.session.execution.observedOn.thread, first);
         assert.equal(saved.session.execution.observedOn.scope, scope);
         assert.equal(saved.session.execution.observedOn.route, host);
-        assert.equal(saved.session.priority, "medium");
         assert.equal(saved.session.manual, true);
         assert.equal(saved.session.deferred?.reason, manual ? "keep" : undefined);
         assert.equal(await readFile(path(version), "utf8"), original);
@@ -6207,7 +6067,7 @@ test("persistent exec sessions require matching directory and history while inte
     await assert.rejects(service.request("/api/open", { id: first }));
 });
 
-test("ordinary session priorities and lifecycle survive removal of the entire retired service", async (context) => {
+test("ordinary session lifecycle survives removal of the retired todo service", async (context) => {
     const { service, native } = fixture(context);
     const root = await taskFilesFixture(context, native),
         home = join(root, "one");
@@ -6224,38 +6084,13 @@ test("ordinary session priorities and lifecycle survive removal of the entire re
         return files(method, params, route);
     };
     await service.refresh();
-    const { accountScope: scope } = service.snapshot();
     const card = () => {
         const row = service.snapshot().sessions.find((x) => x.id === second);
         assert(row);
         return row;
     };
-    assert.equal(card().priorityRevision?.recordKey, `session.${second}`);
-    const edit = (value: string | null) => ({
-        ...card().priorityRevision,
-        accountScope: scope,
-        id: second,
-        hostId: localHostId,
-        kind: "session",
-        operation: crypto.randomUUID(),
-        value,
-    });
-    for (const value of ["high", "medium", "low", null]) {
-        const request = edit(value);
-        await service.request("/api/priority", request);
-        await service.request("/api/priority", request);
-        assert.equal(card().priority, value ?? undefined);
-    }
-    assert.equal(card().priorityRevision?.version, 4);
-    const stale = edit("high");
-    await service.request("/api/priority", edit("low"));
-    await assert.rejects(service.request("/api/priority", stale));
-    await service.refresh();
-    assert.equal(card().priorityRevision?.version, 5);
-    assert.equal(card().priority, "low");
     for (const endpoint of ["open", "options", "run", "delete", "delete-status", "reconcile"])
         await assert.rejects(service.request(`/api/todo/${endpoint}`, {}), /退役|不兼容/);
-    await assert.rejects(service.request("/api/priority", { ...stale, kind: "todo" }));
     await assert.rejects(
         service.request("/api/column-sort", {
             state: "todo",

@@ -105,14 +105,12 @@ test("legacy deferral must not be cleared by an earlier phase reloaded after upg
         decision: "defer" as const,
         selectedAt: 100,
         note: "old",
-        priority: "high" as const,
     };
     const early = observe(legacy, activity("two", 70, false, ["one"]));
     assert.equal(cloudManagementState(early), "deferred");
     assert.equal(early.execution?.turnId, "two");
     const next = observe(early, activity("two", 110, true));
     assert.equal(cloudManagementState(next), "deferred");
-    assert.equal(next.priority, "high");
     assert.equal(next.note, "old");
 });
 

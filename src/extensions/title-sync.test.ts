@@ -658,7 +658,6 @@ test("routine refreshes reuse a read-only cache and never persist live action cr
     assert.equal(cached.canDefer, false);
     assert.equal(cached.canArchive, false);
     assert.equal(cached.canOpen, false);
-    assert.equal(cached.priorityRevision, undefined);
     const next = reopen();
     await next.refresh();
     assert.equal(cache.length, 1);
