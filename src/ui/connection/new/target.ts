@@ -2,7 +2,7 @@ import { nextTick, shallowReactive } from "vue";
 import { errorText } from "../../../error-text.js";
 import type { CloudDraftTarget } from "../../../extensions/desktop/cloud-composer.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
-import { cloudProjectFilter } from "../../browse/cloud-projects";
+import { cloudProjectFilter, isCloudProjectFilter } from "../../browse/cloud-projects";
 import { cloudProjectFacts, localProjectFacts, projectChoices } from "../../browse/project-choices";
 import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse/scope";
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../../controller";
@@ -26,8 +26,13 @@ const targetProject = (project?: CatalogProject) =>
     project?.origin === "targetServer" || project?.origin === "targetLegacy";
 const nativeDraftKey = (projectId: string) => `native-draft-operation:${projectId}`;
 
+const targetHints = {
+    codex: "打开原生输入页后核对主机和目录。由你发送第一句话，才会创建会话。",
+    work: "在原生输入页发送第一句话后创建会话。",
+};
+
 function pickerHint(projects: CatalogProject[], available: boolean) {
-    if (available) return "打开原生输入页后核对主机和目录。由你发送第一句话，才会创建会话。";
+    if (available) return targetHints.codex;
     const reasons = new Set(projects.map((project) => project.createError || ""));
     const reason = reasons.size === 1 ? [...reasons][0] : "";
     return reason || "此主机没有支持新建会话的项目。已有项目与会话仍可查看。";
@@ -78,8 +83,7 @@ export function createBoardNewTarget(
         if (view.host === "local") options.unshift({ id: "", name: "本机默认工作区" });
         view.projects = options;
         if (!keepSelection) view.project = options[0]?.id ?? null;
-        view.available = options.length > 0;
-        view.hint = pickerHint(projects, view.available);
+        validateTarget(pickerHint(projects, options.length > 0));
     }
 
     function selectHost(value: string) {
@@ -88,8 +92,19 @@ export function createBoardNewTarget(
         optionsForHost();
     }
 
+    function validateTarget(hint = targetHints[view.mode]) {
+        view.available = view.projects.some(({ id }) => id === view.project);
+        if (!view.available) view.project = null;
+        view.hint =
+            !view.available && view.projects.length
+                ? "当前项目暂时无法新建会话，请另选一个位置。"
+                : hint;
+    }
+
     function selectProject(value: string) {
-        if (view.projects.some(({ id }) => id === value)) view.project = value;
+        if (!view.projects.some(({ id }) => id === value)) return;
+        view.project = value;
+        validateTarget();
     }
 
     function cloudOptions(selected?: string | null) {
@@ -98,20 +113,24 @@ export function createBoardNewTarget(
             { id: "", name: "默认工作区" },
             ...projectChoices(projects.map(cloudProjectFacts), ({ id }) => id),
         ];
-        const scoped = scope.search
-            ? undefined
-            : projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
-        view.project = selected ?? scoped?.id ?? "";
-        view.available = true;
-        view.hint = "在原生输入页发送第一句话后创建会话。";
+        const scoped = projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
+        view.project = selected ?? scoped?.id ?? (isCloudProjectFilter(scope.project) ? null : "");
+        validateTarget();
     }
 
     function selectMode(mode: string) {
         if (mode !== "codex" && (mode !== "work" || !view.cloudEnabled)) return;
         const selected = view.mode === "codex" ? undefined : view.project;
         view.mode = mode;
-        if (mode === "codex") optionsForHost();
+        if (mode === "codex") initialProject();
         else cloudOptions(selected);
+    }
+
+    function initialProject() {
+        const inProject =
+            scope.project.startsWith("project:") && !isCloudProjectFilter(scope.project);
+        if (inProject) view.project = scope.project.slice("project:".length);
+        optionsForHost(inProject);
     }
 
     function openSelectedProject() {
@@ -124,16 +143,13 @@ export function createBoardNewTarget(
     async function showPicker(hosts: HostOption[]) {
         if (!hosts.length) return ports.announce(removedHost, true);
         view.hosts = hosts.map((item) => ({ id: item.value, name: hostName(item) }));
-        view.host = hosts[0]?.value ?? "";
+        const preferred = filters.selectedHost();
+        view.host = hosts.find((item) => item.value === preferred)?.value ?? hosts[0]?.value ?? "";
         view.hostLocked = scope.host !== "all";
         view.active = true;
         view.cloudEnabled = ports.snapshot().cloudEnabled === true;
         view.mode = "codex";
-        optionsForHost();
-        if (!scope.search && scope.project.startsWith("project:")) {
-            const selected = scope.project.slice("project:".length);
-            selectProject(selected);
-        }
+        initialProject();
         opening = true;
         await nextTick();
         opening = false;
@@ -152,7 +168,7 @@ export function createBoardNewTarget(
             return;
         }
         if (ports.snapshot().cloudEnabled !== true) {
-            if (!scope.search && scope.host !== "all" && scope.project.startsWith("project:"))
+            if (scope.host !== "all" && scope.project.startsWith("project:"))
                 return openSelectedProject();
             if (scope.host === "local") return void create(null);
         }

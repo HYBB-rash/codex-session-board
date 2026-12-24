@@ -1,10 +1,12 @@
-import { nextTick, shallowReactive, shallowRef, type VNode } from "vue";
+import { computed, nextTick, shallowReactive, shallowRef, type VNode } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
 import type { RecoveringSession } from "../../extensions/service.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
+import type { MenuGroup } from "../shared/command-menu";
 import { type Choice, Selection } from "../shared/selection";
-import { cloudDefaultProject, cloudProjectFilter, isCloudProjectFilter } from "./cloud-projects";
+import { boardAttention, dailyProject } from "./attention";
+import { cloudProjectFilter, isCloudProjectFilter } from "./cloud-projects";
 import {
     cloudProjectFacts,
     localProjectFacts,
@@ -22,10 +24,17 @@ const overview = {
     query: "",
 };
 
-export type BoardFilterMemory = Map<string, typeof overview>;
+export type BoardFilterMemory = Map<
+    string,
+    {
+        scope: typeof overview;
+        recent: readonly string[];
+        owner?: string | undefined;
+    }
+>;
 
 const histories: Choice[] = [
-    { id: "active", name: "活动" },
+    { id: "active", name: "活动会话" },
     { id: "cached", name: "历史缓存" },
 ];
 
@@ -66,30 +75,34 @@ export function createBoardFilters(
         locked: false,
         cloudEnabled: false,
         cloudActiveStatus: undefined as CloudHistoryStatus | undefined,
-        projectUnavailable: true,
+        recent: [] as readonly string[],
+        attention: undefined as ReturnType<typeof boardAttention> | undefined,
     });
     const searchInput = shallowRef<HTMLInputElement>();
     const loadingCloud = shallowRef(false);
+    let owner: string | undefined;
+    let confirmedSnapshot: BoardSnapshot | undefined;
+    let confirmedAttention: ReturnType<typeof boardAttention> | undefined;
     let catalogKey = "";
     let catalogOptions: Choice[] = [];
 
-    function projectOptions(host: string, cloud?: CloudProject[]) {
-        const items = catalog.hostProjects(host);
-        const key = JSON.stringify([host, items, cloud]);
+    function projectOptions(cloud: CloudProject[] = []) {
+        const items = catalog.hostProjects("all");
+        const key = JSON.stringify([items, cloud]);
         if (key === catalogKey) return catalogOptions;
-        const options: Choice[] = [{ id: "all", name: "全部项目" }];
-        if (host !== "all") options.push({ id: "default", name: "默认工作区" });
-        if (cloud) options.push({ id: cloudDefaultProject, name: "ChatGPT 默认工作区" });
+        const options: Choice[] = [
+            { id: "all", name: "全部会话" },
+            { id: dailyProject, name: "日常会话" },
+        ];
         options.push(
             ...projectChoices(
                 items.map((item) => localProjectFacts(item)),
                 ({ id }) => `project:${id}`,
             ),
         );
-        if (cloud)
-            options.push(
-                ...projectChoices(cloud.map(cloudProjectFacts), ({ id }) => cloudProjectFilter(id)),
-            );
+        options.push(
+            ...projectChoices(cloud.map(cloudProjectFacts), ({ id }) => cloudProjectFilter(id)),
+        );
         catalogKey = key;
         catalogOptions = options;
         return options;
@@ -139,7 +152,7 @@ export function createBoardFilters(
         const projectingRemoval =
             confirmed !== snapshot &&
             confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
-        const selectedHost = prior?.group?.id;
+        const selectedHost = prior?.group?.id ?? owner;
         const sourceHost =
             state.host === "all" && selectedHost && selectedHost !== "local"
                 ? catalog.hostCatalog(`host:${selectedHost}`)
@@ -149,52 +162,45 @@ export function createBoardFilters(
             ? Boolean(
                   snapshot.cloudLoading ||
                       snapshot.cloudIssues?.length ||
-                      snapshot.cloudActiveStatus === "incomplete",
+                      snapshot.cloudActiveStatus === "incomplete" ||
+                      snapshot.cloudActiveStatus === "more",
               )
             : projectCatalogUnavailable(local, sourceHost, snapshot, memory !== undefined);
         const retained = missingProject(prior, projectingRemoval, Boolean(unavailable));
         if (retained) return [...projects, retained];
         state.project = "all";
-        ports.announce("项目已移除，已回到当前主机的全部项目。");
+        ports.announce("项目已移除，已返回全部会话。");
         return projects;
     }
 
     const includesCloud = () =>
         state.host === "all" && state.history === "active" && state.source !== "codex";
     const searching = () => state.search && Boolean(state.query.trim());
-    const cloudSearch = () => searching() && includesCloud();
-
-    function scopedCloudProjects(snapshot: BoardSnapshot) {
-        if (!includesCloud()) return undefined;
-        return snapshot.cloudProjects ?? (snapshot.cloudLoading ? [] : undefined);
-    }
+    const cloudSearch = () =>
+        searching() &&
+        includesCloud() &&
+        (state.project === "all" ||
+            state.project === dailyProject ||
+            isCloudProjectFilter(state.project));
 
     function updateProjects(snapshot: BoardSnapshot, confirmed: BoardSnapshot) {
-        const allHosts = state.host === "all";
-        const remote = catalog.hostCatalog(state.host);
-        const cloud = scopedCloudProjects(snapshot);
-        if (!cloud && isCloudProjectFilter(state.project)) state.project = "all";
-        view.projectUnavailable = allHosts
-            ? cloud === undefined &&
-              !snapshot.projectCatalog.loaded &&
-              !catalog.hostProjects("all").length
-            : !snapshot.projectCatalog.loaded && (state.host === "local" || !remote);
+        if (snapshot.cloudEnabled === false && isCloudProjectFilter(state.project))
+            state.project = "all";
         view.projects = resolveProject(
-            projectOptions(state.host, cloud),
+            projectOptions(snapshot.cloudEnabled === false ? [] : snapshot.cloudProjects),
             snapshot,
             confirmed,
-            remote,
+            catalog.hostCatalog(state.host),
         );
+        if (!selected.value?.disabled) owner = selected.value?.group?.id;
     }
 
-    function matchesProject(
-        session: Pick<BoardSession, "projectId" | "projectIssue" | "cloudSource">,
-    ) {
+    const selected = computed(() => view.projects.find((item) => item.id === state.project));
+    function matchesProject(session: Pick<BoardSession, "id" | "projectId">) {
         if (state.project === "all") return true;
-        if (state.project === cloudDefaultProject)
-            return Boolean(session.cloudSource) && session.projectId === null;
-        if (state.project === "default") return session.projectId === null && !session.projectIssue;
-        return `project:${session.projectId}` === state.project;
+        if (state.project === dailyProject)
+            return session.projectId === null && confirmedAttention?.daily.has(session.id);
+        return Boolean(session.projectId) && `project:${session.projectId}` === state.project;
     }
 
     function matchesSearch(
@@ -220,7 +226,7 @@ export function createBoardFilters(
     function matchesRecovery(
         session: Pick<
             RecoveringSession,
-            "title" | "hostLabel" | "hostId" | "cloudSource" | "cloudProject" | "projectId"
+            "id" | "title" | "hostLabel" | "hostId" | "cloudSource" | "cloudProject" | "projectId"
         >,
     ) {
         if (state.history !== "active") return false;
@@ -232,9 +238,11 @@ export function createBoardFilters(
             state.host !== hostValue(session.hostId, session.hostId === "local")
         )
             return false;
-        return state.search
-            ? matchesSearch(session, state.query.trim().toLowerCase(), [])
-            : matchesProject(session);
+        return (
+            state.project !== dailyProject &&
+            matchesProject(session) &&
+            (!searching() || matchesSearch(session, state.query.trim().toLowerCase(), []))
+        );
     }
 
     function updateSessions({ projectCatalog }: BoardSnapshot) {
@@ -250,17 +258,21 @@ export function createBoardFilters(
         });
         view.total = sessions.length;
         const query = state.query.trim().toLowerCase();
-        const bySource =
-            state.source === "all"
-                ? sessions
-                : sessions.filter((session) => state.source === (session.cloudSource ?? "codex"));
-        view.matching = state.search
-            ? bySource.filter((session) => matchesSearch(session, query, projectCatalog.items))
-            : bySource.filter(matchesProject);
+        view.matching = sessions.filter(
+            (session) =>
+                (state.source === "all" || state.source === (session.cloudSource ?? "codex")) &&
+                matchesProject(session) &&
+                (!searching() || matchesSearch(session, query, projectCatalog.items)),
+        );
     }
 
-    function update(snapshot: BoardSnapshot, confirmed = snapshot) {
-        view.cloudEnabled = snapshot.cloudIssues !== undefined;
+    function update(snapshot: BoardSnapshot, confirmed = snapshot, stale = false) {
+        if (confirmedSnapshot !== confirmed) {
+            confirmedSnapshot = confirmed;
+            confirmedAttention = boardAttention(confirmed);
+        }
+        view.attention = stale ? undefined : confirmedAttention;
+        view.cloudEnabled = snapshot.cloudEnabled ?? snapshot.cloudIssues !== undefined;
         view.cloudActiveStatus = snapshot.cloudActiveStatus;
         if (!view.cloudEnabled) state.source = "all";
         updateHosts();
@@ -273,26 +285,86 @@ export function createBoardFilters(
         view.locked = ports.locked();
     }
 
-    function select(field: keyof typeof menus, value: string) {
-        if (ports.locked() || (field === "project" && view.projectUnavailable)) return;
-        if (!menus[field].options().some((option) => option.id === value && !option.disabled))
-            return;
-        state[field] = value;
-        if (field === "host") {
-            state.project = "all";
-            if (state.host === "local") state.history = "active";
-            ports.announce("");
-        }
+    function selectProject(id: string) {
+        if (ports.locked()) return;
+        const choice = view.projects.find((item) => item.id === id && !item.disabled);
+        if (!choice) return;
+        if (id === "all") return showActiveSession();
+        state.project = id;
+        if (choice.group) visitProject(id, choice.group.id);
+        else Object.assign(state, { host: "all", source: "all" });
+        state.history = "active";
+        state.query = "";
+        state.search = false;
         ports.changed();
+    }
+
+    function visitProject(id: string, host: string) {
+        const work = isCloudProjectFilter(id);
+        view.recent = [id, ...view.recent.filter((key) => key !== id)].slice(0, 5);
+        if (hostValue(host, host === "local") !== state.host || work) state.host = "all";
+        if (state.source !== (work ? "work" : "codex")) state.source = "all";
+    }
+
+    function selectHost(id: string) {
+        const group = selected.value?.group;
+        if (id === "all") return;
+        if (group && hostValue(group.id, group.id === "local") !== id) state.project = "all";
+        if (state.source !== "codex") state.source = "all";
+        if (id === "local") state.history = "active";
+        ports.announce("");
+    }
+
+    function selectSource(value: string) {
+        if (value === "all") return;
+        if (value !== "codex") {
+            state.host = "all";
+            state.history = "active";
+        }
+        if (
+            selected.value?.group &&
+            value !== (isCloudProjectFilter(state.project) ? "work" : "codex")
+        )
+            state.project = "all";
+    }
+
+    function selectHistory(value: string) {
+        if (value === "active") return;
+        if (state.project === dailyProject || isCloudProjectFilter(state.project))
+            state.project = "all";
+        if (state.source !== "codex") state.source = "all";
+    }
+
+    const apply = { host: selectHost, source: selectSource, history: selectHistory };
+    function selectField(field: keyof typeof apply, value: string) {
+        if (ports.locked() || state[field] === value) return;
+        state[field] = value;
+        apply[field](value);
+        ports.changed();
+    }
+
+    function group(field: keyof typeof apply, label: string, options: Choice[]): MenuGroup {
+        return {
+            id: `${field}-filter`,
+            label,
+            options,
+            selected: state[field],
+            choose(id) {
+                if (options.some((option) => option.id === id && !option.disabled))
+                    selectField(field, id);
+            },
+        };
     }
 
     async function toggle() {
         if (ports.locked()) return;
+        const resetResults = searching();
         state.search = !state.search;
-        ports.changed();
+        if (!state.search) state.query = "";
+        if (resetResults) ports.changed();
         await nextTick();
         if (state.search) searchInput.value?.focus();
-        else root.querySelector<HTMLElement>("#project-filter")?.focus();
+        else root.querySelector<HTMLElement>("#filter-toggle")?.focus();
     }
 
     async function loadOlderCloudPage(event: MouseEvent) {
@@ -323,7 +395,7 @@ export function createBoardFilters(
         const id = `${field}-filter`;
         const { name, label, options } = menus[field];
         return (
-            <label class="filter-field" for={id} hidden={project && state.search}>
+            <label class="filter-field" for={id}>
                 {name}
                 <Selection
                     id={id}
@@ -331,8 +403,10 @@ export function createBoardFilters(
                     options={options()}
                     selected={state[field]}
                     {...(project && { search: projectSearch })}
-                    disabled={view.locked || (project && view.projectUnavailable)}
-                    onChoose={(value) => select(field, value)}
+                    disabled={view.locked}
+                    onChoose={(value) =>
+                        field === "project" ? selectProject(value) : selectField(field, value)
+                    }
                 />
             </label>
         );
@@ -369,7 +443,7 @@ export function createBoardFilters(
                     aria-pressed={state.search}
                     disabled={view.locked}
                     onClick={toggle}>
-                    {state.search ? "选择项目" : "搜索会话"}
+                    {state.search ? "关闭搜索" : "搜索会话"}
                 </button>
                 {cloudSearch() && view.cloudActiveStatus === "more" && (
                     <button
@@ -390,12 +464,42 @@ export function createBoardFilters(
     }
 
     function showActiveSession() {
+        if (ports.locked()) return;
         Object.assign(state, overview);
         ports.changed();
+        root.querySelector<HTMLElement>("#project-filter")?.focus({ preventScroll: true });
     }
 
     return {
         component: BoardFilters,
+        selectProject,
+        selectedHost() {
+            const group = selected.value?.group;
+            if (!group || isCloudProjectFilter(state.project)) return state.host;
+            return hostValue(group.id, group.id === "local");
+        },
+        filterGroups: () => [
+            group("host", "主机", view.hosts),
+            ...(view.cloudEnabled ? [group("source", "来源", sources)] : []),
+        ],
+        viewGroups: () => [group("history", "会话范围", histories)],
+        searchInput,
+        toggle,
+        search(value: string) {
+            if (!ports.locked() && state.search) {
+                state.query = value;
+                ports.changed();
+            }
+        },
+        searchAllProjects() {
+            if (ports.locked()) return;
+            state.project = "all";
+            ports.changed();
+            searchInput.value?.focus();
+        },
+        loadingCloud,
+        loadOlderCloudPage,
+        cloudSearch,
         matchesRecovery,
         state,
         view,
@@ -405,10 +509,15 @@ export function createBoardFilters(
         showActiveSession,
         restore(account: string) {
             const saved = memory?.get(account);
-            if (saved) Object.assign(state, saved);
+            if (!saved) return;
+            Object.assign(state, saved.scope);
+            owner = saved.owner;
+            view.recent = saved.recent;
         },
         remember(account: string) {
-            memory?.set(account, { ...state });
+            memory?.set(account, { scope: { ...state }, recent: view.recent, owner });
         },
     };
 }
+
+export type BoardFilters = ReturnType<typeof createBoardFilters>;
