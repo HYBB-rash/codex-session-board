@@ -1,3 +1,6 @@
+import { common } from "../i18n/common.js";
+import { getLocale } from "../i18n/core.js";
+import { shell } from "../i18n/shell.js";
 import type { ConversationCommands } from "../navigation/contract.js";
 
 const actionsMarker = "data-codex-enhancer-conversation-actions";
@@ -69,7 +72,9 @@ const styles = `
         [${actionsMarker}][data-sidebar] button {
             display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 8px;
             border-radius: 8px; font: inherit; font-size: 13px;
+            min-height: 30px; height: auto; white-space: normal; overflow-wrap: anywhere;
         }
+        [${actionsMarker}][data-sidebar] svg { flex: none; }
         [${actionsMarker}][data-sidebar] button::after { content: attr(aria-label); }
         [${actionsMarker}] button:disabled { opacity: .4; cursor: default; }
         [${actionsMarker}]:not([data-floating]) [data-codex-enhancer-conversation-link],
@@ -82,7 +87,6 @@ const styles = `
 function sessionButtons(group: HTMLElement, active: () => boolean) {
     const field = document.createElement("input");
     field.readOnly = true;
-    field.setAttribute("aria-label", "请手动复制会话链接");
     field.style.cssText =
         "position:absolute;right:100%;top:50%;width:min(360px,65vw);background:Canvas;color:CanvasText;padding:8px;border-radius:8px";
     field.addEventListener("blur", () => field.remove());
@@ -103,13 +107,24 @@ function sessionButtons(group: HTMLElement, active: () => boolean) {
         pressed = undefined;
     });
 
+    function refreshLink() {
+        const key = feedback !== undefined ? "copied" : commands.url ? "copy" : "noLink";
+        labelShellButton(link.button, shell(key));
+    }
+    function refreshArchive() {
+        labelShellButton(
+            archive.button,
+            commands.archive ? common("archive") : commands.reason || shell("noArchive"),
+        );
+    }
     function resetLink() {
         field.blur();
         field.remove();
         field.value = "";
         window.clearTimeout(feedback);
+        feedback = undefined;
         link.icon.setAttribute("d", icons.link);
-        labelShellButton(link.button, commands.url ? "复制会话链接" : "会话链接暂不可用");
+        refreshLink();
     }
     async function copy() {
         const { url } = commands;
@@ -129,12 +144,17 @@ function sessionButtons(group: HTMLElement, active: () => boolean) {
         resetLink();
 
         link.icon.setAttribute("d", icons.copied);
-        labelShellButton(link.button, "已复制会话链接");
         feedback = window.setTimeout(resetLink, 2600);
+        refreshLink();
     }
     link.button.hidden = archive.button.hidden = true;
     group.append(link.button, archive.button);
     return {
+        refresh() {
+            field.setAttribute("aria-label", shell("manualCopy"));
+            refreshLink();
+            refreshArchive();
+        },
         reset() {
             resetLink();
         },
@@ -146,10 +166,7 @@ function sessionButtons(group: HTMLElement, active: () => boolean) {
             link.button.disabled = !next.url;
             archive.button.disabled = !next.archive;
             if (!next.archive) pressed = undefined;
-            labelShellButton(
-                archive.button,
-                next.archive ? "归档会话" : next.reason || "当前无法归档会话",
-            );
+            refreshArchive();
         },
     };
 }
@@ -165,13 +182,19 @@ export function conversationActions(
     const close = action("close", closeOverlay);
     group.setAttribute(actionsMarker, "");
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "会话窗口");
-    labelShellButton(close.button, "关闭会话");
     close.icon.setAttribute("d", icons.close);
     style.textContent = styles;
     group.append(style, close.button, toggle.button);
     const tools = sessionButtons(group, active);
     let focused: boolean | undefined;
+    function refresh() {
+        group.lang = getLocale();
+        group.setAttribute("aria-label", shell("session"));
+        const back = close.button.hasAttribute("data-return-to-board");
+        labelShellButton(close.button, shell(back ? "returnToBoard" : "close"));
+        labelShellButton(toggle.button, shell(focused ? "restore" : "expand"));
+        tools.refresh();
+    }
     function mount(parent: HTMLElement, expanded: boolean) {
         if (group.parentElement !== parent) parent.append(group);
         group.toggleAttribute("data-sidebar", parent !== document.body);
@@ -180,10 +203,11 @@ export function conversationActions(
         if (expanded) tools.reset();
         group.toggleAttribute("data-floating", !expanded);
         toggle.icon.setAttribute("d", expanded ? icons.restore : icons.expand);
-        labelShellButton(toggle.button, expanded ? "还原到浮窗" : "展开会话");
+        refresh();
         close.button.hidden = expanded;
     }
     return {
+        refresh,
         update: tools.update,
         float(frame: DOMRect) {
             mount(document.body, false);
@@ -204,7 +228,8 @@ export function conversationActions(
             group.style.left = "";
             group.style.top = "";
             toggle.button.remove();
-            labelShellButton(close.button, "返回看板");
+            close.button.setAttribute("data-return-to-board", "");
+            refresh();
             close.icon.setAttribute("d", icons.back);
             close.button.hidden = false;
         },

@@ -539,6 +539,22 @@ const fixture = `<!doctype html>
     const controls = requireFrom("./host.js")("./sidebar-tasks.js");
     const menus = requireFrom("./host.js")("./mode-menu.js");
     const { setLocale } = requireFrom("./host.js")("../i18n/core.js");
+    function checkLabels(...entries) {
+      const active = document.activeElement;
+      const native = document.documentElement.lang;
+      for (const [locale, index] of [["zh-CN", 2], ["en-US", 1]]) {
+        setLocale(locale);
+        if (document.documentElement.lang !== native || active !== document.activeElement)
+          throw Error("a UI translation changed the native document or focus");
+        for (const entry of entries) {
+          const control = entry[0];
+          const label = entry[index];
+          if (!control.isConnected || control.ariaLabel !== label || control.closest("[lang]")?.lang !== locale ||
+              (control.title && control.title !== label))
+            throw Error("inconsistent accessible name or tooltip: " + label);
+        }
+      }
+    }
     (${verifyMenuIntegration})(menus, ${verifyReselection}, setLocale);
     (${verifyModeDecoy})(controls, menus);
     (${verifyModeStartup})(controls, menus, ${startupSurface}, ${verifyChoice});
@@ -643,6 +659,8 @@ const fixture = `<!doctype html>
       closed: () => draftClosed++,
     });
     const draftShell = openPage.querySelector(loading);
+    checkLabels([draftShell, "Opening session", "正在打开会话"],
+      [openPage.querySelector(scrim), "Close session", "关闭会话"]);
     draftShell.getAnimations()[0].finish();
     const draftDestination = draftShell.getBoundingClientRect();
     await settle();
@@ -1039,13 +1057,18 @@ const fixture = `<!doctype html>
     const archive = capsule.querySelector("[data-codex-enhancer-conversation-archive]");
     if (!link || !archive || !isClickable(link) || !isClickable(archive))
       throw Error("missing floating session actions");
+    checkLabels([capsule, "Session window", "会话窗口"],
+      [toggleLayout, "Expand session", "展开会话"], [closeLayout, "Close session", "关闭会话"],
+      [archive, "Archive session", "归档会话"], [link, "Copy session link", "复制会话链接"]);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
       writeText: async url => operations.push(url),
     } });
     link.click();
     await settle();
-    archive.click();
-    if (operations.join() !== "codex://threads/thread,archive" || link.title !== "已复制会话链接")
+    archive.dispatchEvent(new PointerEvent("pointerdown"));
+    checkLabels([link, "Session link copied", "已复制会话链接"]);
+    archive.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+    if (operations.join() !== "codex://threads/thread,archive")
       throw Error("floating session action failed");
     navigator.clipboard.writeText = async () => { throw Error("denied"); };
     link.click();
@@ -1053,7 +1076,13 @@ const fixture = `<!doctype html>
     const manual = capsule.querySelector("input");
     if (!manual || manual.value !== "codex://threads/thread" || manual.selectionEnd !== manual.value.length)
       throw Error("clipboard failure lost manual copy");
+    manual.setSelectionRange(2, 9);
+    checkLabels([manual, "Copy the session link manually", "请手动复制会话链接"]);
+    if (manual.selectionStart !== 2 || manual.selectionEnd !== 9 || document.activeElement !== manual)
+      throw Error("translating manual copy reset the selected range");
     updateTools({});
+    checkLabels([link, "Session link unavailable", "会话链接暂不可用"],
+      [archive, "Archiving unavailable", "当前无法归档会话"]);
     if (manual.isConnected) throw Error("revoked link remained visible");
     archive.click();
     link.click();
@@ -1103,6 +1132,7 @@ const fixture = `<!doctype html>
     toggleLayout.click();
     if (!isClickable(toggleLayout) || !closeLayout.hidden)
       throw new Error("focus mode without a native end slot lost the restore button");
+    checkLabels([toggleLayout, "Restore window", "还原到浮窗"]);
     rightHeader.style.width = "auto";
     rightTabs.before(rightHeader);
     if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
@@ -1517,6 +1547,10 @@ const fixture = `<!doctype html>
       };
       checkLayer(false);
       toggle.click();
+      checkLabels([toggle, "Restore window", "还原到浮窗"]);
+      if (routeListeners.size !== 2 || threadInput.value !== "unsent" ||
+          list.scrollTop !== 135 || toggle.scrollWidth > toggle.clientWidth)
+        throw Error("translating the focused session changed the route, draft, scroll position or button size");
       checkLayer(true);
       const history = document.createElement("div");
       history.setAttribute("data-history-message-id", "prior");
@@ -1568,7 +1602,7 @@ const fixture = `<!doctype html>
       if (!await openWideConversation({openCard: async () => archiveTarget}, origin))
         throw new Error("failed to open a conversation for recovery");
       const originalScrim = covered.querySelector(scrim);
-      const back = () => document.querySelector('[data-codex-enhancer-conversation-close][aria-label="返回看板"]');
+      const back = () => document.querySelector("[data-codex-enhancer-conversation-close][data-return-to-board]");
       if (dismiss === "button") {
         document.head.append(flash);
         await settle();
@@ -1591,6 +1625,7 @@ const fixture = `<!doctype html>
           routeListeners.size !== 2 || !near(conversation.getBoundingClientRect().left, left.getBoundingClientRect().right) ||
           modeControl.dispatchEvent(pointer()) || threadInput.value !== "unsent")
         throw new Error("layout failure did not expose the same native session with one return path");
+      checkLabels([button, "Back to board", "返回看板"]);
       repair();
       await settle();
       if (back() !== button || !covered.inert) throw new Error("the broken frame automatically reopened");
@@ -1979,6 +2014,7 @@ const fixture = `<!doctype html>
 const modules = [
     "../object.js",
     "../i18n/core.js",
+    "../i18n/common.js",
     "../i18n/shell.js",
     "./host.js",
     "../extensions/desktop/product-mode.js",

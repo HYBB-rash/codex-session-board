@@ -14,6 +14,8 @@ import {
     productModeAttribute,
     type WindowModeSelection,
 } from "../extensions/desktop/product-mode.js";
+import { getLocale, onLocale } from "../i18n/core.js";
+import { shell } from "../i18n/shell.js";
 import type {
     ConversationTarget,
     ConversationTools,
@@ -686,7 +688,6 @@ function mountConversation(
     const scrim = document.createElement("button");
     scrim.type = "button";
     scrim.setAttribute(SCRIM, "");
-    scrim.setAttribute("aria-label", "关闭会话");
     scrim.style.cssText =
         "position:absolute;inset:0;z-index:1;border:0;cursor:pointer;background:light-dark(#262d431b,#0b0c1070);color:inherit;font:inherit;-webkit-app-region:no-drag;";
     for (const edge of ["left", "right", "top", "bottom"]) {
@@ -713,6 +714,7 @@ function mountConversation(
         ...(options?.tools && { tools: options.tools }),
     };
     page.conversation = conversation;
+    refreshOverlay(conversation);
     if (background) background.inert = true;
     document.head.append(style);
     panel.append(scrim, loading);
@@ -720,10 +722,19 @@ function mountConversation(
     return conversation;
 }
 
+function refreshOverlay({ scrim, loading, actions }: ConversationOverlay) {
+    scrim.lang = getLocale();
+    scrim.setAttribute("aria-label", shell("close"));
+    if (loading) {
+        loading.lang = getLocale();
+        loading.setAttribute("aria-label", shell("opening"));
+    }
+    actions?.refresh();
+}
+
 function loadingConversation(): HTMLElement {
     const loading = document.createElement("section");
     loading.setAttribute(LOADING, "");
-    loading.setAttribute("aria-label", "正在打开会话");
     loading.style.cssText =
         "position:fixed;z-index:2;margin:0;box-sizing:border-box;overflow:hidden;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:16px;background:var(--color-surface,Canvas);box-shadow:0 18px 56px light-dark(#141b353b,#0009);";
     return loading;
@@ -1459,6 +1470,9 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
             signal,
         });
         window.addEventListener("resize", () => render(host), { signal });
+        onLocale(() => {
+            if (host.page?.conversation) refreshOverlay(host.page.conversation);
+        }, signal);
         document.addEventListener("visibilitychange", () => render(host), { signal });
         if (owner) owner.addEventListener("abort", stopWatching, { once: true, signal });
         else window.addEventListener("pagehide", stopWatching, { once: true, signal });
