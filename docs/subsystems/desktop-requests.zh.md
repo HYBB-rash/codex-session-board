@@ -30,4 +30,4 @@
 
 已保存的优先级可在重连和账号切换后读回。宿主连接、Codex 账号访问或云端工作区访问换代时，原编辑资格随即失效。看板按此资格处理待确认的操作和重试。[宿主优先级](../../src/extensions/session-authority/priority.ts) · [看板投影](../../src/ui/session-changes.ts)
 
-Codex 项目分配的确认绑定连接、账号访问和卡片版本。目标项目必须有匹配的根目录。人工分配与草稿补配都在活动目录核对之后读取会话归属。写入回执丢失时，从原生项目 ID 确认结果。[项目分配回归](../../src/extensions/project-assignment.test.ts)
+宿主项目 ID 为空时，桌面端仍可保存[原生归属](../../src/extensions/desktop/local-projects.ts)。按主机和数据目录解析项目 ID，仅供展示。[项目分配](../../src/extensions/project-assignment.test.ts)的确认绑定连接、账号访问、卡片版本和原生选择。核对根目录和原生选择后，写入前复验活动状态。回执丢失时，从宿主项目 ID 确认结果。
