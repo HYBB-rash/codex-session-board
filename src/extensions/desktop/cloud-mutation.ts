@@ -229,7 +229,7 @@ export function writableCloudOrigin(origin: string | null): origin is WritableCl
 }
 
 export function matchesCloudChange(change: CloudChange, row: CloudConversation): boolean {
-    if (change.kind === "rename") return row.title === change.title;
+    if (change.kind === "rename") return !row.titleMissing && row.title === change.title;
     return row.archived === change.archived;
 }
 

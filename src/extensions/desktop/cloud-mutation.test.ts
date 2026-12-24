@@ -377,3 +377,33 @@ test("an archive binds the visible summary, selected branch and live request wit
         assert.equal(sent, 1);
     }
 });
+
+test("a rename matching the placeholder needs a literal readback and is then idempotent", async () => {
+    const missing = cloudConversation({
+        id: work.id,
+        conversation_origin: "tpp",
+        is_archived: false,
+    });
+    const change = { kind: "rename", title: missing.title, previousTitle: missing.title } as const;
+    let observed = missing;
+    let sent = 0;
+    const mutate = () =>
+        confirmCloudMutation(change, {
+            read: async () => observed,
+            send: async () => {
+                sent++;
+            },
+            current() {},
+            pause: async () => {},
+        });
+    assert.deepEqual(await mutate(), { status: "pending" });
+    assert.equal(sent, 1);
+    observed = cloudConversation({
+        id: work.id,
+        title: missing.title,
+        conversation_origin: "tpp",
+        is_archived: false,
+    });
+    assert.deepEqual(await mutate(), { status: "confirmed", row: observed });
+    assert.equal(sent, 1);
+});
