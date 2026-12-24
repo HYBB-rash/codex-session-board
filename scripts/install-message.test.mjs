@@ -30,3 +30,19 @@ test("installation refusal works before compilation and never enters an obsolete
         }
     }
 });
+
+test("the Node compiler can explain missing output before the compiled CLI exists", () => {
+    for (const [language, expected] of [
+        ["zh-Hans", "编译器未生成"],
+        ["en-GB", "compiler did not produce"],
+    ]) {
+        const result = spawnSync(process.execPath, ["install-message.mjs", "nodeOutput"], {
+            cwd: import.meta.dirname,
+            encoding: "utf8",
+            env: { ...process.env, CODEX_ENHANCER_LANGUAGE: language },
+        });
+        assert.equal(result.status, 0);
+        assert.equal(result.stdout, "");
+        assert.ok(result.stderr.includes(expected));
+    }
+});

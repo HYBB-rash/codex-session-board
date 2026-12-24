@@ -34,6 +34,7 @@ const sinks = new Set([
 const codeAnchors = new Set(["u.A", "m.A"]);
 const components =
     /^(?:src\/(?:ui|installer|bin)\/|src\/runtime\/(?:host|mode-menu|conversation-actions|preload|sidebar-tasks)\.ts$|src\/extensions\/sidebar-item\.ts$)/;
+const buildScript = (file) => file.startsWith("scripts/") || file.endsWith(".config.mts");
 const valueOperators = new Set([
     ts.SyntaxKind.PlusToken,
     ts.SyntaxKind.BarBarToken,
@@ -76,7 +77,7 @@ function receiver(node) {
     return "";
 }
 function checkInvocation(node, check, file) {
-    const command = file.startsWith("src/bin/");
+    const command = file.startsWith("src/bin/") || buildScript(file);
     const name = receiver(node.expression);
     const [first, second] = node.arguments ?? [];
     if (
@@ -114,6 +115,7 @@ function checkInvocation(node, check, file) {
 function output(node, check, file) {
     if (ts.isCallExpression(node) || ts.isNewExpression(node))
         return checkInvocation(node, check, file);
+    if (buildScript(file)) return;
     if (
         ts.isPropertyAssignment(node) &&
         (caption.test(node.name.text) || labelProperty.test(node.name.text))
@@ -208,10 +210,14 @@ export function checkPresentation(file, source) {
 }
 
 export function* checkSurfaces() {
-    for (const path of globSync("src/**/*.{ts,tsx,vue}")) {
+    for (const path of globSync([
+        "src/**/*.{ts,tsx,vue,mts}",
+        "scripts/{build,emit-node,install-message,npm-install}.mjs",
+        "scripts/distribution/**/*.mjs",
+    ])) {
         const file = path.replaceAll("\\", "/");
         if (
-            !components.test(file) ||
+            (!components.test(file) && !buildScript(file)) ||
             file.includes("/test-support/") ||
             file.includes(".test.") ||
             file.endsWith(".d.ts")

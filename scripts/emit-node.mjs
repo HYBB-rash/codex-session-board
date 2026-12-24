@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import ts from "typescript";
+import { installMessage } from "./install-message.mjs";
 
 const root = join(import.meta.dirname, "..");
 const ui = join(root, "src", "ui").replaceAll("\\", "/");
@@ -20,7 +21,7 @@ if (config.errors.length) fail(config.errors);
 const nodeFiles = config.fileNames.filter((filename) => !filename.startsWith(`${ui}/`));
 const result = ts.createProgram(nodeFiles, config.options).emit();
 if (result.diagnostics.length) fail(result.diagnostics);
-if (result.emitSkipped) throw new Error("Node JavaScript output was skipped");
+if (result.emitSkipped) throw new Error(installMessage("nodeOutput"));
 
 const emittedFiles = new Set(result.emittedFiles.map((filename) => resolve(filename)));
 const groups = readdirSync(config.options.rootDir, { withFileTypes: true })

@@ -3,6 +3,8 @@ import vueJsx from "@vitejs/plugin-vue-jsx";
 import { build } from "esbuild";
 import { defineConfig, type Plugin, build as viteBuild } from "vite";
 import { operationMetadata } from "../../../compat/operation-registry.js";
+import "../../../i18n/command/initialize.js";
+import { distributionIssue } from "../../../i18n/command/distribution.js";
 import { manifestLabels } from "../../../i18n/standalone.js";
 import { boardVue } from "../vue.mjs";
 
@@ -20,7 +22,7 @@ function standaloneAssets(): Plugin {
             const code = outputs
                 .flatMap((item) => ("output" in item ? item.output : []))
                 .find((entry) => entry.type === "chunk")?.code;
-            if (!code) throw new Error("无法生成 MCP App");
+            if (!code) throw distributionIssue("mcpOutput");
             const script = code.replace(/<\/script/gi, "<\\/script");
             const html = readFileSync("src/ui/entry/standalone/index.html", "utf8");
             this.emitFile({ type: "asset", fileName: "index.html", source: html });
@@ -58,7 +60,7 @@ function standaloneAssets(): Plugin {
                 target: "es2022",
             });
             const page = offline.outputFiles[0]?.text;
-            if (!page) throw new Error("Missing offline script");
+            if (!page) throw distributionIssue("offlineOutput");
             const worker = await build({
                 define: { __OFFLINE__: JSON.stringify(page.replace(/<\/script/gi, "<\\/script")) },
                 entryPoints: ["src/ui/entry/standalone/sw.ts"],
@@ -68,7 +70,7 @@ function standaloneAssets(): Plugin {
                 target: "es2022",
             });
             const sw = worker.outputFiles[0];
-            if (!sw) throw new Error("无法生成 PWA 服务组件");
+            if (!sw) throw distributionIssue("workerOutput");
             this.emitFile({ type: "asset", fileName: "sw.js", source: sw.contents });
         },
     };

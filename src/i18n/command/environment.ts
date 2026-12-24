@@ -25,6 +25,10 @@ export function chooseCommandLocale(
 
 export function installMessages({ messages }: Pick<typeof import("../core.js"), "messages">) {
     return messages({
+        nodeOutput: {
+            "en-US": "The compiler did not produce the JavaScript files for Node.js.",
+            "zh-CN": "编译器未生成供 Node.js 使用的 JavaScript 文件。",
+        },
         retired: {
             "en-US":
                 "The old installer has been retired. Keep the original data and use the separate recovery tool to review it.",

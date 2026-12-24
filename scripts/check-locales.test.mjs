@@ -46,6 +46,9 @@ test("visible output must use resources, independent of script and language", ()
         ["src/ui/empty.ts", 'ports.announce(() => "Not allowed");'],
         ["src/runtime/host.ts", 'page.textContent="切换";'],
         ["src/runtime/host.ts", 'button.setAttribute("aria-label","Stop");'],
+        ["scripts/emit-node.mjs", 'throw new Error("Skipped output");'],
+        ["scripts/distribution/build.mjs", 'console.error("编译失败");'],
+        ["src/ui/entry/standalone/vite.config.mts", 'throw new Error("Missing script");'],
         ["src/bin/app.ts", 'console.log("Try again");'],
         ["src/installer/setup.ts", 'throw new Error("请退出");'],
     ]) {
@@ -53,6 +56,13 @@ test("visible output must use resources, independent of script and language", ()
     }
 });
 test("diagnostic logs, CSS and native selectors do not become translation resources", () => {
+    assert.deepEqual(
+        checkPresentation(
+            "src/ui/entry/standalone/vite.config.mts",
+            'plugin({ name: "session-board-assets" });',
+        ),
+        [],
+    );
     const source = `
         const menu = <button title={label("more")}>{session.title}</button>;
         if (button.getAttribute("aria-label")==="停止") return;

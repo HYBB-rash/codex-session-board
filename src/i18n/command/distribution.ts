@@ -2,6 +2,15 @@ import { messages } from "../core.js";
 import { commandIssues } from "./issues.js";
 
 export const distributionText = messages({
+    mcpOutput: { "en-US": "Couldn’t build the MCP App.", "zh-CN": "无法生成 MCP 应用。" },
+    offlineOutput: {
+        "en-US": "The offline page script is missing.",
+        "zh-CN": "缺少离线页面脚本。",
+    },
+    workerOutput: {
+        "en-US": "Couldn’t build the PWA service worker.",
+        "zh-CN": "无法生成 PWA 服务工作线程脚本。",
+    },
     target: {
         "en-US": "Expected local, all, core or stage",
         "zh-CN": "构建目标应为 local、all、core 或 stage",
