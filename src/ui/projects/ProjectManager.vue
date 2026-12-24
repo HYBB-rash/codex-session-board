@@ -10,10 +10,10 @@
     <section class="project-manager-content" :aria-busy="busy || loading">
         <header class="project-manager-header wrap-row">
             <h2 id="project-manager-title">{{ title }}</h2>
-            <button type="button" class="quiet" :disabled="busy || !!editor" @click="close">关闭</button>
+            <button type="button" class="quiet" :disabled="busy || !!editor" @click="close">{{ common("close") }}</button>
         </header>
         <form v-if="editor" class="project-manager-form" @submit.prevent="submit">
-            <p class="project-host">{{ editedHost?.label }}</p>
+            <p class="project-host">{{ editedHost && hostName(editedHost) }}</p>
             <template v-if="editedProject">
                 <strong>{{ editedProject.name }}</strong>
                 <ul class="project-paths muted-caption">
@@ -21,7 +21,7 @@
                 </ul>
             </template>
             <label v-for="field in inputFields" :key="field">
-                {{ field === "name" ? "项目名称" : directoryLabel }}
+                {{ field === "name" ? managerText("name") : directoryLabel }}
                 <input
                     v-model.trim="editor.submission[field]"
                     :maxlength="field === 'name' ? 255 : 4096"
@@ -31,32 +31,32 @@
                     data-project-focus>
             </label>
             <p v-if="action === 'changeDirectory'" class="reason">
-                已有会话继续使用原来的工作目录。
+                {{ managerText("existing") }}
                 <template v-if="editedProject && editedProject.roots.length > 1">
-                    此次更改主目录，其余登记目录保留。
+                    {{ managerText("primary") }}
                 </template>
             </p>
             <template v-if="action === 'remove' && editor.preview">
                 <ul class="project-removal-impact">
-                    <li>{{ membership("活动", editor.preview.active) }}</li>
-                    <li>{{ membership("已归档", editor.preview.archived) }}</li>
+                    <li>{{ membership("active", editor.preview.active) }}</li>
+                    <li>{{ membership("archived", editor.preview.archived) }}</li>
                 </ul>
-                <p class="reason">移除项目登记并解除会话归属，保留会话历史和文件。</p>
+                <p class="reason">{{ managerText("impact") }}</p>
             </template>
             <template v-if="action === 'link'">
                 <template v-if="nativeOptions.length">
-                    <label for="project-native-entry">原生项目入口</label>
-                    <Selection id="project-native-entry" label="原生项目入口" placeholder="请选择要关联的入口"
+                    <label for="project-native-entry">{{ managerText("native") }}</label>
+                    <Selection id="project-native-entry" :label="managerText('native')" :placeholder="managerText('select')"
                                :options="nativeOptions" :selected="editor.submission.nativeId || null" :search="projectSearch()"
                                :required="true" :disabled="busy" data-project-focus @choose="editor.submission.nativeId = $event" />
                 </template>
-                <p class="reason">关联后，原有会话仍归属于远端项目。</p>
+                <p class="reason">{{ managerText("linkedRemote") }}</p>
             </template>
             <p v-if="action === 'continue'" class="reason">
-                先核对原有操作，只补做尚未完成的步骤。
+                {{ managerText("resume") }}
             </p>
             <div class="dialog-actions">
-                <button type="button" :disabled="busy" data-project-cancel @click="showList('discard')">取消</button>
+                <button type="button" :disabled="busy" data-project-cancel @click="showList('discard')">{{ common("cancel") }}</button>
                 <button
                     type="submit"
                     :class="action === 'remove' ? 'primary project-remove' : 'primary'"
@@ -67,25 +67,25 @@
         </form>
         <template v-else>
             <div class="project-manager-bar wrap-row">
-                <label for="project-manager-host">主机</label>
-                <Selection id="project-manager-host" label="主机" :options="hostOptions" :selected="selected"
+                <label for="project-manager-host">{{ common("host") }}</label>
+                <Selection id="project-manager-host" :label="common('host')" :options="hostOptions" :selected="selected"
                            :disabled="busy || !catalog.hosts.length" @choose="selectHost" />
                 <button
                     type="button"
                     class="primary"
                     :disabled="busy || Boolean(readError) || !host?.canCreate"
                     @click="create">
-                    ＋ 新建项目
+                    {{ managerText("add") }}
                 </button>
             </div>
-            <p v-if="host?.reason" class="reason">{{ host.reason }}</p>
+            <p v-if="host?.reason" class="reason">{{ displayDiagnostic(host.reason) }}</p>
             <p v-if="!catalog.enabled && !loading && !readError" class="reason">
-                当前 Codex 构建尚未验证项目管理。
+                {{ managerText("unverified") }}
             </p>
-            <p v-if="loading && !catalog.hosts.length" role="status">正在读取项目…</p>
-            <p v-else-if="!readError && !items.length" class="reason">当前主机没有可显示的项目。</p>
+            <p v-if="loading && !catalog.hosts.length" role="status">{{ managerText("loading") }}</p>
+            <p v-else-if="!readError && !items.length" class="reason" data-empty-projects>{{ managerText("empty") }}</p>
             <ul v-else class="project-manager-list">
-                <li v-for="item in items" :key="item.id" class="project-manager-row">
+                <li v-for="item in items" :key="item.id" class="project-manager-row" :data-native="item.native">
                     <div class="project-manager-info">
                         <strong>{{ item.name }}</strong>
                         <ul class="project-paths muted-caption">
@@ -100,10 +100,10 @@
                 </li>
             </ul>
         </template>
-        <p v-if="readError" class="notice" role="alert">{{ readError }}</p>
-        <p v-if="notice.text" :class="notice.error ? 'notice' : 'reason'" role="status">{{ notice.text }}</p>
+        <p v-if="readError" class="notice" role="alert">{{ readText(readError) }}</p>
+        <p v-if="notice.text" :class="notice.error ? 'notice' : 'reason'" role="status">{{ readText(notice.text) }}</p>
         <button v-if="readError" type="button" :disabled="loading || busy" @click="refresh">
-            重新读取项目
+            {{ managerText("refresh") }}
         </button>
     </section>
 </dialog>
@@ -111,7 +111,6 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, shallowRef, useTemplateRef } from "vue";
-import { errorText } from "../../error-text.js";
 import type {
     ManagedProject,
     ManagedProjects,
@@ -119,10 +118,15 @@ import type {
     ProjectRemovalPreview,
     ProjectSubmission,
 } from "../../extensions/project-management-types";
+import { common } from "../../i18n/common";
+import { type LiveText, readText } from "../../i18n/core";
+import { diagnosticText, displayDiagnostic, localizedError } from "../../i18n/diagnostics.js";
+import { managerText, operationText } from "../../i18n/manager";
+import { scopeText } from "../../i18n/scope";
 import { nativeProjectFacts, projectChoices, projectSearch } from "../browse/project-choices";
 import type { BoardRequest } from "../controller";
 import { Selection } from "../shared/selection";
-import { actionLabels, type ExistingProjectAction, ProjectActions } from "./actions";
+import { type ExistingProjectAction, ProjectActions } from "./actions";
 import {
     confirmedProjectChange,
     type OptimisticProject,
@@ -155,8 +159,8 @@ const editor = shallowRef<ProjectEditor>();
 const reading = shallowRef<symbol>();
 const loading = computed(() => reading.value !== undefined);
 const busy = ref(false);
-const notice = shallowRef({ text: "", error: false });
-const readError = ref("");
+const notice = shallowRef<{ text: LiveText; error: boolean }>({ text: "", error: false });
+const readError = shallowRef<LiveText>("");
 const optimistic = shallowRef<OptimisticProject>();
 const proposals = new Map<string, OptimisticProject>();
 let interval: number | undefined;
@@ -173,13 +177,15 @@ const inputFields = computed(() => {
     if (action.value === "rename") return ["name"] as const;
     return action.value === "changeDirectory" ? ["path"] as const : [];
 });
-const directoryLabel = computed(() => action.value === "create" ? "当前主机上的现有目录" : "新的登记目录");
+const directoryLabel = computed(() => action.value === "create" ? managerText("existingPath") : managerText("newPath"));
 const editedProject = computed(() => editor.value?.project);
 const editedHost = computed(() => {
     const id = editor.value?.submission.hostId ?? editedProject.value?.hostId;
     return catalog.value.hosts.find((item) => item.id === id);
 });
-const hostOptions = computed(() => catalog.value.hosts.map(({ id, label }) => ({ id, name: label })));
+const hostName = (entry: ManagedProjects["hosts"][number]) =>
+    entry.id === "local" ? scopeText("local") : entry.label;
+const hostOptions = computed(() => catalog.value.hosts.map((entry) => ({ id: entry.id, name: hostName(entry) })));
 const nativeOptions = computed(() => {
     const host = editedHost.value;
     if (!host) return [];
@@ -194,27 +200,27 @@ function selectHost(id: string) {
 
 const title = computed(() => {
     const currentAction = action.value;
-    if (!currentAction) return "项目管理";
-    return currentAction === "create" ? "新建项目" : actionLabels[currentAction];
+    if (!currentAction) return managerText("manage");
+    return managerText(currentAction);
 });
 const submitLabel = computed(() => {
     const currentAction = action.value;
-    if (currentAction === "remove") return "确认移除项目";
-    if (currentAction === "link" || currentAction === "continue") return actionLabels[currentAction];
-    return "保存";
+    if (currentAction === "remove") return managerText("confirm");
+    if (currentAction === "link" || currentAction === "continue") return managerText(currentAction);
+    return common("save");
 });
-const nativeStatus = {
-    linked: "",
-    unlinked: "原生目录尚未关联",
-    ambiguous: "请选择要关联的原生项目",
-    pending: "同步待确认",
-};
-const projectStatus = (item: ManagedProject) => item.message || nativeStatus[item.native];
-const membership = (label: string, count: number | null) =>
-    count === null ? `${label}会话数量暂无法核对` : `${count} 个${label}会话`;
+function projectStatus(item: ManagedProject) {
+    if (optimistic.value?.action === "link" && item === optimistic.value.optimistic) return managerText("linked");
+    if (item.message) return displayDiagnostic(item.message);
+    return item.native === "linked" ? "" : managerText(item.native);
+}
+function membership(kind: "active" | "archived", count: number | null) {
+    if (count === null) return managerText(kind === "active" ? "unknownActive" : "unknownArchived");
+    return managerText(kind, { count });
+}
 
-function notify(text: string, error = false) {
-    notice.value = { text, error };
+function notify(text: LiveText, error = false) {
+    notice.value = { text: typeof text === "string" && text ? () => displayDiagnostic(text) : text, error };
 }
 
 function resetStage() {
@@ -234,14 +240,14 @@ async function readCatalog(): Promise<ManagedProjects | undefined> {
         const next = (await ports.request("/api/projects")) as ManagedProjects;
         if (!current(request)) return;
         if (!Array.isArray(next?.hosts) || !Array.isArray(next.items))
-            throw new Error("项目列表回执无效");
+            throw localizedError(() => managerText("invalid"));
         catalog.value = next;
         readError.value = "";
         if (!next.hosts.some(({ id }) => id === selected.value))
             selected.value = next.hosts[0]?.id ?? "";
         return next;
     } catch (error) {
-        if (current(request)) readError.value = errorText(error);
+        if (current(request)) readError.value = diagnosticText(error);
         return undefined;
     } finally {
         if (reading.value === request) reading.value = undefined;
@@ -315,7 +321,7 @@ async function withProjectAction<Result>(run: () => Promise<Result>) {
     try {
         return await run();
     } catch (error) {
-        if (current()) notify(errorText(error), true);
+        if (current()) notify(diagnosticText(error), true);
         return undefined;
     } finally {
         busy.value = false;
@@ -348,12 +354,6 @@ async function choose(action: ExistingProjectAction, project: ManagedProject, tr
     if (preview) submission.token = preview.token;
     await edit({ submission, project, preview, trigger });
 }
-
-const operationMessages = {
-    applied: "项目已同步。",
-    pending: "同步待确认。",
-    conflict: "项目已有变化，请重新核对后操作。",
-} satisfies Record<ProjectOperationResult["state"], string>;
 
 async function submit(event: SubmitEvent) {
     const entry = editor.value;
@@ -393,11 +393,11 @@ async function sendProject(submission: ProjectSubmission, origin: HTMLElement | 
             origin ?? undefined,
         ) as ProjectOperationResult;
     } catch (error) {
-        return { failure: errorText(error), result: undefined };
+        return { failure: diagnosticText(error), result: undefined };
     }
-    return typeof result?.state === "string" && Object.hasOwn(operationMessages, result.state)
+    return typeof result?.state === "string" && Object.hasOwn(operationText.catalog, result.state)
         ? { result, failure: undefined }
-        : { result: undefined, failure: "项目操作回执无效，请继续核对同一次操作。" };
+        : { result: undefined, failure: () => managerText("invalidAction") };
 }
 
 function editedAttempt(submission: ProjectSubmission, attempted?: ProjectSubmission) {
@@ -414,7 +414,7 @@ function showOptimistic(change?: OptimisticProject) {
 async function settle(
     entry: ProjectEditor,
     result: ProjectOperationResult | undefined,
-    failure: string | undefined,
+    failure: LiveText | undefined,
 ) {
     const { operationId } = entry.submission;
     const change = proposals.get(operationId);
@@ -430,11 +430,11 @@ async function settle(
             confirmed && confirmedProjectChange(confirmed.items, change) ? "applied" : undefined);
     if (outcome !== "pending" && (outcome || confirmed)) proposals.delete(operationId);
     if (outcome === "applied" || outcome === "pending") {
-        notify(result?.message || operationMessages[outcome]);
+        notify(result?.message || (() => operationText(outcome)));
         return;
     }
     await restoreDraft(entry, confirmed, outcome === "conflict");
-    notify(result?.message || failure || operationMessages.conflict, true);
+    notify(result?.message || failure || (() => operationText("conflict")), true);
 }
 
 async function restoreDraft(entry: ProjectEditor, confirmed: ManagedProjects | undefined, rejected: boolean) {

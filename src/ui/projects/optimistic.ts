@@ -39,7 +39,6 @@ export function optimisticProject(
                       }),
                   ...(action === "link" && {
                       native: "linked",
-                      message: "已关联原生目录",
                   }),
               };
     return {

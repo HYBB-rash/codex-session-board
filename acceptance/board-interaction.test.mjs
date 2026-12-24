@@ -1120,12 +1120,14 @@ async function checkProjectManagement({ find, child }, { calls }) {
     const operations = () =>
         calls.filter(({ name }) => name === projectTools["/api/projects/submit"]);
     const changeHost = (id) => chooseOption(find("#project-manager-host"), id);
-    const option = () => find('.dropdown-panel:popover-open [role="menuitem"]:last-child');
-    const choose = async () => {
-        find(".project-more").click();
-        const action = await until(option, "project menu did not open");
-        action.click();
-        return until(submit, "project operation did not open its confirmation");
+    const switchLanguage = async (locale) => {
+        const before = calls.length;
+        child.postMessage(
+            { jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { locale } },
+            location.origin,
+        );
+        await until(() => find(".board-page").lang === locale, "project language did not change");
+        requireInBrowser(calls.length === before, "project language triggered another request");
     };
 
     find("#project-filter").click();
@@ -1139,12 +1141,12 @@ async function checkProjectManagement({ find, child }, { calls }) {
         input.value = value;
         input.dispatchEvent(new child.Event("input", { bubbles: true }));
     };
-    const selectAction = async (label) => {
+    const selectAction = async (id) => {
         find(".project-more").click();
-        await until(() => find('.dropdown-panel[role="menu"]:popover-open'), "menu did not open");
-        const button = [
-            ...manager().querySelectorAll('.dropdown-panel:popover-open [role="menuitem"]'),
-        ].find((control) => control.textContent === label);
+        const button = await until(
+            () => find(`.dropdown-panel:popover-open [data-command="${id}"]`),
+            "project menu action unavailable",
+        );
         button.click();
         return until(submit, "action form did not open");
     };
@@ -1152,6 +1154,18 @@ async function checkProjectManagement({ find, child }, { calls }) {
     await until(submit, "create did not open");
     fill(0, "新增项目");
     fill(1, "/tmp/created");
+    const field = find(".project-manager-form input");
+    field.focus();
+    field.setSelectionRange(0, 2);
+    await switchLanguage("en-US");
+    requireInBrowser(
+        field === child.document.activeElement &&
+            field.selectionEnd === 2 &&
+            field.value === "新增项目" &&
+            find(".project-host").textContent === "This device" &&
+            find("#project-manager-title").textContent === "New project",
+        "project draft or host label lost",
+    );
     find(".project-manager-header button").click();
     requireInBrowser(
         manager()?.getAttribute("closedby") === "closerequest" &&
@@ -1171,7 +1185,7 @@ async function checkProjectManagement({ find, child }, { calls }) {
     );
     changeHost("remote-ssh:fixture");
     await until(() => find(".project-more"), "SSH project did not appear");
-    await selectAction("改名");
+    await selectAction("rename");
     fill(0, "回滚项目");
     submit().click();
     await until(
@@ -1188,7 +1202,7 @@ async function checkProjectManagement({ find, child }, { calls }) {
         () => find(".project-manager-row")?.textContent.includes("SSH 项目"),
         "rename did not restore the confirmed row",
     );
-    await selectAction("改名");
+    await selectAction("rename");
     fill(0, "完成改名");
     submit().click();
     await until(
@@ -1196,7 +1210,7 @@ async function checkProjectManagement({ find, child }, { calls }) {
         "rename waited for success",
     );
     await until(() => !create().disabled, "rename did not settle");
-    await selectAction("改登记目录");
+    await selectAction("changeDirectory");
     fill(0, "/tmp/relocated");
     submit().click();
     await until(
@@ -1206,15 +1220,24 @@ async function checkProjectManagement({ find, child }, { calls }) {
         "directory change waited for success",
     );
     await until(() => !create().disabled, "directory modification did not settle");
-    await selectAction("显示在原生目录");
+    await selectAction("link");
     submit().click();
     await until(
-        () => find(".project-status")?.textContent.includes("已关联原生目录") && create()?.disabled,
+        () =>
+            find(
+                '.project-manager-row[data-native="linked"] .project-status',
+            )?.textContent.trim() && create()?.disabled,
         "link waited for success",
     );
     await until(() => !create().disabled, "link did not settle");
     const completed = operations().length;
-    await choose();
+    await selectAction("remove");
+    requireInBrowser(
+        manager().textContent.includes("2 active sessions") &&
+            manager().textContent.includes("1 archived session"),
+        "removal counts or plurals incorrect",
+    );
+    await switchLanguage("zh-CN");
     requireInBrowser(
         manager().textContent.includes("2 个活动会话") &&
             manager().textContent.includes("1 个已归档会话"),
@@ -1226,20 +1249,19 @@ async function checkProjectManagement({ find, child }, { calls }) {
         operations().length === completed,
         "opening or cancelling confirmation submitted deletion",
     );
-    (await choose()).click();
+    (await selectAction("remove")).click();
     await until(
         () => !find(".project-manager-row") && create()?.disabled,
         "remove did not hide the row before its response",
     );
     await until(
-        () => find(".project-status")?.textContent === "同步待确认",
+        () =>
+            find('.project-manager-row[data-native="pending"] .project-status')?.textContent.trim(),
         "pending project disappeared",
     );
-    (await choose()).click();
+    (await selectAction("continue")).click();
     await until(
-        () =>
-            operations().length === completed + 2 &&
-            manager().textContent.includes("当前主机没有可显示的项目"),
+        () => operations().length === completed + 2 && find("[data-empty-projects]"),
         "confirmed removal did not refresh the list",
     );
 }
