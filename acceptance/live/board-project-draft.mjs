@@ -241,6 +241,51 @@ async function observeProject(client, projectId, threadId, readThread) {
     }, "project assignment");
 }
 
+async function verifyNavigation(client, projectId) {
+    assert.equal(await client.evaluate(`${ui("project-filter")}.dataset.value`), "all");
+    await click(client, ui("project-filter"));
+    await until(
+        () => client.evaluate(`${board}.activeElement?.getAttribute("role")==="combobox"`),
+        "project search focus",
+    );
+    const { data } = await client.send("Page.captureScreenshot", { format: "png" });
+    writeFileSync("/evidence/switcher.png", Buffer.from(data, "base64"), { flag: "wx" });
+    for (const type of ["keyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "Escape",
+            code: "Escape",
+            windowsVirtualKeyCode: 27,
+        });
+    await until(
+        () =>
+            client.evaluate(
+                `${board}?.activeElement===${ui("project-filter")} && ${ui("project-filter")}?.ariaExpanded==="false"`,
+            ),
+        "Escape returned to the board title",
+    );
+    await click(client, ui("filters-open"));
+    await click(client, `${ui("host-filter")}?.querySelector('[data-option-id="local"]')`);
+    await until(
+        () => client.evaluate(`${ui("host-filter")}.dataset.value==="local"`),
+        "local board",
+    );
+    await choose(client, "project-filter", `project:${projectId}`);
+    const byProject = await client.call(cards);
+    await choose(client, "project-filter", "daily");
+    const byDefault = await client.call(cards);
+    const reminder = await client.evaluate(`${ui("other-attention")}?.ariaLabel ?? null`);
+    if (process.env.BOARD_STICKY === "1") assert.equal(reminder, null);
+    else assert.match(reminder ?? "", /待审阅 1 条/u);
+    await click(client, ui(reminder ? "other-attention" : "all-sessions"));
+    await until(
+        () => client.evaluate(`${ui("project-filter")}.dataset.value==="all"`),
+        "global board",
+    );
+    const global = await client.call(cards);
+    return { byProject, byDefault, global, reminder };
+}
+
 async function verifyBoard(client, projectId, threadId, readThread) {
     const expected = native ? null : projectId;
     if (native) await openDrawer(client);
@@ -261,11 +306,7 @@ async function verifyBoard(client, projectId, threadId, readThread) {
         const { verifySticky } = await import("./board-sticky.mjs");
         await verifySticky(client, { board, ui, id: threadId, refresh, readThread });
     }
-    await choose(client, "host-filter", "local");
-    await choose(client, "project-filter", `project:${projectId}`);
-    const byProject = await client.call(cards);
-    await choose(client, "project-filter", "default");
-    const byDefault = await client.call(cards);
+    const navigation = await verifyNavigation(client, projectId);
     const threadProjectId = (await readThread()).projectId;
     record("project-results", {
         threadId,
@@ -273,14 +314,14 @@ async function verifyBoard(client, projectId, threadId, readThread) {
         threadProjectId,
         ...initial,
         afterRefresh,
-        byProject,
-        byDefault,
+        ...navigation,
     });
     const matches = [{ id: threadId, label: name }];
     assert.deepEqual(initial.beforeRefresh, matches);
     assert.deepEqual(afterRefresh, matches);
-    assert.deepEqual(byProject, matches);
-    assert.deepEqual(byDefault, []);
+    assert.deepEqual(navigation.byProject, matches);
+    assert.deepEqual(navigation.byDefault, []);
+    assert.deepEqual(navigation.global, matches);
     assert.equal(initial.initialProjectId, expected);
     assert.equal(threadProjectId, expected);
 }

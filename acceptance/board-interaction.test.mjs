@@ -974,6 +974,7 @@ async function checkProjectManagement({ find, child }, { calls }) {
         return until(submit, "project operation did not open its confirmation");
     };
 
+    find("#project-filter").click();
     find("#manage-projects").click();
     await until(
         () => manager() && choiceValues(find("#project-manager-host")).length,
@@ -1538,13 +1539,11 @@ function requireStatusCounts(find, expected) {
 }
 
 async function checkHiddenActivity({ find }, hidden) {
-    const count = () => find("#count").textContent;
+    const fourSessions = () =>
+        find("#count").textContent === "找到 4 条" &&
+        find("#count").title === "当前主机范围共 4 条";
     await fetch("/stage/1");
-    await until(
-        () => count() === "匹配 4 / 当前主机范围共 4 条",
-        "new sessions were not read",
-        160,
-    );
+    await until(fourSessions, "new sessions were not read", 160);
     requireStatusCounts(find, "进行中 3 · 待审阅 1 · 待处理 0 · 已阻塞 0");
     requireInBrowser(hidden() && !find("#unplaced .card"), "new running sessions became visible");
     await fetch("/stage/2");
@@ -1556,21 +1555,22 @@ async function checkHiddenActivity({ find }, hidden) {
         160,
     );
     requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
-    requireInBrowser(
-        hidden() && count() === "匹配 4 / 当前主机范围共 4 条",
-        "poll reset hidden state or count",
-    );
+    requireInBrowser(hidden() && fourSessions(), "poll reset hidden state or count");
 }
 
 function choices(trigger) {
-    const panel = trigger
-        ?.getRootNode()
-        .getElementById(trigger.getAttribute("aria-controls") ?? "");
+    const panel = trigger?.matches("fieldset")
+        ? trigger
+        : trigger?.getRootNode().getElementById(trigger.getAttribute("aria-controls") ?? "");
     return [...(panel?.querySelectorAll("[data-option-id]") ?? [])];
 }
 
 function chooseOption(trigger, id) {
-    if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+    if (trigger.matches("fieldset")) {
+        const panel = trigger.closest("[popover]");
+        if (!panel.matches(":popover-open"))
+            trigger.getRootNode().querySelector(`[aria-controls="${panel.id}"]`).click();
+    } else if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
     const option = choices(trigger).find((node) => node.getAttribute("data-option-id") === id);
     requireInBrowser(
         option &&
@@ -1598,11 +1598,17 @@ async function checkFilteredCounts({ child, find }) {
     requireStatusCounts(find, "进行中 0 · 待审阅 2 · 待处理 0 · 已阻塞 0");
     find("#filter-toggle").click();
     const search = find("#search");
+    await until(() => child.document.activeElement === search, "search did not receive focus");
     search.value = "夹具会话 4";
     search.dispatchEvent(new child.Event("input", { bubbles: true }));
+    requireStatusCounts(find, "进行中 0 · 待审阅 0 · 待处理 0 · 已阻塞 0");
+    find("#search-all-projects").click();
+    requireInBrowser(search.value === "夹具会话 4", "widening search lost the query");
     requireStatusCounts(find, "进行中 1 · 待审阅 0 · 待处理 0 · 已阻塞 0");
     await until(
-        () => find("#count").textContent === "匹配 1 / 当前主机范围共 3 条",
+        () =>
+            find("#count").textContent === "找到 1 条" &&
+            find("#count").title === "当前主机范围共 3 条",
         "wrong search total",
     );
     find("#filter-toggle").click();
@@ -1632,11 +1638,12 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
     );
     requireInBrowser(toggle.textContent === "显示进行中", "reopen lost hidden state");
     requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    reopened("#view-open").click();
     toggle.focus();
     toggle.click();
     const column = reopened("#column-in_progress");
     requireInBrowser(
-        replacement.contentDocument.activeElement === toggle &&
+        replacement.contentDocument.activeElement === reopened("#view-open") &&
             column.querySelectorAll(".card").length === 1 &&
             column.textContent.includes("夹具会话 4"),
         "restore lost focus or showed stale placement",
@@ -1646,22 +1653,30 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
         reopened('#jump button[data-state="in_progress"]'),
         "restored jump is missing",
     );
+    reopened("#view-open").click();
     toggle.click();
     replacement.src = "/blocked-storage";
     await until(
         () => reopened("#column-in_progress") && reopened("#in-progress-visibility") !== toggle,
         "default visibility was not restored with storage blocked",
     );
+    reopened("#view-open").click();
     reopened("#in-progress-visibility").click();
     requireInBrowser(!reopened("#column-in_progress"), "storage failure prevented toggle");
+    reopened("#view-open").click();
     reopened("#in-progress-visibility").click();
     requireInBrowser(reopened("#column-in_progress"), "storage failure prevented restore");
 }
 
 function checkNarrowVisibility(frame, find) {
     frame.style.width = "360px";
+    find("#view-open").click();
     const bounds = find("#in-progress-visibility").getBoundingClientRect();
-    requireInBrowser(bounds.left >= 0 && bounds.right <= 360, "toggle is outside narrow viewport");
+    find("#view-open").click();
+    requireInBrowser(
+        bounds.width > 0 && bounds.left >= 0 && bounds.right <= 360,
+        "toggle is outside narrow viewport",
+    );
     const jump = find("#jump");
     requireInBrowser(jump.offsetHeight, "narrow column shortcuts missing");
     requireInBrowser(jump.scrollWidth === jump.clientWidth, "status counts overflow");
@@ -1683,11 +1698,14 @@ async function visibilityFixture() {
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
         const draggable = find("#column-review .card-title");
+        find("#view-open").click();
         drag(draggable, "dragstart");
         toggle.click();
         requireInBrowser(find("#column-in_progress") === running, "toggle interrupted a drag");
         drag(draggable, "dragend");
+        find("#view-open").click();
         toggle.click();
+        await Promise.resolve();
         requireInBrowser(
             hidden() &&
                 !find("#column-in_progress") &&
@@ -1697,7 +1715,9 @@ async function visibilityFixture() {
         );
         requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
         await until(
-            () => find("#count").textContent === "匹配 2 / 当前主机范围共 2 条",
+            () =>
+                find("#count").textContent === "找到 2 条" &&
+                find("#count").title === "当前主机范围共 2 条",
             "hiding changed the match total",
         );
         checkNarrowVisibility(frame, find);
@@ -2060,7 +2080,7 @@ async function boardDefaults(host) {
     await until(() => find("#column-review")?.textContent.includes("远程会话"), "missing remote");
     requireInBrowser(
         find("#host-filter").dataset.value === "all" &&
-            find("#project-filter").textContent.trim() === "全部项目" &&
+            find("#project-filter").textContent.trim() === "全部会话" &&
             find("#column-review").textContent.includes(host.card.title),
         "board did not open with both hosts",
     );
@@ -2079,7 +2099,10 @@ async function boardDefaults(host) {
         "local composer inherited a project or changed the list",
     );
     const hostFilter = find("#host-filter");
-    await until(() => !hostFilter.disabled, "filters stayed locked after opening composer");
+    await until(
+        () => !find("#filters-open").disabled,
+        "filters stayed locked after opening composer",
+    );
     chooseOption(hostFilter, "local");
     host.card.title = "刷新后的本机会话";
     find("#refresh").click();
@@ -3397,12 +3420,12 @@ async function cardFocusUsesRemoteIdentity(host) {
     await until(() => !title(), "refresh did not remove the card");
     find("#reply-close").click();
     await until(
-        () => document.activeElement === find("#host-filter"),
+        () => document.activeElement === find("#project-filter"),
         "preview lost fallback focus",
     );
 }
 
-test("card focus finds encoded host IDs and falls back to the host picker for a removed card", (context) =>
+test("card focus finds encoded host IDs and falls back to the project switcher for a removed card", (context) =>
     isolatedWebCheck(context, cardFocusUsesRemoteIdentity));
 
 async function projectListReadLifetime(_host, staleFirst) {
@@ -3418,7 +3441,8 @@ async function projectListReadLifetime(_host, staleFirst) {
         return request.promise;
     };
     async function openRead() {
-        (await until(() => find("#manage-projects"), "project manager launcher missing")).click();
+        (await until(() => find("#project-filter:enabled"), "project switcher missing")).click();
+        find("#manage-projects").click();
         const request = await until(() => requests.shift(), "project list was not requested");
         await until(() => busy() === "true", "project list did not show loading state");
         return request;
@@ -3944,7 +3968,7 @@ async function dropdownResourceLifetime(mount) {
             "focus was not in the shadow root search",
         );
         check(before, 1, "open did not register a single listener pair");
-        const other = root.querySelector("#history-filter");
+        const other = root.querySelector("#view-open");
         other.focus();
         await until(
             () => !root.querySelector(".dropdown-panel:popover-open"),
@@ -5082,6 +5106,11 @@ async function selectWorkProject(host, directory) {
 async function workProjectScope(host) {
     const directory = workDirectory(host);
     const { find, filter, choose, refresh, loading, other, selected } = directory;
+    Object.assign(host.card, {
+        accountScope: host.account.scope,
+        catalogCurrent: true,
+        projectId: null,
+    });
     const cards = workProjectCards(host, directory);
     host.sessions.push(...cards);
     const { visible, source, local, unassigned, onlyFirst } = await selectWorkProject(
@@ -5104,14 +5133,27 @@ async function workProjectScope(host) {
     requireInBrowser(filter().dataset.value === selected, "partial directory changed project ID");
     refresh({ coverage: "complete" });
     await until(() => filter().dataset.value === "all" && unassigned(), "stale project scope");
-    choose("cloud-default");
-    const onlyDefault = () =>
-        unassigned() && !local() && !visible("first-work") && !visible("other-work");
-    await until(onlyDefault, "default Work scope included project cards");
+    const daily = () => visible("daily-work");
+    host.sessions.push({
+        ...cards[0],
+        id: "daily-work",
+        threadId: crypto.randomUUID(),
+        projectId: null,
+    });
+    refresh({});
+    await until(daily, "confirmed daily Work card missing");
+    choose("daily");
+    await until(
+        () =>
+            daily() && local() && !unassigned() && !visible("first-work") && !visible("other-work"),
+        "daily included a cached or project-assigned session, or dropped a source",
+    );
+    source("work");
+    await until(() => daily() && !local() && !unassigned(), "Work included stale daily cards");
     source("codex");
     await until(
-        () => local() && !unassigned() && !choiceValues(filter()).includes("cloud-default"),
-        "Codex kept the Work scope",
+        () => local() && !daily() && !unassigned() && filter().dataset.value === "daily",
+        "narrowing daily to Codex changed the project scope",
     );
     requireInBrowser(!find(".session-summary"), "Codex kept Work recovery rows");
 }
