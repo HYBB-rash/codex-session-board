@@ -16,6 +16,7 @@ import { fixtureHost } from "./fixture-host.js";
 import { emptyLedger } from "./ledger.js";
 import { createBoardRecords } from "./records.js";
 import { type BoardService, type Card, createBoardService } from "./service.js";
+import type { SessionIntent } from "./session-intent.js";
 import { readSettings } from "./settings.js";
 
 const first = "00000000-0000-4000-8000-000000000001" as ThreadId;
@@ -461,10 +462,48 @@ for (const expected of ["in_progress", "review", "blocked"] as const) {
     });
 }
 
-function action(service: BoardService, intent: "defer" | "resume-automatic" | "save-note") {
+function action(service: BoardService, intent: SessionIntent) {
     const { id, version, inputVersion, sectionVersion } = phaseCard(service);
     return { id, version, inputVersion, sectionVersion, intent };
 }
+
+test("editing the deferral reason cannot renew the decision or follow a new turn", async (t) => {
+    const { threads, reopen, journal } = fixture(t);
+    const row = phaseThread(threads);
+    const service = reopen();
+    const at = Date.now() / 1000;
+    conclude(row, at);
+    await service.refresh();
+    const reason = (deferReason: string) => ({
+        ...action(service, "edit-defer-reason"),
+        deferReason,
+    });
+    await assert.rejects(service.update(reason("not deferred")));
+    await service.update({ ...action(service, "defer"), note: "keep", deferReason: "old" });
+    const before = journal.record(first);
+    assert(before?.deferred);
+    const stale = reason("stale");
+    await assert.rejects(service.update({ ...reason("new"), note: "overwrite" }));
+    const { session } = await service.update(reason("new"));
+    assert.equal(session.deferReason, "new");
+    assert.deepEqual(journal.record(first), {
+        ...before,
+        deferred: { ...before.deferred, reason: "new" },
+        version: before.version + 1,
+    });
+    await assert.rejects(service.update(stale));
+    const cleared = await service.update(reason(""));
+    assert.equal(cleared.session.state, "deferred");
+    assert.equal(cleared.session.deferReason, null);
+    assert.equal(journal.record(first)?.selectedAt, before.selectedAt);
+    const open = reason("discard");
+    running(row, "next", at + 1);
+    await assert.rejects(service.update(open));
+    await service.refresh();
+    assert.equal(phaseCard(service).state, "in_progress");
+    assert.equal(phaseCard(service).note, "keep");
+    assert.equal(journal.record(first)?.decision, undefined);
+});
 
 test("reading inputs and replies updates the view without a task journal", async (context) => {
     const { reopen, threads, journal } = fixture(context);

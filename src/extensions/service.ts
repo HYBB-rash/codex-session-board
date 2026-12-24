@@ -3619,6 +3619,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return peer?.thread.status.type === "active";
     }
 
+    function requireCurrentIntent(intent: SessionIntent, card: Card, evidence: EditEvidence) {
+        if (intent === "edit-defer-reason" && card.state !== "deferred")
+            throw new Error("原搁置已失效，请重新核对当前会话");
+        if ((intent === "defer" || intent === "edit-defer-reason") && sharedTurnBusy(card))
+            throw new Error("执行尚未结束，不能搁置会话");
+        if (
+            intent === "resume-automatic" &&
+            card.state !== "deferred" &&
+            typeof evidence === "object"
+        )
+            throw new Error("此会话没有可取消的搁置");
+    }
+
     async function resolveEdit(edit: Edit) {
         const { card, connection } = activeTarget(edit.id);
         requireEditableCard(card);
@@ -3637,14 +3650,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("卡片位置或输入已更新，请刷新后重试");
         if (differentHead(seen, latest) && edit.intent !== "resume-automatic")
             await rejectChangedHead(card, connection, context, current, lifecycle);
-        if (edit.intent === "defer" && sharedTurnBusy(card))
-            throw new Error("执行尚未结束，不能搁置会话");
-        if (
-            edit.intent === "resume-automatic" &&
-            card.state !== "deferred" &&
-            typeof evidence === "object"
-        )
-            throw new Error("此会话没有可取消的搁置");
+        requireCurrentIntent(edit.intent, confirmed, evidence);
         return {
             card,
             connection,
@@ -3705,6 +3711,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             at: Date.now() / 1000,
         };
         const changed = decideHostWrite(current, lifecycle);
+        if (intent === "edit-defer-reason") return { lifecycle, record: changed };
         return {
             lifecycle,
             record: {
@@ -3737,7 +3744,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (pendingDecision(hostId, threadId)) throw new Error("上一项变更尚未保存，请稍后重试");
         if (canonicalSessionHost(hostId, threadId) !== hostId)
             throw new Error("会话路由已变更，请重新核对");
-        if (operation.intent === "defer" && sharedTurnBusy({ hostId, threadId }))
+        if (
+            (operation.intent === "defer" || operation.intent === "edit-defer-reason") &&
+            sharedTurnBusy({ hostId, threadId })
+        )
             throw new Error("执行尚未结束，不能搁置会话");
     }
 

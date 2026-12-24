@@ -100,7 +100,12 @@ const changeProject = fields(
 
 const definitions: Record<string, Definition> = {
     Snapshot: ["GET", "/api/sessions", "读取会话状态"],
-    Update: ["POST", "/api/state", "提交 Codex 会话备注、搁置或恢复自动管理意图", editCard],
+    Update: [
+        "POST",
+        "/api/state",
+        "提交 Codex 会话备注、修改搁置原因、搁置或恢复自动管理意图",
+        editCard,
+    ],
     Sort: ["POST", "/api/column-sort", "设置栏目排序", sortColumn],
     ReplySortScope: [
         "POST",

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { runningCloudPhase } from "../../../extensions/cloud-activity.js";
 import type { CloudConversation, CloudDirectory } from "../../../extensions/cloud-directory.js";
 import {
     cloudArchiveSelection,
@@ -426,6 +427,7 @@ function ledgerView(
     origin: "tpp" | "unsupported",
     receipt?: () => Promise<void>,
     summaryOnly = false,
+    live?: () => CloudConversation["activity"],
 ) {
     const document = {};
     const records = storage.get(channel);
@@ -438,6 +440,7 @@ function ledgerView(
         () => active.owner,
         () => {
             const { activity, ...row } = detailRow(origin);
+            if (live) return { ...row, activity: live(), archived };
             return summaryOnly ? { ...row, archived } : { ...row, activity, archived };
         },
     );
@@ -610,6 +613,62 @@ test("a reused native ID cannot carry a saved note to another origin after resta
     await assert.rejects(official.board.verifyEdit(card.id));
     const reopened = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
     assert.equal((await reopened.show()).note, "Work only");
+});
+
+test("a fresh Work turn discovered while saving invalidates the sticky note", async (t) => {
+    const directory = installation(t);
+    saveCloudWorkspace(directory, current.scope, true);
+    const authority = createBoardAuthority(directory, "desktop");
+    let activity: CloudConversation["activity"];
+    const view = ledgerView(authority, "tpp", undefined, false, () => activity);
+    const deferred = await view.edit(await view.show(), { intent: "defer", deferReason: "old" });
+    const promptAt = Date.now() / 1000 + 1;
+    activity = {
+        turnId: sibling,
+        promptAt,
+        replyAt: null,
+        phase: runningCloudPhase(sibling, promptAt),
+    };
+    await assert.rejects(
+        view.edit(deferred.session, { intent: "edit-defer-reason", deferReason: "stale" }),
+        /新一轮/,
+    );
+    const currentCard = await view.show();
+    assert.equal(currentCard.state, "in_progress");
+    assert.equal(currentCard.deferReason, null);
+});
+
+test("Work reason edits preserve the original decision across windows and restart", async (t) => {
+    const directory = installation(t);
+    const { scope, id } = current;
+    saveCloudWorkspace(directory, scope, true);
+    const authority = createBoardAuthority(directory, "desktop");
+    const first = ledgerView(authority, "tpp", undefined, true);
+    const peer = ledgerView(authority, "tpp", undefined, true);
+    const reason = (deferReason: string) => ({ intent: "edit-defer-reason", deferReason });
+    const initial = await first.show();
+    await assert.rejects(first.edit(initial, reason("not deferred")));
+    await first.edit(initial, { intent: "defer", note: "keep" });
+    const stale = await peer.show();
+    const card = await first.show();
+    const read = () =>
+        JSON.parse(readFileSync(join(directory, "cloud-records.json"), "utf8"))[scope][id];
+    const before = read();
+    assert.ok(before.selectedAt);
+    await assert.rejects(first.edit(card, { ...reason("new"), note: "overwrite" }));
+    await assert.rejects(first.edit(card, { intent: "edit-defer-reason" }));
+    const { session } = await first.edit(card, reason("new"));
+    assert.equal(session.deferReason, "new");
+    await assert.rejects(peer.edit(stale, reason("stale")), /已更新/);
+    const revised = await peer.show();
+    assert.equal(revised.deferReason, "new");
+    assert.equal(read().selectedAt, before.selectedAt);
+    await peer.edit(revised, reason(""));
+    const reopened = ledgerView(createBoardAuthority(directory, "desktop"), "tpp", undefined, true);
+    const cleared = await reopened.show();
+    assert.equal(cleared.state, "deferred");
+    assert.equal(cleared.deferReason, null);
+    assert.deepEqual(read(), { ...before, version: before.version + 2 });
 });
 
 test("a current Work row cannot claim an unbound note after a restart", async (t) => {

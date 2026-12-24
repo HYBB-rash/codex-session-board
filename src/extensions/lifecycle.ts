@@ -239,6 +239,21 @@ export function executionRecord(record: CardRecord, execution: Phase): CardRecor
 
 export type EditEvidence = Phase | "busy" | "unverified";
 
+function replaceDeferralReason(
+    before: CardRecord,
+    scope: string,
+    reason: unknown,
+    eligible: boolean,
+): CardRecord {
+    if (!eligible) throw new Error("原搁置已失效，请重新核对当前会话");
+    if (typeof reason !== "string" || [...reason].length > 2000)
+        throw new Error("请提交有效的搁置原因");
+    const { deferred, ...record } = before;
+    const sectionVersion = deferred?.sectionVersion ?? scope;
+    const text = reason.trim();
+    return text ? { ...record, deferred: { sectionVersion, reason: text } } : record;
+}
+
 export function applySessionIntent(
     record: CardRecord,
     intent: SessionIntent,
@@ -249,6 +264,13 @@ export function applySessionIntent(
 ): CardRecord {
     if (intent === "save-note") return record;
     const current = typeof evidence === "object" ? evidence : null;
+    if (intent === "edit-defer-reason")
+        return replaceDeferralReason(
+            record,
+            scope,
+            reason,
+            current !== null && hostAttention(record, current) === "deferred",
+        );
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
     if (intent === "resume-automatic") {
         if (!current) throw new Error("尚未确认当前轮次，请刷新后重试");
@@ -388,6 +410,7 @@ function placeCloudRecord(
 }
 
 export type CloudLifecycleWrite =
+    | { kind: "edit-defer-reason"; reason: string }
     | { kind: "place"; state: CloudState; at: number; reason?: string }
     | { kind: "observe"; activity: CloudActivity; since: number }
     | {
@@ -471,6 +494,13 @@ export function decideCloudWrite(before: CardRecord, id: string, value: unknown)
     const change = object<
         "kind" | "activity" | "since" | "at" | "intent" | "running" | "reason" | "state"
     >(value);
+    if (change?.kind === "edit-defer-reason")
+        return replaceDeferralReason(
+            before,
+            id,
+            change.reason,
+            cloudManagementState(before) === "deferred",
+        );
     if (
         change?.kind === "observe" &&
         typeof change.since === "number" &&

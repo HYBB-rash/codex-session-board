@@ -142,7 +142,9 @@ export async function hostEditOperation(
         id: operationUuid(hash),
         intent: edit.intent,
         ...(edit.note !== undefined && { note: edit.note.trim() }),
-        ...(edit.deferReason?.trim() && { deferReason: edit.deferReason.trim() }),
+        ...((edit.intent === "edit-defer-reason" || edit.deferReason?.trim()) && {
+            deferReason: edit.deferReason?.trim() ?? "",
+        }),
     };
 }
 
@@ -175,7 +177,7 @@ function requireEditResult(edit: HostEditOperation, record: CardRecord) {
                 record.manual ||
                 record.deferred ||
                 record.legacyPlacement === "deferred")) ||
-        (edit.deferReason !== undefined && edit.deferReason !== record.deferred?.reason)
+        (edit.deferReason !== undefined && edit.deferReason !== (record.deferred?.reason ?? ""))
     )
         throw taskConflict("同版本的宿主任务读回与原操作不符，请重新核对");
 }
@@ -569,12 +571,18 @@ export function createTaskStore(desktop: DesktopConnection) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
         verifyObservation(current, thread, lifecycle);
+        const projected = decideHostWrite(previous ?? emptyRecord, lifecycle);
         if (
             Object.hasOwn(record, "state") ||
             Object.hasOwn(record, "title") ||
-            !sameLifecycle(decideHostWrite(previous ?? emptyRecord, lifecycle), record)
+            !sameLifecycle(projected, record)
         )
             throw new Error("无效的会话生命周期提交");
+        if (
+            edit?.intent === "edit-defer-reason" &&
+            !sameJsonValue({ ...projected, version }, record)
+        )
+            throw taskConflict("搁置原因不能覆盖其他会话信息");
         if (version !== (previous?.version ?? 0) + 1) throw taskConflict();
         if (edit) {
             requireOperation(current, edit, thread, version);

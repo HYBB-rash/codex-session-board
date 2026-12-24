@@ -327,6 +327,14 @@ function storeCard(record: CardRecord, previous?: StoredCardRecord, event?: Reco
     return changes.length ? { ...card, changes } : card;
 }
 
+function validManagedOrigin(record: CardRecord, previous?: CardRecord) {
+    return (
+        record.cloudOrigin !== undefined &&
+        writableCloudOrigin(record.cloudOrigin) &&
+        (!previous || previous.cloudOrigin === record.cloudOrigin)
+    );
+}
+
 function validManagedCommit(
     previous: CardRecord | undefined,
     { record, lifecycle, id }: RecordWrite,
@@ -344,19 +352,15 @@ function validManagedCommit(
         [...record.note].length > 2000
     )
         return false;
-    if (
-        record.cloudOrigin === undefined ||
-        !writableCloudOrigin(record.cloudOrigin) ||
-        (previous && previous.cloudOrigin === undefined)
-    )
-        return false;
-    if (old.cloudOrigin !== undefined && old.cloudOrigin !== record.cloudOrigin) return false;
+    if (!validManagedOrigin(record, previous)) return false;
     if (
         lifecycle?.kind === "observe" &&
         (record.note !== old.note || record.priority !== old.priority)
     )
         return false;
     const projected = decideCloudWrite(old, id, lifecycle);
+    if (lifecycle?.kind === "edit-defer-reason")
+        return isDeepStrictEqual({ ...projected, version: record.version }, record);
     return (
         sameLifecycle(projected, record) &&
         projected.inputVersion === record.inputVersion &&

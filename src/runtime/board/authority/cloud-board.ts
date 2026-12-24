@@ -500,6 +500,13 @@ function editedRecord(
     before = emptyRecord,
 ) {
     if (edit.intent === "save-note") return { record: editedNote(edit, before) };
+    if (edit.intent === "edit-defer-reason") {
+        if (typeof edit.deferReason !== "string")
+            throw new Error("原搁置已失效，请重新核对当前会话");
+        const lifecycle: CloudLifecycleWrite = { kind: edit.intent, reason: edit.deferReason };
+        const record = decideCloudWrite(before, card.id, lifecycle);
+        return { record: { ...record, version: before.version + 1 }, lifecycle };
+    }
     const reason = edit.deferReason !== undefined ? { reason: edit.deferReason } : {};
     const choice =
         edit.intent === "set-cloud-state"
@@ -1242,7 +1249,7 @@ export function createCloudBoard(
             return row;
         }
         requireCurrent();
-        return { exact, requireCurrent };
+        return { exact, requireCurrent, available };
     }
 
     async function conversationForOpen(active: Visit, row: CloudConversation) {
@@ -1842,7 +1849,16 @@ export function createCloudBoard(
             const projects = visibleCloudProjects(active);
             const previous = projectCard(active, row, projects, base.states, records[id]);
             assertCloudRevision(edit, previous);
-            const { exact, requireCurrent } = await verifyEditableTarget(id, selected);
+            const { exact, requireCurrent, available } = await verifyEditableTarget(id, selected);
+            if (edit.intent === "edit-defer-reason" && exact.activity?.phase) {
+                const since = exact.recordEvidence?.since ?? active.since;
+                const observed = observeCloudRecord(records[id], exact.activity, since);
+                if (observed && cloudManagementState(observed) !== "deferred") {
+                    await recordObservation(active, exact, since, available);
+                    publish();
+                    throw new Error("新一轮执行已接管原搁置，请重新核对当前会话");
+                }
+            }
             const { record, lifecycle } = editedRecord(
                 edit,
                 previous,

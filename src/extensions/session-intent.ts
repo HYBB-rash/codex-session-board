@@ -1,12 +1,26 @@
 import { object } from "../object.js";
 
-export const sessionIntents = ["save-note", "defer", "resume-automatic"] as const;
+export const sessionIntents = [
+    "save-note",
+    "edit-defer-reason",
+    "defer",
+    "resume-automatic",
+] as const;
 export type SessionIntent = (typeof sessionIntents)[number];
 
 export function readSessionIntent(value: unknown): SessionIntent {
     const input = object<"intent" | "state" | "deferReason" | "note">(value);
     if (input && Object.hasOwn(input, "cloudState")) throw new Error("会话操作参数无效");
     const intent = input?.intent;
+    if (input && intent === "edit-defer-reason") {
+        if (
+            Object.hasOwn(input, "state") ||
+            input.note !== undefined ||
+            !validText(input.deferReason)
+        )
+            throw new Error("请单独提交搁置原因");
+        return intent;
+    }
     if (intent !== "save-note" && intent !== "defer" && intent !== "resume-automatic")
         throw new Error("请提交会话操作意图");
     if (

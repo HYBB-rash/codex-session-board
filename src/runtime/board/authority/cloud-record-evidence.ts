@@ -279,6 +279,8 @@ function verifiedLifecycle(input: unknown, { activity, running, token }: Evidenc
     const request = object<"kind" | "intent" | "reason" | "state">(input);
     if (request?.kind === "observe" && activity?.phase)
         return { kind: "observe", activity, since: token.since };
+    if (request?.kind === "edit-defer-reason" && running !== undefined)
+        return { kind: request.kind, reason: request.reason };
     if (request?.kind === "place" && running !== undefined)
         return { kind: "place", state: request.state, reason: request.reason, at: token.at };
     if (request?.kind === "intent" && activity?.phase && running !== undefined)

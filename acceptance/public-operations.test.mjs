@@ -615,6 +615,17 @@ test("deferral survives restart without moving the native session", async (conte
     assert.equal(board.card().state, "deferred");
     assert.equal(board.card().deferReason, "等回复");
     assert.equal(board.card().note, "已有备注");
+    const reason = () => board.edit("edit-defer-reason");
+    const mixed = await mcpUpdate({ ...reason(), note: "误写", deferReason: "修改" });
+    assert.equal(mixed.isError, true);
+    const changed = await mcpUpdate({ ...reason(), deferReason: "  等上线  " });
+    assert.equal(changed.structuredContent.session.deferReason, "等上线");
+    const clear = { ...reason(), deferReason: "" };
+    await client.request("/api/state", clear);
+    const replay = await client.request("/api/state", clear);
+    assert.equal(replay.session.deferReason, null);
+    assert.equal(replay.session.state, "deferred");
+    assert.equal(replay.session.note, "已有备注");
     assert.equal(board.persisted().writes, before.writes);
     assert.equal(
         board.controls.commands.some(({ kind }) => kind === "move"),
