@@ -1,4 +1,5 @@
 import { withDirectives } from "vue";
+import { linkText } from "../i18n/link";
 import { BoardIcon } from "./browse/icon";
 import { CardMenu, type SessionCardActions, type SessionCardProps } from "./card-menu";
 import { microphoneKey } from "./edit/board-voice";
@@ -186,10 +187,10 @@ function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
     const { sessionLink } = session;
     if (!dependencies.copySessionLink || !sessionLink) return null;
     const url = "url" in sessionLink && !model.stale ? sessionLink.url : undefined;
-    const title = url ? "复制会话链接" : "会话暂不可打开";
+    const title = url ? linkText("copy") : linkText("unavailable");
     const tooltip =
         "unavailable" in sessionLink && sessionLink.unavailable === "disconnected"
-            ? "远程主机已断线"
+            ? linkText("offline")
             : title;
     return (
         <button
@@ -204,7 +205,7 @@ function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
             <span class="session-link-chain" aria-hidden="true"></span>
             {url && dependencies.sessionLinkCopied?.(session.id, url) && (
                 <span class="session-link-feedback" aria-hidden="true">
-                    已复制
+                    {linkText("done")}
                 </span>
             )}
         </button>

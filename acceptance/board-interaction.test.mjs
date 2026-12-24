@@ -4130,7 +4130,7 @@ async function sessionLinkCopiesWithoutOpeningCard(host) {
         "copy icon does not precede archive",
     );
     requireInBrowser(
-        remoteCopy().disabled && remoteCopy().title === "远程主机已断线",
+        remoteCopy().disabled && remoteCopy().title === remoteCopy().getAttribute("aria-label"),
         "offline copy control is not disabled",
     );
     const drag = new DragEvent("dragstart", {
@@ -4142,13 +4142,31 @@ async function sessionLinkCopiesWithoutOpeningCard(host) {
     remoteCopy().click();
     localCopy().click();
     await until(
-        () => localCopy().textContent.includes("已复制"),
+        () => localCopy().querySelector(".session-link-feedback"),
         "missing successful copy feedback",
     );
     requireInBrowser(
         written.length === 1 && written[0] === localUrl,
         "clipboard did not receive the local link exactly once",
     );
+    const switchLocale = async (locale) => {
+        const key = "codex-enhancer.language";
+        localStorage.setItem(key, locale);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+        await until(() => find(".board-page").lang === locale, "language did not update");
+    };
+    for (const [locale, status, hint] of [
+        ["zh-CN", "已复制会话链接", "远程主机已断线"],
+        ["en-US", "Session link copied", "The remote host is disconnected"],
+    ]) {
+        await switchLocale(locale);
+        requireInBrowser(
+            find("#session-link-status").textContent === status &&
+                remoteCopy().title === hint &&
+                written.length === 1,
+            "copy status stale or repeated clipboard write",
+        );
+    }
 
     remote.sessionLink = { url: remoteUrl };
     find("#refresh").click();
@@ -4165,6 +4183,17 @@ async function sessionLinkCopiesWithoutOpeningCard(host) {
             field.selectionStart === 0 &&
             field.selectionEnd === remoteUrl.length,
         "remote link is not fully selected",
+    );
+    await switchLocale("zh-CN");
+    requireInBrowser(
+        dialog.open &&
+            document.activeElement === field &&
+            field.value === remoteUrl &&
+            field.selectionEnd === remoteUrl.length &&
+            field.selectionStart === 0 &&
+            written.length === 1 &&
+            field.getAttribute("aria-label") === "会话链接",
+        "lost manual copy selection",
     );
     dialog.close();
     await until(() => document.activeElement === remoteCopy(), "copy control did not regain focus");

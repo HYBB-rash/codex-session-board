@@ -8,13 +8,13 @@
         <header class="page-header">
             <div id="board-filters">
                 <button v-if="board && board.filters.state.project !== 'all'" class="quiet" type="button"
-                        id="all-sessions" title="返回全部会话" aria-label="返回全部会话"
+                        id="all-sessions" :title="boardText('back')" :aria-label="boardText('back')"
                         :disabled="board.filters.view.locked" @click="board.filters.showActiveSession">
                     <BoardIcon name="back" />
                 </button>
                 <h1>
                     <ProjectSwitcher v-if="board" :filters="board.filters" :manage="manageProjects" />
-                    <template v-else>全部会话</template>
+                    <template v-else>{{ common("allSessions") }}</template>
                 </h1>
                 <GlobalAttention v-if="board" :filters="board.filters" />
             </div>
@@ -28,11 +28,11 @@
                     </button>
                 </div>
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
-                    关闭看板
+                    {{ boardText("close") }}
                 </button>
                 <PolishSettings v-if="polishModels && board?.polishScope()" :key="board.polishScope()"
                                 :account="board.polishScope()" :models="polishModels" />
-                <button id="refresh" class="quiet" type="button" title="刷新会话" aria-label="刷新会话"
+                <button id="refresh" class="quiet" type="button" :title="boardText('refresh')" :aria-label="boardText('refresh')"
                         :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">
                     <BoardIcon name="refresh" />
                 </button>
@@ -44,7 +44,7 @@
                     :disabled="board?.pluginUpdate.view.busy"
                     aria-controls="plugin-update-status"
                     @click="board?.pluginUpdate.start()">
-                    更新
+                    {{ boardText("update") }}
                 </button>
                 <span id="archive-history" style="display: contents;">
                     <ArchiveHistory v-if="board" ref="archiveHistory" v-bind="board.archiveHistory" />
@@ -57,15 +57,15 @@
                     type="button"
                     :hidden="!install.available"
                     @click="install.prompt">
-                    安装应用
+                    {{ boardText("install") }}
                 </button>
                 <span class="action-divider" aria-hidden="true"></span>
                 <BoardControls v-if="board" :filters="board.filters" :visibility="entry === 'mcp' ? undefined : board.inProgressHidden" />
                 <button
-                    id="new-session" class="primary" type="button" title="打开新建会话页，不发送输入"
-                    :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
+                    id="new-session" class="primary" type="button" :title="boardText('draft')"
+                    :disabled="board?.busy()" @click="board?.newTarget.open()">{{ boardText("create") }}</button>
                 <button v-if="collapse" id="board-collapse" type="button" class="board-handle" aria-expanded="true"
-                        aria-label="返回任务侧栏" @click="collapse">‹</button>
+                        :aria-label="boardText('sidebar')" @click="collapse">‹</button>
             </div>
         </header>
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
@@ -91,10 +91,10 @@
                     <span v-if="session.cloudProject">{{ session.cloudProject }}</span>
                     <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
                             :disabled="!board.summaryArchive.status(session.archiveTarget).canSubmit"
-                            :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
+                            :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? common('archive')"
                             @pointerdown="board.summaryArchive.press(session.archiveTarget)"
                             @click="board.summaryArchive.submit(session.archiveTarget, $event)">
-                        {{ board.summaryArchive.status(session.archiveTarget).progress || "归档会话" }}
+                        {{ board.summaryArchive.status(session.archiveTarget).progress || common("archive") }}
                     </button>
                 </div>
             </div>
@@ -103,28 +103,28 @@
             <ReplyPreview v-if="board" ref="preview" v-bind="board.preview" />
         </div>
         <details ref="help" class="board-help">
-            <summary><BoardIcon name="help" />看板帮助</summary>
+            <summary><BoardIcon name="help" />{{ boardText("help") }}</summary>
             <dl id="foot">
                 <div class="in_progress">
-                    <dt>进行中</dt>
-                    <dd>Agent 正在工作。<template v-if="entry !== 'mcp'">可在「视图」里隐藏这一列。</template></dd>
+                    <dt>{{ stateName("in_progress") }}</dt>
+                    <dd>{{ entry === "mcp" ? boardText("working") : boardText("hide") }}</dd>
                 </div>
                 <div class="review">
-                    <dt>待审阅</dt>
-                    <dd v-if="conversation">检查结果。需要修改就回复，验收后再归档。</dd>
-                    <dd v-else>点开卡片查看结果。需要修改可回到客户端回复，验收后再归档。</dd>
+                    <dt>{{ stateName("review") }}</dt>
+                    <dd v-if="conversation">{{ boardText("review") }}</dd>
+                    <dd v-else>{{ boardText("inspect") }}</dd>
                 </div>
                 <div class="deferred">
-                    <dt>待处理</dt>
-                    <dd>想晚点再看，拖到这里就好。便签可以留空。</dd>
+                    <dt>{{ stateName("deferred") }}</dt>
+                    <dd>{{ boardText("defer") }}</dd>
                 </div>
                 <div class="blocked">
-                    <dt>已阻塞</dt>
-                    <dd>打开会话，补充信息、确认操作或查看出错原因。</dd>
+                    <dt>{{ stateName("blocked") }}</dt>
+                    <dd>{{ boardText("block") }}</dd>
                 </div>
             </dl>
             <button id="connection-help" class="quiet" type="button" aria-haspopup="dialog" @click="recovery?.showModal()">
-                连接帮助
+                {{ boardText("connection") }}
             </button>
         </details>
     </main>
@@ -134,11 +134,11 @@
     <div v-if="entry !== 'mcp'" id="session-link-status" role="status" aria-live="polite"></div>
     <dialog v-if="entry !== 'mcp'" id="session-link-copy"
             aria-labelledby="session-link-title" aria-describedby="session-link-help">
-        <h2 id="session-link-title">无法写入剪贴板</h2>
-        <p id="session-link-help">链接已选中，可按 Ctrl+C 或 ⌘+C 手动复制。</p>
-        <textarea aria-label="会话链接" readonly rows="2"></textarea>
+        <h2 id="session-link-title">{{ linkText("failed") }}</h2>
+        <p id="session-link-help">{{ linkText("help") }}</p>
+        <textarea :aria-label="linkText('label')" readonly rows="2"></textarea>
         <form method="dialog" class="dialog-actions">
-            <button type="submit">关闭</button>
+            <button type="submit">{{ common("close") }}</button>
         </form>
     </dialog>
     <dialog id="health-details" aria-labelledby="health-details-title">
@@ -204,8 +204,8 @@
         </div>
         <p v-if="board?.health.view.error" class="notice connection-error" role="alert">{{ board.health.view.error }}</p>
         <div class="dialog-actions">
-            <button id="health-help" type="button" class="quiet" @click="recovery?.showModal()">连接帮助</button>
-            <button id="health-close" type="button" @click="closeDialog">关闭</button>
+            <button id="health-help" type="button" class="quiet" @click="recovery?.showModal()">{{ boardText("connection") }}</button>
+            <button id="health-close" type="button" @click="closeDialog">{{ common("close") }}</button>
             <button id="health-recheck" type="button" :aria-disabled="board?.health.view.checking"
                     @keydown.enter="guardRepeat" @click="board?.health.recheck()">{{ board?.health.view.checking ? "检查中…" : "重新检查" }}</button>
         </div>
@@ -232,7 +232,7 @@
             <div class="dialog-actions">
                 <button
                     type="button" id="assignment-cancel" :disabled="board?.assignment.saving()"
-                    @click="!board?.assignment.saving() && closeDialog($event)">取消</button>
+                    @click="!board?.assignment.saving() && closeDialog($event)">{{ common("cancel") }}</button>
                 <button
                     type="submit" id="assignment-save" class="primary" :disabled="board?.assignment.saving()">
                     确认归入项目
@@ -260,7 +260,7 @@
             </template>
             <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">
-                <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button
+                <button type="button" id="new-target-cancel" @click="closeDialog">{{ common("cancel") }}</button><button
                     id="new-target-open" type="submit" class="primary" :disabled="!board?.newTarget.view.available">打开新会话</button>
             </div>
         </form>
@@ -293,7 +293,7 @@
         </dl>
         <p v-if="board?.health.view.error" class="notice" role="alert">{{ board.health.view.error }}</p>
         <div class="dialog-actions">
-            <button id="connection-close" type="button" @click="closeDialog">关闭</button>
+            <button id="connection-close" type="button" @click="closeDialog">{{ common("close") }}</button>
             <button
                 id="connection-recheck"
                 class="primary"
@@ -310,8 +310,11 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import { boardText } from "../i18n/board";
 import { columnText } from "../i18n/columns";
+import { common, stateName } from "../i18n/common";
 import { getLocale } from "../i18n/core";
+import { linkText } from "../i18n/link";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import ResultBubble from "./archive/ResultBubble.vue";
@@ -406,7 +409,7 @@ async function openResult(result: RecentResult) {
         await archiveHistory.value?.showSession(result.target);
     } else if (!(await board.value?.locateResult(id))) {
         if (result.kind === "restore-rejected") await archiveHistory.value?.showSession(result.target);
-        else board.value?.announce("当前看板没有此会话，或无法修改筛选。可刷新后再定位。", true);
+        else board.value?.announce(() => boardText("missing"), true);
     }
 }
 
@@ -415,7 +418,7 @@ function closeDialog(event: MouseEvent) {
 }
 
 onMounted(() => {
-    if (!page.value || !editor.value) throw new Error("缺少看板页面或编辑器");
+    if (!page.value || !editor.value) throw new Error(boardText("unmounted"));
     board.value = startBoardPage(
         page.value,
         editor.value.open,

@@ -1,4 +1,6 @@
 import { shallowRef } from "vue";
+import { onLocale } from "../i18n/core.js";
+import { linkText } from "../i18n/link.js";
 import { cardSelector } from "./session";
 
 export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) {
@@ -9,6 +11,11 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
     let dialogCard: string | undefined;
     let latest: (() => boolean) | undefined;
     let timer: number | undefined;
+
+    function announceCopy() {
+        if (status && copied.value) status.textContent = linkText("copied");
+    }
+    onLocale(announceCopy, lifetime);
 
     dialog?.addEventListener("close", () => {
         if (!field || !dialogCard || lifetime.aborted) return;
@@ -34,8 +41,8 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
             return;
         }
         if (lifetime.aborted || latest !== current || !current()) return;
-        if (status) status.textContent = "已复制会话链接";
         copied.value = { id, url };
+        announceCopy();
         window.clearTimeout(timer);
         timer = window.setTimeout(() => {
             copied.value = undefined;

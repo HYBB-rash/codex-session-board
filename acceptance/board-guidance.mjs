@@ -622,6 +622,25 @@ export async function boardHelp(mount) {
         connection.focus();
         connection.click();
         requireInBrowser(find("#connection-recovery").open, "help did not open");
+        const dialog = find("#connection-recovery");
+        const focus = root.activeElement;
+        for (const lang of ["en-US", "zh-CN"]) {
+            document.documentElement.lang = lang;
+            await until(() => find(".board-page").lang === lang, "language change missing");
+            requireInBrowser(
+                guide.open && dialog.open && root.activeElement === focus && calls.length === count,
+                "language changed help state or read data",
+            );
+            const headings = Array.from(guide.querySelectorAll("dt"), (item) => item.textContent);
+            if (lang === "en-US")
+                requireInBrowser(
+                    headings.join() === "In progress,To review,Deferred,Blocked" &&
+                        guide.textContent.includes("sticky note") &&
+                        !/\p{Script=Han}/u.test(guide.textContent),
+                    "English help incomplete",
+                );
+            else requireInBrowser(headings.join() === titles.join(), "missing original labels");
+        }
         find("#connection-close").click();
         requireInBrowser(guide.open && root.activeElement === connection, "lost guide position");
         button.click();
