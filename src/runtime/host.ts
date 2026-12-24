@@ -29,6 +29,7 @@ import {
     createShellIcon,
     labelShellButton,
 } from "./conversation-actions.js";
+import { conversationFrame } from "./conversation-frame.js";
 import { bindInteractions, consume, containEscape, interactionState } from "./interactions.js";
 import { createModeMenu } from "./mode-menu.js";
 import { bindWorkspaceNavigation } from "./navigation-access.js";
@@ -73,20 +74,10 @@ const DESTINATION = "[data-sidebar-destination]";
 const WORKSPACE = "[data-app-shell-workspace]";
 const MAIN_SURFACE = "[data-app-shell-main-surface]";
 const ACTIVE_MAIN = `${WORKSPACE} ${MAIN_SURFACE}:not(${MAIN_SURFACE} *, [data-app-shell-active-page="false"] *)`;
-const MAIN_LAYOUT = "[data-app-shell-main-content-layout]";
-const MAIN_PANE = '[data-app-shell-focus-area="main"]';
 const RIGHT_PANE = '[data-app-shell-focus-area="right-panel"]';
 const TIMELINE_SCROLL = `[data-app-action-timeline-scroll]:not(${RIGHT_PANE} *)`;
-const TAB_PANEL = '[data-app-shell-tab-panel-controller="right"]';
-const TAB_STRIP = '[data-app-shell-tab-strip-controller="right"]';
-const FULL_WIDTH_PANE = '[data-app-shell-right-panel-full-width="true"]';
 const CONVERSATION_CONTENT = `:is([data-thread-find-target="conversation"], [data-thread-find-composer]):not(${RIGHT_PANE} *)`;
 const DRAFT_COMPOSER = `.ProseMirror[contenteditable="true"]:not(${RIGHT_PANE} *)`;
-const TITLEBAR = '[data-app-shell-titlebar]:not([data-app-shell-active-page="false"] *)';
-const TITLEBAR_START = '[data-app-shell-header-slot="start"]';
-const TITLEBAR_MAIN = "[data-app-shell-main-titlebar]";
-const CONVERSATION_TITLEBAR = "data-codex-enhancer-conversation-titlebar";
-const FLOATING_TITLEBAR = `[${CONVERSATION_TITLEBAR}]`;
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
 const ITEM = "data-codex-enhancer-item";
 const PAGE = "data-codex-enhancer-page";
@@ -99,7 +90,9 @@ const CONVERSATION_MARKERS = [
     "data-app-shell-active-page",
     "data-app-shell-main-surface",
     "data-app-shell-titlebar",
-    "data-app-shell-header-slot",
+    "data-app-shell-workspace-row",
+    "data-app-shell-frame",
+    "data-app-shell-sidebar-open",
 ];
 
 interface Mount {
@@ -117,7 +110,7 @@ interface ClampedReadingPosition {
 interface ConversationOverlay {
     style: HTMLStyleElement;
     scrim: HTMLButtonElement;
-    titlebar: HTMLElement | null;
+    frame: ReturnType<typeof conversationFrame>;
     background: HTMLElement | null;
     returnFocus: () => void;
     loading: HTMLElement | null;
@@ -339,29 +332,10 @@ function contentBox(wide = false): DOMRect | null {
     return new DOMRect(left, bounds.top, width, bounds.height);
 }
 
-function bindTitlebar(conversation: ConversationOverlay, surface: Element | null) {
-    const frame = surface?.closest("[data-app-shell-frame]") ?? document;
-    const previous = conversation.titlebar;
-    const retained =
-        previous?.matches(TITLEBAR) && frame.contains(previous) && displayed(previous)
-            ? previous
-            : null;
-    const header = firstVisible(TITLEBAR, frame) ?? retained;
-    const titlebar = surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
-    if (conversation.titlebar !== titlebar) {
-        conversation.titlebar?.removeAttribute(CONVERSATION_TITLEBAR);
-        titlebar?.setAttribute(CONVERSATION_TITLEBAR, "");
-        conversation.titlebar = titlebar;
-    }
-}
-
-function centerInBoard(box: DOMRect) {
-    const inset = Math.min(16, Math.floor(box.width / 12));
-    const right = box.width - inset - conversationActionSpace;
-    const width = Math.min(right - inset, box.width * 0.92, 1260);
-    const left = Math.min((box.width - width) / 2, right - width);
-    const height = box.height * 0.86;
-    return new DOMRect(left, (box.height - height) / 2, width, height);
+function openingInBoard(box: DOMRect) {
+    const margin = 24;
+    const controls = conversationActionSpace + 16;
+    return new DOMRect(margin, margin, box.width - margin - controls, box.height - margin * 2);
 }
 
 function rectangleStyle({ left, top, width, height }: DOMRect): Record<string, string> {
@@ -371,10 +345,9 @@ function rectangleStyle({ left, top, width, height }: DOMRect): Record<string, s
 function placeConversation(
     box: DOMRect,
     panel: HTMLElement,
-    { loading, titlebar, style, actions }: ConversationOverlay,
-    surface: Element | null,
+    { loading, frame, style, actions }: ConversationOverlay,
 ) {
-    const opening = centerInBoard(box);
+    const opening = openingInBoard(box);
     const { x, y, width, height } = opening;
     const viewport = new DOMRect(box.x + x, box.y + y, width, height);
     if (loading) {
@@ -382,23 +355,9 @@ function placeConversation(
         return;
     }
     actions?.float(viewport);
-    const headerHeight = titlebar?.getBoundingClientRect().height ?? 0;
     const radius = Math.min(16, viewport.height / 2, viewport.width / 2);
-    const titlebarHeight = Math.min(headerHeight, Math.max(0, viewport.height - 1));
-    const rules =
-        floatingConversationRules(viewport, opening, titlebarHeight, radius) +
-        centeredSplitRules(surface, titlebar, viewport.width);
-    if (style.textContent !== rules) style.textContent = rules;
-    panel.style.clipPath = conversationClip(box, opening, radius);
-}
-
-function floatingConversationRules(
-    viewport: DOMRect,
-    opening: DOMRect,
-    titlebarHeight: number,
-    radius: number,
-) {
-    return `
+    const rules = `
+        ${frame.rules(viewport) ?? ""}
         [${PAGE}] { will-change: opacity; pointer-events: none; }
         [${SCRIM}] > [data-edge] { position: absolute; pointer-events: auto; }
         [${SCRIM}] > [data-edge="left"] { inset: 0 auto 0 0; width: ${opening.left}px; }
@@ -406,43 +365,7 @@ function floatingConversationRules(
         [${SCRIM}] > [data-edge="top"] { inset: 0 0 auto; height: ${opening.top + radius}px; }
         [${SCRIM}] > [data-edge="bottom"] { inset: ${opening.bottom - radius}px 0 0; }
         ${WORKSPACE} [data-app-shell-surface-backing][aria-hidden="true"] { isolation: isolate; }
-        ${WORKSPACE} [data-app-shell-page-surface]:not([data-app-shell-active-page="false"] *) > :has(> ${MAIN_SURFACE}) {
-            clip-path: none !important;
-        }
-        ${ACTIVE_MAIN}, ${FLOATING_TITLEBAR} {
-            position: fixed !important;
-            inset: ${viewport.top}px auto auto ${viewport.left}px !important;
-            margin: 0 !important;
-            width: ${viewport.width}px !important;
-            box-sizing: border-box;
-            background: var(--color-surface, Canvas) !important;
-        }
-        ${ACTIVE_MAIN} {
-            height: ${viewport.height}px !important;
-            border-radius: ${radius}px;
-            overflow: hidden;
-        }
-        ${ACTIVE_MAIN} [data-app-shell-main-pane] > :has(${MAIN_PANE}) {
-            max-inline-size: 100% !important;
-        }
-        ${ACTIVE_MAIN} ${TIMELINE_SCROLL} {
-            scrollbar-width: none !important;
-        }
-        ${ACTIVE_MAIN} ${MAIN_LAYOUT} > :is(:only-child, :has(${MAIN_PANE})) {
-            width: 100% !important;
-        }
-        ${FLOATING_TITLEBAR} {
-            height: ${titlebarHeight}px !important;
-            z-index: 31;
-            border-radius: ${radius}px ${radius}px 0 0;
-            -webkit-app-region: no-drag;
-        }
-        ${FLOATING_TITLEBAR} ${TITLEBAR_START} {
-            display: none !important;
-        }
-        ${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} {
-            inset-inline-start: 0 !important;
-        }
+        ${ACTIVE_MAIN} ${TIMELINE_SCROLL} { scrollbar-width: none !important; }
         [${SCRIM}]::before {
             content: "";
             position: absolute;
@@ -453,6 +376,8 @@ function floatingConversationRules(
             box-shadow: 0 8px 30px light-dark(#252b3a48, #0009);
         }
     `;
+    if (style.textContent !== rules) style.textContent = rules;
+    panel.style.clipPath = conversationClip(box, opening, radius);
 }
 
 function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, radius: number) {
@@ -463,29 +388,6 @@ function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, r
         `H${left + radius}q-${radius} 0 -${radius} -${radius}` +
         `V${top + radius}q0 -${radius} ${radius} -${radius}Z`;
     return `path(evenodd, "${outline} ${opening}")`;
-}
-
-function centeredSplitRules(surface: Element | null, titlebar: HTMLElement | null, width: number) {
-    if (!surface || !titlebar || surface.querySelector(FULL_WIDTH_PANE)) return "";
-    const pane = firstVisible(TAB_PANEL, surface)?.closest(RIGHT_PANE);
-    if (!isHtmlElement(pane) || !firstVisible(TAB_STRIP, titlebar)) return "";
-    const sideLimit = `${width * 0.46}px`;
-    const tabWidth = pane.style.width && `min(${pane.style.width}, ${sideLimit})`;
-    const outerPane = `${RIGHT_PANE}:not(${RIGHT_PANE} *)`;
-    const headerPane = `${FLOATING_TITLEBAR} ${outerPane}:has(${TAB_STRIP})`;
-    const bodyPane = `${ACTIVE_MAIN} ${outerPane}:has(${TAB_PANEL})`;
-    return `
-        ${bodyPane},
-        ${headerPane} {
-            min-width: 0 !important;
-            max-width: ${sideLimit} !important;
-        }
-        ${headerPane} :has(${TAB_STRIP}),
-        ${bodyPane} :has(${TAB_PANEL}) {
-            max-inline-size: 100% !important;
-        }
-        ${tabWidth ? `${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} { inset-inline-end: ${tabWidth} !important; }` : ""}
-    `;
 }
 
 function blockBoardBackground(page: HostedPage, blocked: Element | null) {
@@ -519,15 +421,13 @@ function placeOverlay(
     panel: HTMLElement,
     box: DOMRect | null,
 ) {
-    const { actions, scrim, expanded, loading } = overlay;
-    const surface = box && !loading ? document.querySelector(ACTIVE_MAIN) : null;
-    bindTitlebar(overlay, surface);
+    const { actions, scrim, expanded } = overlay;
     const label = scrim.firstElementChild;
     const mounted = !!actions && !!box;
     if (isHtmlElement(label)) label.hidden = mounted;
     scrim.tabIndex = mounted ? -1 : 0;
     if (box && !expanded) {
-        placeConversation(box, panel, overlay, surface);
+        placeConversation(box, panel, overlay);
         return;
     }
     if (overlay.style.textContent) overlay.style.textContent = "";
@@ -540,7 +440,12 @@ function place(host: HostState): void {
     const page = host.page;
     if (!page) return;
     const { panel: element, drawer, conversation } = page;
-    const box = contentBox(!!drawer);
+    const natural = () => contentBox(!!drawer);
+    const surface =
+        conversation && !conversation.loading && !conversation.expanded
+            ? document.querySelector<HTMLElement>(ACTIVE_MAIN)
+            : null;
+    const box = conversation ? conversation.frame.box(surface, natural) : natural();
     const workspace = document.querySelector(WORKSPACE);
     blockBoardBackground(
         page,
@@ -677,7 +582,7 @@ function closeConversation(
     conversation.stopWatching?.();
     conversation.actions?.remove();
     conversation.style.remove();
-    conversation.titlebar?.removeAttribute(CONVERSATION_TITLEBAR);
+    conversation.frame.release();
     clearConversationLoading(conversation);
     conversation.scrim.remove();
     if (conversation.background) conversation.background.inert = false;
@@ -725,7 +630,7 @@ function mountConversation(
     const conversation: ConversationOverlay = {
         style,
         scrim,
-        titlebar: null,
+        frame: conversationFrame(() => render(host)),
         end: "closed",
         background,
         returnFocus,
@@ -1307,7 +1212,6 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             "aria-hidden",
             "aria-expanded",
             "aria-controls",
-            "data-app-shell-right-panel-full-width",
             sidebarScrollMarker,
             productModeAttribute,
             "aria-label",
@@ -1343,7 +1247,9 @@ function shellChanged(mutation: MutationRecord): boolean {
         );
     if (CONVERSATION_MARKERS.includes(name)) return true;
     return (
-        element.matches(`${NAVIGATION}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
+        element.matches(
+            `${NAVIGATION}, ${WORKSPACE}, ${MAIN_SURFACE}, [data-app-shell-titlebar], [data-app-shell-frame]`,
+        ) ||
         element.matches(
             name === "hidden" ? `${sidebarScroll}, ${sidebarScroll} > *` : sidebarScroll,
         ) ||

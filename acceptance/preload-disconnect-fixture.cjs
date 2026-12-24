@@ -532,9 +532,11 @@ async function run(entry) {
         <div data-sidebar-navigation-root="true"><nav><button id="mode" aria-label="Mode ChatGPT Work" aria-expanded="false" aria-haspopup="menu" data-size="lg" data-optically-align="start" aria-controls="choices"><span class="sr-only">ChatGPT Work</span></button></nav></div>
         <div role="menu" id="choices" aria-labelledby="mode"><div role="menuitem"><div><span><span>ChatGPT Work</span><span>Work description</span></span><svg></svg></div></div><div role="menuitem">Codex</div></div>
         <nav><button data-sidebar-destination>Chats</button></nav>
-        <div data-app-shell-frame><header data-app-shell-titlebar style="height:36px">
+        <div data-app-shell-frame style="height:760px">
+        <div data-app-shell-workspace data-app-shell-workspace-row style="position:relative;height:100%;display:flex">
+        <header data-app-shell-titlebar style="position:absolute;inset:0 0 auto 260px;height:36px">
         <div data-app-shell-header-slot="end"><div><div></div></div></div></header>
-        <div data-app-shell-workspace style="height:760px;display:flex"><aside style="width:260px">
+        <aside style="width:260px">
         <nav><div data-app-action-sidebar-scroll></div></nav></aside>
         <main data-app-shell-main-surface tabindex="-1" style="flex:1">
         <div data-thread-find-target="conversation"><textarea></textarea></div></main></div></div>`;
