@@ -11,7 +11,7 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, 
     const styles = document.createElement("style");
     styles.textContent = `${boardStyles}\n${taskStyles}`;
     const mount = document.createElement("div");
-    root.append(styles, mount);
+    root.append(styles, document.createElement("slot"), mount);
     const active = shallowRef(false);
     const stopMode = surface.watchEnhancer((visible) => {
         active.value = visible;

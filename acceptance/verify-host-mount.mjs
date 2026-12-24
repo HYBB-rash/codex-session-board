@@ -419,8 +419,8 @@ const fixture = `<!doctype html>
     <header data-app-shell-titlebar style="position:relative;display:flex;height:36px">
       <div data-app-shell-main-titlebar style="position:absolute;inset:0;display:flex">
         <button id="toggle-side-chat">Side chat</button>
-        <button data-thread-summary-panel-toggle aria-expanded="false" aria-controls="summary-popup">Summary</button>
-        <button type="button" aria-haspopup="menu" aria-expanded="false">
+        <button data-thread-summary-panel-toggle aria-expanded="false" aria-controls="summary-popup" style="order:1;margin-left:auto">Summary</button>
+        <button type="button" aria-haspopup="menu" aria-expanded="false" style="white-space:nowrap;overflow:hidden">
           <span aria-hidden="true" data-project-icon>⌂</span>
           <span class="text-conversation-title font-[510] leading-5">Example session</span>
         </button>
@@ -436,7 +436,7 @@ const fixture = `<!doctype html>
     </header>
   </div>
   <div data-app-shell-workspace style="position:relative;isolation:isolate;display:flex;height:600px;width:1464px;overflow:hidden">
-    <main data-app-shell-main-surface tabindex="-1" style="flex:1;min-width:0">
+    <main data-app-shell-main-surface tabindex="-1" style="flex:1;min-width:0;padding-top:36px;box-sizing:border-box">
     <div style="display:flex;height:100%">
       <div data-app-shell-main-content-layout="thread-edge-scroll" style="position:relative;display:flex;flex-direction:column;flex:1;min-width:0;overflow:hidden">
         <div id="conversation" data-app-action-timeline-scroll style="align-self:end;min-width:100%">
@@ -617,7 +617,8 @@ const fixture = `<!doctype html>
     const titlebarRect = titlebar.getBoundingClientRect();
     if (!centered(draftDestination, boardRect) || !near(titlebarRect.top, draftDestination.top) ||
         !near(draftRect.left, draftDestination.left) || !near(draftRect.right, draftDestination.right) ||
-        !near(draftRect.bottom, draftDestination.bottom) || !near(titlebarRect.bottom, draftRect.top))
+        !near(draftRect.bottom, draftDestination.bottom) || !near(titlebarRect.top, draftRect.top) ||
+        !near(titlebarRect.bottom, content.getBoundingClientRect().top))
       throw new Error("the draft popup moved when the native composer replaced the loading shell");
     const backdrop = openPage.querySelector(scrim);
     if (!backdrop || document.elementFromPoint(boardRect.left + 8, draftRect.top + 4) !== backdrop ||
@@ -660,9 +661,9 @@ const fixture = `<!doctype html>
     const narrowDraft = conversation.getBoundingClientRect();
     const narrowTitlebar = titlebar.getBoundingClientRect();
     const narrowBoard = openPage.getBoundingClientRect();
-    if (!centered(new DOMRect(narrowDraft.left, narrowTitlebar.top, narrowDraft.width,
-        narrowDraft.bottom - narrowTitlebar.top), narrowBoard))
-      throw new Error("the draft popup did not stay centered on resize");
+    if (!near(narrowDraft.top, narrowTitlebar.top) || narrowDraft.left < narrowBoard.left ||
+        narrowDraft.right + 20 + 36 > narrowBoard.right)
+      throw new Error("the draft popup did not leave room for the controls on resize");
     checkNativeSplit("resizing with the side chat open");
     backdrop.click();
     if (openPage.querySelector(scrim) || input.parentElement.inert || document.activeElement !== card ||
@@ -730,11 +731,14 @@ const fixture = `<!doctype html>
       throw new Error("the handoff moved the conversation window");
     const summaryPopup = document.querySelector("#summary-popup");
     const popupWrapper = summaryPopup.parentElement;
+    function positionSummary() {
+      const anchor = summary.getBoundingClientRect();
+      popupWrapper.style.transform = "translate(" + (anchor.right - 300) + "px," + (anchor.bottom + 8) + "px)";
+    }
     summary.onclick = () => {
       const opening = summary.getAttribute("aria-expanded") === "false";
-      const anchor = summary.getBoundingClientRect();
-      popupWrapper.style.transform = "translate(" + anchor.left + "px," + (anchor.bottom + 8) + "px)";
-      popupWrapper.hidden = false;
+      positionSummary();
+      popupWrapper.hidden = !opening;
       summary.setAttribute("aria-expanded", String(opening));
       summaryPopup.setAttribute("data-state", opening ? "open" : "closed");
     };
@@ -743,14 +747,15 @@ const fixture = `<!doctype html>
       const chat = content.getBoundingClientRect();
       const shown = summaryPopup.getBoundingClientRect();
       const end = withTabs ? sidePanel.getBoundingClientRect().left : body.right;
-      if (!near(chat.right + 8, shown.left) || !near(shown.right + 8, end) ||
+      if (!near(shown.right, summary.getBoundingClientRect().right) || !near(shown.right, end) ||
+          !near(chat.right, end) || !near(shown.top, summary.getBoundingClientRect().bottom + 8) ||
           !near(shown.width, summaryPopup.firstElementChild.getBoundingClientRect().width) ||
           !isClickable(summaryPopup.firstElementChild) || !isClickable(summary) ||
           !isClickable(content.querySelector("input")))
-        throw new Error("the summary did not occupy its own space inside the floating window " +
+        throw new Error("the floating window displaced the native summary popover " +
           JSON.stringify({chat, shown, end}));
       if (withTabs) {
-        checkNativeSplit("opening the summary with native tabs", shown.width + 16);
+        checkNativeSplit("opening the summary with native tabs");
         if (!near(end, mainHeader.getBoundingClientRect().right) ||
             !near(end, rightTabs.getBoundingClientRect().left))
           throw new Error("the summary misaligned the tab strip and its panel");
@@ -761,13 +766,13 @@ const fixture = `<!doctype html>
     await settle();
     const summaryOnly = checkSummary(false);
     if (!near(summaryOnly.width, 300) ||
-        !near(conversation.getBoundingClientRect().width - centeredSurface.width, summaryOnly.width + 16) ||
+        !near(conversation.getBoundingClientRect().width, centeredSurface.width) ||
         !near(content.getBoundingClientRect().width, centeredSurface.width))
-      throw new Error("opening just the summary did not widen the window by the summary column");
+      throw new Error("opening the summary popover resized the conversation");
     summary.click();
     await settle();
     if (!near(conversation.getBoundingClientRect().width, centeredSurface.width) ||
-        getComputedStyle(summaryPopup).visibility !== "hidden")
+        summaryPopup.getClientRects().length)
       throw new Error("closing the summary did not restore the conversation");
     toggleSideChat.click();
     sideRatio = 0.74;
@@ -776,8 +781,8 @@ const fixture = `<!doctype html>
     checkNativeSplit("opening an oversized native tab in the centered window");
     const expanded = conversation.getBoundingClientRect();
     const split = sidePanel.getBoundingClientRect();
-    if (expanded.width <= centeredSurface.width || split.width > expanded.width / 2 ||
-        !near(split.left, rightHeader.getBoundingClientRect().left) ||
+    if (!near(expanded.width, centeredSurface.width) || split.width > expanded.width / 2 ||
+        !near(rightHeader.getBoundingClientRect().width, parseFloat(rightHeader.style.width)) ||
         !near(split.left, mainHeader.getBoundingClientRect().right) ||
         !near(split.left, rightTabs.getBoundingClientRect().left) ||
         !near(split.width, sideInner.getBoundingClientRect().width) ||
@@ -800,13 +805,15 @@ const fixture = `<!doctype html>
     longTranscript.remove();
     content.style.removeProperty("height");
     content.style.removeProperty("overflow-y");
-    if (conversation.getBoundingClientRect().width <= expanded.width)
-      throw new Error("the summary did not use the remaining window width beside native tabs");
+    if (!near(conversation.getBoundingClientRect().width, expanded.width) ||
+        !near(sidePanel.getBoundingClientRect().width, split.width))
+      throw new Error("the summary popover resized the window or the native tab strip");
     workspace.style.width = "900px";
     window.dispatchEvent(new Event("resize"));
     await settle();
-    if (checkSummary(true).width >= summaryOnly.width)
-      throw new Error("a narrow window did not resize the summary column");
+    positionSummary();
+    if (!near(checkSummary(true).width, summaryOnly.width))
+      throw new Error("a narrow window overrode the native popover width");
     summary.click();
     await settle();
     checkNativeSplit("resizing the centered window with native tabs open");
@@ -870,8 +877,8 @@ const fixture = `<!doctype html>
       throw new Error("opening the inline summary in reverse order changed the split");
     toggleSideChat.click();
     await settle();
-    if (!near(conversation.getBoundingClientRect().width, centeredSurface.width + 316) ||
-        !near(checkInlineSummary("closing native tabs with the inline summary open"), centeredSurface.width))
+    if (!near(conversation.getBoundingClientRect().width, centeredSurface.width) ||
+        !near(checkInlineSummary("closing native tabs with the inline summary open"), centeredSurface.width - 316))
       throw new Error("closing native tabs did not restore the inline summary layout");
     for (const width of [620, 900, 1100, 1440, 2560]) {
       workspace.style.width = width + "px";
@@ -941,12 +948,54 @@ const fixture = `<!doctype html>
     }, card);
     openPage.querySelector(loading).getAnimations()[0].finish();
     if (!await cardOpened) throw new Error("the native session card did not open");
-    const toggleLayout = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
+    const toggleLayout = document.querySelector("[data-codex-enhancer-conversation-toggle]");
     if (!toggleLayout) throw new Error("the native session card did not get a layout control");
+    const capsule = toggleLayout.parentElement;
+    const closeLayout = capsule.querySelector("[data-codex-enhancer-conversation-close]");
+    const initialSummary = summary.getBoundingClientRect();
+    function checkCapsule() {
+      const frame = conversation.getBoundingClientRect();
+      const bar = capsule.getBoundingClientRect();
+      const upper = closeLayout.getBoundingClientRect();
+      const lower = toggleLayout.getBoundingClientRect();
+      if (capsule.parentElement !== document.body || !near(bar.top, frame.top) ||
+          !near(bar.left - frame.right, 20) || !near(frame.width, centeredSurface.width) ||
+          !near(upper.left, lower.left) || upper.bottom > lower.top || !isClickable(closeLayout) ||
+          !isClickable(toggleLayout) || document.elementFromPoint(bar.left - 10, bar.top + 18) !== capsule ||
+          !near(summary.getBoundingClientRect().left, initialSummary.left) || !isClickable(summary))
+        throw new Error("the floating controls or summary moved or became unreachable");
+    }
+    checkCapsule();
+    const dock = document.createElement("aside");
+    dock.setAttribute("data-app-shell-focus-area", "right-panel");
+    dock.style.width = "300px";
+    sidePanel.before(dock);
+    const mainPane = document.createElement("div");
+    mainPane.setAttribute("data-app-shell-main-pane", "");
+    mainPane.innerHTML = '<div style="width:1935px"><div data-app-shell-focus-area="main"></div></div>';
+    content.before(mainPane);
+    mainPane.firstChild.firstChild.append(content);
+    rightHeader.style.width = "0px";
+    summary.setAttribute("aria-pressed", "true");
+    await settle();
+    checkCapsule();
+    if (getComputedStyle(rightHeader).minWidth !== "max-content" ||
+        !near(content.getBoundingClientRect().right, dock.getBoundingClientRect().left))
+      throw new Error("a docked summary was treated like a tab strip");
+    dock.remove();
+    mainPane.replaceWith(content);
+    summary.setAttribute("aria-pressed", "false");
+    rightHeader.remove();
+    await settle();
+    checkCapsule();
     if (nativeNavigation.getClientRects().length || !isClickable(nativeMenu) ||
         !near(nativeMenu.getBoundingClientRect().left - titlebar.getBoundingClientRect().left, titleOffset))
       throw new Error("the floating title inherited the native sidebar inset or navigation");
     toggleLayout.click();
+    if (!isClickable(toggleLayout) || !closeLayout.hidden)
+      throw new Error("focus mode without a native end slot lost the restore button");
+    rightHeader.style.width = "auto";
+    rightTabs.before(rightHeader);
     if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
       throw new Error("expanding the conversation did not restore the native header");
     const renameDialog = document.createElement("dialog");
@@ -1265,9 +1314,11 @@ const fixture = `<!doctype html>
       if (!await opening || routeListeners.size !== 2)
         throw new Error("expected one board subscription and one conversation subscription");
       const backdrop = covered.querySelector(scrim);
-      const toggle = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
-      const close = rightHeader.querySelector("[data-codex-enhancer-conversation-close]");
+      const toggle = document.querySelector("[data-codex-enhancer-conversation-toggle]");
+      const close = document.querySelector("[data-codex-enhancer-conversation-close]");
       const checkLayer = (focused) => {
+        if (focused !== expand.parentElement.contains(toggle) || close.hidden !== focused)
+          throw new Error("restore did not follow the Enhancer sidebar");
         boardRoot.getElementById("board-collapse").click();
         if (modeControl.dispatchEvent(pointer()) || modeControl.dispatchEvent(key("Enter")) ||
             covered.inert !== focused || !covered.isConnected || !backdrop.isConnected ||
@@ -1489,7 +1540,7 @@ const fixture = `<!doctype html>
     if (!await openingDraft) throw new Error("the wide board did not open its new-session popup");
     const draftPopup = archiveBoard.querySelector(scrim);
     const draftFocus = document.querySelector("[data-codex-enhancer-conversation-toggle]");
-    if (!draftFocus) throw new Error("the native draft did not receive its titlebar controls");
+    if (!draftFocus) throw new Error("the native draft did not receive its floating controls");
     const newThread = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const draftId = "client-new-thread:" + newThread;
     const pending = {pendingChatStart: true, submittedThreadId: draftId};

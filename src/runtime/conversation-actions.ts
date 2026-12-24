@@ -1,5 +1,8 @@
 const actionsMarker = "data-codex-enhancer-conversation-actions";
-const endSlot = '[data-app-shell-header-slot="end"] > :last-child > :only-child';
+const gap = 20;
+const width = 36;
+export const conversationActionSpace = gap + width;
+
 const icons = {
     expand: "M 3 6 V 3 H 6 M 10 3 H 13 V 6 M 13 10 V 13 H 10 M 6 13 H 3 V 10",
     restore: "M 3 6 H 6 V 3 M 10 3 V 6 H 13 M 13 10 H 10 V 13 M 6 13 V 10 H 3",
@@ -37,40 +40,74 @@ export function labelShellButton(button: HTMLButtonElement, text: string) {
     button.title = text;
 }
 
+const styles = `
+        [${actionsMarker}] {
+            position: fixed; z-index: 32; box-sizing: border-box; display: flex;
+            flex-direction: column; align-items: center; gap: 2px; padding: 3px; width: ${width}px;
+            background: var(--color-surface, Canvas); color: var(--color-text, CanvasText);
+            border-radius: 12px; -webkit-app-region: no-drag;
+            box-shadow: 0 0 0 1px #0001, 0 2px 5px #0001, 0 5px 16px #0001;
+        }
+        [${actionsMarker}][data-floating]::before {
+            content: ""; position: absolute; inset: -5px -5px -5px -${gap}px;
+        }
+        [${actionsMarker}] button {
+            position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+            border: 0; border-radius: 50%; background: transparent; color: inherit;
+            cursor: pointer; pointer-events: auto; -webkit-app-region: no-drag;
+        }
+        [${actionsMarker}]:not([data-floating]) { top: calc(50% - 18px); left: 0; border-radius: 0 12px 12px 0; }
+        [${actionsMarker}][data-sidebar] {
+            position: static; z-index: auto; width: auto; padding: 2px 8px; background: none; box-shadow: none;
+        }
+        [${actionsMarker}][data-sidebar] button {
+            display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 8px;
+            border-radius: 8px; font: inherit; font-size: 13px;
+        }
+        [${actionsMarker}][data-sidebar] button::after { content: attr(aria-label); }
+        [${actionsMarker}] button[hidden] { display: none; }
+        [${actionsMarker}] button:hover { background: light-dark(#2020200d, #ffffff18); }
+        [${actionsMarker}] button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+    `;
+
 export function conversationActions(toggleLayout: () => void, closeOverlay: () => void) {
     const group = document.createElement("div");
     const style = document.createElement("style");
     const toggle = action("toggle", toggleLayout);
     const close = action("close", closeOverlay);
     group.setAttribute(actionsMarker, "");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "会话窗口");
     labelShellButton(close.button, "关闭会话");
     close.icon.setAttribute("d", icons.close);
-    style.textContent = `
-        [${actionsMarker}] { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-        [${actionsMarker}] button {
-            display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
-            border: 0; border-radius: 6px; background: transparent; color: inherit;
-            cursor: pointer; pointer-events: auto; -webkit-app-region: no-drag;
-        }
-        [${actionsMarker}] button[hidden] { display: none; }
-        [${actionsMarker}] button:hover { background: light-dark(#2020200d, #ffffff18); }
-        [${actionsMarker}] button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
-    `;
-    group.append(style, toggle.button, close.button);
-    function setExpanded(expanded: boolean) {
+    style.textContent = styles;
+    group.append(style, close.button, toggle.button);
+    let focused: boolean | undefined;
+    function mount(parent: HTMLElement, expanded: boolean) {
+        if (group.parentElement !== parent) parent.append(group);
+        group.toggleAttribute("data-sidebar", parent !== document.body);
+        if (focused === expanded) return;
+        focused = expanded;
+        group.toggleAttribute("data-floating", !expanded);
         toggle.icon.setAttribute("d", expanded ? icons.restore : icons.expand);
-        labelShellButton(toggle.button, expanded ? "还原会话" : "展开会话");
+        labelShellButton(toggle.button, expanded ? "还原到浮窗" : "展开会话");
         close.button.hidden = expanded;
     }
-    setExpanded(false);
     return {
-        setExpanded,
-        place(titlebar: HTMLElement | null) {
-            const slot = titlebar?.querySelector(endSlot);
-            if (slot && group.parentElement !== slot) slot.append(group);
-            if (!slot) group.remove();
-            return Boolean(slot);
+        float(frame: DOMRect) {
+            mount(document.body, false);
+            group.style.left = `${frame.right + gap}px`;
+            group.style.top = `${frame.top}px`;
         },
+        restoreIn(sidebar?: HTMLElement) {
+            mount(
+                sidebar?.checkVisibility({ visibilityProperty: true }) ? sidebar : document.body,
+                true,
+            );
+            group.style.left = "";
+            group.style.top = "";
+        },
+        contains: (target: Element) => group.contains(target),
         remove: () => group.remove(),
         focus: () => toggle.button.focus({ preventScroll: true }),
     };

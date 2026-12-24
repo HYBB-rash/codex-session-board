@@ -23,7 +23,12 @@ import type {
 } from "../navigation/contract.js";
 import { decideInteraction, type Interaction } from "../navigation/interaction.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
-import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
+import {
+    conversationActionSpace,
+    conversationActions,
+    createShellIcon,
+    labelShellButton,
+} from "./conversation-actions.js";
 import { bindInteractions, consume, containEscape, interactionState } from "./interactions.js";
 import { createModeMenu } from "./mode-menu.js";
 import { bindWorkspaceNavigation } from "./navigation-access.js";
@@ -72,15 +77,8 @@ const MAIN_LAYOUT = "[data-app-shell-main-content-layout]";
 const MAIN_PANE = '[data-app-shell-focus-area="main"]';
 const RIGHT_PANE = '[data-app-shell-focus-area="right-panel"]';
 const TIMELINE_SCROLL = `[data-app-action-timeline-scroll]:not(${RIGHT_PANE} *)`;
-const SUMMARY_TOGGLE = "[data-thread-summary-panel-toggle]";
-const POPOVER_CONTENT = '[data-slot="popover-content"]';
-const POPPER_WRAPPER = "[data-radix-popper-content-wrapper]";
-const SUMMARY_CONTENT = '[data-pip-obstacle="thread-summary-panel-popover"]';
-const SUMMARY_POPUP = `${POPOVER_CONTENT}:has(${SUMMARY_CONTENT})`;
-type SummaryPlacement = "popover" | "inline";
-const SUMMARY_INSET = 8;
-const SUMMARY_SPACE = 300 + SUMMARY_INSET * 2;
-const TAB_SPACE = 420;
+const TAB_PANEL = '[data-app-shell-tab-panel-controller="right"]';
+const TAB_STRIP = '[data-app-shell-tab-strip-controller="right"]';
 const FULL_WIDTH_PANE = '[data-app-shell-right-panel-full-width="true"]';
 const CONVERSATION_CONTENT = `:is([data-thread-find-target="conversation"], [data-thread-find-composer]):not(${RIGHT_PANE} *)`;
 const DRAFT_COMPOSER = `.ProseMirror[contenteditable="true"]:not(${RIGHT_PANE} *)`;
@@ -357,51 +355,39 @@ function bindTitlebar(conversation: ConversationOverlay, surface: Element | null
     }
 }
 
-function centerInBoard(box: DOMRect, extraWidth: number) {
+function centerInBoard(box: DOMRect) {
     const inset = Math.min(16, Math.floor(box.width / 12));
-    const availableWidth = box.width - inset * 2;
-    const width = Math.min(availableWidth, Math.min(box.width * 0.88, 960) + extraWidth);
+    const right = box.width - inset - conversationActionSpace;
+    const width = Math.min(right - inset, box.width * 0.92, 1260);
+    const left = Math.min((box.width - width) / 2, right - width);
     const height = box.height * 0.86;
-    return new DOMRect((box.width - width) / 2, (box.height - height) / 2, width, height);
+    return new DOMRect(left, (box.height - height) / 2, width, height);
 }
 
 function rectangleStyle({ left, top, width, height }: DOMRect): Record<string, string> {
     return { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` };
 }
 
-function conversationSummary(titlebar: HTMLElement | null): SummaryPlacement | null {
-    const trigger =
-        titlebar?.querySelector(SUMMARY_TOGGLE) ??
-        document.querySelector(`${ACTIVE_MAIN} ${SUMMARY_TOGGLE}`);
-    const expanded = trigger?.getAttribute("aria-expanded");
-    if (expanded === "true") return "popover";
-    return expanded == null && trigger?.getAttribute("aria-pressed") === "true" ? "inline" : null;
-}
-
 function placeConversation(
     box: DOMRect,
     panel: HTMLElement,
-    { loading, titlebar, style }: ConversationOverlay,
+    { loading, titlebar, style, actions }: ConversationOverlay,
     surface: Element | null,
 ) {
-    const headerHeight = titlebar?.getBoundingClientRect().height ?? 0;
-    const pane = surface && firstVisible(RIGHT_PANE, surface);
-    const hasTabs = isHtmlElement(pane);
-    const summary = loading ? null : conversationSummary(titlebar);
-    const opening = centerInBoard(box, (hasTabs ? TAB_SPACE : 0) + (summary ? SUMMARY_SPACE : 0));
+    const opening = centerInBoard(box);
     const { x, y, width, height } = opening;
     const viewport = new DOMRect(box.x + x, box.y + y, width, height);
     if (loading) {
         Object.assign(loading.style, rectangleStyle(viewport));
         return;
     }
-    const splitWidth =
-        hasTabs && !surface?.querySelector(FULL_WIDTH_PANE) ? pane.style.width : null;
+    actions?.float(viewport);
+    const headerHeight = titlebar?.getBoundingClientRect().height ?? 0;
     const radius = Math.min(16, viewport.height / 2, viewport.width / 2);
     const titlebarHeight = Math.min(headerHeight, Math.max(0, viewport.height - 1));
     const rules =
         floatingConversationRules(viewport, opening, titlebarHeight, radius) +
-        centeredConversationRules(viewport, titlebarHeight, splitWidth, summary);
+        centeredSplitRules(surface, titlebar, viewport.width);
     if (style.textContent !== rules) style.textContent = rules;
     panel.style.clipPath = conversationClip(box, opening, radius);
 }
@@ -412,29 +398,34 @@ function floatingConversationRules(
     titlebarHeight: number,
     radius: number,
 ) {
-    const panelCorner = titlebarHeight ? 0 : radius;
     return `
+        [${PAGE}] { will-change: opacity; }
         ${WORKSPACE} [data-app-shell-page-surface]:not([data-app-shell-active-page="false"] *) > :has(> ${MAIN_SURFACE}) {
             clip-path: none !important;
         }
         ${ACTIVE_MAIN}, ${FLOATING_TITLEBAR} {
             position: fixed !important;
+            inset: ${viewport.top}px auto auto ${viewport.left}px !important;
             margin: 0 !important;
             width: ${viewport.width}px !important;
             box-sizing: border-box;
             background: var(--color-surface, Canvas) !important;
         }
         ${ACTIVE_MAIN} {
-            inset: ${viewport.top + titlebarHeight}px auto auto ${viewport.left}px !important;
-            height: ${viewport.height - titlebarHeight}px !important;
-            border-radius: ${panelCorner}px ${panelCorner}px ${radius}px ${radius}px;
+            height: ${viewport.height}px !important;
+            border-radius: ${radius}px;
             overflow: hidden;
+        }
+        ${ACTIVE_MAIN} [data-app-shell-main-pane] > :has(${MAIN_PANE}) {
+            max-inline-size: 100% !important;
+        }
+        ${ACTIVE_MAIN} ${TIMELINE_SCROLL} {
+            scrollbar-width: none !important;
         }
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} > :is(:only-child, :has(${MAIN_PANE})) {
             width: 100% !important;
         }
         ${FLOATING_TITLEBAR} {
-            inset: ${viewport.top}px auto auto ${viewport.left}px !important;
             height: ${titlebarHeight}px !important;
             z-index: 31;
             border-radius: ${radius}px ${radius}px 0 0;
@@ -449,7 +440,9 @@ function floatingConversationRules(
         [${SCRIM}]::before {
             content: "";
             position: absolute;
-            inset: ${opening.top}px ${opening.left}px;
+            inset: ${opening.top}px auto auto ${opening.left}px;
+            width: ${opening.width}px;
+            height: ${opening.height}px;
             border-radius: ${radius}px;
             box-shadow: 0 8px 30px light-dark(#252b3a48, #0009);
         }
@@ -466,69 +459,24 @@ function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, r
     return `path(evenodd, "${outline} ${opening}")`;
 }
 
-function centeredConversationRules(
-    viewport: DOMRect,
-    titlebarHeight: number,
-    splitWidth: string | null,
-    summary: SummaryPlacement | null,
-) {
-    const columnWidth = Math.min(SUMMARY_SPACE, viewport.width / 3);
-    const reservedWidth = summary ? columnWidth : 0;
-    const sideLimit = `${(viewport.width - reservedWidth) * 0.46}px`;
-    const tabWidth = splitWidth ? `min(${splitWidth}, ${sideLimit})` : null;
-    return `
-        ${ACTIVE_MAIN} ${MAIN_LAYOUT} ${TIMELINE_SCROLL} {
-            scrollbar-width: none !important;
-        }
-        ${splitWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
-        ${summary === "popover" ? summaryPopupRules(viewport, titlebarHeight, columnWidth, tabWidth ?? "0px") : ""}
-        ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT}[data-state="closed"] ${SUMMARY_CONTENT}) {
-            visibility: hidden !important;
-        }
-    `;
-}
-
-function summaryPopupRules(
-    viewport: DOMRect,
-    titlebarHeight: number,
-    columnWidth: number,
-    tabWidth: string,
-): string {
-    const width = columnWidth - SUMMARY_INSET * 2;
-    return `
-        ${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *) {
-            margin-inline-end: ${columnWidth}px !important;
-        }
-        ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT} ${SUMMARY_CONTENT}) {
-            left: calc(${viewport.right - columnWidth + SUMMARY_INSET}px - ${tabWidth}) !important;
-            top: ${viewport.top + titlebarHeight + SUMMARY_INSET}px !important;
-            transform: none !important;
-            --radix-popper-available-height: ${viewport.height - titlebarHeight - SUMMARY_INSET * 2}px !important;
-        }
-        ${SUMMARY_POPUP} {
-            clip-path: none !important;
-            width: ${width}px !important;
-        }
-        ${SUMMARY_POPUP} ${SUMMARY_CONTENT} {
-            max-width: 100% !important;
-        }
-    `;
-}
-
-function centeredSplitRules(tabWidth: string | null, sideLimit: string): string {
+function centeredSplitRules(surface: Element | null, titlebar: HTMLElement | null, width: number) {
+    if (!surface || !titlebar || surface.querySelector(FULL_WIDTH_PANE)) return "";
+    const pane = firstVisible(TAB_PANEL, surface)?.closest(RIGHT_PANE);
+    if (!isHtmlElement(pane) || !firstVisible(TAB_STRIP, titlebar)) return "";
+    const sideLimit = `${width * 0.46}px`;
+    const tabWidth = pane.style.width && `min(${pane.style.width}, ${sideLimit})`;
     const outerPane = `${RIGHT_PANE}:not(${RIGHT_PANE} *)`;
-    const headerPane = `${FLOATING_TITLEBAR} ${outerPane}`;
-    const bodyPane = `${ACTIVE_MAIN} ${outerPane}`;
+    const headerPane = `${FLOATING_TITLEBAR} ${outerPane}:has(${TAB_STRIP})`;
+    const bodyPane = `${ACTIVE_MAIN} ${outerPane}:has(${TAB_PANEL})`;
     return `
         ${bodyPane},
-        ${headerPane},
-        ${FLOATING_TITLEBAR} [data-app-shell-header-slot="end"] {
+        ${headerPane} {
             min-width: 0 !important;
             max-width: ${sideLimit} !important;
         }
-        ${headerPane} > :only-child,
-        ${bodyPane} > div > div > div:has([data-app-shell-tab-panel-controller="right"]) {
-            width: 100% !important;
+        ${headerPane} :has(${TAB_STRIP}),
+        ${bodyPane} :has(${TAB_PANEL}) {
+            max-inline-size: 100% !important;
         }
         ${tabWidth ? `${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} { inset-inline-end: ${tabWidth} !important; }` : ""}
     `;
@@ -559,6 +507,29 @@ function positionBoard(element: HTMLElement, workspace: Element | null, box: DOM
     element.style.height = box ? `${box.height}px` : "auto";
 }
 
+function placeOverlay(
+    host: HostState,
+    overlay: ConversationOverlay,
+    panel: HTMLElement,
+    box: DOMRect | null,
+) {
+    const { actions, scrim, expanded, loading } = overlay;
+    const surface = box && !loading ? document.querySelector(ACTIVE_MAIN) : null;
+    bindTitlebar(overlay, surface);
+    const label = scrim.firstElementChild;
+    const mounted = !!actions && !!box;
+    if (isHtmlElement(label)) label.hidden = mounted;
+    scrim.tabIndex = mounted ? -1 : 0;
+    if (box && !expanded) {
+        placeConversation(box, panel, overlay, surface);
+        return;
+    }
+    if (overlay.style.textContent) overlay.style.textContent = "";
+    panel.style.clipPath = "";
+    if (expanded) actions?.restoreIn(host.tasks?.container);
+    else actions?.remove();
+}
+
 function place(host: HostState): void {
     const page = host.page;
     if (!page) return;
@@ -570,33 +541,12 @@ function place(host: HostState): void {
         conversation || !box ? null : drawer ? workspace : document.querySelector(ACTIVE_MAIN),
     );
     positionBoard(element, workspace, box);
-    if (conversation) {
-        const surface = box && !conversation.loading ? document.querySelector(ACTIVE_MAIN) : null;
-        bindTitlebar(conversation, surface);
-        if (!placeConversationActions(host, conversation)) return;
-        if (box && !conversation.expanded) {
-            placeConversation(box, element, conversation, surface);
-            return;
-        }
-    }
-    if (conversation?.style.textContent) conversation.style.textContent = "";
-    element.style.clipPath = "";
-}
-
-function placeConversationActions(host: HostState, conversation: ConversationOverlay) {
-    const mounted = conversation.actions?.place(conversation.titlebar) ?? false;
-    const label = conversation.scrim.firstElementChild;
-    if (isHtmlElement(label)) label.hidden = mounted;
-    conversation.scrim.tabIndex = mounted ? -1 : 0;
-    if (conversation.expanded && !mounted) {
-        closePage(host);
-        return false;
-    }
-    return true;
+    if (conversation) placeOverlay(host, conversation, element, box);
+    else element.style.clipPath = "";
 }
 
 function preserveReadingPosition(conversation: ConversationOverlay, relayout: () => void) {
-    const timeline = firstVisible(`${ACTIVE_MAIN} ${MAIN_LAYOUT} ${TIMELINE_SCROLL}`);
+    const timeline = firstVisible(`${ACTIVE_MAIN} ${TIMELINE_SCROLL}`);
     const clamped = conversation.clampedReading;
     delete conversation.clampedReading;
     const top = timeline?.scrollTop ?? 0;
@@ -629,7 +579,6 @@ function setConversationExpanded(
     if (!allowed(host, "toggle-focus")) return false;
     preserveReadingPosition(conversation, () => {
         conversation.expanded = expanded;
-        conversation.actions?.setExpanded(conversation.expanded);
         panel.inert = conversation.expanded;
         panel.style.visibility = conversation.expanded ? "hidden" : "";
         place(host);
@@ -1238,6 +1187,7 @@ function handleClick(host: HostState, event: MouseEvent): void {
     if (host.page?.id == null) return;
     const target = event.target;
     if (!isElement(target)) return;
+    if (host.page.conversation?.actions?.contains(target)) return;
     if (target.closest(`[${ITEM}]`) != null || target.closest(`[${PAGE}]`) != null) return;
     if (target.closest(NAVIGATION) === null) return;
     if (!allowed(host, "switch-mode")) consume(event);
@@ -1276,15 +1226,22 @@ function reportMounted(host: HostState, mount: Mount): void {
     if (item != null) afterDelay(host.signal, 1200, () => openPage(host, item));
 }
 
+function reconcileSidebar(host: HostState) {
+    const drawer = !!host.page?.drawer;
+    const selector = nativeModeControl(drawer);
+    host.tasks?.reconcile(
+        drawer && !host.page?.conversation?.expanded,
+        drawer || selector?.ariaExpanded === "true",
+    );
+    return host.modes?.reconcile(host.tasks?.container, selector);
+}
+
 function render(host: HostState): void {
     if (host.applying || host.signal.aborted) return;
     host.applying = true;
     try {
         if (host.page && !host.page.panel.isConnected) closePage(host, "target-changed");
-        const drawer = !!host.page?.drawer;
-        const selector = nativeModeControl(drawer);
-        host.tasks?.reconcile(drawer, selector?.ariaExpanded === "true");
-        const modes = host.modes?.reconcile(host.tasks?.container, selector);
+        const modes = reconcileSidebar(host);
         if (host.page?.drawer) {
             place(host);
             return;
@@ -1339,7 +1296,6 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             "aria-hidden",
             "aria-expanded",
             "aria-controls",
-            "aria-pressed",
             "data-app-shell-right-panel-full-width",
             sidebarScrollMarker,
             productModeAttribute,
@@ -1366,8 +1322,6 @@ function shellChanged(mutation: MutationRecord): boolean {
         )
     )
         return true;
-    if (name === "aria-expanded" || name === "aria-controls")
-        return element.hasAttribute("data-thread-summary-panel-toggle");
     if (name === "aria-label") return false;
     if (menuAttributes.includes(name))
         return (
@@ -1378,7 +1332,7 @@ function shellChanged(mutation: MutationRecord): boolean {
         );
     if (CONVERSATION_MARKERS.includes(name)) return true;
     return (
-        element.matches(`${NAVIGATION}, ${SUMMARY_TOGGLE}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
+        element.matches(`${NAVIGATION}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
         element.matches(
             name === "hidden" ? `${sidebarScroll}, ${sidebarScroll} > *` : sidebarScroll,
         ) ||
