@@ -9,7 +9,7 @@ const group = field("language-filter");
 const view = field("view-open");
 const visibility = field("in-progress-visibility");
 const labels = {
-    "en-US": ["View", "Hide In progress", "Show In progress"],
+    "en-US": ["View", "Hide sessions in progress", "Show sessions in progress"],
     "zh-CN": ["视图", "隐藏进行中", "显示进行中"],
 };
 
@@ -105,9 +105,11 @@ async function visibilityRoundTrip(ui) {
     const column = field("column-in_progress");
     const [, hide, show] = labels[process.env.APP_LOCALE];
     await choose(ui, visibility);
-    await ui.wait(`!${column} && ${visibility}.textContent==="${show}"`, "column hidden");
+    await ui.wait(`!${column}`, "column hidden");
+    assert.equal(await ui.ev(`${visibility}.textContent`), show);
     await choose(ui, visibility);
-    await ui.wait(`${column} && ${visibility}.textContent==="${hide}"`, "column restored");
+    await ui.wait(`!!${column}`, "column restored");
+    assert.equal(await ui.ev(`${visibility}.textContent`), hide);
 }
 
 export async function switchPreference(ui, tasks, threadId, from, to) {

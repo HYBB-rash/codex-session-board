@@ -145,6 +145,7 @@ export function ActiveFilters({
             <span
                 id="count"
                 data-count={count}
+                data-total={view.total}
                 data-partial={Boolean(partial)}
                 hidden={!filters.searching() || !count}
                 title={browse(partial ? "read" : "total", { count: view.total })}

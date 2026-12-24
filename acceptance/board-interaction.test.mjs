@@ -1794,7 +1794,7 @@ function requireStatusCounts(find, expected) {
 
 async function checkHiddenActivity({ find }, hidden) {
     const fourSessions = () =>
-        find("#count").dataset.count === "4" && find("#count").title === "当前主机范围共 4 条";
+        find("#count").dataset.count === "4" && find("#count").dataset.total === "4";
     await fetch("/stage/1");
     await until(fourSessions, "new sessions were not read", 160);
     requireStatusCounts(find, [3, 1, 0, 0]);
@@ -1859,8 +1859,7 @@ async function checkFilteredCounts({ child, find }) {
     requireInBrowser(search.value === "夹具会话 4", "widening search lost the query");
     requireStatusCounts(find, [1, 0, 0, 0]);
     await until(
-        () =>
-            find("#count").dataset.count === "1" && find("#count").title === "当前主机范围共 3 条",
+        () => find("#count").dataset.count === "1" && find("#count").dataset.total === "3",
         "wrong search total",
     );
     find("#filter-toggle").click();
@@ -1896,7 +1895,10 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
     );
     chooseOption(reopened("#language-filter"), "en-US");
     await until(() => reopened(".board-page").lang === "en-US", "English choice ignored on reopen");
-    requireInBrowser(toggle.textContent === "Show In progress", "English hidden action missing");
+    requireInBrowser(
+        toggle.textContent === "Show sessions in progress",
+        "English hidden action missing",
+    );
     chooseOption(reopened("#language-filter"), "auto");
     await until(() => reopened("#language-filter").dataset.value === "auto", "follow failed");
     const child = replacement.contentWindow;
@@ -1961,18 +1963,40 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
     requireInBrowser(reopened("#column-in_progress"), "storage failure prevented restore");
 }
 
-function checkNarrowVisibility(frame, find) {
-    frame.style.width = "360px";
-    find("#view-open").click();
-    const bounds = find("#in-progress-visibility").getBoundingClientRect();
-    find("#view-open").click();
-    requireInBrowser(
-        bounds.width > 0 && bounds.left >= 0 && bounds.right <= 360,
-        "toggle is outside narrow viewport",
-    );
-    const jump = find("#jump");
-    requireInBrowser(jump.offsetHeight, "narrow column shortcuts missing");
-    requireInBrowser(jump.scrollWidth === jump.clientWidth, "status counts overflow");
+async function checkNarrowVisibility(frame, find) {
+    const previous = frame.style.width;
+    for (const width of [360, 320, 294]) {
+        frame.style.width = width + "px";
+        const jump = find("#jump");
+        await until(
+            () => jump.offsetHeight && frame.contentWindow.innerWidth === width,
+            "narrow column shortcuts missing",
+        );
+        requireInBrowser(
+            jump.scrollWidth === jump.clientWidth,
+            "status counts overflow at " + width,
+        );
+        const action = find("#view-open");
+        action.click();
+        const toggle = find("#in-progress-visibility");
+        const choices = find("#language-filter");
+        await until(
+            () => toggle.checkVisibility() && choices.checkVisibility(),
+            "visibility or language options missing",
+        );
+        for (const control of [toggle, ...choices.querySelectorAll("[data-option-id]")]) {
+            const bounds = control.getBoundingClientRect();
+            requireInBrowser(
+                bounds.width > 0 &&
+                    bounds.left >= 0 &&
+                    bounds.right <= width &&
+                    control.scrollWidth <= control.clientWidth + 1,
+                "view action overflow at " + width + " " + control.textContent,
+            );
+        }
+        action.click();
+    }
+    frame.style.width = previous;
 }
 
 async function visibilityFixture() {
@@ -1997,7 +2021,7 @@ async function visibilityFixture() {
             "English choice ignored",
         );
         requireInBrowser(
-            find("#in-progress-visibility").textContent === "Hide In progress",
+            find("#in-progress-visibility").textContent === "Hide sessions in progress",
             "English action missing",
         );
         requireInBrowser(
@@ -2010,6 +2034,7 @@ async function visibilityFixture() {
                 find("#column-blocked .column-count").ariaLabel === "0 sessions",
             "English plural missing",
         );
+        await checkNarrowVisibility(frame, find);
         chooseOption(language, "zh-CN");
         await until(() => find(".board-page").lang === "zh-CN", "Chinese choice ignored");
         requireInBrowser(
@@ -2045,12 +2070,15 @@ async function visibilityFixture() {
         );
         requireStatusCounts(find, [1, 1, 0, 0]);
         await until(
-            () =>
-                find("#count").dataset.count === "2" &&
-                find("#count").title === "当前主机范围共 2 条",
+            () => find("#count").dataset.count === "2" && find("#count").dataset.total === "2",
             "hiding changed the match total",
         );
-        checkNarrowVisibility(frame, find);
+        requireInBrowser(
+            find("#count").title === "当前主机范围共 2 条",
+            "hidden count description incorrect",
+        );
+        await checkNarrowVisibility(frame, find);
+        frame.style.width = "360px";
         await checkHiddenActivity(controls, hidden);
         await checkFilteredCounts(controls);
         await checkVisibilityPersistence(frame, controls, hidden);

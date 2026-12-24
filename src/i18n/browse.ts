@@ -43,12 +43,12 @@ export const browse = messages({
         "zh-CN": "已读取的会话中找到 {count} 条",
     },
     reveal: {
-        "en-US": "Show In progress for this search only",
+        "en-US": "Show sessions in progress for this search only",
         "zh-CN": "仅在本次搜索中显示进行中会话",
     },
-    show: { "en-US": "Show In progress temporarily", "zh-CN": "临时显示进行中" },
+    show: { "en-US": "Show running sessions temporarily", "zh-CN": "临时显示进行中" },
     showCount: {
-        "en-US": "Show In progress temporarily ({count})",
+        "en-US": "Show running sessions temporarily ({count})",
         "zh-CN": "临时显示进行中（{count}）",
     },
 });
@@ -86,7 +86,7 @@ export const emptyText = messages({
         "zh-CN": "发送第一条消息后，在这里查看会话。",
     },
     start: { "en-US": "＋ New session", "zh-CN": "＋ 新建会话" },
-    hidden: { "en-US": "In progress sessions are hidden", "zh-CN": "进行中的会话已隐藏" },
+    hidden: { "en-US": "Sessions in progress are hidden", "zh-CN": "进行中的会话已隐藏" },
     reading: { "en-US": "Loading sessions…", "zh-CN": "正在读取会话…" },
     details: { "en-US": "View connection details", "zh-CN": "查看连接详情" },
     work: { "en-US": "Loading Work sessions…", "zh-CN": "正在读取 Work 会话…" },
