@@ -244,7 +244,7 @@ export async function exerciseCloud() {
     }
 }
 
-function nativeFixture() {
+function nativeFixture(acceptArchive) {
     const calls = [];
     const card = {
         id: "local-session",
@@ -326,13 +326,29 @@ function nativeFixture() {
         },
         async request(path, body) {
             calls.push({ path, body });
+            if (path === "/api/archive" && acceptArchive) {
+                await acceptArchive();
+                const target = snapshot.sessions.find(({ id }) => id === body.id);
+                snapshot = {
+                    ...snapshot,
+                    sessions: snapshot.sessions.filter((row) => row !== target),
+                    archivedSessions: [{ ...target, archived: true }],
+                };
+                publish(snapshot);
+                return { item: { id: body.id, status: "archived" } };
+            }
             return { item: { id: body.id, status: "rejected", message: "原生拒绝" } };
         },
     };
-    const update = (delta, patch = {}) => {
+    const update = (delta, patch = {}, arrivals = []) => {
         snapshot = {
             ...snapshot,
-            sessions: [{ ...snapshot.sessions[0], ...delta }, ssh, unknown],
+            sessions: [
+                { ...snapshot.sessions[0], ...delta },
+                ssh,
+                unknown,
+                ...arrivals.map((row) => ({ ...ssh, ...row })),
+            ],
             ...patch,
         };
         publish(snapshot);
@@ -485,6 +501,103 @@ export async function exerciseSidebarPins() {
         }
     } finally {
         ui.dispose();
+    }
+}
+
+export async function exerciseSidebarStability() {
+    const { q, dispose, update, calls } = nativeFixture();
+    const remote = () => q('[data-task-id="ssh-session"]');
+    const local = () => q('[data-task-id="local-session"]');
+    const top = (el) => el.getBoundingClientRect().top;
+    const blocked = () => q('[data-task-state="blocked"]');
+    const press = (el) =>
+        el.dispatchEvent(
+            new PointerEvent("pointerdown", {
+                bubbles: true,
+                composed: true,
+                pointerId: 3,
+                isPrimary: true,
+                button: 0,
+            }),
+        );
+    try {
+        const target = await until(remote, "missing adjacent row");
+        const count = calls.length;
+        const y = top(target);
+        const arrival = { id: "arrival", threadId: "arrived", accessId: "third", state: "blocked" };
+        press(target);
+        update({}, {}, [arrival]);
+        await until(
+            () => blocked().querySelector(".task-count")?.textContent === "1",
+            "counter frozen",
+        );
+        await wait(350);
+        check(top(target) === y && target.isConnected, "held session moved before release");
+        check(!blocked().querySelector(".task-title")?.checkVisibility(), "early insertion");
+        window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3 }));
+        await until(
+            () => blocked().querySelector('[data-task-id="arrival"]')?.checkVisibility(),
+            "placement not released",
+        );
+        await wait(350);
+        update({});
+        await until(() => !blocked().querySelector(".task-title"), "reset failed");
+        await wait(350);
+        const destination = q('[data-task-state="deferred"]');
+        destination.querySelector("summary").click();
+        const before = top(destination);
+        const dataTransfer = new DataTransfer();
+        const drag = (el, type) =>
+            el.dispatchEvent(
+                new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }),
+            );
+        press(local());
+        drag(local(), "dragstart");
+        window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 3 }));
+        drag(destination, "dragover");
+        await until(
+            () => destination.hasAttribute("data-drop-target"),
+            "closed drop target unavailable",
+        );
+        update({}, {}, [arrival]);
+        await until(() => blocked().querySelector(".task-count"), "missing arrival during drag");
+        await wait(350);
+        check(top(destination) === before && !destination.open, "drag destination moved");
+        update({}, { sessions: [] });
+        await until(() => !local() && !remote(), "revoked sessions stayed in place");
+        check(
+            !destination.hasAttribute("data-drop-target") && calls.length === count,
+            "revoked drag stayed active",
+        );
+    } finally {
+        dispose();
+    }
+}
+
+export async function exerciseSidebarArchiveFocus() {
+    for (const leave of [false, true]) {
+        const pending = Promise.withResolvers();
+        const { q, dispose, calls } = nativeFixture(() => pending.promise);
+        try {
+            const first = await until(() => q('[data-task-id="local-session"]'), "missing session");
+            const next = q('[data-task-id="ssh-session"]');
+            const picker = q("#sidebar-project-scope");
+            const button = first.parentElement.querySelector(".task-archive");
+            button.focus();
+            button.click();
+            await until(() => q(".task-progress"), "missing keyboard archive feedback");
+            if (leave) picker.focus();
+            pending.resolve();
+            await until(() => !first.isConnected, "confirmed row not withdrawn");
+            await wait(100);
+            check((leave ? picker : next).matches(":focus"), "focus lost or stolen on archive");
+            check(
+                calls.filter((call) => call.path === "/api/archive").length === 1,
+                "automatic follow-up archive",
+            );
+        } finally {
+            dispose();
+        }
     }
 }
 

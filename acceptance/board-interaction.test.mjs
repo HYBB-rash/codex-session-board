@@ -5103,6 +5103,24 @@ test("sidebar pins follow status, preserve unread and stay isolated by account a
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("sidebar keeps pointer and drag targets stable while counting arrivals and withdrawing revoked access", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebarStability",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
+test("sidebar keyboard archive focuses the next title unless focus already moved", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebarArchiveFocus",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("sidebar movement keeps session identity and excludes replacement access", (context) =>
     publicationCheck(
         context,
