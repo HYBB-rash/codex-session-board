@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Follow a request
 
-[Host](host.ts) aligns clipping and shadows. [Floating](../../docs/subsystems/session-board.md#native-overlay-focus) removes sidebar clipping, title inset and window navigation. Codex sizes inline summaries. The board widens overlays for popovers.
+Native summaries and tabs share the right pane. The [host](host.ts) anchors [controls](conversation-actions.ts) to the [frame](../../docs/subsystems/session-board.md#native-overlay-focus). Separate board compositing prevents stale pixels despite correct hit testing.
 
 [Controller](../installer/official/board.ts) relays per document. [Preload](preload.ts) owns services and mounting reports. [Requests](../../docs/subsystems/desktop-requests.md) · [Recovery](../../docs/subsystems/recovery.md)
 

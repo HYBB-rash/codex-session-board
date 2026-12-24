@@ -4,7 +4,7 @@
 
 ## 按请求路径查找
 
-[窗口宿主](host.ts)对齐裁剪和阴影边界。[浮窗](../../docs/subsystems/session-board.zh.md#native-overlay-focus)解除侧栏裁切和标题缩进，隐藏窗口导航。Codex 管理内嵌摘要尺寸，看板加宽浮层给弹出摘要留位。
+原生摘要和标签页都能使用右栏。[窗口宿主](host.ts)将[操作按钮](conversation-actions.ts)固定在[浮窗](../../docs/subsystems/session-board.zh.md#native-overlay-focus)外侧。看板单独合成，避免首次裁剪时点击已命中会话，旧画面仍遮住正文。
 
 [控制器](../installer/official/board.ts)按文档转发。[预加载](preload.ts)持有管理服务并读回挂载。[请求](../../docs/subsystems/desktop-requests.zh.md) · [恢复](../../docs/subsystems/recovery.zh.md)
 
