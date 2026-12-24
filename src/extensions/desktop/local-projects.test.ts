@@ -63,6 +63,7 @@ test("contradictory, foreign and malformed membership evidence stays unconfirmed
     for (const registry of [
         services({ [id]: local }, [id]),
         services({ [id]: local }, [], { [id]: remote }),
+        services({}, [], { [id]: remote }),
         services({ [id]: { ...local, hostId: remote } }),
         services({ [id]: { ...local, projectKind: "remote" } }),
         services({ [id]: { ...local, projectId: "g-p-work" } }),

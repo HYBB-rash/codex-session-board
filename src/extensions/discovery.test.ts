@@ -102,6 +102,7 @@ interface NativeFixture {
     closePage?: () => void;
     dataHome?: (host: string) => string;
     projects?: (host: string) => HostProject[];
+    memberships?: (ids: ThreadId[]) => unknown;
     files?: (method: string, params: object, host: string) => Promise<object>;
 }
 
@@ -174,6 +175,8 @@ function discoverySidebar(native: NativeFixture, command: DesktopRequest) {
             ...(native.remoteHostNames ? { remoteHostNames: native.remoteHostNames } : {}),
         };
     if (command.kind === "data-home") return native.dataHome?.(command.hostId);
+    if (command.kind === "local-project-memberships")
+        return native.memberships?.(command.threadIds) ?? {};
     if (command.kind === "project-registry" && command.action === "list")
         return { entries: [], canCreate: true, canEdit: true, canRemove: true };
     if (command.kind === "side-chat-links")
@@ -278,6 +281,38 @@ function fixture(testContext: TestContext, maxPages = 3) {
         hostRecord: journal.record,
     };
 }
+
+test("one native lookup covers unassigned local rows without leaking across hosts or paths", async (t) => {
+    const { native, service } = fixture(t);
+    const project = { id: "target", name: "Selected", roots: [{ path: "/fixture" }] };
+    native.hosts.push(remoteName);
+    native.projects = () => [project];
+    native.list = (host, { archived }) => {
+        if (host !== localHostId) return { data: archived ? [] : [row(first)], nextCursor: null };
+        const data = archived
+            ? [row(independent), row(vscode, { projectId: "existing" })]
+            : [row(first), row(second)];
+        return { data, nextCursor: null };
+    };
+    const batches: ThreadId[][] = [];
+    native.memberships = (ids) => {
+        batches.push(ids);
+        const membership = { kind: "project", projectId: project.id };
+        return {
+            [first]: membership,
+            [independent]: membership,
+            [second]: { kind: "projectless" },
+        };
+    };
+    await service.refresh();
+    const projects = new Map(service.snapshot().sessions.map((card) => [card.id, card.projectId]));
+    assert.deepEqual(batches, [[first, second, independent]]);
+    assert.equal(projects.get(first), project.id);
+    assert.equal(projects.get(second), null);
+    assert.equal(projects.get(vscode), "existing");
+    assert.equal(projects.get(independent), project.id);
+    assert.equal(projects.get(encodeCardId(remoteName, first)), null);
+});
 
 test("the desktop board can display its verified workspace while native thread discovery is pending", {
     timeout: 2000,

@@ -32,9 +32,9 @@ function resolveMembership(
     projectless: boolean,
     host: unknown,
     projects: Record<string, unknown>,
-): LocalMembership {
+): LocalMembership | undefined {
     if (host !== undefined && host !== localHostId) return { kind: "unconfirmed" };
-    if (projectless && assignment === undefined) return { kind: "projectless" };
+    if (assignment === undefined) return projectless ? { kind: "projectless" } : undefined;
     const entry = object<"projectKind" | "projectId" | "hostId">(assignment);
     if (
         projectless ||
@@ -62,19 +62,20 @@ export async function readLocalMemberships(
         throw new Error("原生会话项目归属无效");
     const { assignments } = memberships;
     const projectless = new Set<unknown>(memberships.projectlessThreadIds);
-    const selected = threads.filter((id) => Object.hasOwn(assignments, id) || projectless.has(id));
-    const results: Record<ThreadId, LocalMembership> = {};
-    if (!selected.length) return results;
+    const assigned = threads.some((id) => Object.hasOwn(assignments, id));
     if (typeof application?.read !== "function") throw new Error("无法核对原生项目映射");
     const [hosts, mapping, path] = await Promise.all([
         application.read("thread-project-membership-host-ids"),
-        application.read("app-server-project-id-by-legacy-project-id-by-host"),
-        home(),
+        assigned && application.read("app-server-project-id-by-legacy-project-id-by-host"),
+        assigned && home(),
     ]);
     const owners = state(hosts);
-    const projects = lookup(state(mapping)[`local:${path}`]);
-    for (const id of selected)
-        results[id] = resolveMembership(assignments[id], projectless.has(id), owners[id], projects);
+    const projects = path ? lookup(state(mapping)[`local:${path}`]) : {};
+    const results: Record<ThreadId, LocalMembership> = {};
+    for (const id of threads) {
+        const entry = resolveMembership(assignments[id], projectless.has(id), owners[id], projects);
+        if (entry) results[id] = entry;
+    }
     return results;
 }
 

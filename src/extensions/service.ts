@@ -57,6 +57,7 @@ import {
     toProjectValue,
     validThreadSummary,
 } from "./desktop/connection.js";
+import type { LocalMembership } from "./desktop/local-projects.js";
 import { type SessionLink, sessionLinkUrl } from "./desktop/session-link.js";
 import {
     type DraftInput,
@@ -178,6 +179,8 @@ interface HostSnapshot {
     archived: Map<ThreadId, Thread>;
     currentActive: Set<ThreadId>;
     projects: Map<string, HostProject>;
+    localMemberships?: Map<ThreadId, LocalMembership | undefined>;
+    membershipReadFailed?: boolean;
     connection?: HostConnection;
     error?: string;
     lastRead?: number;
@@ -614,8 +617,9 @@ function projectAssignmentRevision(
     { epoch }: HostConnection,
     { id, version, inputVersion, cwd }: Card,
     visit: string,
+    membership: LocalMembership | undefined,
 ) {
-    return JSON.stringify([visit, epoch, id, version, inputVersion, cwd]);
+    return JSON.stringify([visit, epoch, id, version, inputVersion, cwd, membership?.kind]);
 }
 
 function withProjectAssignment(card: Card, visit: string, host?: HostSnapshot): Card {
@@ -632,7 +636,12 @@ function withProjectAssignment(card: Card, visit: string, host?: HostSnapshot): 
         return card;
     return {
         ...card,
-        projectAssignmentRevision: projectAssignmentRevision(host.connection, card, visit),
+        projectAssignmentRevision: projectAssignmentRevision(
+            host.connection,
+            card,
+            visit,
+            host.localMemberships?.get(card.threadId),
+        ),
     };
 }
 
@@ -1605,6 +1614,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         next.archived = last.archived;
         next.archiveStatus = currentArchives(last) && "carried";
         next.projectRead = last.projectRead;
+        if (last.localMemberships) next.localMemberships = last.localMemberships;
+        if (last.membershipReadFailed) next.membershipReadFailed = true;
     }
 
     async function refreshHost(hostId: HostId, context: SidebarContext): Promise<void> {
@@ -1646,7 +1657,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await refreshArchives(connection, host);
         const projects = refreshProjects(connection, host);
         if (connection.hostId === localHostId)
-            await Promise.all([projects, finishHostTasks(connection, host, context)]);
+            await Promise.all([
+                projects,
+                refreshLocalMemberships(connection, host, context),
+                finishHostTasks(connection, host, context),
+            ]);
         else if (isRemoteControl(connection.hostId))
             await Promise.all([projects, readHistory(connection, host, context, [])]);
         else await projects;
@@ -1800,6 +1815,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             host.projectRead = false;
             host.projectError = errorText(error);
+        }
+    }
+
+    async function refreshLocalMemberships(
+        connection: HostConnection,
+        host: HostSnapshot,
+        owner: SidebarContext,
+    ) {
+        const ids = new Set<ThreadId>();
+        for (const id of host.currentActive)
+            if (host.active.get(id)?.projectId === null) ids.add(id);
+        for (const id of archiveIds(host))
+            if (host.archived.get(id)?.projectId === null) ids.add(id);
+        try {
+            const data = await desktop.localProjectMemberships(connection, owner, [...ids]);
+            requireAccountVisit(owner);
+            host.localMemberships = new Map([...ids].map((id) => [id, data?.get(id)]));
+            delete host.membershipReadFailed;
+        } catch (error) {
+            if (!host.membershipReadFailed) reportFailure("board-local-project-read-failed")(error);
+            host.membershipReadFailed = true;
         }
     }
 
@@ -3053,7 +3089,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function snapshotSession(card: Card): Card {
-        const linked = withSessionLink(card);
+        const linked = sessionView(card);
         if (!runtime.settings.recentReplySort || card.archived) return linked;
         const thread = runtime.hosts.get(card.hostId)?.active.get(card.threadId);
         if (thread && !mainReplyThread(thread)) return { ...linked, recentReplyAt: null };
@@ -3069,7 +3105,32 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
     }
 
-    function withSessionLink(card: Card): Card {
+    function withLocalProject(card: Card): Card {
+        if (
+            card.hostId !== localHostId ||
+            card.projectId !== null ||
+            card.projectIssue ||
+            !card.canOpen
+        )
+            return card;
+        const host = runtime.hosts.get(localHostId);
+        if (!host || !confirmedThreads(host, card.archived)?.has(card.threadId)) return card;
+        const membership = host.localMemberships?.get(card.threadId);
+        const projectId =
+            membership?.kind === "project" && host.projects.has(membership.projectId)
+                ? membership.projectId
+                : null;
+        const pending =
+            !host.localMemberships?.has(card.threadId) ||
+            host.membershipReadFailed ||
+            (membership && membership.kind !== "projectless" && !projectId);
+        if (!pending && !projectId) return card;
+        const { projectAssignmentRevision: _revision, ...view } = card;
+        return { ...view, projectId, ...(pending && { projectIssue: "项目归属待确认" }) };
+    }
+
+    function sessionView(session: Card): Card {
+        const card = withLocalProject(session);
         const url = sessionLinkUrl(card.hostId, card.threadId);
         if (!url || card.archived) return card;
         if (card.canOpen && confirmedThreads(runtime.hosts.get(card.hostId))?.has(card.threadId))
@@ -3506,7 +3567,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             rememberRecord(accountKey(owner), id, receipt.latest, true);
             const current = activeTarget(id).card;
             publishSnapshot();
-            return { ok: true as const, session: withSessionLink(current) };
+            return { ok: true as const, session: sessionView(current) };
         });
         hostEdits.set(pending, Promise.resolve(save));
         try {
@@ -3623,7 +3684,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         publishSnapshot();
         return {
             ok: true as const,
-            session: withSessionLink(buildCard(card.hostId, before, context, true)),
+            session: sessionView(buildCard(card.hostId, before, context, true)),
         };
     }
 
@@ -3990,11 +4051,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    async function assignNewLocalThread(
+    async function boundLocalThread(
         owner: SidebarContext,
         connection: HostConnection,
         draftId: string,
-        projectId: string,
     ) {
         const result = await desktop.navigate({
             kind: "draft",
@@ -4006,6 +4066,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (typeof result !== "string") throw new Error("Codex 草稿回执无效");
         const { hostId, threadId } = cardThread(result);
         if (hostId !== connection.hostId) throw new Error("Codex 草稿回执主机不一致");
+        return threadId;
+    }
+
+    async function assignNewLocalThread(
+        owner: SidebarContext,
+        connection: HostConnection,
+        draftId: string,
+        projectId: string,
+    ) {
+        const threadId = await boundLocalThread(owner, connection, draftId);
+        if (!threadId) return;
         const before = await waitForUnassignedThread(owner, connection, threadId);
         if (!before) return;
         const { project } = findProject(projectId);
@@ -4013,10 +4084,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!target) return;
         const roots = target.roots.map(({ path }) => path);
         if (!(await desktop.matchesLocalProjectRoot(before.cwd, roots))) return;
+        const membership = await localMembership(connection, owner, threadId);
+        if (membership && (membership.kind !== "project" || membership.projectId !== target.id))
+            return;
         await requireActiveThread(connection, owner, threadId);
         const latest = await desktop.read(connection, threadId, false);
         if (latest.projectId !== null || latest.cwd !== before.cwd) return;
-        await confirmProject(owner, connection, hostId, latest, target.id);
+        await confirmProject(owner, connection, connection.hostId, latest, target.id);
+    }
+
+    async function localMembership(
+        connection: HostConnection,
+        owner: SidebarContext,
+        id: ThreadId,
+    ) {
+        const memberships = await desktop.localProjectMemberships(connection, owner, [id]);
+        requireAccountVisit(owner);
+        return memberships?.get(id);
     }
 
     async function waitForUnassignedThread(
@@ -4100,20 +4184,29 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function assign(id: string, projectId: string, revision: unknown): Promise<{ ok: true }> {
         const { card, connection } = activeTarget(id);
-        if (revision !== projectAssignmentRevision(connection, card, activeVisit()))
+        const known = runtime.hosts.get(card.hostId)?.localMemberships?.get(card.threadId);
+        if (revision !== projectAssignmentRevision(connection, card, activeVisit(), known))
             throw new Error("项目分配确认已失效，请刷新后重新确认");
         const { hostId, project } = findProject(projectId);
         validateProjectAssignment(card, hostId, project);
         const context = await freshContext();
         const target = (await readHostProjects(connection)).get(project.id);
         if (!target) throw new Error("项目已变更，请刷新后选择");
+        const membership = await localMembership(connection, context, card.threadId);
+        if (membership && membership.kind !== "projectless")
+            throw new Error("项目归属已变更，请刷新后重试");
         await verifyActiveTarget(id, connection, context);
         const before = await desktop.read(connection, card.threadId, false);
         if (before.cwd !== card.cwd) throw new Error("项目归属已变更，请刷新后重试");
         const current = activeTarget(id);
         if (
             revision !==
-                projectAssignmentRevision(current.connection, current.card, activeVisit()) ||
+                projectAssignmentRevision(
+                    current.connection,
+                    current.card,
+                    activeVisit(),
+                    membership,
+                ) ||
             (before.projectId === null && revision !== current.card.projectAssignmentRevision)
         )
             throw new Error("项目分配确认已失效，请刷新后重新确认");

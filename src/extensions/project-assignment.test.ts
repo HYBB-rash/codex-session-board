@@ -13,6 +13,7 @@ import {
     localHostId,
     type ThreadId,
 } from "./desktop/connection.js";
+import type { LocalMembership } from "./desktop/local-projects.js";
 import { matchesLocalProjectRoot } from "./desktop/main.js";
 import type { DesktopCommand } from "./desktop/world.js";
 import { fixtureHost } from "./fixture-host.js";
@@ -75,6 +76,7 @@ function transportFixture(
         existingProject?: string;
         workingDirectory?: string;
         projectRoot?: string;
+        membership?: () => LocalMembership | undefined;
     },
 ) {
     const thread = initialThread();
@@ -83,17 +85,29 @@ function transportFixture(
     thread.cwd = localDraft?.workingDirectory ?? cwd;
     const writes: string[] = [];
     const readIds: (ThreadId | undefined)[] = [];
+    const membershipRequests: ThreadId[][] = [];
     let externallyArchived = false;
     let projectAtPreflight: string | undefined;
     let currentProject = project;
     let accountId = "account";
     const rootChecked = deferred<void>();
     const journal = fixtureHost();
+    function readMemberships(ids: ThreadId[]) {
+        membershipRequests.push(ids);
+        if (!localDraft?.membership) return null;
+        const membership = localDraft.membership();
+        return membership ? { [threadId]: membership } : {};
+    }
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId, remote] }),
         async sidebar(command) {
             if (command.kind === "data-home") return `/fixture/${command.hostId}`;
             if (command.kind === "new") return open(command);
+            if (command.kind === "local-project-memberships") {
+                assert.equal(command.hostId, localHostId);
+                assert.equal(command.accountId, accountId);
+                return readMemberships(command.threadIds);
+            }
             if (command.kind === "local-project-root") {
                 const matches = await matchesLocalProjectRoot(command.cwd, command.roots);
                 rootChecked.resolve();
@@ -183,6 +197,7 @@ function transportFixture(
         desktop,
         writes,
         readIds,
+        membershipRequests,
         rootChecked: rootChecked.promise,
         setAccount(id: string) {
             accountId = id;
@@ -433,6 +448,159 @@ function assignmentRequest(service: BoardService) {
         confirmed: true,
         revision: card.projectAssignmentRevision,
     };
+}
+
+function nativeProjectFixture(context: import("node:test").TestContext, existingProject?: string) {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    let current: LocalMembership | Error | undefined;
+    let duringRead: (() => void) | undefined;
+    const binding = deferred<ThreadId | null>();
+    const transport = transportFixture(async () => ({ draftId: nativeDraftId }), {
+        binding: binding.promise,
+        ...(existingProject && { existingProject }),
+        membership() {
+            duringRead?.();
+            if (current instanceof Error) throw current;
+            return current;
+        },
+    });
+    const { service } = assignmentFixture(transport);
+    return {
+        ...transport,
+        service,
+        bind: () => binding.resolve(threadId),
+        set(value: typeof current, onRead?: () => void) {
+            current = value;
+            duringRead = onRead;
+        },
+        async card() {
+            await service.refresh();
+            const found = service.snapshot().sessions.find((row) => row.id === threadId);
+            assert.ok(found);
+            return found;
+        },
+    };
+}
+
+const localAssignment = { kind: "project", projectId: "local-project" } as const;
+
+test("manual confirmation cannot write after archival during the native project lookup", async (t) => {
+    const fixture = nativeProjectFixture(t);
+    const { id, projectAssignmentRevision: revision } = await fixture.card();
+    fixture.set(undefined, fixture.archiveExternally);
+    const input = { id, revision, confirmed: true, projectId: localAssignment.projectId };
+    await assert.rejects(fixture.service.request("/api/project/assign", input), /已归档/);
+    assert.deepEqual(fixture.writes, []);
+});
+
+test("draft repair cannot write after archival during the native project lookup", async (t) => {
+    const fixture = nativeProjectFixture(t);
+    await fixture.card();
+    await fixture.service.createBesideBoard({ projectId: localAssignment.projectId }, () => {});
+    fixture.set(localAssignment, fixture.archiveExternally);
+    fixture.bind();
+    await setImmediate();
+    assert.deepEqual(fixture.membershipRequests.slice(0, 2), [[threadId], [threadId]]);
+    assert.deepEqual(fixture.writes, []);
+});
+
+test("native assignments display on live and archived cards without changing host metadata", async (t) => {
+    const fixture = nativeProjectFixture(t);
+    fixture.set(localAssignment);
+    const active = await fixture.card();
+    assert.equal(active.projectId, localAssignment.projectId);
+    assert.equal(active.projectAssignmentRevision, undefined);
+    assert.equal(active.projectIssue, undefined);
+    assert.deepEqual(fixture.membershipRequests, [[threadId]]);
+    fixture.archiveExternally();
+    const archived = await fixture.card();
+    assert.equal(archived.archived, true);
+    assert.equal(archived.projectId, localAssignment.projectId);
+    assert.deepEqual(fixture.writes, []);
+});
+
+test("native project evidence is scoped to the account visit and a successful catalog read", async (t) => {
+    const fixture = nativeProjectFixture(t);
+    fixture.set(localAssignment);
+    assert.equal((await fixture.card()).projectId, localAssignment.projectId);
+    fixture.set(new Error("temporary failure"));
+    const retained = await fixture.card();
+    assert.equal(retained.projectId, localAssignment.projectId);
+    assert.ok(retained.projectIssue);
+    fixture.setAccount("other");
+    const other = await fixture.card();
+    assert.equal(other.projectId, null);
+    assert.ok(other.projectIssue);
+    fixture.set({ kind: "project", projectId: "deleted" });
+    const unknown = await fixture.card();
+    assert.equal(unknown.projectId, null);
+    assert.ok(unknown.projectIssue);
+    assert.equal(unknown.projectAssignmentRevision, undefined);
+    fixture.set({ kind: "projectless" });
+    const empty = await fixture.card();
+    assert.equal(empty.projectId, null);
+    assert.equal(empty.projectIssue, undefined);
+    assert.deepEqual(fixture.writes, []);
+});
+
+test("host assignment wins and skips native lookups", async (t) => {
+    const fixture = nativeProjectFixture(t, "existing");
+    fixture.set(localAssignment);
+    assert.equal((await fixture.card()).projectId, "existing");
+    assert.deepEqual(fixture.membershipRequests, []);
+    assert.deepEqual(fixture.writes, []);
+});
+
+test("manual assignment rechecks the native selection after confirmation", async (t) => {
+    const fixture = nativeProjectFixture(t);
+    const { id, projectAssignmentRevision: revision } = await fixture.card();
+    assert.ok(revision);
+    fixture.set({ kind: "project", projectId: "another" });
+    const input = { id, revision, confirmed: true, projectId: localAssignment.projectId };
+    await assert.rejects(fixture.service.request("/api/project/assign", input), /归属已变更/);
+    assert.deepEqual(fixture.writes, []);
+});
+
+test("an explicit projectless choice invalidates a previous manual assignment confirmation", async (t) => {
+    const fixture = nativeProjectFixture(t);
+    const { id, projectAssignmentRevision: revision } = await fixture.card();
+    assert.ok(revision);
+    fixture.set({ kind: "projectless" });
+    const input = { id, revision, confirmed: true, projectId: localAssignment.projectId };
+    await assert.rejects(fixture.service.request("/api/project/assign", input), /确认已失效/);
+    assert.deepEqual(fixture.writes, []);
+    const next = await fixture.card();
+    assert.ok(next.projectAssignmentRevision);
+    assert.notEqual(next.projectAssignmentRevision, revision);
+    await fixture.service.request("/api/project/assign", {
+        ...input,
+        revision: next.projectAssignmentRevision,
+    });
+    assert.deepEqual(fixture.writes, [localAssignment.projectId]);
+});
+
+for (const [status, selection] of [
+    ["matching", localAssignment],
+    ["changed", { kind: "project", projectId: "changed" }],
+    ["projectless", { kind: "projectless" }],
+    ["unconfirmed", { kind: "unconfirmed" }],
+    ["unavailable", new Error("temporary failure")],
+] as const) {
+    test(`draft repair rechecks native selection at first send (${status})`, async (t) => {
+        const fixture = nativeProjectFixture(t);
+        await fixture.card();
+        await fixture.service.createBesideBoard({ projectId: localAssignment.projectId }, () => {});
+        fixture.set(selection);
+        fixture.bind();
+        await setImmediate();
+        assert.deepEqual(fixture.membershipRequests, [[threadId], [threadId]]);
+        assert.deepEqual(
+            fixture.writes,
+            selection === localAssignment ? [localAssignment.projectId] : [],
+        );
+    });
 }
 
 test("local new sessions repair only the bound draft with no existing assignment", async (context) => {
