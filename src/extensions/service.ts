@@ -196,6 +196,7 @@ interface HostSnapshot {
     archiveError?: string;
     archiveStatus?: "carried" | "confirmed" | "readBeforeFailure" | undefined;
     archiveMigrationError?: string;
+    archiveMigrationFailures?: { label: string; reason: string }[];
     runtimeError?: string;
     runtimeVerified?: boolean;
     historyError?: string;
@@ -2945,6 +2946,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtimeError: host?.runtimeError,
             archiveReadError: host?.archiveError,
             archiveMigrationError: host?.archiveMigrationError,
+            archiveMigrationFailures: host?.archiveMigrationFailures,
             taskStateError: taskRouteError(host),
             taskStateConfirmedAt: host?.tasks?.confirmedAt,
             historyError: host?.historyError,
@@ -5269,7 +5271,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ) {
         if (!host.scanComplete) return;
-        const failures: string[] = [];
+        const failures: NonNullable<HostSnapshot["archiveMigrationFailures"]> = [];
         for (const threadId of host.currentActive) {
             if (!runtime.ledger.archiveMigrationEnabled) break;
             const thread = host.active.get(threadId);
@@ -5277,7 +5279,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const failure = await migrateEditableArchiveCard(connection, thread, context);
             if (failure) failures.push(failure);
         }
-        if (failures.length) host.archiveMigrationError = failures.join("\n");
+        if (failures.length) {
+            host.archiveMigrationFailures = failures;
+            host.archiveMigrationError = failures
+                .map(({ label, reason }) => `${label}：${reason}`)
+                .join("\n");
+        }
     }
 
     async function migrateEditableArchiveCard(
@@ -5293,9 +5300,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             return undefined;
         return withInFlight(runtime.editing, id, () =>
-            migrateArchiveCard(connection, thread, context).catch(
-                (error: unknown) => `${thread.name ?? thread.id}：${errorText(error)}`,
-            ),
+            migrateArchiveCard(connection, thread, context).catch((error: unknown) => ({
+                label: thread.name ?? thread.id,
+                reason: errorText(error),
+            })),
         );
     }
 

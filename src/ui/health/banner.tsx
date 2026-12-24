@@ -136,12 +136,22 @@ export function createBoardHealth(
         const { kind, status } = hostStatus(host);
         const diagnostic = `diagnostics:${key}`;
         const action = host.canConnect && hostId;
-        const details = host.diagnostics.map(([kind, reason], index) => {
+        const details = host.diagnostics.map(([kind, raw, failures], index) => {
+            const reason = failures?.length
+                ? failures
+                      .map((entry) =>
+                          healthText("detail", {
+                              label: entry.label,
+                              reason: displayDiagnostic(entry.reason),
+                          }),
+                      )
+                      .join("\n")
+                : displayDiagnostic(raw);
             const label = kind === "deferred" ? stateName(kind) : diagnosticLabel(kind);
             return (
                 <span key={kind} data-diagnostic={kind}>
                     {index > 0 && "\n"}
-                    {healthText("detail", { label, reason: displayDiagnostic(reason) })}
+                    {healthText("detail", { label, reason })}
                 </span>
             );
         });

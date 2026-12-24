@@ -1,3 +1,4 @@
+import { serviceArchiveIssue } from "../i18n/wire/serviceArchive.js";
 import type { ArchiveMove } from "./archive.js";
 import type { HostId, LogicalSectionId, SidebarContext, Thread } from "./desktop/connection.js";
 import { legacySectionNames, oldArchiveSection, placement, uniqueSection } from "./placement.js";
@@ -33,16 +34,16 @@ export function archiveMigrationDecision(
     if (!from || !to)
         return {
             action: "conflict",
-            reason: "旧「待归档」或目标「待审阅」分区缺失、重名或无法核对",
+            reason: serviceArchiveIssue.moveSections,
         };
-    if (!editable) return { action: "conflict", reason: "该卡片已有其他位置或当前只读" };
+    if (!editable) return { action: "conflict", reason: serviceArchiveIssue.moveLocked };
     const before = placement(context, host, thread).version;
     const attempt = { from: from.id, to: to.id, before: previous?.before ?? before };
     if (previous && (previous.from !== from.id || previous.to !== to.id))
-        return { action: "conflict", reason: "迁移开始后，原生分区已变更" };
+        return { action: "conflict", reason: serviceArchiveIssue.moveChanged };
     if (previous && thread.section?.id === to.replica) return { action: "observed", attempt };
     if (thread.section?.id !== from.replica || (previous && previous.before !== before))
-        return { action: "conflict", reason: "卡片已移到其他位置" };
+        return { action: "conflict", reason: serviceArchiveIssue.moveConflict };
     return { action: "move", attempt };
 }
 

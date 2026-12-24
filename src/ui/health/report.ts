@@ -36,8 +36,13 @@ export interface BoardHealth extends HostHealth {
 }
 
 type DiagnosticKind = keyof typeof diagnosticLabel.catalog | "deferred";
-type Diagnostic = [kind: DiagnosticKind, error: string];
-type PossibleDiagnostic = [kind: DiagnosticKind, error: string | false | null | undefined];
+type DiagnosticData<T> = [
+    kind: DiagnosticKind,
+    error: T,
+    failures?: HostHealth["archiveMigrationFailures"],
+];
+type Diagnostic = DiagnosticData<string>;
+type PossibleDiagnostic = DiagnosticData<string | false | null | undefined>;
 function diagnosticsFrom(entries: PossibleDiagnostic[]) {
     return entries.filter((entry): entry is Diagnostic => Boolean(entry[1]));
 }
@@ -124,7 +129,7 @@ function summarizeDiagnostics(reading: HostReading) {
         ["ownership", catalogIssues],
         ["history", current.historyError],
         ["archives", current.archiveReadError],
-        ["migration", current.archiveMigrationError],
+        ["migration", current.archiveMigrationError, current.archiveMigrationFailures],
     ]);
     if (catalog?.coverage) diagnostics.push(["coverage", JSON.stringify(catalog.coverage)]);
     const incomplete = current.lastScanAt && !current.scanComplete && !current.refreshing;

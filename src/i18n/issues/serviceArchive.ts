@@ -3,6 +3,20 @@ import { pairDiagnostics } from "../pair.js";
 import { serviceArchiveIssue } from "../wire/serviceArchive.js";
 
 const serviceArchiveReason = messages({
+    moveSections: {
+        "en-US":
+            "The old archive section or the review section is missing, duplicated, or could not be verified.",
+        "zh-CN": "旧「待归档」或目标「待审阅」分区缺失、重名或无法核对",
+    },
+    moveLocked: {
+        "en-US": "This card is already assigned elsewhere or is currently read-only.",
+        "zh-CN": "该卡片已有其他位置或当前只读",
+    },
+    moveChanged: {
+        "en-US": "The native sections have changed since migration began.",
+        "zh-CN": "迁移开始后，原生分区已变更",
+    },
+    moveConflict: { "en-US": "This card has moved elsewhere.", "zh-CN": "卡片已移到其他位置" },
     pending: {
         "en-US":
             "The host hasn’t confirmed the archive yet. Verification will resume when you reopen or reconnect.",

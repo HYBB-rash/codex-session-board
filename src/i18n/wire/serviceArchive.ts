@@ -1,4 +1,8 @@
 export const serviceArchiveIssue = {
+    moveSections: "旧「待归档」或目标「待审阅」分区缺失、重名或无法核对",
+    moveLocked: "该卡片已有其他位置或当前只读",
+    moveChanged: "迁移开始后，原生分区已变更",
+    moveConflict: "卡片已移到其他位置",
     pending: "宿主尚未确认归档，重开或重连后会继续核对",
     connection: "归档核对期间连接已变更",
     updating: "卡片正在更新，请稍后重试",

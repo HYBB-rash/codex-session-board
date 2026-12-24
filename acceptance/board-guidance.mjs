@@ -58,6 +58,7 @@ export const guidanceHelpers = [
     checkAlert,
     checkDiagnosticLanguage,
     checkRuntimeAlert,
+    checkMigrationAlert,
     checkFailureLanguage,
     checkSearchLanguage,
     checkEmptyLanguage,
@@ -445,6 +446,39 @@ async function checkRuntimeAlert({ refresh, find }, remote, row) {
     await until(() => !row.hasAttribute("data-affected"), "section issue persisted");
 }
 
+async function checkMigrationAlert({ refresh, find, calls }, remote, row) {
+    const label = "待归档：卡片已移到其他位置\n{reason}";
+    const reason = "卡片已移到其他位置";
+    const raw = label + "：" + reason;
+    remote.archiveMigrationError = raw;
+    remote.archiveMigrationFailures = [{ label, reason }];
+    refresh();
+    const surface = () => row.querySelector('[data-diagnostic="migration"]');
+    const detail = await until(surface, "missing legacy archive failure");
+    const requests = calls.length;
+    for (const [locale, expected] of [
+        ["zh-CN", raw],
+        ["en-US", label + ": This card has moved elsewhere."],
+    ]) {
+        document.documentElement.lang = locale;
+        await until(() => find(".board-page").lang === locale, "migration language did not change");
+        requireInBrowser(
+            surface() === detail && row.hasAttribute("data-affected") && calls.length === requests,
+            "migration status changed",
+        );
+        requireInBrowser(
+            detail.textContent.includes(expected),
+            "wrong migration diagnostic or translated title",
+        );
+    }
+    delete remote.archiveMigrationFailures;
+    refresh();
+    await until(() => surface()?.textContent.includes(raw), "lost legacy raw diagnostic");
+    delete remote.archiveMigrationError;
+    refresh();
+    await until(() => !row.hasAttribute("data-affected"), "stale migration issue");
+}
+
 export async function hostDetails(mount) {
     const scene = guidanceBoard(mount);
     const { data, find, root, refresh, calls, unmount } = scene;
@@ -479,6 +513,7 @@ export async function hostDetails(mount) {
             "live change moved hosts or reset focus and disclosure",
         );
         await checkRuntimeAlert(scene, remote, row);
+        await checkMigrationAlert(scene, remote, row);
         find("#health-close").click();
         find("#health-more").click();
         requireInBrowser(first().dataset.key === "local" && first().open, "stale issue on reopen");
