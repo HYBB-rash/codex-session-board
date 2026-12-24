@@ -5,6 +5,7 @@ import type { BoardLedger } from "../extensions/ledger.js";
 import { migratedState } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/session-record.js";
 import { type BoardSettings, readSettings } from "../extensions/settings.js";
+import { migrationIssue } from "../i18n/wire/migration.js";
 import { readRegular, regularFile } from "./files.js";
 import { projectLedger } from "./ledger.js";
 import type { LegacyAccountBinding, MigratedBoard } from "./projection.js";
@@ -39,7 +40,7 @@ function bindingOf(contents: string): LegacyAccountBinding {
         Array.isArray(binding.hosts) ||
         Object.values(binding.hosts).some((host) => typeof host !== "string")
     ) {
-        throw new Error("旧看板迁移绑定必须指明 Codex 账号、用户与主机");
+        throw new Error(migrationIssue.binding);
     }
     return {
         accountId: binding.accountId,

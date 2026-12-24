@@ -4,6 +4,7 @@ import {
     migratedState,
 } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/session-record.js";
+import { migrationIssue } from "../i18n/wire/migration.js";
 import { isRecord } from "../object.js";
 
 const retiredMetadata = ["priority", "priorityRevision"] as const;
@@ -38,7 +39,7 @@ function historicalPlacement(value: unknown): HistoricalPlacement | null | undef
         typeof state !== "string" ||
         (!activePlacement(state) && state !== "unknown" && state !== "completed")
     )
-        throw new Error("旧会话落位值无效");
+        throw new Error(migrationIssue.placement);
     return state as HistoricalPlacement;
 }
 

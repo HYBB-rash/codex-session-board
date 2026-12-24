@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { migrationIssue, migrationPathError } from "../i18n/wire/migration.js";
 import { isSha256 } from "../installer/file-hash.js";
 import { writePrivateFile } from "../installer/system-files.js";
 import { object } from "../object.js";
@@ -65,9 +66,9 @@ function loadSource(options: LegacyMigrationOptions): Source {
     const configPath = canonicalSource(options.sourceConfig);
     const config = readRegular(configPath);
     const value = object<"data_dir">(JSON.parse(config.toString("utf8")));
-    if (!value) throw new Error("旧配置必须为 JSON 对象");
+    if (!value) throw new Error(migrationIssue.object);
     const data = value.data_dir ?? options.defaultSourceData ?? defaultDataPath();
-    if (typeof data !== "string" || !data.trim()) throw new Error("旧配置缺少有效的 data_dir");
+    if (typeof data !== "string" || !data.trim()) throw new Error(migrationIssue.data);
     const source = canonicalSource(resolve(dirname(configPath), data));
     directory(source);
     return { data: source, config };
@@ -108,7 +109,7 @@ async function copyHosts(
     for (const host of hosts) {
         const hostPath = join(root, host.name);
         if (!inspect(hostPath)?.isDirectory()) continue;
-        if (!isSha256(host.name)) throw new Error(`旧主机目录不符合主机身份哈希格式：${host.name}`);
+        if (!isSha256(host.name)) throw migrationPathError("identity", host.name);
         const relative = join(hostsDirectory, host.name);
         mkdirSync(join(destination, relative), { mode: 0o700 });
         await copyDatabase(source, destination, join(relative, databaseName), files);
@@ -161,7 +162,7 @@ export async function migrateLegacyBoard(
         !targetWithinSource ||
         (targetWithinSource !== ".." && !targetWithinSource.startsWith(`..${sep}`))
     ) {
-        throw new Error("迁移目标不能位于旧数据目录中");
+        throw new Error(migrationIssue.destination);
     }
     const stage = mkdtempSync(join(dirname(destination), ".board-migration-"));
     try {
@@ -214,9 +215,9 @@ function validReceipt(value: unknown): value is LegacyMigrationReceipt {
 export function readLegacyMigration(destination: string): LegacyMigration {
     const root = canonicalLeaf(destination);
     const snapshot = join(root, snapshotName);
-    if (!directory(root) || !directory(snapshot)) throw new Error("迁移尚未发布");
+    if (!directory(root) || !directory(snapshot)) throw new Error(migrationIssue.notPublished);
     const receipt: unknown = JSON.parse(readRegular(join(snapshot, receiptName)).toString("utf8"));
-    if (!validReceipt(receipt)) throw new Error("迁移凭证无效");
+    if (!validReceipt(receipt)) throw new Error(migrationIssue.receipt);
     return { directory: snapshot, receipt };
 }
 
@@ -224,11 +225,11 @@ export function verifyLegacyMigration(migration: LegacyMigration): void {
     for (const host of migration.receipt.remoteHosts) {
         const parent = join(migration.directory, hostsDirectory);
         if (!directory(parent) || !directory(join(parent, host)))
-            throw new Error(`缺少迁移主机目录：${host}`);
+            throw migrationPathError("host", host);
     }
     for (const file of migration.receipt.files) {
         if (digest(join(migration.directory, file.name)) !== file.sha256) {
-            throw new Error(`迁移文件内容已改变：${file.name}`);
+            throw migrationPathError("changed", file.name);
         }
     }
 }
@@ -236,7 +237,7 @@ export function verifyLegacyMigration(migration: LegacyMigration): void {
 function assertManagedDirectory(migration: LegacyMigration): void {
     const root = dirname(migration.directory);
     if (readdirSync(root).some((entry) => entry !== snapshotName))
-        throw new Error("迁移目录含有额外文件");
+        throw new Error(migrationIssue.extra);
     const { files, remoteHosts } = migration.receipt;
     const allowed = new Set([receiptName, ...files.map(({ name }) => name)]);
     const hostPaths = remoteHosts.map((host) => join(hostsDirectory, host));
@@ -247,7 +248,7 @@ function assertManagedDirectory(migration: LegacyMigration): void {
             const name = join(relativeName, child);
             if (allowed.has(name)) continue;
             if (!directories.has(name) || !directory(join(migration.directory, name)))
-                throw new Error(`迁移目录含有额外文件：${name}`);
+                throw migrationPathError("extra", name);
             check(name);
         }
     };
@@ -256,7 +257,7 @@ function assertManagedDirectory(migration: LegacyMigration): void {
 
 export function rollbackLegacyMigration(destination: string, id: string): string {
     const migration = readLegacyMigration(destination);
-    if (migration.receipt.id !== id) throw new Error("迁移编号不匹配");
+    if (migration.receipt.id !== id) throw new Error(migrationIssue.identifier);
     verifyLegacyMigration(migration);
     assertManagedDirectory(migration);
     const source = dirname(migration.directory);

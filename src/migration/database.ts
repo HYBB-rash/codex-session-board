@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { constants, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { migrationIssue } from "../i18n/wire/migration.js";
 import { withFileDescriptor, writePrivateFile } from "../installer/system-files.js";
 import { readRegular, regularFile } from "./files.js";
 
@@ -20,7 +21,7 @@ function validateCopy(path: string, pragmas: string): void {
         database.exec(pragmas);
         const rows = database.prepare("PRAGMA quick_check").all();
         if (rows.length !== 1 || Object.values(rows[0] ?? {})[0] !== "ok")
-            throw new Error("迁移状态库完整性核对失败");
+            throw new Error(migrationIssue.database);
     } finally {
         database.close();
     }
@@ -39,13 +40,12 @@ async function onlineBackup(source: string, target: string): Promise<void> {
 }
 
 function sharedLock(descriptor: number): void {
-    if (process.platform !== "linux")
-        throw new Error("当前平台无法锁定并恢复热回滚日志，需要干净的 SQLite 副本");
+    if (process.platform !== "linux") throw new Error(migrationIssue.platform);
     const result = spawnSync("flock", ["--fcntl", "--shared", "--nonblock", "3"], {
         stdio: ["ignore", "pipe", "pipe", descriptor],
     });
     if (result.error || result.status !== 0) {
-        throw new Error("无法锁定热回滚日志来源，可能仍有写入者或系统缺少 flock --fcntl", {
+        throw new Error(migrationIssue.lock, {
             cause: result.error,
         });
     }
@@ -54,8 +54,7 @@ function sharedLock(descriptor: number): void {
 function recoverPrivately(source: string, recovered: string): void {
     withFileDescriptor(source, constants.O_RDONLY | constants.O_NOFOLLOW, (descriptor) => {
         sharedLock(descriptor);
-        if (regularFile(`${source}-wal`))
-            throw new Error("WAL 和热回滚日志同时存在，无法确认源状态");
+        if (regularFile(`${source}-wal`)) throw new Error(migrationIssue.journals);
         copyFileSync(source, recovered, constants.COPYFILE_EXCL);
         writePrivateFile(`${recovered}-journal`, readRegular(`${source}-journal`));
     });

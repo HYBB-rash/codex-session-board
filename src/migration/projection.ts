@@ -4,6 +4,7 @@ import { encodeTurnInput } from "../extensions/activity.js";
 import { type SortPreference, supportsColumnSort } from "../extensions/column-sort.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/identity.js";
 import type { CardRecord } from "../extensions/session-record.js";
+import { migrationIssue } from "../i18n/wire/migration.js";
 import { sha256 } from "../installer/file-hash.js";
 import { databaseName } from "./database.js";
 import { boundLegacyHost, finiteNumber, nonNegativeInteger } from "./fields.js";
@@ -310,7 +311,7 @@ function readBoundDatabase(
     for (const row of database.rows("sessions")) {
         const { id: rawId } = row;
         const id = text(rawId);
-        if (!id) throw new Error("旧会话没有会话 ID");
+        if (!id) throw new Error(migrationIssue.missingId);
         const record: LegacyCardRecord = representCard(scope, row, id, false);
         addCard(board, record, history.get(id));
     }
@@ -339,7 +340,7 @@ function readRootDatabase(
 
 export function assertBinding(binding: LegacyAccountBinding): void {
     if (!binding.accountId.trim() || !binding.userId.trim())
-        throw new Error("迁移需要明确的 Codex 账号绑定");
+        throw new Error(migrationIssue.account);
     const destinations = new Set<string>();
     for (const [source, destination] of Object.entries(binding.hosts)) {
         if (
@@ -348,7 +349,7 @@ export function assertBinding(binding: LegacyAccountBinding): void {
             destinations.has(destination) ||
             (source === "local") !== (destination === "local")
         ) {
-            throw new Error("迁移主机绑定必须一对一，本机只允许绑定本机");
+            throw new Error(migrationIssue.host);
         }
         destinations.add(destination);
     }

@@ -24,6 +24,7 @@ import {
 } from "../extensions/desktop/connection.js";
 import { createBoardLedgers, createBoardRecords } from "../extensions/records.js";
 import { type BoardService, createBoardService } from "../extensions/service.js";
+import { migrationIssue } from "../i18n/wire/migration.js";
 import { boardStorageChannels } from "../runtime/board/authority/storage.js";
 import {
     migrateLegacyBoard,
@@ -880,15 +881,14 @@ test("migration refuses occupied destinations, rolls back privately, and can ret
     const fixture = scopeFixture();
     try {
         mkdirSync(fixture.destination);
-        await assert.rejects(migrateLegacyBoard(fixture), /已经存在/);
+        await assert.rejects(migrateLegacyBoard(fixture), { kind: "exists" });
         assert.deepEqual(readdirSync(fixture.destination), []);
         rmSync(fixture.destination, { recursive: true });
         const before = await migrateLegacyBoard(fixture);
-        await assert.rejects(migrateLegacyBoard(fixture), /已经存在/);
-        assert.throws(
-            () => rollbackLegacyMigration(fixture.destination, "different"),
-            /编号不匹配/,
-        );
+        await assert.rejects(migrateLegacyBoard(fixture), { kind: "exists" });
+        assert.throws(() => rollbackLegacyMigration(fixture.destination, "different"), {
+            message: migrationIssue.identifier,
+        });
         const retained = rollbackLegacyMigration(fixture.destination, before.receipt.id);
         assert.equal(existsSync(fixture.destination), false);
         assert.equal(readLegacyMigration(retained).receipt.id, before.receipt.id);
@@ -989,7 +989,7 @@ test("an explicit source alias resolves while a SQLite sidecar alias is refused"
         const sourceJournal = join(fixture.source, "status.sqlite3-journal");
         symlinkSync(external, sourceJournal);
         const options = { sourceConfig: alias, destination: fixture.destination };
-        await assert.rejects(migrateLegacyBoard(options), /符号链接/);
+        await assert.rejects(migrateLegacyBoard(options), { kind: "symlink" });
         assert.equal(readFileSync(external, "utf8"), "unchanged");
         assert.equal(existsSync(fixture.destination), false);
         rmSync(sourceJournal);
