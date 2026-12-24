@@ -5,10 +5,15 @@ db=$(realpath "$app/../sysimage/rpm")
 [[ -f $db/rpmdb.sqlite && $db == "${app%/*}/sysimage/rpm" ]]
 runtime=$(realpath "$2")
 live=$(realpath "$(dirname "$0")/..")
+probe=()
+if [[ $# != 4 ]]; then
+    [[ $# == 5 && $5 == --project-draft ]] || exit 2
+    probe=(--setenv PROJECT_DRAFT 1)
+fi
 [[ $EUID != 0 && -x $app/ChatGPT && -f $runtime/dist/official/inject.js ]]
 mkdir -m700 "$4"
 exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
-    --setenv PATH /node:/usr/bin:/bin --setenv LANG C.UTF-8 \
+    --setenv PATH /node:/usr/bin:/bin --setenv LANG C.UTF-8 "${probe[@]}" \
     --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /sys /sys --dev /dev --proc /proc \
     --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --tmpfs /run --tmpfs /dev/shm --tmpfs /var --dir /var/tmp --dir /var/cache --tmpfs /tmp \
@@ -75,6 +80,10 @@ CONFIG
         export APP_CDP_PORT
         cd /project
         phase=window
-        node acceptance/live/compatibility/window.mjs
+        if [[ ${PROJECT_DRAFT:-} == 1 ]]; then
+            node acceptance/live/board-project-draft.mjs
+        else
+            node acceptance/live/compatibility/window.mjs
+        fi
 START
 ISOLATED
