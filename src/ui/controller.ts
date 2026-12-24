@@ -520,13 +520,16 @@ export function startBoardPage(
     async function syncHistory(mode: "start" | "stop" | "resume") {
         const { accountScope, cloudEnabled } = snapshot();
         if (!accountScope || !cloudEnabled || syncPending.value) return;
+        cloudSettingError.value = "";
         syncPending.value = true;
         try {
             await request("/api/cloud-sync", { accountScope, mode });
             await reload();
         } catch (error) {
-            if (!lifetime.signal.aborted && snapshot().accountScope === accountScope)
-                announce(errorText(error), true);
+            if (!lifetime.signal.aborted && snapshot().accountScope === accountScope) {
+                cloudSettingError.value = errorText(error);
+                announce(cloudSettingError.value, true);
+            }
         } finally {
             syncPending.value = false;
         }

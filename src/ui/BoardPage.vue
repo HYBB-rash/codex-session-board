@@ -4,31 +4,23 @@
         <header class="page-header wrap-row">
             <h1>会话</h1>
             <div id="health" class="health muted-caption" :class="board?.health.view.tone">
-                <span id="health-summary" role="status">
-                    {{ board?.health.view.message || "正在读取会话…" }}
-                </span>
-                <button
-                    id="health-more"
-                    type="button"
-                    class="row-action"
-                    aria-label="查看连接详情"
-                    @click="board?.health.openDetails()">
-                    详情
+                <button id="health-more" type="button" class="quiet" aria-haspopup="dialog"
+                        aria-controls="health-details" @click="board?.health.openDetails()">
+                    {{ conversation ? "连接与同步" : "连接详情" }}
+                    <span v-if="notice" class="connection-notice" role="status">{{ notice }}</span>
                 </button>
             </div>
             <div class="header-actions wrap-row">
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
-                <template v-if="conversation && board?.cloudWorkspace.enabled()">
-                    <button v-if="board.cloudWorkspace.progress()?.state === 'running'" type="button" class="quiet"
-                            :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('stop')">停止同步</button>
-                    <button v-else-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="quiet"
-                            :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('resume')">继续同步</button>
-                    <button v-else type="button" class="quiet" title="读取当前工作区的 Work 会话、归档和项目目录，不加载正文"
-                            :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">同步历史会话</button>
-                </template>
-                <button id="refresh" class="quiet" type="button" :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">刷新</button>
+                <button id="refresh" class="quiet" type="button" title="刷新会话" aria-label="刷新会话"
+                        :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" />
+                    </svg>
+                </button>
                 <button
                     id="plugin-update"
                     class="quiet"
@@ -43,14 +35,6 @@
                     <ArchiveHistory v-if="board" ref="archiveHistory" v-bind="board.archiveHistory" />
                 </span>
                 <RecentResults v-if="recent" :key="recent.scope" :account="recent" :open-result="openResult" />
-                <button
-                    id="ssh-settings"
-                    class="quiet"
-                    type="button"
-                    :hidden="!board?.sshSettings.available()"
-                    @click="board?.sshSettings.open()">
-                    打开 Codex 远程连接设置
-                </button>
                 <button
                     v-if="install"
                     id="install-app"
@@ -70,17 +54,6 @@
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
             {{ board?.pluginUpdate.view.message }}
         </div>
-        <div v-if="conversation && board?.cloudWorkspace.progress()" id="cloud-sync-status" class="health muted-caption" role="status">
-            历史同步 · 已获取 {{ board.cloudWorkspace.progress()?.count }} 条 · {{ board.cloudWorkspace.progress()?.message }}
-            <button v-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="row-action"
-                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
-        </div>
-        <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
-            正在核对客户端已加载的 Work 会话…
-        </div>
-        <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
-            Work · {{ board.cloudIssues()?.join(" · ") }}
-        </div>
         <div class="toolbar wrap-row">
             <div class="filters wrap-row" id="board-filters">
                 <component v-if="board" :is="board.filters.component" />
@@ -94,9 +67,6 @@
                 @click="projectManager?.open()">
                 管理项目
             </button>
-        </div>
-        <div class="scope-row wrap-row">
-            <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
             <button
                 id="priority-sort" type="button" class="quiet" aria-pressed="false"
                 @click="board?.prioritySort.toggle()">
@@ -111,8 +81,8 @@
                 @click="board?.inProgressHidden.toggle()">
                 隐藏进行中
             </button>
-            <div id="filter-scope">{{ board?.filters.view.scope }}</div>
         </div>
+        <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
         <div class="session-index">
             <div id="unplaced-cards" class="cards"></div>
@@ -166,11 +136,7 @@
         </form>
     </dialog>
     <dialog id="health-details" aria-labelledby="health-details-title">
-        <h2 id="health-details-title">连接与会话读取</h2>
-        <p class="reason">
-            先查看受影响的功能，再选择处理办法。选择主机只改变显示范围。
-        </p>
-        <div id="health-detail-list"></div>
+        <h2 id="health-details-title">{{ conversation ? "连接与同步" : "连接详情" }}</h2>
         <label v-if="conversation && board?.cloudWorkspace.enabled() !== undefined">
             <input
                 id="cloud-workspace"
@@ -183,6 +149,37 @@
         <p v-if="conversation && board?.cloudWorkspace.enabled()" class="reason">
             管理状态保存在本机。尚未确认执行状态时仍可移卡和编辑备注。调整项目请使用客户端原生菜单。
         </p>
+        <div class="wrap-row">
+            <template v-if="conversation && board?.cloudWorkspace.enabled()">
+                <button v-if="board.cloudWorkspace.progress()?.state === 'running'" type="button" class="quiet"
+                        :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('stop')">停止同步</button>
+                <button v-else-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="quiet"
+                        :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('resume')">继续同步</button>
+                <button v-else type="button" class="quiet" title="读取当前工作区的 Work 会话、归档和项目目录，不加载正文"
+                        :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">同步历史会话</button>
+            </template>
+        </div>
+        <div v-if="conversation && board?.cloudWorkspace.progress()" id="cloud-sync-status" class="health muted-caption" role="status">
+            历史同步 · 已获取 {{ board.cloudWorkspace.progress()?.count }} 条 · {{ board.cloudWorkspace.progress()?.message }}
+            <button v-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="row-action"
+                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
+        </div>
+        <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
+            正在核对客户端已加载的 Work 会话…
+        </div>
+        <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
+            Work · {{ board.cloudIssues()?.join(" · ") }}
+        </div>
+        <p id="health-summary" class="reason" role="status">{{ board?.health.view.message || "正在读取会话…" }}</p>
+        <div id="health-detail-list"></div>
+        <button
+            id="ssh-settings"
+            class="quiet"
+            type="button"
+            :hidden="!board?.sshSettings.available()"
+            @click="closeDialog($event); board?.sshSettings.open()">
+            打开 Codex 远程连接设置
+        </button>
         <p v-if="board?.cloudWorkspace.error()" class="notice" role="alert">
             {{ board.cloudWorkspace.error() }}
         </p>
@@ -324,6 +321,17 @@ const projectManager = useTemplateRef("projectManager");
 const recovery = useTemplateRef<HTMLDialogElement>("recovery");
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 const archiveHistory = useTemplateRef("archiveHistory");
+const notice = computed(() => {
+    const current = board.value;
+    if (!current) return "正在读取…";
+    const progress = props.conversation && current.cloudWorkspace.progress();
+    const issue = current.health.view.notice || (current.cloudIssues()?.length ? "部分 Work 会话未读取" : "");
+    const sync = progress && progress.state !== "read"
+        ? progress.state === "running" ? "同步中" : "同步已暂停"
+        : "";
+    const activity = sync || (current.cloudLoading() ? "正在加载 Work 会话" : "");
+    return [issue, activity].filter(Boolean).join(" · ");
+});
 const recent = computed(() => board.value?.recent());
 const summaries = computed(() => board.value?.summaries() ?? []);
 
@@ -373,5 +381,43 @@ h1 {
     font-size: 20px;
     font-weight: 600;
     margin: 0;
+}
+.page-header .health button {
+    color: var(--muted);
+    padding-inline: 6px;
+    white-space: normal;
+}
+.connection-notice {
+    color: var(--warning);
+}
+.toolbar {
+    gap: 6px;
+    align-items: center;
+}
+.toolbar :deep(.filter-field) {
+    grid-template-columns: auto minmax(0, 128px);
+}
+.toolbar :deep(.filter-field:has(#project-filter)) {
+    grid-template-columns: auto minmax(0, 220px);
+}
+.jump {
+    flex: none;
+}
+@container (min-width: 1060px) {
+    .jump:not(:has(.state-count)) {
+        display: none;
+    }
+}
+@container (max-width: 1150px) {
+    .toolbar .filters {
+        flex-basis: 100%;
+    }
+}
+@container (max-width: 800px) {
+    .toolbar :deep(.filter-field),
+    .toolbar :deep(.filter-field:has(#project-filter)) {
+        flex: 1 1 145px;
+        grid-template-columns: auto minmax(0, 1fr);
+    }
 }
 </style>

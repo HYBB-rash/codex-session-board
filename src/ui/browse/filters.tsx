@@ -61,7 +61,6 @@ export function createBoardFilters(
         hosts: [] as Choice[],
         projects: [] as Choice[],
         hostLabel: "全部主机",
-        scope: "",
         matching: [] as BoardSession[],
         total: 0,
         locked: false,
@@ -135,7 +134,7 @@ export function createBoardFilters(
         remote: HostCatalog | undefined,
     ) {
         const selected = projects.find((option) => option.id === state.project);
-        if (selected) return { projects, selected };
+        if (selected) return projects;
         const prior = view.projects.find((option) => option.id === state.project);
         const projectingRemoval =
             confirmed !== snapshot &&
@@ -154,10 +153,10 @@ export function createBoardFilters(
               )
             : projectCatalogUnavailable(local, sourceHost, snapshot, memory !== undefined);
         const retained = missingProject(prior, projectingRemoval, Boolean(unavailable));
-        if (retained) return { projects: [...projects, retained], selected: retained };
+        if (retained) return [...projects, retained];
         state.project = "all";
         ports.announce("项目已移除，已回到当前主机的全部项目。");
-        return { projects, selected: projects[0] };
+        return projects;
     }
 
     const includesCloud = () =>
@@ -180,16 +179,12 @@ export function createBoardFilters(
               !snapshot.projectCatalog.loaded &&
               !catalog.hostProjects("all").length
             : !snapshot.projectCatalog.loaded && (state.host === "local" || !remote);
-        const { projects, selected } = resolveProject(
+        view.projects = resolveProject(
             projectOptions(state.host, cloud),
             snapshot,
             confirmed,
             remote,
         );
-        view.projects = projects;
-        const history = histories.find((option) => option.id === state.history)?.name ?? "活动";
-        const projectScope = state.search ? "全部项目 · 搜索" : (selected?.name ?? "全部项目");
-        view.scope = `${view.hostLabel} · ${projectScope} · ${history}`;
     }
 
     function matchesProject(
@@ -388,6 +383,7 @@ export function createBoardFilters(
                 )}
                 <span
                     id="count"
+                    hidden={!searching()}
                     class="count">{`匹配 ${view.matching.length} / ${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}</span>
             </>
         );

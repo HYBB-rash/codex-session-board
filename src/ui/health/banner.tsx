@@ -35,7 +35,7 @@ export function createBoardHealth(
     list: HTMLElement,
     ports: HealthPorts,
 ) {
-    const view = shallowReactive({ message: "", tone: "" });
+    const view = shallowReactive({ message: "", tone: "", notice: "" });
     const connecting = new Set<string>();
 
     async function recheck(
@@ -140,6 +140,13 @@ export function createBoardHealth(
         )?.focus({ preventScroll: true });
     }
 
+    function headerNotice({ reports, readState }: ReturnType<typeof read>, summary: string) {
+        if (ports.snapshot().offline || readState.error) return summary;
+        const affected = reports.filter((host) => host.attention);
+        if (affected.some((host) => host.key === "service")) return "部分数据未更新";
+        return affected.length ? `${affected.length} 台主机需检查` : "";
+    }
+
     function render(reading = read()) {
         const { selectedHost, reports, readState } = reading;
         const current = reports.find((host) => host.key === selectedHost);
@@ -159,6 +166,7 @@ export function createBoardHealth(
             : "";
         const managementNotices = unsupportedNotices(reports);
         view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
+        view.notice = headerNotice(reading, summary);
         view.tone = attention ? "error" : ready ? "ready" : "";
         if (detail.open) renderDetails(reading);
     }

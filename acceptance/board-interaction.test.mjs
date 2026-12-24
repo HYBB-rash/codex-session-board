@@ -1664,6 +1664,7 @@ function checkNarrowVisibility(frame, find) {
     const bounds = find("#in-progress-visibility").getBoundingClientRect();
     requireInBrowser(bounds.left >= 0 && bounds.right <= 360, "toggle is outside narrow viewport");
     const jump = find("#jump");
+    requireInBrowser(jump.offsetHeight, "narrow column shortcuts missing");
     requireInBrowser(jump.scrollWidth === jump.clientWidth, "status counts overflow");
 }
 
@@ -1678,6 +1679,8 @@ async function visibilityFixture() {
         const running = await until(() => find("#column-in_progress"), "default column missing");
         checkScopedBoardStyles(controls);
         requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
+        requireInBrowser(!find("#jump").offsetHeight, "redundant wide status counts");
+        requireInBrowser(!find("#count").offsetHeight, "search total outside search");
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
         const draggable = find("#column-review .card-title");
@@ -4421,6 +4424,9 @@ async function explicitSyncFixture(mount) {
                 label,
             );
         const start = await button("同步历史会话");
+        requireInBrowser(!start.getClientRects().length, "sync controls crowd the board");
+        root.querySelector("#health-more").click();
+        requireInBrowser(start.getClientRects().length, "sync controls unreachable");
         requireInBrowser(!calls.length, "mount requested history");
         start.click();
         const stop = await button("停止同步");
@@ -4429,7 +4435,14 @@ async function explicitSyncFixture(mount) {
             "no progress",
         );
         stop.click();
-        (await button("继续同步")).click();
+        const resume = await button("继续同步");
+        root.querySelector("#health-close").click();
+        requireInBrowser(
+            root.querySelector("#health-more").textContent.includes("同步已暂停"),
+            "paused sync missing from header",
+        );
+        root.querySelector("#health-more").click();
+        resume.click();
         await button("停止同步");
         requireInBrowser(calls.join() === "start,stop,resume", "unexpected sync commands");
     } finally {
@@ -4907,6 +4920,8 @@ async function nativeSettingsFixture(mount) {
             () => root.querySelector("#ssh-settings:not([hidden])"),
             "missing remote settings",
         );
+        root.querySelector("#health-more").click();
+        requireInBrowser(button.getClientRects().length, "remote settings unreachable");
         button.click();
         button.click();
         await until(() => calls.length, "settings did not open");
@@ -5262,9 +5277,7 @@ function workDirectory(host) {
     const choose = (id) => chooseOption(filter(), id);
     const loading = () =>
         [...document.querySelectorAll('main [role="status"]')].some(
-            (row) =>
-                row.checkVisibility() &&
-                row.textContent.includes("正在核对客户端已加载的 Work 会话"),
+            (row) => row.checkVisibility() && row.textContent.includes("正在加载 Work 会话"),
         );
     const refresh = (change) => {
         Object.assign(host.cloud, change);
