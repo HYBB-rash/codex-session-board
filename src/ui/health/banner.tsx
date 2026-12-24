@@ -1,6 +1,6 @@
 import { Fragment, onScopeDispose, render as renderVue, shallowReactive } from "vue";
 import { stateName } from "../../i18n/common.js";
-import { diagnosticLabel, healthText } from "../../i18n/health.js";
+import { diagnosticLabel, healthStatus, healthText } from "../../i18n/health.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type HealthReport, type HealthSources, healthReports } from "./report";
 
@@ -107,8 +107,19 @@ export function createBoardHealth(
         }
     }
 
-    function HostRow({ host, prefix }: { host: HealthReport; prefix: string }) {
+    function hostStatus(host: HealthReport) {
+        const kind = host.ready ? "connected" : host.status;
+        const label = healthStatus(kind);
+        const status =
+            !host.ready && host.cachedAt
+                ? healthText("cached", { status: label, date: ports.date(host.cachedAt) })
+                : label;
+        return { kind, status };
+    }
+
+    function HostRow({ host, prior }: { host: HealthReport; prior: boolean }) {
         const { hostId, key } = host;
+        const { kind, status } = hostStatus(host);
         const diagnostic = `diagnostics:${key}`;
         const action = host.canConnect && hostId;
         const details = host.diagnostics.map(([kind, reason], index) => {
@@ -124,9 +135,8 @@ export function createBoardHealth(
             <details class="health-host" data-key={key} data-affected={host.attention || undefined}>
                 <summary data-focus={key}>
                     <strong>{host.label}</strong>
-                    <span class="host-status">
-                        {prefix}
-                        {host.ready ? "已连接" : host.status}
+                    <span class="host-status" data-status={kind}>
+                        {prior ? healthText("prior", { status }) : status}
                     </span>
                 </summary>
                 {host.advice && <p>{host.advice}</p>}
@@ -166,9 +176,9 @@ export function createBoardHealth(
         const active = root.activeElement;
         const focus = active?.getAttribute("data-focus");
         const focusedHost = active?.closest(".health-host")?.getAttribute("data-key");
-        const prefix = readState.error && readState.loaded ? "上次记录 · " : "";
+        const prior = Boolean(readState.error && readState.loaded);
         const sorted = orderReports(reports, selectedHost, list);
-        const rows = sorted.map((host) => <HostRow key={host.key} host={host} prefix={prefix} />);
+        const rows = sorted.map((host) => <HostRow key={host.key} host={host} prior={prior} />);
         renderVue(<Fragment>{rows}</Fragment>, list);
         if (first) {
             const host = sorted[0];

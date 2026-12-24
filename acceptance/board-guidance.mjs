@@ -281,9 +281,10 @@ async function checkDiagnosticLanguage(scene, remote, row) {
     diagnostic.focus();
     const before = calls.length;
     const detail = row.querySelector('[data-diagnostic="sessions"]');
-    for (const [lang, label] of [
-        ["en-US", "Session list: "],
-        ["zh-CN", "会话列表："],
+    const status = row.querySelector(".host-status");
+    for (const [lang, label, message] of [
+        ["en-US", "Session list: ", "No sessions loaded. Check the connection."],
+        ["zh-CN", "会话列表：", "尚未读取会话，请检查连接"],
     ]) {
         document.documentElement.lang = lang;
         await until(() => find(".board-page").lang === lang, "language did not update");
@@ -298,6 +299,8 @@ async function checkDiagnosticLanguage(scene, remote, row) {
         );
         requireInBrowser(
             detail?.textContent === label + remote.error &&
+                status.dataset.status === "readFailed" &&
+                status.textContent === message &&
                 row.querySelector("strong").textContent === remote.hostLabel,
             "the diagnostic label did not update in place or changed raw host data",
         );
@@ -366,8 +369,8 @@ export async function scopedConnection(mount) {
         run("查看连接详情");
         const summary = find(".health-host summary");
         requireInBrowser(
-            summary.textContent.includes(remote.hostLabel) &&
-                !summary.textContent.includes("已移除"),
+            summary.closest(".health-host").dataset.key === "host:" + remote.hostId &&
+                summary.querySelector(".host-status").dataset.status === "hostUnavailable",
             "owner loss mislabeled the whole board or inferred a deletion",
         );
         find("#health-close").click();
