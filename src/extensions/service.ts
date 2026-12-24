@@ -336,6 +336,7 @@ export interface Card extends CardRevision, ReturnType<typeof cardObservation> {
     threadId: Thread["id"];
     title: string;
     titleFromPreview?: true;
+    titleMissing?: true;
     codexStatus?: string | undefined;
     cwd: string;
     projectId: string | null;
@@ -392,9 +393,9 @@ const offlineCardAccess = {
 };
 export type ScanningSession = Pick<
     Card,
-    "id" | "title" | "hostLabel" | "hostId" | "threadId" | "projectId"
+    "id" | "title" | "titleMissing" | "hostLabel" | "hostId" | "threadId" | "projectId"
 >;
-export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
+export type RecoveringSession = Pick<Card, "id" | "title" | "titleMissing" | "hostLabel"> & {
     archiveTarget?: Card;
     hostId?: Card["hostId"];
     threadId?: ThreadId;
@@ -2816,6 +2817,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hostId,
             threadId,
             title: title || "未命名会话",
+            ...(!title && { titleMissing: true as const }),
             version: record.version,
             inputVersion: visibleInputVersion(record, currentHistoryRead(hostId, id)),
             note: record.note,
@@ -3052,6 +3054,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             id,
             threadId: card.threadId,
             title,
+            ...(card.titleMissing && { titleMissing: true }),
             hostId,
             hostLabel,
             reason,

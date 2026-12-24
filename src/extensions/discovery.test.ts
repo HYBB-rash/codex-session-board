@@ -282,6 +282,24 @@ function fixture(testContext: TestContext, maxPages = 3) {
     };
 }
 
+test("a missing card title differs from user text that matches the historical placeholder", async (t) => {
+    const { native, service } = fixture(t);
+    const label = "未命名会话";
+    const threads = [
+        row(first, { name: "" }),
+        row(second, { name: label }),
+        row(vscode, { name: "", preview: label }),
+    ];
+    native.list = (_host, { archived }) => ({ data: archived ? [] : threads, nextCursor: null });
+    await service.refresh();
+    const cards = new Map(service.snapshot().sessions.map((card) => [card.id, card]));
+    for (const { id } of threads) assert.equal(cards.get(id)?.title, label);
+    assert.equal(cards.get(first)?.titleMissing, true);
+    assert.equal(cards.get(second)?.titleMissing, undefined);
+    assert.equal(cards.get(vscode)?.titleMissing, undefined);
+    assert.equal(cards.get(vscode)?.titleFromPreview, true);
+});
+
 test("one native lookup covers unassigned local rows without leaking across hosts or paths", async (t) => {
     const { native, service } = fixture(t);
     const project = { id: "target", name: "Selected", roots: [{ path: "/fixture" }] };
