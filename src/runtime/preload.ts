@@ -79,6 +79,10 @@ function proof(stage: string, extra: Record<string, unknown> = {}): void {
     ipcRenderer.send("codex-enhancer:proof", { stage, href: location.href, ...extra });
 }
 
+export type DesktopBoardAccess = Pick<BoardService, "titleTarget" | "accountScope"> & {
+    workVisit(): string | undefined;
+};
+
 export type MountBoard = (
     panel: HTMLElement,
     request: BoardRequest,
@@ -87,6 +91,7 @@ export type MountBoard = (
     recent?: DesktopResults,
     collapse?: () => void,
     changes?: SessionChanges,
+    access?: DesktopBoardAccess,
 ) => () => void;
 
 export type MountTasks = (
@@ -735,6 +740,11 @@ function startSessionServices(
                     recent,
                     layout.collapse,
                     changes,
+                    {
+                        titleTarget: board.titleTarget,
+                        accountScope: board.accountScope,
+                        workVisit: cloud.generation,
+                    },
                 );
                 return () => {
                     mountedBoard = undefined;

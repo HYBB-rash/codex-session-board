@@ -26,6 +26,7 @@ const boardStyles = [
 ].join("\n");
 
 export interface BoardPageOptions {
+    polishModels?(scope: string, signal: AbortSignal): Promise<{ id: string; name: string }[]>;
     polish?: EditorPorts["reason"]["polish"];
     titles?: {
         available?(session: BoardSession): boolean;

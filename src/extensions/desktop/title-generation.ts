@@ -156,8 +156,9 @@ export function bindAutomaticTitles(
 }
 
 export function generationEntry() {
+    if (sidebarBuild() !== "26.1215.41732") return;
     const entry = recognizedEntry();
-    if (!entry || sidebarBuild() !== "26.1215.41732") return;
+    if (!entry) return;
     const src = entry.src;
     return {
         src,

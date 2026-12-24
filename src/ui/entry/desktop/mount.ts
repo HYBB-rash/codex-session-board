@@ -6,6 +6,7 @@ import { createWindowResults, type WindowResults } from "../../archive/recent-re
 import type { BoardFilterMemory } from "../../browse/filters";
 import { mountBoardPage } from "../../mount";
 import boardStyles from "../../page.css?inline";
+import { desktopAssistance } from "./assistance";
 
 declare global {
     interface Window {
@@ -23,7 +24,9 @@ export const mountEnhancerBoard: MountBoard = (
     desktopResults,
     collapse,
     changes,
+    access,
 ) => {
+    const lifetime = new AbortController();
     const container = document.createElement("div");
     container.style.height = "100%";
     container.style.setProperty("--board-height", "100%");
@@ -47,6 +50,7 @@ export const mountEnhancerBoard: MountBoard = (
         visible,
         floatingResults: () => (container.inert ? resultSurface : undefined),
         dictation: desktopDictation,
+        ...desktopAssistance(access, lifetime.signal),
         close,
         conversation,
         filterMemory: windowFilters,
@@ -56,6 +60,7 @@ export const mountEnhancerBoard: MountBoard = (
     });
     visibility.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     return () => {
+        lifetime.abort();
         visibility.disconnect();
         unmount();
         resultHost.remove();
