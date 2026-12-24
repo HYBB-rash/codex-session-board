@@ -181,6 +181,7 @@ export const Selection = defineComponent(
                         type="button"
                         disabled={Boolean(props.disabled)}
                         data-value={props.selected ?? ""}
+                        data-unavailable={selected.value?.disabled || undefined}
                         aria-label={dropdown("selection", { label: props.label, value })}
                         title={title.value}
                         aria-invalid={invalid.value || undefined}

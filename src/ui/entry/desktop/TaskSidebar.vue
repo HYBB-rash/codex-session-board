@@ -4,7 +4,7 @@
                   :title="failure.card.title" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
     <div class="task-tools">
         <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
-                   :selected="scope" :search="projectSearch" @choose="scope = $event" />
+                   :selected="scope" :search="projectSearch()" @choose="scope = $event" />
         <button id="board-expand" type="button" popover="manual" class="board-handle" aria-expanded="false" aria-label="展开完整会话面板"
                 @click="closeInfo(); expand($event.currentTarget as HTMLElement)">›</button>
     </div>

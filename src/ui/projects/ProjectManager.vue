@@ -47,7 +47,7 @@
                 <template v-if="nativeOptions.length">
                     <label for="project-native-entry">原生项目入口</label>
                     <Selection id="project-native-entry" label="原生项目入口" placeholder="请选择要关联的入口"
-                               :options="nativeOptions" :selected="editor.submission.nativeId || null" :search="projectSearch"
+                               :options="nativeOptions" :selected="editor.submission.nativeId || null" :search="projectSearch()"
                                :required="true" :disabled="busy" data-project-focus @choose="editor.submission.nativeId = $event" />
                 </template>
                 <p class="reason">关联后，原有会话仍归属于远端项目。</p>

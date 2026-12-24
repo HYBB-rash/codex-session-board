@@ -4187,7 +4187,9 @@ async function searchableProjectIntent(host) {
     host.projects.splice(host.projects.indexOf(remote), 1);
     refresh();
     await until(
-        () => find(".dropdown-empty")?.textContent.trim(),
+        () =>
+            !choiceValues(field()).length &&
+            filter()?.closest(".dropdown-panel")?.querySelector(".dropdown-empty"),
         "removed project remained in search",
     );
     press("Enter");
@@ -4313,7 +4315,7 @@ async function remoteProjectReadLifetime(host) {
     const hostId = "remote-ssh:project-owner";
     const project = {
         id: "work",
-        label: "远程项目",
+        label: "远程项目 · 资料暂不可读",
         hostId,
         hostLabel: "测试主机",
         remote: true,
@@ -4337,7 +4339,7 @@ async function remoteProjectReadLifetime(host) {
     host.projects.splice(0);
     refresh();
     await until(
-        () => field().textContent.includes("资料暂不可读"),
+        () => field().hasAttribute("data-unavailable"),
         "host loss replaced the selected project",
     );
     requireInBrowser(
@@ -4347,13 +4349,26 @@ async function remoteProjectReadLifetime(host) {
                 ?.getAttribute("aria-disabled") === "true",
         "unavailable project permitted new selection",
     );
+    const trigger = field();
+    for (const [lang, suffix] of [
+        ["en-US", " · Details unavailable"],
+        ["zh-CN", " · 资料暂不可读"],
+    ]) {
+        chooseOption(document.querySelector("#language-filter"), lang);
+        await until(
+            () => field().textContent.includes(project.label + suffix),
+            "project name lost its original suffix",
+        );
+        requireInBrowser(
+            field() === trigger && trigger.dataset.value === "project:work",
+            "language change replaced the selected project",
+        );
+    }
     host.health.remoteConnections = [connected];
     host.projects.push(project);
     refresh();
     await until(
-        () =>
-            field().dataset.value === "project:work" &&
-            !field().textContent.includes("资料暂不可读"),
+        () => field().dataset.value === "project:work" && !field().hasAttribute("data-unavailable"),
         "confirmed reconnect did not restore project",
     );
 }
@@ -5517,7 +5532,7 @@ async function workProjectScope(host) {
     requireInBrowser(filter().dataset.value === selected && !local(), "loading reset Work scope");
     host.sessions.push(...cards);
     refresh({ loading: false, projects: [other], coverage: "incomplete" });
-    const retained = () => filter().textContent.includes("资料暂不可读") && onlyFirst();
+    const retained = () => filter().hasAttribute("data-unavailable") && onlyFirst();
     await until(retained, "partial Work directory widened scope");
     requireInBrowser(filter().dataset.value === selected, "partial directory changed project ID");
     refresh({ coverage: "complete" });

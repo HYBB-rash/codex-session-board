@@ -1,6 +1,7 @@
 import { computed, nextTick, shallowReactive, shallowRef } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
 import { common } from "../../i18n/common";
+import { scopeText } from "../../i18n/scope.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import {
     type BoardSession,
@@ -38,8 +39,8 @@ const histories = (): Choice[] => [
     { id: "cached", name: common("cached") },
 ];
 
-const sources: Choice[] = [
-    { id: "all", name: "全部来源" },
+const sources = (): Choice[] => [
+    { id: "all", name: scopeText("allSources") },
     { id: "codex", name: "Codex" },
     ...Object.entries(cloudSourceLabels).map(([id, name]) => ({ id, name })),
 ];
@@ -77,7 +78,6 @@ export function createBoardFilters(
         hosts: [] as Choice[],
         projects: [] as Choice[],
         projectUnavailable: false,
-        hostLabel: "全部主机",
         matching: [] as BoardSession[],
         summaries: [] as SessionSummary[],
         total: 0,
@@ -101,8 +101,18 @@ export function createBoardFilters(
         const key = JSON.stringify([items, cloud]);
         if (key === catalogKey) return catalogOptions;
         const options: Choice[] = [
-            { id: "all", name: "全部会话" },
-            { id: dailyProject, name: "日常会话" },
+            {
+                id: "all",
+                get name() {
+                    return common("allSessions");
+                },
+            },
+            {
+                id: dailyProject,
+                get name() {
+                    return common("daily");
+                },
+            },
         ];
         options.push(
             ...projectChoices(
@@ -118,18 +128,37 @@ export function createBoardFilters(
         return options;
     }
 
+    let retainedHost: Choice | undefined;
+    let retainedProject: Choice | undefined;
+
     function updateHosts() {
         const hosts: Choice[] = [
-            { id: "all", name: "全部主机" },
+            {
+                id: "all",
+                get name() {
+                    return scopeText("allHosts");
+                },
+            },
             ...catalog.hostOptions().map((host) => ({
                 id: host.value,
-                name: catalog.hostName(host) + (host.enabled === false ? " · 未连接" : ""),
+                get name() {
+                    const name = catalog.hostName(host);
+                    return host.enabled === false ? scopeText("disconnected", { name }) : name;
+                },
             })),
         ];
         const currentHost = hosts.find((option) => option.id === state.host);
-        view.hostLabel =
-            currentHost?.name ?? `${view.hostLabel.replace(/ · 已移除$/, "")} · 已移除`;
-        if (!currentHost) hosts.push({ id: state.host, name: view.hostLabel });
+        if (currentHost) retainedHost = currentHost;
+        else {
+            const id = state.host;
+            const last = retainedHost?.id === id ? retainedHost : undefined;
+            hosts.push({
+                id,
+                get name() {
+                    return scopeText("removed", { name: last?.name ?? id });
+                },
+            });
+        }
         view.hosts = hosts;
     }
 
@@ -138,15 +167,15 @@ export function createBoardFilters(
         projectingRemoval: boolean,
         unavailable: boolean,
     ) {
-        if (projectingRemoval)
-            return { ...prior, id: state.project, name: prior?.name ?? "项目", disabled: true };
-        if (!unavailable) return undefined;
-        const previous = prior?.name ?? "上次选择的项目";
+        if (!projectingRemoval && !unavailable) return undefined;
         return {
             ...prior,
             id: state.project,
             disabled: true,
-            name: `${previous.replace(/ · 资料暂不可读$/, "")} · 资料暂不可读`,
+            get name() {
+                if (projectingRemoval) return prior?.name ?? common("project");
+                return scopeText("unavailable", { name: prior?.name ?? scopeText("previous") });
+            },
         };
     }
 
@@ -158,8 +187,11 @@ export function createBoardFilters(
     ) {
         const selected = projects.find((option) => option.id === state.project);
         view.projectUnavailable = false;
-        if (selected) return projects;
-        const prior = view.projects.find((option) => option.id === state.project);
+        if (selected) {
+            retainedProject = selected;
+            return projects;
+        }
+        const prior = retainedProject?.id === state.project ? retainedProject : undefined;
         const projectingRemoval =
             confirmed !== snapshot &&
             confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
@@ -184,7 +216,7 @@ export function createBoardFilters(
             return [...projects, retained];
         }
         state.project = "all";
-        ports.announce("项目已移除，已返回全部会话。");
+        ports.announce(() => scopeText("deleted"));
         return projects;
     }
 
@@ -230,7 +262,8 @@ export function createBoardFilters(
             session.cwd,
             session.hostLabel,
             session.cloudProject,
-            item && catalog.projectLabel(item),
+            item?.label,
+            ...(item?.paths ?? []),
         ]
             .filter(Boolean)
             .join(" ")
@@ -412,10 +445,13 @@ export function createBoardFilters(
             if (!group || isCloudProjectFilter(state.project)) return state.host;
             return hostValue(group.id, group.id === "local");
         },
-        selectedHostLabel: () => selected.value?.group?.name ?? view.hostLabel,
+        selectedHostLabel: () =>
+            selected.value?.group?.name ??
+            view.hosts.find((item) => item.id === state.host)?.name ??
+            scopeText("allHosts"),
         filterGroups: () => [
-            group("host", "主机", view.hosts),
-            ...(view.cloudEnabled ? [group("source", "来源", sources)] : []),
+            group("host", common("host"), view.hosts),
+            ...(view.cloudEnabled ? [group("source", scopeText("source"), sources())] : []),
         ],
         viewGroups: () => [group("history", common("sessionScope"), histories())],
         searchInput,

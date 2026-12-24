@@ -1,20 +1,16 @@
 import type { CloudProject } from "../../extensions/cloud-directory.js";
+import { scopeText } from "../../i18n/scope.js";
 import type { Choice } from "../shared/selection";
 import type { CatalogProject } from "./scope";
 
-const origins = {
-    targetServer: "主机项目",
-    targetLegacy: "主机旧项目",
-    clientRemote: "本机登记",
-};
-
-export const projectSearch = "搜索项目、主机或路径";
+export const projectSearch = () => scopeText("search");
 
 type ProjectFacts = {
     id: string;
     name: string;
     host: NonNullable<Choice["group"]>;
     description: string;
+    source?: string;
 };
 
 export function localProjectFacts(project: CatalogProject): ProjectFacts {
@@ -26,16 +22,26 @@ export function localProjectFacts(project: CatalogProject): ProjectFacts {
     const host = project.remote
         ? {
               id: project.hostId ?? "remote",
-              name: project.hostLabel || project.hostId || "远程主机",
+              get name() {
+                  return project.hostLabel || project.hostId || scopeText("remote");
+              },
           }
-        : { id: "local", name: "本机" };
+        : {
+              id: "local",
+              get name() {
+                  return scopeText("local");
+              },
+          };
     return {
         id: project.id,
         name,
         host,
-        description: [project.origin && origins[project.origin], ...project.paths]
-            .filter(Boolean)
-            .join(" · "),
+        source: JSON.stringify([project.origin, ...project.paths]),
+        get description() {
+            return [project.origin && scopeText(project.origin), ...project.paths]
+                .filter(Boolean)
+                .join(" · ");
+        },
     };
 }
 
@@ -60,24 +66,21 @@ export function projectChoices<Value extends string>(
     value: (project: ProjectFacts) => Value,
 ): Choice<Value>[] {
     const identity = (project: ProjectFacts) =>
-        JSON.stringify([project.host.name, project.name, project.description]);
+        JSON.stringify([project.host.id, project.name, project.source ?? project.description]);
     const counts = new Map<string, number>();
     for (const project of projects) {
         const key = identity(project);
         counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return projects.map((project) => {
-        const description = [
-            project.description,
-            (counts.get(identity(project)) ?? 0) > 1 && project.id,
-        ]
-            .filter(Boolean)
-            .join(" · ");
+        const duplicate = (counts.get(identity(project)) ?? 0) > 1;
         return {
             id: value(project),
             name: project.name,
             group: project.host,
-            description,
+            get description() {
+                return [project.description, duplicate && project.id].filter(Boolean).join(" · ");
+            },
         };
     });
 }

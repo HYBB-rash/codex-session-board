@@ -222,7 +222,7 @@
             <template v-if="board?.assignment.view.active">
                 <label for="assignment-project">归入项目</label>
                 <Selection id="assignment-project" label="目标项目" placeholder="选择目标位置" :options="board.assignment.view.options"
-                           :selected="board.assignment.view.project" :search="projectSearch" :required="true"
+                           :selected="board.assignment.view.project" :search="projectSearch()" :required="true"
                            :disabled="board.assignment.saving()" @choose="board.assignment.choose($event)" />
             </template>
             <p class="reason">
@@ -256,7 +256,7 @@
                 </template>
                 <label for="new-project">在这个项目中打开新会话</label>
                 <Selection id="new-project" label="项目" :options="board.newTarget.view.projects" :selected="board.newTarget.view.project"
-                           :required="true" :search="projectSearch" @choose="board.newTarget.selectProject($event)" />
+                           :required="true" :search="projectSearch()" @choose="board.newTarget.selectProject($event)" />
             </template>
             <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">

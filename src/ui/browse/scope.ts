@@ -1,3 +1,6 @@
+import type { LiveText } from "../../i18n/core.js";
+import { displayDiagnostic } from "../../i18n/diagnostics.js";
+import { scopeText } from "../../i18n/scope.js";
 import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
 import type { ProjectTag } from "../shared/card/details";
@@ -40,19 +43,14 @@ export interface BrowsePorts {
     snapshot(): BoardSnapshot;
     locked(): boolean;
     changed(): void;
-    announce(message: string): void;
+    announce(message: LiveText): void;
     loadActiveCloudPage(): Promise<void>;
 }
 
-const projectOrigins = {
-    targetServer: "主机项目",
-    targetLegacy: "主机旧项目",
-    clientRemote: "本机登记",
-};
 export const hostValue = (hostId?: string, local = false) => (local ? "local" : `host:${hostId}`);
 const hostLabel = (host: HostIdentity) => host.hostLabel || host.hostId;
 
-function optionsForHosts({ health, sessions, projectCatalog }: BoardSnapshot) {
+function optionsForHosts({ health, sessions, projectCatalog }: BoardSnapshot): HostOption[] {
     const hosts = new Map<string, HostOption>();
     for (const host of [
         ...(health.remoteConnections ?? []),
@@ -67,7 +65,15 @@ function optionsForHosts({ health, sessions, projectCatalog }: BoardSnapshot) {
             hosts.set(value, { ...host, value });
         }
     }
-    return [{ value: "local", hostLabel: "本机" }, ...hosts.values()];
+    return [
+        {
+            value: "local",
+            get hostLabel() {
+                return scopeText("local");
+            },
+        },
+        ...hosts.values(),
+    ];
 }
 
 function projectsOnHost({ projectCatalog }: BoardSnapshot, host: string) {
@@ -95,7 +101,7 @@ function labelForProject(item: CatalogProject, snapshot: BoardSnapshot) {
     const duplicates = projectsOnHost(snapshot, hostValue(item.hostId, !item.remote)).filter(
         (candidate) => name(candidate) === itemName,
     );
-    const origin = item.origin && projectOrigins[item.origin];
+    const origin = item.origin && scopeText(item.origin);
     const label = itemName + (origin ? ` · ${origin}` : "");
     if (duplicates.length < 2) return label;
     const paths = item.paths.join(" · ");
@@ -112,8 +118,10 @@ function sessionProjectLabel(
     item?: CatalogProject,
 ) {
     if (item) return labelForProject(item, snapshot);
-    if (pending) return "项目待确认";
-    return session.remote ? `默认工作区 · ${hostLabel(session)}` : "默认工作区";
+    if (pending) return scopeText("unknown");
+    return session.remote
+        ? `${scopeText("workspace")} · ${hostLabel(session)}`
+        : scopeText("workspace");
 }
 
 function projectDetails(
@@ -123,33 +131,40 @@ function projectDetails(
     item?: CatalogProject,
 ) {
     const info = [label];
-    if (item?.paths.length) info.push(`项目目录：${item.paths.join(" · ")}`);
-    if (session.cwd) info.push(`工作目录：${session.cwd}`);
+    if (item?.paths.length) info.push(scopeText("folders", { paths: item.paths.join(" · ") }));
+    if (session.cwd) info.push(scopeText("cwd", { path: session.cwd }));
     const source =
         session.source === "runtime"
-            ? "自动流转"
+            ? scopeText("auto")
             : session.source === "codex"
-              ? "原生状态"
-              : "历史状态";
-    info.push(`状态来源：${session.manual ? "人工确认" : source}`);
-    if (session.remote) info.push(`主机：${hostLabel(session)}`);
+              ? scopeText("native")
+              : scopeText("past");
+    info.push(scopeText("status", { source: session.manual ? scopeText("manual") : source }));
+    if (session.remote) info.push(scopeText("host", { name: hostLabel(session) ?? "" }));
     if (attention)
-        info.push(session.projectIssue || "项目资料尚未确认更新，当前显示上次可用信息。");
+        info.push(
+            (session.projectIssue && displayDiagnostic(session.projectIssue)) || scopeText("stale"),
+        );
     return info;
 }
 
 function presentCloudProject(session: BoardSession, loading: boolean): ProjectTag {
     const pending = Boolean(session.projectId && !session.cloudProject);
-    const unknownProject = loading ? "ChatGPT 项目资料读取中" : "ChatGPT 项目不可见";
-    const label = session.cloudProject ?? (pending ? unknownProject : "ChatGPT 默认工作区");
+    const unknownProject = loading ? scopeText("loading") : scopeText("missing");
+    const label = session.cloudProject ?? (pending ? unknownProject : scopeText("defaultCloud"));
     return { label, summary: label, pending, info: [label] };
+}
+
+function projectSummary(name: string, pending: boolean, cached: boolean) {
+    if (pending) return scopeText("pending", { name });
+    return cached ? scopeText("cached", { name }) : name;
 }
 
 function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: string): ProjectTag {
     const catalog = snapshot.projectCatalog;
     const item = catalog.items.find((candidate) => candidate.id === session.projectId);
     const pending = Boolean(
-        session.projectIssue ||
+        (session.projectIssue && displayDiagnostic(session.projectIssue)) ||
             (session.projectId && !item) ||
             (!session.remote && !catalog.loaded),
     );
@@ -159,7 +174,7 @@ function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: st
     const summaryLabel = label.includes(hostSuffix) ? label : label + hostSuffix;
     return {
         label,
-        summary: summaryLabel + (pending && item ? " · 归属待确认" : cached ? " · 缓存" : ""),
+        summary: projectSummary(summaryLabel, Boolean(pending && item), cached),
         pending: pending || cached,
         info: projectDetails(session, label, pending || cached, item),
     };
@@ -172,7 +187,6 @@ function createBoardCatalog(snapshot: BrowsePorts["snapshot"]) {
         hostName: (host: HostOption) => nameForHost(host, hostOptions()),
         hostProjects: (host: string) => projectsOnHost(snapshot(), host),
         hostSessions: (host: string) => sessionsOnHost(snapshot(), host),
-        projectLabel: (item: CatalogProject) => labelForProject(item, snapshot()),
         hostCatalog: (host: string) =>
             snapshot().health.remoteConnections?.find((item) => hostValue(item.hostId) === host)
                 ?.catalog,

@@ -2,6 +2,10 @@ import { errorText } from "../error-text.js";
 import { type LiveText, messages } from "./core.js";
 
 const diagnostics = messages({
+    discovery: {
+        "en-US": "This version can discover remote sessions over SSH or Remote Control.",
+        "zh-CN": "本版本支持通过 SSH 或 Remote Control 发现远程会话。",
+    },
     disconnected: {
         "en-US": "The local board service is disconnected.",
         "zh-CN": "本地看板服务未连接",
@@ -18,6 +22,7 @@ const diagnostics = messages({
 });
 
 const wire = {
+    discovery: "本版本支持通过 SSH 或 Remote Control 发现远程会话。",
     disconnected: "本地看板服务未连接",
     expired: "本地看板访问权限已失效",
     open: "请打开装有 Enhancer 的 Codex 窗口",
