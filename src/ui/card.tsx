@@ -5,6 +5,7 @@ import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session"
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
 import { stickyColor } from "./shared/card/sticky-color";
+import { stickyPrompt } from "./shared/card/sticky-prompts";
 import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
 
 type CardActions = ReturnType<BoardControls["actions"]>;
@@ -54,6 +55,7 @@ function Pencil() {
 function StickyNote({ session, dependencies, actions }: SessionCardActions) {
     const editable = session.lifecycleManaged && (!actions.readOnly || session.canVerifyCloudEdit);
     const label = session.deferReason ? "编辑搁置原因" : "补写搁置原因";
+    const text = session.deferReason || (editable ? stickyPrompt(session) : "暂未填写搁置原因");
     return withDirectives(
         <button
             class={["sticky-paper", "sticky-note", { "sticky-empty": !session.deferReason }]}
@@ -64,8 +66,8 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
             title={editable ? label : (session.deferReason ?? undefined)}
             disabled={!editable || !actions.canOpenEditor}
             onClick={() => dependencies.edit(session, "edit-defer-reason")}>
-            <span>{session.deferReason || (editable ? "＋ 补写搁置原因" : "待补搁置原因")}</span>
-            {editable && session.deferReason && <Pencil />}
+            <span>{text}</span>
+            {editable && <Pencil />}
         </button>,
         [[stickyColor, session]],
     );

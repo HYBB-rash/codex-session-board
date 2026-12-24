@@ -1,26 +1,15 @@
 import type { ObjectDirective } from "vue";
 import type { SessionAccess } from "../../session";
-import { tryBrowserStorage } from "../browser-storage.js";
+import {
+    loadStickyChoices,
+    rememberChoice,
+    saveStickyChoices,
+    stickyHash,
+    stickyIdentity,
+} from "./sticky-preferences.js";
 
 const tones = [0, 1, 2, 3, 4, 5] as const;
 type Tone = (typeof tones)[number];
-
-export function stickyIdentity(card: SessionAccess) {
-    return JSON.stringify([
-        card.accountScope,
-        card.source,
-        card.cloudSource,
-        card.hostId,
-        card.threadId,
-        card.id,
-    ]);
-}
-
-function colorKey(key: string) {
-    let hash = 0;
-    for (let i = 0; i < key.length; i++) hash = (Math.imul(hash, 31) + key.charCodeAt(i)) >>> 0;
-    return hash;
-}
 
 export function stickyTone(button: HTMLElement): Tone {
     return tones[Number(button.getAttribute("data-tone"))] ?? 0;
@@ -40,21 +29,6 @@ function chooseTone(keys: string[], index: number, assigned: Map<string, Tone>, 
 
 const paletteKey = "enhancer:sticky-colors:v1";
 
-function loadPalette() {
-    const colors = new Map<number, Tone>();
-    const entries: unknown = tryBrowserStorage(() =>
-        JSON.parse(localStorage.getItem(paletteKey) || "[]"),
-    );
-    if (Array.isArray(entries)) {
-        for (const entry of entries.slice(-256)) {
-            if (!Array.isArray(entry)) continue;
-            const [key, tone] = entry;
-            if (Number.isSafeInteger(key) && tones.includes(tone)) colors.set(key, tone);
-        }
-    }
-    return colors;
-}
-
 export function createStickyPalette(remembered = new Map<number, Tone>()) {
     let current = new Map<string, Tone>();
     return (keys: string[], pinned?: { key: string; tone: Tone }) => {
@@ -69,14 +43,11 @@ export function createStickyPalette(remembered = new Map<number, Tone>()) {
             if (!next.has(key) && tone !== undefined && free.delete(tone)) next.set(key, tone);
         }
         keys.forEach((key, i) => {
-            const id = colorKey(key);
+            const id = stickyHash(key);
             const start = remembered.get(id) ?? id % tones.length;
             const tone = next.get(key) ?? chooseTone(keys, i, next, start);
             next.set(key, tone);
-            remembered.delete(id);
-            remembered.set(id, tone);
-            const oldest = remembered.keys().next().value;
-            if (remembered.size > 256 && oldest !== undefined) remembered.delete(oldest);
+            rememberChoice(remembered, id, tone);
         });
         current = next;
         return next;
@@ -86,7 +57,7 @@ export function createStickyPalette(remembered = new Map<number, Tone>()) {
 function observeColumn(root: HTMLElement) {
     const tracked = new Map<HTMLElement, string>();
     const visible = new Map<HTMLElement, string>();
-    const remembered = loadPalette();
+    const remembered = loadStickyChoices(paletteKey, tones);
     const palette = createStickyPalette(remembered);
     function paint() {
         const rows = [...visible].sort(([a], [b]) =>
@@ -99,7 +70,7 @@ function observeColumn(root: HTMLElement) {
             rows.map(([, key]) => key),
             pinned,
         );
-        tryBrowserStorage(() => localStorage.setItem(paletteKey, JSON.stringify([...remembered])));
+        saveStickyChoices(paletteKey, remembered);
         for (const [button, key] of rows) button.setAttribute("data-tone", String(colors.get(key)));
     }
     const observer = new IntersectionObserver(
@@ -118,10 +89,8 @@ function observeColumn(root: HTMLElement) {
     return {
         attach(button: HTMLElement, key: string) {
             tracked.set(button, key);
-            button.setAttribute(
-                "data-tone",
-                String(remembered.get(colorKey(key)) ?? colorKey(key) % tones.length),
-            );
+            const id = stickyHash(key);
+            button.setAttribute("data-tone", String(remembered.get(id) ?? id % tones.length));
             if (visible.has(button)) {
                 visible.set(button, key);
                 paint();

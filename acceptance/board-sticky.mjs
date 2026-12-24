@@ -113,10 +113,20 @@ export async function stickyEdits(mount) {
             !writes.length && sticky().textContent.trim() === "等确认",
             "cancel or noop wrote",
         );
+        function showsReason(text) {
+            const button = sticky();
+            if (text) return button.textContent.trim() === text;
+            return (
+                button.classList.contains("sticky-empty") &&
+                button.textContent.trim() &&
+                button.ariaLabel.includes("补写搁置原因")
+            );
+        }
         for (const text of ["核对后再发", "", "补写原因"]) {
             const input = await lift();
             requireInBrowser(
-                input.value === (card.deferReason ?? ""),
+                input.value === (card.deferReason ?? "") &&
+                    (card.deferReason || input.placeholder === sticky().textContent),
                 "editor lost current reason",
             );
             set(input, "  " + text + "  ");
@@ -140,7 +150,7 @@ export async function stickyEdits(mount) {
             requireInBrowser(
                 sticky().dataset.tone === tone &&
                     !sticky().hasAttribute("data-lifted") &&
-                    sticky().textContent.trim() === (text || "＋ 补写搁置原因") &&
+                    showsReason(text) &&
                     view.root.activeElement === sticky() &&
                     sessionStorage.getItem(key) === "未提交备注",
                 "success lost the tone, focus, empty affordance or independent draft",

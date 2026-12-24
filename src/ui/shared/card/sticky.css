@@ -112,7 +112,8 @@
 }
 #board .sticky-empty {
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 400;
+    color: color-mix(in srgb, var(--paper-ink) 78%, transparent);
 }
 @media (prefers-color-scheme: dark) {
     #board .sticky-note {

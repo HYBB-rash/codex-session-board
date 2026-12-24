@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createStickyPalette, stickyIdentity } from "../../ui/shared/card/sticky-color.js";
+import { createStickyPalette } from "../../ui/shared/card/sticky-color.js";
+import { stickyIdentity } from "../../ui/shared/card/sticky-preferences.js";
 
 test("sticky identity survives an edit and reconnect but separates authorities", () => {
     const card = {

@@ -6,7 +6,7 @@
         v-model="text"
         maxlength="2000"
         aria-label="搁置原因"
-        placeholder="为什么先放在这里？"
+        :placeholder="placeholder"
         :readonly="busy || changed"
         :aria-describedby="message ? 'sticky-feedback' : undefined"
         @input="notice = ''" />
@@ -24,13 +24,15 @@ import type { BoardSession } from "../session";
 import { matchesSessionMove } from "../session-changes";
 import { motionEnabled } from "../session-motion";
 import { stickyTone } from "../shared/card/sticky-color";
+import { stickyPrompt } from "../shared/card/sticky-prompts";
 import { reasonDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
 
-const props = defineProps<{ card: BoardSession; ports: NonNullable<EditorPorts["reason"]> }>();
+const props = defineProps<{ card: BoardSession; ports: EditorPorts["reason"] }>();
 const emit = defineEmits<{ busy: [value: boolean]; close: [] }>();
 const input = ref<HTMLTextAreaElement>();
 const { card, ports } = props;
+const placeholder = stickyPrompt(card);
 const original = card.deferReason ?? "";
 const draft = reasonDraft(card);
 const text = ref(draft ?? original);
