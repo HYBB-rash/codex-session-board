@@ -22,6 +22,7 @@ const tests = spawnSync(
         ...(sourceBuild
             ? [
                   "acceptance/history/*.test.mjs",
+                  "scripts/check-locales.test.mjs",
                   "scripts/distribution/*.test.mjs",
                   "scripts/distribution/windows/*.test.mjs",
                   "acceptance/live/composer/native-composer-proof.test.mjs",

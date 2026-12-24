@@ -8,6 +8,7 @@ import { build } from "esbuild";
 process.chdir(resolve(import.meta.dirname, ".."));
 
 const runNode = (...args) => execFileSync(process.execPath, args, { stdio: "inherit" });
+runNode("scripts/check-locales.mjs");
 runNode("node_modules/vue-tsc/bin/vue-tsc.js", "-p", "tsconfig.json");
 runNode("scripts/emit-node.mjs");
 const { CODEX_ENHANCER_MAC_LISTENER: listenerInput } = process.env;
