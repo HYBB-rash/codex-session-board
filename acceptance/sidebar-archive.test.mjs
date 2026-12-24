@@ -367,3 +367,47 @@ test("archive project labels retain every origin alias without formatting unrela
         assert.ok(presentation.searchLabels.includes(zh));
     }
 });
+
+test("board and history search distinguish built-in labels from identically named sessions", (t) => {
+    const before = getLocale();
+    t.after(() => setLocale(before));
+    const { card, data } = fixture();
+    const literal = { ...card, hostId: "local", hostLabel: "本机", title: "未命名会话" };
+    const unnamed = { ...literal, id: "placeholder", titleMissing: true };
+    const english = { ...literal, id: "english", title: "Untitled session" };
+    const work = {
+        ...literal,
+        id: "work",
+        cloudSource: "work",
+        hostLabel: "ChatGPT Work",
+        title: "新会话",
+        titleMissing: true,
+        cloudProject: "未命名项目",
+        cloudProjectMissing: true,
+    };
+    data.sessions = [literal, unnamed, english, work];
+    data.recoveringSessions = [{ ...unnamed, id: "summary" }];
+    const { filters } = createBoardBrowse({}, { snapshot: () => data, locked: () => false });
+    for (const [query, expected, summary = false] of [
+        ["Untitled session", ["placeholder", "english"], true],
+        ["未命名会话", [literal.id, "placeholder"], true],
+        ["new session", ["work"]],
+        ["Untitled project", ["work"]],
+        ["This device", [literal.id, "placeholder", "english"], true],
+    ]) {
+        Object.assign(filters.state, { search: true, query });
+        for (const lang of ["en-US", "zh-CN", "en-US"]) {
+            setLocale(lang);
+            filters.update(data);
+            assert.deepEqual(
+                filters.view.matching.map(({ id }) => id),
+                expected,
+            );
+            assert.deepEqual(
+                filters.view.summaries.map(({ id }) => id),
+                summary ? ["summary"] : [],
+            );
+            assert.equal(filters.state.query, query);
+        }
+    }
+});

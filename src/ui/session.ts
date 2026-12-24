@@ -2,7 +2,7 @@ import type { CloudArchiveSelection } from "../extensions/desktop/cloud-mutation
 import type { Card, RecoveringSession } from "../extensions/service.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import { common } from "../i18n/common.js";
-import { formatDateTime } from "../i18n/core.js";
+import { formatDateTime, searchTerms } from "../i18n/core.js";
 import { scopeText } from "../i18n/scope.js";
 import { cloudDefaultTitle } from "../i18n/wire/cloud.js";
 import { serviceWire } from "../i18n/wire/serviceDetail.js";
@@ -134,9 +134,36 @@ export function withSessionTitle(session: BoardSession, title: string): BoardSes
     return { ...facts, title };
 }
 
+function defaultTitle({ title, titleMissing }: Pick<Card, "title" | "titleMissing">) {
+    if (titleMissing) return title === cloudDefaultTitle.draft ? "newSession" : "unnamed";
+    return undefined;
+}
+
 export function sessionTitle(session: Pick<Card, "title" | "titleMissing">) {
-    if (!session.titleMissing) return session.title;
-    return common(session.title === cloudDefaultTitle.draft ? "newSession" : "unnamed");
+    const key = defaultTitle(session);
+    return key ? common(key) : session.title;
+}
+
+export function sessionSearchTerms(
+    session: Pick<
+        BoardSession,
+        "title" | "titleMissing" | "hostLabel" | "hostId" | "cloudSource" | "cloudProjectMissing"
+    >,
+    ...details: (string | undefined)[]
+) {
+    const title = defaultTitle(session);
+    const host =
+        session.cloudSource === "unknown"
+            ? common.catalog.unknownSource
+            : session.cloudSource && cloudSourceLabels[session.cloudSource];
+    const local = !session.cloudSource && (session.hostId === "local" || !session.hostLabel);
+    return searchTerms(
+        session.title,
+        ...details,
+        title && common.catalog[title],
+        local ? scopeText.catalog.local : host,
+        session.cloudProjectMissing && common.catalog.untitledProject,
+    ).toLowerCase();
 }
 
 export function sessionHost(session: Pick<PreviewSession, "hostLabel" | "hostId" | "cloudSource">) {

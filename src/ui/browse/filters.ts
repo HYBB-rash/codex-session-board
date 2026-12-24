@@ -8,6 +8,7 @@ import {
     type BoardSession,
     cloudSourceLabels,
     type SessionSummary,
+    sessionSearchTerms,
     sessionSummaries,
 } from "../session";
 import type { MenuGroup } from "../shared/command-menu";
@@ -255,24 +256,20 @@ export function createBoardFilters(
     }
 
     function matchesSearch(
-        session: Pick<BoardSession, "title" | "projectId" | "cwd" | "hostLabel" | "cloudProject">,
+        session: BoardSession | SessionSummary,
         query: string,
         projects: BoardSnapshot["projectCatalog"]["items"],
     ) {
         if (!query) return true;
         const item = projects.find((project) => project.id === session.projectId);
-        return [
-            session.title,
-            session.cwd,
+        return sessionSearchTerms(
+            session,
+            "cwd" in session ? session.cwd : undefined,
             session.hostLabel,
             session.cloudProject,
             item?.label,
             ...(item?.paths ?? []),
-        ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(query);
+        ).includes(query);
     }
 
     function summaryInScope(session: SessionSummary) {

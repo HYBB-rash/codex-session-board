@@ -67,11 +67,10 @@ import { common } from "../../i18n/common";
 import { type LiveText, readText } from "../../i18n/core";
 import { diagnosticText, displayDiagnostic } from "../../i18n/diagnostics";
 import { scopeText } from "../../i18n/scope";
-import { cloudDefaultTitle } from "../../i18n/wire/cloud";
 import { withInFlight } from "../../runtime/requests.js";
 import { BoardIcon } from "../browse/icon";
 import type { CloudHistoryStatus } from "../controller";
-import { type BoardSession, cloudSourceLabels, sessionHost, sessionTitle, sessionVisitKey } from "../session";
+import { type BoardSession, cloudSourceLabels, sessionHost, sessionSearchTerms, sessionTitle, sessionVisitKey } from "../session";
 import { matchesSession } from "../session-changes";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { ResultTarget } from "./recent-results";
@@ -139,22 +138,14 @@ function archiveSortTime(session: BoardSession) {
         (session.cloudSource ? session.updatedAt ?? 0 : session.checkedAt ?? 0);
 }
 
-function searchTerms(session: BoardSession) {
-    const terms = [session.title, session.hostLabel, ...props.projectSearch(session), session.cwd];
-    if (session.titleMissing) {
-        const key = session.title === cloudDefaultTitle.draft ? "newSession" : "unnamed";
-        terms.push(...Object.values(common.catalog[key]));
-    }
-    if (session.cloudSource === "unknown") terms.push(...Object.values(common.catalog.unknownSource));
-    else if (session.cloudSource) terms.push(cloudSourceLabels[session.cloudSource]);
-    else if (session.hostId === "local" || !session.hostLabel) terms.push(...Object.values(scopeText.catalog.local));
-    return terms.filter(Boolean).join(" ").toLowerCase();
+function archiveTerms(session: BoardSession) {
+    return sessionSearchTerms(session, session.hostLabel, ...props.projectSearch(session), session.cwd);
 }
 
 const matches = computed(() => {
     const text = query.value.trim().toLowerCase();
     return props.sessions()
-        .filter((session) => !text || searchTerms(session).includes(text))
+        .filter((session) => !text || archiveTerms(session).includes(text))
         .sort((left, right) => archiveSortTime(right) - archiveSortTime(left));
 });
 
