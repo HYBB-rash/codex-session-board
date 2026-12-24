@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createContext, Script } from "node:vm";
+import { getLocale, setLocale } from "../../i18n/core.js";
+import { bridgeDetail, bridgeDiagnostics } from "../../i18n/issues/bridge.js";
+import { bridgeIssue, bridgePrefix } from "../../i18n/wire/bridge.js";
 import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
@@ -154,7 +157,7 @@ test("a silent controller expires even without pagehide and cannot revive its ol
     const ipc = page.__officialRequire?.("electron").ipcRenderer;
     const renew = page.__officialBridgePulse;
     assert.ok(ipc && renew);
-    const pending = assert.rejects(ipc.invoke("fixture:read"), /已关闭/);
+    const pending = assert.rejects(ipc.invoke("fixture:read"), { message: bridgeIssue.closed });
     context.mock.timers.tick(12000);
     assert.equal(renew(), true);
     context.mock.timers.tick(12000);
@@ -166,5 +169,26 @@ test("a silent controller expires even without pagehide and cannot revive its ol
     assert.equal(page.__officialRequire, undefined);
     assert.equal(page.__officialBridgeSend, undefined);
     assert.equal(getEventListeners(page, "pagehide").length, 0);
-    await assert.rejects(ipc.invoke("fixture:write"), /尚未连接/);
+    await assert.rejects(ipc.invoke("fixture:write"), { message: bridgeIssue.disconnected });
+});
+
+test("the bridge keeps its wire format while diagnostics follow the receiving window", (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const closed = new Map(bridgeDiagnostics).get(bridgeIssue.closed);
+    const channel = "fixture:{channel}$&";
+    const timeout = bridgePrefix.timeout + channel;
+    assert.equal(timeout, "看板请求超时：fixture:{channel}$&");
+    assert.equal(bridgeIssue.closed, "官方窗口已关闭");
+    setLocale("en-US");
+    assert.equal(closed?.(), "The official window has closed.");
+    assert.equal(bridgeDetail(timeout), "Board request timed out: fixture:{channel}$&");
+    assert.equal(
+        bridgeDetail(`${bridgePrefix.unsupported}fs`),
+        "The official window doesn’t support the module fs.",
+    );
+    setLocale("zh-CN");
+    assert.equal(closed?.(), bridgeIssue.closed);
+    assert.equal(bridgeDetail(timeout), timeout);
+    assert.equal(bridgeDetail(`unrecognized ${timeout}`), undefined);
 });

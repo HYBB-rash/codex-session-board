@@ -1,5 +1,6 @@
 import { clientUpdateChannel } from "../../../extensions/client-updates.js";
 import { observeClientUpdates } from "../../../extensions/desktop/client-updates.js";
+import { bridgeIssue, bridgePrefix } from "../../../i18n/wire/bridge.js";
 import type { BridgeRequest } from "../../../installer/official/board.js";
 import {
     cloudConfirmationChannel,
@@ -58,7 +59,7 @@ const fallbackProcess = {
     versions: {},
 };
 async function forwardNative(packet: unknown) {
-    if (!window.electronBridge) throw new Error("原生桌面桥接不可用");
+    if (!window.electronBridge) throw new Error(bridgeIssue.native);
     return window.electronBridge.sendMessageFromView(packet);
 }
 
@@ -67,11 +68,11 @@ function request(
     channel: string,
     args: unknown[],
 ): Promise<unknown> {
-    if (!binding || !active()) return Promise.reject(new Error("看板桥接尚未连接"));
+    if (!binding || !active()) return Promise.reject(new Error(bridgeIssue.disconnected));
     if (method === "invoke" && channel === "codex_desktop:message-from-view")
         return forwardNative(args[0]);
     const id = ++sequence;
-    return pending.request(id, undefined, requestTimeoutMs, `看板请求超时：${channel}`, () =>
+    return pending.request(id, undefined, requestTimeoutMs, bridgePrefix.timeout + channel, () =>
         binding(JSON.stringify({ id, method, channel, args } satisfies BridgeRequest)),
     );
 }
@@ -116,7 +117,7 @@ function stop(): void {
     try {
         if (host && host === window.__codexEnhancerHost) host.stop();
     } finally {
-        pending.cancel("官方窗口已关闭");
+        pending.cancel(bridgeIssue.closed);
         for (const listeners of channels.values()) listeners.clear();
         if (window.__officialBridgeStop === stop) {
             delete window.__officialBridgeStop;
@@ -146,7 +147,7 @@ function install(): void {
         const job = pending.take(id);
         if (!job) return;
         if (ok) job.resolve(value);
-        else job.reject(new Error(typeof value === "string" ? value : "看板请求失败"));
+        else job.reject(new Error(typeof value === "string" ? value : bridgeIssue.failed));
     };
     window.__officialBridgeReceive = (channel, value) => {
         const listeners = channels.get(channel);
@@ -156,7 +157,7 @@ function install(): void {
     };
     window.__officialRequire = (name) => {
         if (name === "electron") return { ipcRenderer };
-        throw new Error(`官方窗口不支持模块 ${name}`);
+        throw new Error(bridgePrefix.unsupported + name);
     };
     if (window.__officialPlatform === "linux" && typeof AbortController !== "undefined") {
         updates = new AbortController();
