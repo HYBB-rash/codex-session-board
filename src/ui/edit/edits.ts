@@ -6,6 +6,7 @@ import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import {
     type BoardSession,
     canChooseSessionState,
+    canResumeCloud,
     cardSelector,
     sessionRevision,
 } from "../session";
@@ -34,7 +35,7 @@ export interface EditorPorts {
         confirmedTitle(session: BoardSession): string | undefined;
         canRetry(session: BoardSession): boolean;
     };
-    closed(session: BoardSession): void;
+    closed(session: BoardSession, field: CardField): void;
     failed(message: string, session: BoardSession): void;
 }
 
@@ -126,22 +127,16 @@ function cloudEditRequest(
 ) {
     const { state: _choice, deferReason, ...revision } = edit;
     if (!canChooseSessionState(session, state)) throw new Error("当前无法调整此会话");
-    if (state === session.state && !deferReason)
+    if (state === session.state)
         return { ...revision, intent: "save-note", note: edit.note ?? session.note };
     return { ...revision, intent: "set-cloud-state", cloudState: state, deferReason };
 }
 
 function codexEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
     const { state, deferReason, ...revision } = edit;
-    const modifiesReason =
-        state === "deferred" && (deferReason ?? "") !== (session.deferReason ?? "");
-    if (state === undefined || (state === session.state && !modifiesReason))
+    if (state === undefined || state === session.state)
         return { ...revision, intent: "save-note", note: edit.note ?? session.note };
-    if (
-        state === "deferred" &&
-        session.canDefer &&
-        (session.state === "deferred" || canChooseSessionState(session, state))
-    )
+    if (state === "deferred" && session.canDefer && canChooseSessionState(session, state))
         return { ...revision, intent: "defer", deferReason };
     const target = state ?? session.automaticState;
     if (session.state === "deferred" && target && canChooseSessionState(session, target))
@@ -298,6 +293,19 @@ function confirmedTitle(card?: BoardSession) {
     return card?.confirmedCloudTitle ?? card?.title;
 }
 
+function canEditField(session: BoardSession, field: CardField) {
+    switch (field) {
+        case "edit-note":
+            return true;
+        case "rename":
+            return session.canRename === true;
+        case "edit-defer-reason":
+            return session.state === "deferred" && session.lifecycleManaged === true;
+        case "deferred":
+            return session.state !== "deferred" && canChooseSessionState(session, field);
+    }
+}
+
 export function createBoardEdits(
     root: HTMLElement,
     fallback: () => HTMLElement,
@@ -408,34 +416,38 @@ export function createBoardEdits(
         failed(message) {
             ports.announce(message, true);
         },
-        async closed(session) {
+        async closed(session, field) {
             ports.render();
             await nextTick();
-            const surface = root.getRootNode() as ParentNode;
-            const card = surface.querySelector(cardSelector(session.id));
+            if (!root.isConnected) return;
+            const card = editor.present(session)
+                ? root.querySelector(cardSelector(session.id))
+                : null;
             const button =
-                card?.querySelector<HTMLButtonElement>('[data-action="adjust"]:enabled') ??
+                card?.querySelector<HTMLButtonElement>(`[data-action="${field}"]:enabled`) ??
                 card?.querySelector<HTMLButtonElement>(".card-title:enabled");
             (button || fallback()).focus({ preventScroll: true });
         },
     };
     return {
-        async open(id: string, state?: string, current?: BoardSession) {
+        async open(card: BoardSession, field: CardField) {
             if (ports.busy() || verifyingEdit) return;
-            const selected = current || ports.snapshot().sessions.find((row) => row.id === id);
+            const selected = currentSession(card);
             if (!selected) return;
             const session = selected.canVerifyCloudEdit
                 ? await verifyEditorTarget(selected)
                 : selected;
             if (!session || !root.isConnected || ports.busy()) return;
-            if (!ports.canOpenEditor(session) || (state && !ports.canAdjust(session))) {
+            if (!ports.canOpenEditor(session) || !canEditField(session, field)) {
                 ports.announce("当前会话仅供查看，不能修改状态或备注。", true);
                 return;
             }
-            await openEditor(session, ports.snapshot().states, editor, state);
+            await openEditor(session, editor, field);
         },
-        async move(session: BoardSession, state: string) {
-            if (!ports.canAdjust(session)) return;
+        async move(session: BoardSession, state: string | null) {
+            const latest = currentSession(session);
+            if (!latest || !matchesSessionMove(session, latest) || !ports.canAdjust(latest)) return;
+            if (state === null && !canResumeCloud(latest)) return;
             try {
                 ports.announce("");
                 await saveSessionEdit(ports, session, stateEdit(session, state));

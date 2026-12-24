@@ -142,7 +142,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         const accepts =
             dependencies.currentMove(session) &&
             canChooseSessionState(session, state) &&
-            (session.state !== state || (state === "deferred" && !session.deferReason));
+            session.state !== state;
         destination.value = accepts ? state : null;
         event.dataTransfer.dropEffect = accepts ? "move" : "none";
     }
@@ -169,8 +169,8 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
             dependencies.refresh();
             return;
         }
-        if (state === "deferred" && (session.state !== state || !session.deferReason)) {
-            dependencies.edit(session.id, state, session);
+        if (state === "deferred" && session.state !== state) {
+            dependencies.edit(session, state);
             return;
         }
         if (session.state === state) {

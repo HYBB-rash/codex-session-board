@@ -343,7 +343,7 @@ function drop(state: string, event: DragEvent) {
     if (state === "deferred") {
         if (!editor.value) return;
         deferring.value = true;
-        void editor.value.open(card, taskStates.value, editorPorts, { fixedState: state });
+        void editor.value.open(card, editorPorts, state);
         return;
     }
     void save(card, stateEdit(card, state)).catch((error) => {

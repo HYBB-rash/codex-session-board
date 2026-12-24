@@ -2,6 +2,7 @@ import { render } from "vue";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
+import type { CardField } from "./edit/edits";
 import { type BoardElements, createBoardLayout } from "./layout";
 import BoardColumns from "./SessionColumns.vue";
 import type { BoardSession } from "./session";
@@ -35,7 +36,7 @@ export interface BoardDependencies {
     copySessionLink?: (id: string) => void;
     sessionLinkCopied?: (id: string, url: string) => boolean;
     openCard: (session: BoardSession, focus?: boolean, origin?: HTMLElement) => void;
-    edit: (id: string, state?: string, session?: BoardSession) => void;
+    edit: (session: BoardSession, field: CardField) => void;
     assign: (session: BoardSession) => void;
     archive: ReturnType<typeof createBoardArchive>["click"];
     pressArchive: ReturnType<typeof createBoardArchive>["press"];
@@ -43,7 +44,7 @@ export interface BoardDependencies {
     editorOpen: () => boolean;
     refresh: () => void;
     announce: (message: string, error?: boolean) => void;
-    move: (session: BoardSession, state: string) => void;
+    move: (session: BoardSession, state: string | null) => void;
 }
 
 export type BoardControls = BoardDependencies & { drag: ReturnType<typeof createCardDrag> };

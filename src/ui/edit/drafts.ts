@@ -44,7 +44,6 @@ export function readDraft(card: BoardSession) {
 }
 
 interface FailedEdit {
-    title?: string;
     state: string;
     deferReason: string;
     message: string;
