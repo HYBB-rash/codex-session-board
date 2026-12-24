@@ -26,6 +26,7 @@ export interface Choice<Value extends string = string> {
     id: Value;
     name: string;
     orderName?: string;
+    keywords?: string;
     description?: string;
     group?: { id: string; name: string };
     section?: { id: string; name: string };

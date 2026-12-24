@@ -124,7 +124,7 @@ import type { MainConversation } from "../../../extensions/desktop/main-conversa
 import { activePlacement, type BoardState } from "../../../extensions/placement";
 import { columnText } from "../../../i18n/columns";
 import { common, stateName } from "../../../i18n/common";
-import { formatDateTime, formatNumber, getLocale, type LiveText } from "../../../i18n/core";
+import { formatDateTime, formatNumber, getLocale, type LiveText, searchTerms } from "../../../i18n/core";
 import { diagnosticText, displayDiagnostic, localizedError } from "../../../i18n/diagnostics";
 import { linkText } from "../../../i18n/link";
 import { scopeText } from "../../../i18n/scope";
@@ -243,12 +243,21 @@ const projects = computed(() => projectChoices([
 const projectNames = computed(() => new Map(projects.value.map(({ id, name }) => [id, name])));
 const projectOptions = computed<Choice<SidebarScope>[]>(() => {
     const options: Choice<SidebarScope>[] = [
-        { id: "all", name: common("allSessions") }, { id: "follow", name: followLabel.value }, { id: "unassigned", name: common("daily") },
+        { id: "all", name: common("allSessions"), keywords: searchTerms(common.catalog.allSessions) },
+        { id: "follow", name: followLabel.value, keywords: followKeywords.value },
+        { id: "unassigned", name: common("daily"), keywords: searchTerms(common.catalog.daily) },
         ...projects.value,
     ];
     if (scope.value.startsWith("project:") && !options.some(({ id }) => id === scope.value))
         options.push({ id: scope.value, name: scopeText("unavailable", { name: sidebarText("selected") }), disabled: true });
     return options;
+});
+const followKeywords = computed(() => {
+    const project = followedProject.value;
+    if (project === undefined) return searchTerms(sidebarText.catalog.followCurrent);
+    const name = project === null ? common.catalog.daily :
+        projects.value.find(({ id }) => id === projectScope(project))?.keywords ?? sidebarText.catalog.projectLoading;
+    return searchTerms(sidebarText.catalog.following, name);
 });
 const followLabel = computed(() => {
     const project = followedProject.value;

@@ -4376,6 +4376,28 @@ async function searchableProjectIntent(host) {
     );
     field().click();
     await until(() => filter() === document.activeElement, "search did not receive focus");
+    await type("同名 This device");
+    press("ArrowDown");
+    await Promise.resolve();
+    const here = choices(field())[0];
+    const localSearch = filter();
+    requireInBrowser(
+        here && choiceValues(field()).join() === "project:local-match",
+        "local project did not match host name",
+    );
+    for (const locale of ["zh-CN", "en-US"]) {
+        Object.defineProperty(navigator, "language", { value: locale, configurable: true });
+        window.dispatchEvent(new Event("languagechange"));
+        await until(() => find(".board-page").lang === locale, "language did not change");
+        requireInBrowser(
+            filter() === localSearch &&
+                localSearch === document.activeElement &&
+                localSearch.value === "同名 This device" &&
+                choices(field())[0] === here &&
+                localSearch.getAttribute("aria-activedescendant") === here.id,
+            "changing the host language lost the highlighted local project",
+        );
+    }
     await type("MacBook Air /work/remote 同名");
     requireInBrowser(
         choiceValues(field()).join() === "project:remote-match",

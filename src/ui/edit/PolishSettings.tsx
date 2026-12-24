@@ -1,4 +1,5 @@
 import { computed, defineComponent, onBeforeUnmount, ref } from "vue";
+import { searchTerms } from "../../i18n/core";
 import { polishText, voiceText } from "../../i18n/edit-voice";
 import { BoardIcon } from "../browse/icon";
 import type { BoardPageOptions } from "../mount";
@@ -32,7 +33,11 @@ export const PolishSettings = defineComponent(
         const choices = computed(() => {
             const model = settings.value.model;
             const entries: Choice[] = [
-                { id: automatic, name: polishText("automatic") },
+                {
+                    id: automatic,
+                    name: polishText("automatic"),
+                    keywords: searchTerms(polishText.catalog.automatic),
+                },
                 ...options.value,
             ];
             if (model && !entries.some((item) => item.id === selected.value))

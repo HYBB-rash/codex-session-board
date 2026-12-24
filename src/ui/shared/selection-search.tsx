@@ -8,8 +8,11 @@ export function searchChoices<Value extends string>(
 ) {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return options;
-    return options.filter(({ name, group, description }) => {
-        const text = [name, group?.name, description].filter(Boolean).join(" ").toLowerCase();
+    return options.filter((option) => {
+        const text = (
+            option.keywords ??
+            [option.name, option.group?.name, option.description].filter(Boolean).join(" ")
+        ).toLowerCase();
         return terms.every((term) => text.includes(term));
     });
 }

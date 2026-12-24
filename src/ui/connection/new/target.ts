@@ -1,7 +1,7 @@
 import { nextTick, shallowReactive } from "vue";
 import type { CloudDraftTarget } from "../../../extensions/desktop/cloud-composer.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
-import { type LiveText, readText } from "../../../i18n/core.js";
+import { type LiveText, readText, searchTerms } from "../../../i18n/core.js";
 import { diagnosticText, displayDiagnostic, localizedError } from "../../../i18n/diagnostics.js";
 import { targetText } from "../../../i18n/target.js";
 import { cloudProjectFilter, isCloudProjectFilter } from "../../browse/cloud-projects";
@@ -86,6 +86,7 @@ export function createBoardNewTarget(
         if (view.host === "local")
             options.unshift({
                 id: "",
+                keywords: searchTerms(targetText.catalog.local),
                 get name() {
                     return targetText("local");
                 },
@@ -118,6 +119,7 @@ export function createBoardNewTarget(
         view.projects = [
             {
                 id: "",
+                keywords: searchTerms(targetText.catalog.defaultWorkspace),
                 get name() {
                     return targetText("defaultWorkspace");
                 },

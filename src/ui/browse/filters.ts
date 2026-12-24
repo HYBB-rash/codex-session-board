@@ -1,6 +1,7 @@
 import { computed, nextTick, shallowReactive, shallowRef } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
 import { common } from "../../i18n/common";
+import { searchTerms } from "../../i18n/core.js";
 import { scopeText } from "../../i18n/scope.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import {
@@ -103,12 +104,14 @@ export function createBoardFilters(
         const options: Choice[] = [
             {
                 id: "all",
+                keywords: searchTerms(common.catalog.allSessions),
                 get name() {
                     return common("allSessions");
                 },
             },
             {
                 id: dailyProject,
+                keywords: searchTerms(common.catalog.daily),
                 get name() {
                     return common("daily");
                 },
@@ -171,6 +174,7 @@ export function createBoardFilters(
         return {
             ...prior,
             id: state.project,
+            keywords: searchTerms(prior?.keywords, scopeText.catalog.unavailable),
             disabled: true,
             get name() {
                 if (projectingRemoval) return prior?.name ?? common("project");

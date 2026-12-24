@@ -1,5 +1,6 @@
 import type { CloudProject } from "../../extensions/cloud-directory.js";
 import { common } from "../../i18n/common.js";
+import { formatList, searchTerms } from "../../i18n/core.js";
 import { scopeText } from "../../i18n/scope.js";
 import type { Choice } from "../shared/selection";
 import type { CatalogProject } from "./scope";
@@ -9,6 +10,7 @@ export const projectSearch = () => scopeText("search");
 type ProjectFacts = {
     id: string;
     name: string;
+    keywords: string;
     orderName?: string;
     host: NonNullable<Choice["group"]>;
     description: string;
@@ -38,6 +40,14 @@ export function localProjectFacts(project: CatalogProject): ProjectFacts {
         id: project.id,
         name,
         host,
+        keywords: searchTerms(
+            name,
+            project.remote
+                ? project.hostLabel || project.hostId || scopeText.catalog.remote
+                : scopeText.catalog.local,
+            project.origin && scopeText.catalog[project.origin],
+            ...project.paths,
+        ),
         source: JSON.stringify([project.origin, ...project.paths]),
         get description() {
             return [project.origin && scopeText(project.origin), ...project.paths]
@@ -54,20 +64,34 @@ export function cloudProjectFacts({ id, title, titleMissing }: CloudProject): Pr
             return titleMissing ? common("untitledProject") : title;
         },
         orderName: title,
+        keywords: searchTerms(titleMissing ? common.catalog.untitledProject : title, "ChatGPT"),
         host: { id: "cloud", name: "ChatGPT" },
         description: "",
     };
 }
 
 export function nativeProjectFacts(
-    candidate: { id: string; name: string; path: string },
+    candidate: { id: string; name: string; path: string; roots?: string[] },
     host: { id: string; label: string },
 ): ProjectFacts {
     return {
         id: candidate.id,
         name: candidate.name,
-        host: { id: host.id, name: host.label },
-        description: candidate.path,
+        host: {
+            id: host.id,
+            get name() {
+                return host.id === "local" ? scopeText("local") : host.label;
+            },
+        },
+        keywords: searchTerms(
+            candidate.name,
+            host.id === "local" ? scopeText.catalog.local : host.label,
+            ...(candidate.roots ?? [candidate.path]),
+        ),
+        source: JSON.stringify(candidate.roots ?? [candidate.path]),
+        get description() {
+            return candidate.roots?.length ? formatList(candidate.roots) : candidate.path;
+        },
     };
 }
 
@@ -90,6 +114,7 @@ export function projectChoices<Value extends string>(
         const duplicate = (counts.get(identity(project)) ?? 0) > 1;
         return {
             id: value(project),
+            keywords: duplicate ? searchTerms(project.keywords, project.id) : project.keywords,
             get name() {
                 return project.name;
             },

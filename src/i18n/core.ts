@@ -163,6 +163,16 @@ export function messages<const C extends Record<string, Entry>>(catalog: C) {
     return Object.assign(translate, { catalog });
 }
 
+export function searchTerms(...parts: (string | Record<Locale, string> | undefined)[]) {
+    return parts
+        .flatMap((part) => {
+            if (!part) return [];
+            if (typeof part === "string") return [part];
+            return Object.values(part).map((text) => text.replace(slot, " "));
+        })
+        .join(" ");
+}
+
 export type LiveText = string | (() => string);
 
 export function readText(text: LiveText) {
