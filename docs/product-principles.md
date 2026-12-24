@@ -8,15 +8,17 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 **Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
 
-Show only titles during execution, with progress on demand. Deferred cards keep context and a colored sticky, even when blank. Reasons are optional. Support sequential review and blocker resolution. Use only verified native excerpts and reasons. Quietly show verified nonzero review and blocker counts outside the current project or Daily sessions, regardless of filters. Keep reading positions and targets stable.
+Running work should be obvious at a glance and easy to ignore. Show progress on demand. Beside titles, allow only a slowly rotating light gray ring for confirmed native execution. Manual placement alone never qualifies. Keep rings still under reduced motion.
 
-New windows show **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** groups confirmed projectless work across hosts and sources.
+Deferred cards retain context and colored stickies, even when blank. Reasons are optional. Support sequential review and blocker resolution. Use only verified native excerpts and reasons. Keep reading positions and targets stable.
 
-- Codex is an independent product and development environment. ChatGPT Work is a separate product and work experience.
-- Enhancer adds optional session management across sources to official Codex Desktop. It preserves the official client and provides neither a team platform nor a separate task system.
-- Only the enhanced launcher loads Enhancer. Do not introduce a separate server. Maintaining real-time status alone does not authorize keeping observers running after exit.
-- The client owns execution. Modes change presentation without creating separate session spaces or state systems. Mode changes and board visibility preserve execution, session identity and both execution and management ownership.
-- Match each source client’s eligibility, semantics, confirmations and side effects for every native operation. Preserve all safeguards. Add no business restrictions or management-state gates. Where faithful behavior is uncertain, reuse the official action or guide users to the target’s native controls.
+New windows show **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** groups confirmed projectless work across hosts and sources. Quietly show verified nonzero review and blocker counts outside the current project or Daily sessions, regardless of filters.
+
+- Codex and ChatGPT Work are distinct products with separate work environments.
+- Enhancer preserves official Codex Desktop, adding optional cross-source session management. It provides neither a team platform nor an independent task system.
+- Only the enhanced launcher loads Enhancer. No separate server. Real-time status alone cannot justify running observers after exit.
+- The official client owns execution. Modes affect presentation only. Switching modes or toggling the board preserves execution, session identity and both execution and management ownership.
+- Match each source client’s eligibility, semantics, confirmations and side effects. Preserve safeguards. Add no business restrictions or management-state gates. When uncertain, reuse the official action or direct users to its native controls.
 - Reuse official sessions and existing features. Preserve unrelated behavior. Sidebar, board, overlay, focus and other redesigns require approval.
 
 <a id="session-ownership"></a>
