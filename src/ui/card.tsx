@@ -242,9 +242,6 @@ function CardTitle(props: SessionCardActions) {
                     aria-busy={actions.spinning}
                     title={archiveLabel}
                     disabled={!actions.canSubmit}
-                    onKeydown={(event) => {
-                        if (event.repeat && event.key === "Enter") event.preventDefault();
-                    }}
                     onPointerdown={() => dependencies.pressArchive(session)}
                     onClick={(event) => dependencies.archive(session, event)}>
                     <span aria-hidden="true">
@@ -276,6 +273,10 @@ export default function SessionCard(props: SessionCardProps) {
     const showActivity =
         session.state !== "in_progress" || activity?.items.some((item) => item.state !== "running");
     const gestures = {
+        onKeydown(event: KeyboardEvent) {
+            if (event.target instanceof HTMLButtonElement && event.repeat && event.key === "Enter")
+                event.preventDefault();
+        },
         onClick: (event: MouseEvent) => openFromCard(props, event),
         onDragstart: (event: DragEvent) => dependencies.drag.start(session, event),
         onDragend: dependencies.drag.cancel,

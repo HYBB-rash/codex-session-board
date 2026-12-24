@@ -9,10 +9,6 @@ export interface Command {
     valid?(): boolean;
 }
 
-function preventRepeatedEnter(event: KeyboardEvent) {
-    if (event.repeat && event.key === "Enter") event.preventDefault();
-}
-
 interface CommandMenuProps<Item extends Command> {
     label: string;
     commands: readonly Item[];
@@ -66,7 +62,6 @@ export const CommandMenu = defineComponent(
                     type="button"
                     class="dropdown-trigger"
                     aria-label={props.label}
-                    {...{ onKeydownCapture: preventRepeatedEnter }}
                     disabled={unavailable()}>
                     {content?.() ?? "⋯"}
                 </button>
@@ -89,7 +84,6 @@ export const CommandMenu = defineComponent(
                             data-choice=""
                             data-command={item.id}
                             disabled={item.disabled}
-                            onKeydown={preventRepeatedEnter}
                             onClick={() => execute(item, index)}>
                             {item.name}
                         </button>

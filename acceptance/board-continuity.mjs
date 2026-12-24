@@ -1,24 +1,5 @@
 export async function narrowBoard(mount) {
-    const panel = document.querySelector("main");
-    panel.style.cssText = "height:640px;width:360px";
-    const states = {
-        in_progress: "进行中",
-        review: "待审阅",
-        deferred: "待处理",
-        blocked: "已阻塞",
-    };
-    const sessions = Object.keys(states).map((state) => {
-        const id = crypto.randomUUID();
-        return { ...initialCard(), state, automaticState: state, id, threadId: id, title: state };
-    });
-    const request = async () => ({
-        sessions: structuredClone(sessions),
-        states,
-        health: { connected: true },
-        projectCatalog: { loaded: true, items: [] },
-    });
-    const stop = mount(panel, request, () => {}, { open() {}, close() {} });
-    const root = panel.firstElementChild.shadowRoot;
+    const { root, fixed, stop } = placementBoard(mount, "360px");
     const find = (selector) => root.querySelector(selector);
     const viewport = find("#board-viewport");
     const visible = (state) => {
@@ -44,28 +25,23 @@ export async function narrowBoard(mount) {
         find("#filter-toggle").click();
         const search = find("#search");
         await until(() => root.activeElement === search, "missing search focus");
-        search.value = "blocked";
+        search.value = fixed[0].title;
         search.dispatchEvent(new Event("input", { bubbles: true }));
         await until(() => visible("blocked"), "only search hit was offscreen");
         requireInBrowser(root.activeElement === search, "revealing the match stole search focus");
-        sessions[3].state = "review";
+        fixed[0].state = "review";
         find("#refresh").click();
-        await until(() => find("#column-review article"), "refresh lost search hit");
+        await until(
+            () => find("#column-review article")?.dataset.id === fixed[0].id,
+            "refresh lost search hit",
+        );
         requireInBrowser(visible("blocked"), "passive publication scrolled to another column");
     } finally {
         stop();
     }
 }
 
-function placementBoard(mount) {
-    const panel = document.querySelector("main");
-    panel.style.height = "640px";
-    const states = {
-        in_progress: "进行中",
-        review: "待审阅",
-        deferred: "待处理",
-        blocked: "已阻塞",
-    };
+function placementSessions() {
     const sessions = [];
     const make = (state, extra = {}) => {
         const id = crypto.randomUUID();
@@ -97,6 +73,19 @@ function placementBoard(mount) {
         cloudExecution: "blocked",
         manual: true,
     });
+    return { sessions, first, next, stopped, fixed, work };
+}
+
+function placementBoard(mount, width = "1240px") {
+    const panel = document.querySelector("main");
+    panel.style.cssText = `width:${width};height:640px`;
+    const states = {
+        in_progress: "进行中",
+        review: "待审阅",
+        deferred: "待处理",
+        blocked: "已阻塞",
+    };
+    const data = placementSessions();
     const writes = [];
     const opened = [];
     const request = async (path, body) => {
@@ -106,7 +95,7 @@ function placementBoard(mount) {
             return receipt.promise;
         }
         return {
-            sessions: structuredClone(sessions),
+            sessions: structuredClone(data.sessions),
             states,
             cloudEnabled: true,
             cloudIssues: [],
@@ -117,7 +106,7 @@ function placementBoard(mount) {
     const stop = mount(panel, request, () => {}, { open: (id) => opened.push(id), close() {} });
     const root = panel.firstElementChild.shadowRoot;
     const row = (card) => root.querySelector(`article[data-id="${card.id}"]`);
-    return { first, next, stopped, fixed, work, row, writes, opened, stop, root };
+    return { ...data, row, writes, opened, stop, root };
 }
 
 function rejectRepeat(element) {
@@ -145,19 +134,35 @@ async function checkMenuRevision({ next, row, root, writes }) {
     );
 }
 
-export const placementHelpers = [placementBoard, checkMenuRevision, rejectRepeat];
+export const queueHelpers = [placementSessions, placementBoard];
+
+function checkEligibility({ fixed, stopped, row, work }) {
+    for (const card of fixed)
+        requireInBrowser(!row(card).querySelector("[data-command^=move-]"), "unsafe move");
+    requireInBrowser(
+        row(stopped).querySelector("[data-command=move-deferred]"),
+        "definitive failure lost deferral",
+    );
+    requireInBrowser(
+        row(work).querySelectorAll("[data-command^=move-]").length === 3,
+        "missing Work destinations",
+    );
+}
+
+export const placementHelpers = [
+    ...queueHelpers,
+    checkMenuRevision,
+    rejectRepeat,
+    checkEligibility,
+];
 
 export async function menuPlacement(mount) {
     const board = placementBoard(mount);
-    const { first, next, stopped, fixed, work, row, writes, opened, stop, root } = board;
+    const { first, next, work, row, writes, opened, stop, root } = board;
     try {
         await until(() => row(work), "missing Work session");
-        for (const card of fixed)
-            requireInBrowser(!row(card).querySelector("[data-command^=move-]"), "unsafe move");
-        requireInBrowser(
-            row(stopped).querySelector("[data-command=move-deferred]"),
-            "definitive failure lost deferral",
-        );
+        checkEligibility(board);
+        rejectRepeat(row(first).querySelector(".card-title"));
         chooseCardCommand(row(first), "move-deferred");
         await until(() => row(first)?.closest("#column-deferred"), "deferral was not immediate");
         const trigger = row(next).querySelector(".card-more");
@@ -175,13 +180,11 @@ export async function menuPlacement(mount) {
         chooseCardCommand(row(first), "move-review");
         await until(() => row(first)?.closest("#column-review"), "undo ignored native placement");
         requireInBrowser(writes[1].body.intent === "resume-automatic", "wrong undo intent");
+        requireInBrowser(root.activeElement.matches(".column-sort"), "empty column lost focus");
+        rejectRepeat(root.activeElement);
         writes[1].reject(new Error("保存失败"));
         await until(() => row(first)?.closest("#column-deferred"), "undo failure lost card");
         await until(() => row(work)?.querySelector("[data-command=resume-automatic]"), "no resume");
-        requireInBrowser(
-            row(work).querySelectorAll("[data-command^=move-]").length === 3,
-            "missing Work destinations",
-        );
         chooseCardCommand(row(work), "resume-automatic");
         await until(() => writes.length === 3, "missing Work request");
         requireInBrowser(

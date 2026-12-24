@@ -4,6 +4,7 @@
     type="button"
     class="dropdown-trigger column-sort"
     v-bind="triggerBindings(`sort-${state}`, open)"
+    @keydown.enter="$event.repeat && $event.preventDefault()"
     :aria-label="description"
     :title="description"
     :value="preference.direction"

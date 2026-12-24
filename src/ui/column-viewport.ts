@@ -63,7 +63,7 @@ function columnNavigation(viewport: HTMLElement) {
 
 export function createColumnViewport(viewport: HTMLElement) {
     const { jumpTo, revealMatches, remember, restore } = columnNavigation(viewport);
-    let width = 0;
+    let width = viewport.clientWidth;
     let hidden: string | undefined;
 
     function update(hiddenColumn: string | undefined) {

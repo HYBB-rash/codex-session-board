@@ -9,7 +9,7 @@ import { build } from "vite";
 import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
 import { cardHelpers, continuousReview, reviewHelpers, stateCards } from "./board-cards.mjs";
-import { menuPlacement, narrowBoard, placementHelpers } from "./board-continuity.mjs";
+import { menuPlacement, narrowBoard, placementHelpers, queueHelpers } from "./board-continuity.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
@@ -4109,7 +4109,7 @@ test("explicit archive keeps the next review reachable without repeating on held
     desktopBoardCheck(context, continuousReview, reviewHelpers));
 
 test("narrow board keeps the reading column and reveals only intentional search matches", (context) =>
-    desktopBoardCheck(context, narrowBoard, []));
+    desktopBoardCheck(context, narrowBoard, queueHelpers));
 
 test("card menus recheck placement, keep focus in the queue and never open the session", (context) =>
     desktopBoardCheck(context, menuPlacement, [...placementHelpers, chooseCardCommand]));
