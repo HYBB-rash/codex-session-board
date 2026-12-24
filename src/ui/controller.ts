@@ -696,7 +696,10 @@ export function startBoardPage(
         }
         return {
             url: currentSessionLink(live.id),
-            reason: status.progress ?? status.archiveMessage ?? live.archiveReason,
+            reason:
+                status.progress ??
+                status.archiveMessage ??
+                (live.archiveReason && displayDiagnostic(live.archiveReason)),
             archive: status.canSubmit ? submit : undefined,
         };
     }

@@ -6072,7 +6072,8 @@ async function floatingToolsFixture(mount) {
     const panel = document.querySelector("main");
     const card = { ...initialCard(), accountScope: "scope", accessId: "visit", canArchive: true };
     const url = "codex://threads/" + card.id;
-    let current = { ...card, sessionLink: { url } };
+    const blocked = "卡片正在更新，请稍后重试";
+    let current = { ...card, sessionLink: { url }, canArchive: false, archiveReason: blocked };
     const calls = [];
     const requests = [];
     const request = async (path, body) => {
@@ -6111,7 +6112,28 @@ async function floatingToolsFixture(mount) {
     requireInBrowser(!controls.url && !controls.archive, "wrong target offered actions");
     wrong();
     const stop = subscribe(card, update);
-    requireInBrowser(controls.url === url && controls.archive, "missing session actions");
+    const before = requests.length;
+    for (const [locale, expected] of [
+        ["en-US", "The card is being updated. Try again shortly."],
+        ["zh-CN", blocked],
+    ]) {
+        document.documentElement.lang = locale;
+        await until(
+            () => root.querySelector(".board-page").lang === locale,
+            "floating locale not applied",
+        );
+        requireInBrowser(
+            !controls.archive && controls.url === url && requests.length === before,
+            "translating a blocked floating action changed its eligibility or repeated a request",
+        );
+        requireInBrowser(
+            controls.reason === expected,
+            "floating archive restriction was not translated",
+        );
+    }
+    current = { ...card, sessionLink: { url } };
+    root.querySelector("#refresh").click();
+    await until(() => controls.url === url && controls.archive, "missing session actions");
     panel.firstElementChild.inert = true;
     controls.archive();
     const bubble = () =>
