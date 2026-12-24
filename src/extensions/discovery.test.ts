@@ -3764,7 +3764,7 @@ test("loaded side chats are grouped by native host and root, with separate task 
     native.read = (host, id) => {
         const thread = sideChats.get(id);
         assert.ok(thread);
-        return host === localHostId ? thread : { ...thread, name: "远程侧聊" };
+        return host === localHostId ? thread : { ...thread, name: "未命名侧边会话" };
     };
     await service.refresh();
     const card = () => service.snapshot().sessions.find(({ hostId }) => hostId === localHostId);
@@ -3775,12 +3775,17 @@ test("loaded side chats are grouped by native host and root, with separate task 
         items: [
             { threadId: sideApproval, title: "original", state: "waitingApproval" },
             { threadId: sideInput, title: "讨论输入", state: "waitingInput" },
-            { threadId: sideRunning, title: "未命名侧边会话", state: "running" },
+            {
+                threadId: sideRunning,
+                title: "未命名侧边会话",
+                titleMissing: true,
+                state: "running",
+            },
         ],
     });
     const remote = service.snapshot().sessions.find(({ hostId }) => hostId === remoteName);
     assert.deepEqual(remote?.sideChatActivity.items, [
-        { threadId: sideRunning, title: "远程侧聊", state: "running" },
+        { threadId: sideRunning, title: "未命名侧边会话", state: "running" },
     ]);
     for (const [id, terminal] of [
         [sideApproval, "idle"],

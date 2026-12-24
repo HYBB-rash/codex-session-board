@@ -1,4 +1,5 @@
 import { errorText } from "../error-text.js";
+import { missingSideChatTitle } from "../i18n/wire/sideChat.js";
 import {
     cursorPages,
     type DesktopConnection,
@@ -15,6 +16,7 @@ export type SideChatState = "running" | "waitingApproval" | "waitingInput";
 interface SideChatItem {
     threadId: ThreadId;
     title: string;
+    titleMissing?: true;
     state: SideChatState;
 }
 
@@ -202,7 +204,15 @@ function observedStatus(
     if (state === undefined) return { error: pendingReason };
     if (!root)
         return { error: thread.ephemeral && relationError ? relationError : pendingRelation };
-    return { item: { threadId: id, title: thread.name?.trim() || "未命名侧边会话", state } };
+    const title = thread.name?.trim();
+    return {
+        item: {
+            threadId: id,
+            title: title || missingSideChatTitle,
+            ...(!title && { titleMissing: true as const }),
+            state,
+        },
+    };
 }
 
 async function readFacts(

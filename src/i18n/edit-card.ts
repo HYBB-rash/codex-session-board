@@ -64,6 +64,7 @@ export const cardDetail = messages({
     waitingApproval: { "en-US": "Awaiting approval", "zh-CN": "待批准" },
     waitingInput: { "en-US": "Awaiting input", "zh-CN": "待输入" },
     running: { "en-US": "Running", "zh-CN": "执行中" },
+    untitledSide: { "en-US": "Untitled side chat", "zh-CN": "未命名侧边会话" },
     sideChats: { "en-US": "Side chats", "zh-CN": "侧边会话" },
     activity: { "en-US": "Side chats · {summary}", "zh-CN": "侧边会话 {summary}" },
 });

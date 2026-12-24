@@ -1042,11 +1042,17 @@ function checkCardProperties(card, toggle) {
     card.style.removeProperty("width");
 }
 
-async function checkSideChat({ find }, { calls, sideChat }) {
+async function checkSideChat({ child, find }, { calls, sideChat }) {
     const card = find("article.card");
     const column = card.closest(".column");
     const refresh = () => find("#refresh").click();
-    sideChat({ items: [{ threadId: "child", title: "独立核对", state: "running" }] });
+    const original = "未命名侧边会话";
+    sideChat({
+        items: [
+            { threadId: "child", title: original, state: "running" },
+            { threadId: "unnamed", title: original, titleMissing: true, state: "running" },
+        ],
+    });
     refresh();
     const toggle = await until(
         () => card.querySelector('[data-action="side-chat-activity"]'),
@@ -1058,15 +1064,39 @@ async function checkSideChat({ find }, { calls, sideChat }) {
         !card.querySelector('[data-action="archive"]').disabled,
         "running side chat disabled archive",
     );
+    toggle.focus();
     toggle.click();
     const details = find(`#${toggle.getAttribute("aria-controls")}`);
     await until(() => toggle.getAttribute("aria-expanded") === "true", "did not expand details");
+    const [named, unnamed] = details.querySelectorAll("li > span:first-child");
+    for (const [locale, fallback] of [
+        ["en-US", "Untitled side chat"],
+        ["zh-CN", original],
+    ]) {
+        child.postMessage(
+            {
+                jsonrpc: "2.0",
+                method: "ui/notifications/host-context-changed",
+                params: { locale },
+            },
+            location.origin,
+        );
+        await until(() => find(".board-page").lang === locale, "side chat language did not switch");
+        requireInBrowser(
+            named.textContent === original && unnamed.textContent === fallback,
+            "side chat title translated the original or missed the fallback",
+        );
+        requireInBrowser(
+            toggle.matches(":focus") &&
+                toggle.ariaExpanded === "true" &&
+                !details.inert &&
+                details.contains(unnamed) &&
+                !card.querySelector('[data-action="archive"]').disabled,
+            "language change affected side chat, focus or archive eligibility",
+        );
+    }
     requireInBrowser(
-        !details.inert && details.textContent.includes("独立核对"),
-        "side chat title missing",
-    );
-    requireInBrowser(
-        !card.textContent.includes("状态待确认"),
+        !/状态待确认|unconfirmed status/.test(card.textContent),
         "internal side-chat coverage leaked",
     );
     requireInBrowser(

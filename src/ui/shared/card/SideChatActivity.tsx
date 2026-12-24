@@ -38,9 +38,9 @@ async function restoreFocus(button: HTMLButtonElement | undefined, visible: () =
 function ActivityItems({ activity }: { activity: SideChatActivity }) {
     return (
         <ul class="side-chat-activity-items">
-            {activity.items.map(({ threadId, title, state }) => (
+            {activity.items.map(({ threadId, title, titleMissing, state }) => (
                 <li key={threadId} data-tone={state}>
-                    <span>{title}</span>
+                    <span>{titleMissing ? cardDetail("untitledSide") : title}</span>
                     <span>{cardDetail(state)}</span>
                 </li>
             ))}
