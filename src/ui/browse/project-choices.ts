@@ -12,6 +12,7 @@ type ProjectFacts = {
     name: string;
     keywords: string;
     orderName?: string;
+    names?: readonly string[];
     host: NonNullable<Choice["group"]>;
     description: string;
     source?: string;
@@ -60,6 +61,8 @@ export function localProjectFacts(project: CatalogProject): ProjectFacts {
     };
 }
 
+const untitledNames = [...new Set(Object.values(common.catalog.untitledProject))];
+
 export function cloudProjectFacts({ id, title, titleMissing }: CloudProject): ProjectFacts {
     return {
         id,
@@ -67,6 +70,7 @@ export function cloudProjectFacts({ id, title, titleMissing }: CloudProject): Pr
             return titleMissing ? common("untitledProject") : title;
         },
         orderName: title,
+        ...(titleMissing && { names: untitledNames }),
         keywords: searchTerms(titleMissing ? common.catalog.untitledProject : title, "ChatGPT"),
         host: { id: "cloud", name: "ChatGPT" },
         description: "",
@@ -102,19 +106,18 @@ export function projectChoices<Value extends string>(
     projects: readonly ProjectFacts[],
     value: (project: ProjectFacts) => Value,
 ): Choice<Value>[] {
-    const identity = (project: ProjectFacts) =>
-        JSON.stringify([
-            project.host.id,
-            project.orderName ?? project.name,
-            project.source ?? project.description,
-        ]);
     const counts = new Map<string, number>();
-    for (const project of projects) {
-        const key = identity(project);
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return projects.map((project) => {
-        const duplicate = (counts.get(identity(project)) ?? 0) > 1;
+    const labels = projects.map((project) => {
+        const names = project.names ?? [project.orderName ?? project.name];
+        const source = project.source ?? project.description;
+        return names.map((name) => {
+            const key = JSON.stringify([project.host.id, name, source]);
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+            return key;
+        });
+    });
+    return projects.map((project, index) => {
+        const duplicate = labels[index]?.some((key) => (counts.get(key) ?? 0) > 1);
         return {
             id: value(project),
             keywords: duplicate ? searchTerms(project.keywords, project.id) : project.keywords,

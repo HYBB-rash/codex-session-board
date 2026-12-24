@@ -411,3 +411,46 @@ test("board and history search distinguish built-in labels from identically name
         }
     }
 });
+
+test("an unnamed project and a user project stay distinguishable in every locale", (t) => {
+    const before = getLocale();
+    t.after(() => setLocale(before));
+    const { data } = fixture();
+    data.cloudEnabled = true;
+    const projects = [
+        { id: "cn-id", title: "未命名项目" },
+        { id: "en-id", title: "Untitled project" },
+    ];
+    data.cloudProjects = projects;
+    const { filters } = createBoardBrowse({}, { snapshot: () => data, locked: () => false });
+    const cloud = () => filters.view.projects.filter((option) => option.group?.id === "cloud");
+    filters.update(data);
+    assert.deepEqual(
+        cloud().map(({ description }) => description),
+        ["", ""],
+    );
+    data.cloudProjects = [
+        ...projects,
+        { id: "missing-id", title: "未命名项目", titleMissing: true },
+    ];
+    filters.update(data);
+    const choices = cloud();
+    for (const [lang, caption] of [
+        ["en-US", "Untitled project"],
+        ["zh-CN", "未命名项目"],
+        ["en-US", "Untitled project"],
+    ]) {
+        setLocale(lang);
+        assert.deepEqual(
+            choices.map(({ description }) => description),
+            data.cloudProjects.map(({ id }) => id),
+        );
+        assert.deepEqual(
+            choices.map(({ name }) => name),
+            ["未命名项目", "Untitled project", caption],
+        );
+        for (const [index, { id }] of data.cloudProjects.entries()) {
+            assert.equal(choices[index].keywords.includes(id), true);
+        }
+    }
+});
