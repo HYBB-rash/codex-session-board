@@ -91,3 +91,36 @@ export const voiceIssue = messages({
     },
 });
 export type VoiceIssue = keyof typeof voiceIssue.catalog;
+
+export const polishText = messages({
+    settings: { "en-US": "Sticky note dictation settings", "zh-CN": "便利贴听写设置" },
+    toggle: { "en-US": "Polish with AI", "zh-CN": "AI 润色" },
+    summary: {
+        "en-US":
+            "Remove filler words and repetitions, and add punctuation. Choose “Use original” at any time.",
+        "zh-CN": "去口头禅、删重复、补标点。可随时选「用原文」。",
+    },
+    model: { "en-US": "Polishing model", "zh-CN": "润色模型" },
+    automatic: { "en-US": "Use the default model", "zh-CN": "跟随默认模型" },
+    search: { "en-US": "Search models", "zh-CN": "搜索模型" },
+    disclosure: {
+        "en-US":
+            "When enabled, the selected model receives your transcript, the session title, an excerpt of the latest reply and any existing sticky note text. If polishing fails or times out, you keep the original transcript.",
+        "zh-CN":
+            "开启后，所选模型会收到转写、会话标题、最近一条回复片段和已有便利贴文字。超时或失败时保留原文。",
+    },
+    loading: { "en-US": "Loading models…", "zh-CN": "正在读取模型…" },
+    unavailable: {
+        "en-US": "The selected model is unavailable. You’ll keep the original transcript.",
+        "zh-CN": "所选模型当前不可用，将保留原始转写。",
+    },
+    loadFailed: {
+        "en-US": "Couldn’t load models. Reopen settings to try again.",
+        "zh-CN": "未能读取模型列表。重新打开设置可重试。",
+    },
+    saveFailed: {
+        "en-US": "Couldn’t save settings. Check local storage.",
+        "zh-CN": "无法保存设置，请检查本地存储。",
+    },
+    done: { "en-US": "Done", "zh-CN": "完成" },
+});

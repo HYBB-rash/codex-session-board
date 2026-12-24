@@ -27,6 +27,31 @@ export async function polishSettings(mount) {
                 },
             },
         );
+    const preference = `codex-enhancer:sticky-polish:${accountA}`;
+    async function switchLanguage(locale, heading) {
+        const active = dialog();
+        const selected = model().dataset.value;
+        const original = localStorage.getItem(preference);
+        const pending = calls.at(-1);
+        document.documentElement.lang = locale;
+        await until(
+            () => find(".board-page").lang === locale,
+            "model dialog did not switch language",
+        );
+        requireInBrowser(
+            active === dialog() &&
+                active.open &&
+                selected === model().dataset.value &&
+                original === localStorage.getItem(preference) &&
+                pending === calls.at(-1) &&
+                !pending.signal.aborted,
+            "language change reset the model dialog or repeated its request",
+        );
+        requireInBrowser(
+            find("#polish-heading").textContent === heading,
+            "untranslated dictation heading",
+        );
+    }
     let stop = board(accountA);
     const open = async () => {
         const button = await until(() => find("#polish-settings"), "missing settings");
@@ -47,10 +72,17 @@ export async function polishSettings(mount) {
             toggle().checked && calls[0]?.account === accountA && model().disabled,
             "default settings or loading",
         );
+        await switchLanguage("en-US", "Sticky note dictation");
+        requireInBrowser(
+            model().textContent.includes("Use the default model"),
+            "default model was not localized",
+        );
         calls[0].resolve([{ id: "quick", name: "低延迟" }]);
         await until(() => !model().disabled && chosen("default"), "models unavailable");
         chooseOption(model(), "model:quick");
         await until(() => chosen("model:quick"), "selection failed");
+        await switchLanguage("zh-CN", "便利贴听写");
+        requireInBrowser(model().textContent.includes("低延迟"), "model display name changed");
         await done();
         stop();
         stop = board(accountA);
@@ -60,7 +92,15 @@ export async function polishSettings(mount) {
             () => !model().disabled && chosen("model:quick"),
             "missing model was forgotten",
         );
-        requireInBrowser(dialog().textContent.includes("不可用"), "missing failure feedback");
+        requireInBrowser(
+            find("#polish-dialog [data-issue=unavailable]"),
+            "missing failure feedback",
+        );
+        await switchLanguage("en-US", "Sticky note dictation");
+        requireInBrowser(
+            find("#polish-dialog [role=status]").textContent.includes("unavailable"),
+            "model warning did not change language",
+        );
         chooseOption(model(), "default");
         toggle().click();
         await until(() => !toggle().checked && model().disabled, "cannot turn off");
@@ -89,7 +129,7 @@ export async function polishSettings(mount) {
         requireInBrowser(
             calls[4].account === accountB &&
                 !dialog().textContent.includes("旧窗口") &&
-                dialog().textContent.includes("重试"),
+                find("#polish-dialog [data-issue=loadFailed]"),
             "stale choices or no failure feedback",
         );
     } finally {

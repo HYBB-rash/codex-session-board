@@ -1,4 +1,5 @@
 import { computed, defineComponent, onBeforeUnmount, ref } from "vue";
+import { polishText, voiceText } from "../../i18n/edit-voice";
 import { BoardIcon } from "../browse/icon";
 import type { BoardPageOptions } from "../mount";
 import { type Choice, Selection } from "../shared/selection";
@@ -13,23 +14,27 @@ interface Props {
     models: NonNullable<BoardPageOptions["polishModels"]>;
 }
 
-const automatic = { id: "default", name: "跟随默认模型" };
+const automatic = "default";
 const optionId = (model: string) => `model:${model}`;
 
 export const PolishSettings = defineComponent(
     (props: Props) => {
         const dialog = ref<HTMLDialogElement>();
         const settings = ref(polishPreferences(props.account));
-        const notice = ref("");
+        const notice = ref<"loadFailed" | "saveFailed" | "unavailable">();
         const options = ref<Choice[]>([]);
         const loading = ref(false);
+        const status = computed(() => (loading.value ? "loading" : notice.value));
         let task: AbortController | undefined;
         const selected = computed(() =>
-            settings.value.model ? optionId(settings.value.model) : automatic.id,
+            settings.value.model ? optionId(settings.value.model) : automatic,
         );
         const choices = computed(() => {
             const model = settings.value.model;
-            const entries: Choice[] = [automatic, ...options.value];
+            const entries: Choice[] = [
+                { id: automatic, name: polishText("automatic") },
+                ...options.value,
+            ];
             if (model && !entries.some((item) => item.id === selected.value))
                 entries.push({ id: selected.value, name: model, disabled: true });
             return entries;
@@ -46,7 +51,7 @@ export const PolishSettings = defineComponent(
             const current = new AbortController();
             task = current;
             loading.value = true;
-            notice.value = "";
+            notice.value = undefined;
             try {
                 const models = await props.models(props.account, current.signal);
                 if (current.signal.aborted) return;
@@ -56,10 +61,9 @@ export const PolishSettings = defineComponent(
                     ...(id !== name && { description: id }),
                 }));
                 if (choices.value.some((entry) => entry.id === selected.value && entry.disabled))
-                    notice.value = "所选模型当前不可用，将保留原始转写。";
+                    notice.value = "unavailable";
             } catch {
-                if (!current.signal.aborted)
-                    notice.value = "未能读取模型列表。重新打开设置可重试。";
+                if (!current.signal.aborted) notice.value = "loadFailed";
             } finally {
                 if (task === current) loading.value = false;
             }
@@ -67,18 +71,18 @@ export const PolishSettings = defineComponent(
         function open() {
             settings.value = polishPreferences(props.account);
             options.value = [];
-            notice.value = "";
+            notice.value = undefined;
             dialog.value?.showModal();
             if (settings.value.enabled) void load();
         }
         function update(next: PolishPreferences) {
             if (!setPolishPreferences(props.account, next)) {
-                notice.value = "无法保存设置，请检查本地存储。";
+                notice.value = "saveFailed";
                 return;
             }
             const reload = !settings.value.enabled && next.enabled;
             settings.value = next;
-            notice.value = "";
+            notice.value = undefined;
             if (!next.enabled) close();
             if (reload) void load();
         }
@@ -86,7 +90,7 @@ export const PolishSettings = defineComponent(
             if (loading.value || !settings.value.enabled) return;
             update({
                 enabled: true,
-                model: id === automatic.id ? null : id.slice("model:".length),
+                model: id === automatic ? null : id.slice("model:".length),
             });
         }
 
@@ -97,8 +101,8 @@ export const PolishSettings = defineComponent(
                     class="quiet"
                     id="polish-settings"
                     aria-haspopup="dialog"
-                    title="便利贴听写设置"
-                    aria-label="便利贴听写设置"
+                    title={polishText("settings")}
+                    aria-label={polishText("settings")}
                     onClick={open}>
                     <BoardIcon name="manage" />
                 </button>
@@ -110,7 +114,7 @@ export const PolishSettings = defineComponent(
                     onClose={() => {
                         if (!dialog.value?.open) close();
                     }}>
-                    <h2 id="polish-heading">便利贴听写</h2>
+                    <h2 id="polish-heading">{voiceText("heading")}</h2>
                     <label class="polish-toggle">
                         <input
                             type="checkbox"
@@ -121,30 +125,28 @@ export const PolishSettings = defineComponent(
                                 field.checked = settings.value.enabled;
                             }}
                         />
-                        AI 润色
+                        {polishText("toggle")}
                     </label>
-                    <p>去口头禅、删重复、补标点。可随时选「用原文」。</p>
+                    <p>{polishText("summary")}</p>
                     <form method="dialog" onSubmit={close}>
-                        <label for="polish-model">润色模型</label>
+                        <label for="polish-model">{polishText("model")}</label>
                         <Selection
                             id="polish-model"
-                            label="润色模型"
+                            label={polishText("model")}
                             options={choices.value}
                             selected={selected.value}
                             onChoose={choose}
                             disabled={!settings.value.enabled || loading.value}
-                            search={choices.value.length > 8 ? "搜索模型" : ""}
+                            search={choices.value.length > 8 ? polishText("search") : ""}
                         />
-                        <p class="muted-caption">
-                            开启后，所选模型会收到转写、会话标题、最近一条回复片段和已有便利贴文字。超时或失败时保留原文。
-                        </p>
-                        {(loading.value || notice.value) && (
-                            <div role="status" class="notice">
-                                {loading.value ? "正在读取模型…" : notice.value}
+                        <p class="muted-caption">{polishText("disclosure")}</p>
+                        {status.value && (
+                            <div role="status" class="notice" data-issue={status.value}>
+                                {polishText(status.value)}
                             </div>
                         )}
                         <div class="dialog-actions">
-                            <button type="submit">完成</button>
+                            <button type="submit">{polishText("done")}</button>
                         </div>
                     </form>
                 </dialog>
