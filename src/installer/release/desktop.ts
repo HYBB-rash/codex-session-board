@@ -1,5 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import * as path from "node:path";
+import { releaseIssue } from "../../i18n/command/release.js";
 import { sha256File } from "../file-hash.js";
 import {
     filesMatch,
@@ -31,21 +32,21 @@ export const desktopAssets = [
 
 function regular(file: string) {
     if (!lstatSync(file).isFile() || realpathSync.native(file) !== file)
-        throw new Error("安装文件位置异常，请重新安装增强版。");
+        throw releaseIssue("desktopPath");
 }
 
 export function verifyDesktopFiles(directory: string, platform = releasePlatform()) {
     const file = releaseManifestPath(directory);
     regular(file);
     const manifest = readReleaseManifest(file);
-    if (manifest.platform !== platform) throw new Error("所安装的增强版与当前系统不匹配。");
+    if (manifest.platform !== platform) throw releaseIssue("desktopPlatform");
     const actual = versionManifest(path.join(directory, "dist"), manifest.version, platform);
     if (
         manifest.windowProtocol !== actual.windowProtocol ||
         manifest.sessionProtocol !== actual.sessionProtocol ||
         !filesMatch(manifest.files, actual.files)
     )
-        throw new Error("增强版程序文件与版本清单不符，请重新安装。");
+        throw releaseIssue("desktopManifest");
     const present = new Set(actual.files.map((entry) => entry.path));
     const required = [
         ...officialRuntime.filter((name) => name !== "installer/official/windows-shortcut.js"),
@@ -53,13 +54,11 @@ export function verifyDesktopFiles(directory: string, platform = releasePlatform
         ...desktopAssets.map((asset) => `board-assets/${asset}`),
     ];
     if (platform === "macos-arm64") required.push("installer/official/mac-listener-arm64");
-    if (required.some((name) => !present.has(name)))
-        throw new Error("安装文件不完整，请使用完整的增强版安装包。");
+    if (required.some((name) => !present.has(name))) throw releaseIssue("desktopIncomplete");
     return manifest;
 }
 
 export function verifyPrivateNode(node: string, platform = releasePlatform()) {
     regular(node);
-    if (sha256File(node) !== nodeDigests[platform])
-        throw new Error("内置运行环境校验失败，请使用完整的增强版安装包。");
+    if (sha256File(node) !== nodeDigests[platform]) throw releaseIssue("runtime");
 }

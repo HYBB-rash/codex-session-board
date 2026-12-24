@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
+import { releaseIssue } from "../../i18n/command/release.js";
 import { isSha256, sha256, sha256File } from "../file-hash.js";
 
 export const releaseManifestName = "release.json";
@@ -51,7 +52,7 @@ export function releasePlatform(platform = process.platform, arch = process.arch
     if (platform === "linux" && arch === "x64") return "linux-x86_64";
     if (platform === "darwin" && arch === "arm64") return "macos-arm64";
     if (platform === "win32" && arch === "x64") return "windows-x64";
-    throw new Error(`unsupported session board platform ${platform}/${arch}`);
+    throw releaseIssue("unsupported", { platform, arch });
 }
 
 export function releaseFiles(directory: string, current = directory): ReleaseFile[] {
@@ -61,7 +62,7 @@ export function releaseFiles(directory: string, current = directory): ReleaseFil
             .sort()
             .flatMap((name) => releaseFiles(directory, path.join(current, name)));
     }
-    if (!status.isFile()) throw new Error(`invalid release file ${current}`);
+    if (!status.isFile()) throw releaseIssue("invalidFile", { path: current });
     const relative = path.relative(directory, current);
     return [{ path: relative.split(path.sep).join("/"), sha256: sha256File(current) }];
 }
@@ -78,7 +79,7 @@ export function filesMatch(expected: ReleaseFile[], actual: ReleaseFile[]): bool
 
 export function requireReleaseVersion(version: unknown): asserts version is string {
     if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
-        throw new Error("invalid release version");
+        throw releaseIssue("invalidVersion");
     }
 }
 
@@ -100,15 +101,12 @@ export function versionManifest(
     return manifest;
 }
 
-export function readReleaseManifest(
-    file: string,
-    id?: string,
-    mismatch = "active release manifest does not match its identity",
-): ReleaseManifest {
+export function readReleaseManifest(file: string, id?: string, mismatch?: string): ReleaseManifest {
     const bytes = readFileSync(file);
-    if (id !== undefined && sha256(bytes) !== id) throw new Error(mismatch);
+    if (id !== undefined && sha256(bytes) !== id)
+        throw mismatch === undefined ? releaseIssue("identity") : new Error(mismatch);
     const value: unknown = JSON.parse(bytes.toString("utf8"));
-    if (typeof value !== "object" || value === null) throw new Error("invalid release manifest");
+    if (typeof value !== "object" || value === null) throw releaseIssue("manifest");
     const manifest = value as Partial<ReleaseManifest>;
     requireReleaseVersion(manifest.version);
     if (
@@ -122,7 +120,7 @@ export function readReleaseManifest(
             (entry) => entry && typeof entry.path === "string" && isSha256(entry.sha256),
         )
     ) {
-        throw new Error("invalid release manifest");
+        throw releaseIssue("manifest");
     }
     return manifest as ReleaseManifest;
 }
@@ -136,28 +134,28 @@ function verifiedContents(
     const manifest = readReleaseManifest(releaseManifestPath(packageRoot), id, mismatch);
     const platform = target === "in-place" || target === "linux-official" ? "linux-x86_64" : target;
     if (manifest.platform !== platform)
-        throw new Error(`expected ${platform}, got ${manifest.platform}`);
+        throw releaseIssue("target", { platform, found: manifest.platform });
     const files = releaseFiles(path.join(packageRoot, "dist"));
-    if (!filesMatch(manifest.files, files))
-        throw new Error("release files differ from their SHA-256 manifest");
+    if (!filesMatch(manifest.files, files)) throw releaseIssue("digest");
     if (target !== "in-place" && manifest.windowProtocol !== windowProtocol)
-        throw new Error("发行包的官方窗口协议不兼容，请保留旧版本并使用独立恢复工具。");
+        throw releaseIssue("windowProtocol");
     const hasFile = (entry: string) => files.some((file) => file.path === entry);
     const required =
         target === "in-place"
             ? ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"]
             : officialRuntime;
-    for (const entry of required) if (!hasFile(entry)) throw new Error(`release lacks ${entry}`);
+    for (const entry of required) if (!hasFile(entry)) throw releaseIssue("missing", { entry });
     if (
         target !== "in-place" &&
         platform === "linux-x86_64" &&
         (!hasFile("installer/official/linux-command.js") || !hasFile("installer/official-rpm.js"))
     )
-        throw new Error("此发行包不支持官方 chatgpt RPM 启动器。");
+        throw releaseIssue("rpm");
     if (target === "in-place" && manifest.inPlaceProtocol !== inPlaceReleaseProtocol)
-        throw new Error(
-            `release ${manifest.version} does not support in-place installation protocol ${inPlaceReleaseProtocol}`,
-        );
+        throw releaseIssue("inPlace", {
+            version: manifest.version,
+            protocol: String(inPlaceReleaseProtocol),
+        });
     return manifest;
 }
 
@@ -168,9 +166,7 @@ function requireSessionRuntime(manifest: ReleaseManifest) {
         manifest.sessionProtocol !== sessionProtocol ||
         manifest.files.some((file) => retired.test(file.path))
     )
-        throw new Error(
-            "a session-only release is required; preserve the old data and upgrade the installer",
-        );
+        throw releaseIssue("session");
 }
 
 export function verifyRelease(...args: Parameters<typeof verifiedContents>): ReleaseManifest {

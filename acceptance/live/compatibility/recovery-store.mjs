@@ -41,7 +41,13 @@ async function exercise() {
         const file = join(installed, "dist/board-assets/version.txt");
         fileHash(file);
         appendFileSync(file, "\n");
-        assert.throws(() => verify(installed), /differ from their SHA-256 manifest/);
+        assert.throws(
+            () => verify(installed),
+            (error) =>
+                error.issue === "digest" ||
+                (error.issue === undefined &&
+                    error.message === "release files differ from their SHA-256 manifest"),
+        );
         return { ...found, build, detected: "invalid-runtime" };
     }
     if (action === "disable") {

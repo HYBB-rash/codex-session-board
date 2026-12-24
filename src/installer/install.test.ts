@@ -294,7 +294,7 @@ test("a staged installer replaces a legacy copy without running its old updater"
     assert.equal(activeRelease(store)?.version, "1.0.0");
     assert.equal(selectRelease(stage, store).version, "1.0.0");
     assert.equal(releasePointer(store)?.previous, current);
-    assert.throws(() => selectRelease(null, store), /session-only/);
+    assert.throws(() => selectRelease(null, store), { issue: "session" });
     assert.equal(app.restore().archiveHash, sha256File(app.archive));
 });
 

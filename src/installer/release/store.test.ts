@@ -82,7 +82,7 @@ test("invalid candidate leaves selection available for the next attempt", (conte
     cpSync(second, corrupt, { recursive: true });
     writeFileSync(path.join(corrupt, "dist", "runtime", "main.js"), "tampered");
     selectRelease(first, releases);
-    assert.throws(() => selectRelease(corrupt, releases), /SHA-256/);
+    assert.throws(() => selectRelease(corrupt, releases), { issue: "digest" });
     assert.equal(activeRelease(releases)?.version, "0.3.0");
     assert.equal(selectRelease(second, releases).version, "0.3.1");
 });
@@ -98,8 +98,8 @@ test("release identity is rechecked before reusing an already staged release", (
     const id = sha256File(path.join(second, releaseManifestName));
     const staged = path.join(releases, id, releaseManifestName);
     writeFileSync(staged, `${readFileSync(staged, "utf8")}\n`);
-    assert.throws(() => selectRelease(second, releases), /manifest does not match its identity/);
-    assert.throws(() => selectRelease(null, releases), /manifest does not match its identity/);
+    assert.throws(() => selectRelease(second, releases), { issue: "identity" });
+    assert.throws(() => selectRelease(null, releases), { issue: "identity" });
     assert.equal(activeRelease(releases)?.version, "0.3.0");
 });
 
@@ -107,9 +107,9 @@ test("platform mismatch and symlink entries are rejected", (context) => {
     const directory = scratch(context);
     const root = fixture(directory, "0.3.0");
     const opposite = releasePlatform() === "linux-x86_64" ? "macos-arm64" : "linux-x86_64";
-    assert.throws(() => verifyRelease(root, opposite), /expected/);
+    assert.throws(() => verifyRelease(root, opposite), { issue: "target" });
     symlinkSync(path.join(root, "release.json"), path.join(root, "dist", "foreign"));
-    assert.throws(() => verifyRelease(root), /invalid release file/);
+    assert.throws(() => verifyRelease(root), { issue: "invalidFile" });
 });
 
 test("in-place verification requires a supported Linux protocol", (context) => {
@@ -131,11 +131,11 @@ test("in-place verification requires a supported Linux protocol", (context) => {
     assert.equal(verifyRelease(legacy, linux.platform).version, "0.3.23");
     assert.equal(verifyRelease(future, linux.platform).version, "0.3.25");
     assert.equal(verifyRelease(supported, "in-place").version, "0.3.24");
-    assert.throws(() => verifyRelease(legacy, "in-place"), /in-place installation protocol/);
-    assert.throws(() => verifyRelease(future, "in-place"), /in-place installation protocol/);
-    assert.throws(() => verifyRelease(mac, "in-place"), /expected linux-x86_64/);
+    assert.throws(() => verifyRelease(legacy, "in-place"), { issue: "inPlace" });
+    assert.throws(() => verifyRelease(future, "in-place"), { issue: "inPlace" });
+    assert.throws(() => verifyRelease(mac, "in-place"), { issue: "target" });
     writeFileSync(path.join(supported, "dist/runtime/main.js"), "tampered");
-    assert.throws(() => verifyRelease(supported, "in-place"), /SHA-256/);
+    assert.throws(() => verifyRelease(supported, "in-place"), { issue: "digest" });
 });
 
 test("in-place activation and rollback reject copy-only releases before switching", (context) => {
@@ -162,9 +162,9 @@ test("in-place activation and rollback reject copy-only releases before switchin
     writeFileSync(pointerFile, pointer);
 
     assert.equal(activeRelease(store)?.version, "0.3.24");
-    assert.throws(() => selectRelease(legacy, store), /in-place installation protocol/);
+    assert.throws(() => selectRelease(legacy, store), { issue: "inPlace" });
     assert.equal(readFileSync(pointerFile, "utf8"), pointer);
-    assert.throws(() => selectRelease(null, store), /in-place installation protocol/);
+    assert.throws(() => selectRelease(null, store), { issue: "inPlace" });
     assert.equal(readFileSync(pointerFile, "utf8"), pointer);
     assert.equal(stageCheck.mock.callCount(), 0);
 
@@ -174,7 +174,7 @@ test("in-place activation and rollback reject copy-only releases before switchin
     assert.equal(activeRelease(store)?.version, "0.3.24");
 
     writeFileSync(pointerFile, JSON.stringify({ current: previous, previous: null }));
-    assert.throws(() => activeRelease(store), /in-place installation protocol/);
+    assert.throws(() => activeRelease(store), { issue: "inPlace" });
     assert.equal(selectRelease(first, store).version, "0.3.24");
     assert.equal(activeRelease(store)?.version, "0.3.24");
 });
@@ -187,7 +187,7 @@ test("a live update owner prevents concurrent changes and a departed owner can b
     mkdirSync(lock, { recursive: true });
     const present = path.join(lock, `${process.pid}-1234`);
     writeFileSync(present, "");
-    assert.throws(() => selectRelease(candidate, releases), /update or rollback is in progress/);
+    assert.throws(() => selectRelease(candidate, releases), { issue: "switchRelease" });
     rmSync(present);
     writeFileSync(path.join(lock, "2147483647-1234"), "");
     assert.equal(selectRelease(candidate, releases).version, "0.3.0");
@@ -209,8 +209,8 @@ test("updates and rollback never select a runtime predating session-only managem
     const selected = JSON.parse(readFileSync(active, "utf8"));
     const pointer = JSON.stringify({ current: selected.current, previous: id });
     writeFileSync(active, pointer);
-    assert.throws(() => selectRelease(previous, store), /session-only/);
-    assert.throws(() => selectRelease(null, store), /session-only/);
+    assert.throws(() => selectRelease(previous, store), { issue: "session" });
+    assert.throws(() => selectRelease(null, store), { issue: "session" });
     assert.equal(readFileSync(active, "utf8"), pointer);
     assert.equal(activeRelease(store)?.version, "1.0.0");
     assert.equal(sha256File(path.join(store, id, releaseManifestName)), id);
@@ -220,7 +220,7 @@ test("a retired native bridge cannot be included in a newly generated package ma
     const root = fixture(scratch(context), "1.0.0");
     const dist = path.join(root, "dist");
     writeFileSync(path.join(dist, "installer/todo-native-bridge.js"), "obsolete");
-    assert.throws(() => versionManifest(dist, "1.0.0", releasePlatform()), /session-only/);
+    assert.throws(() => versionManifest(dist, "1.0.0", releasePlatform()), { issue: "session" });
 });
 
 test("staging resumes a copy interrupted after the directory exchange only with exact release bytes", (context) => {
@@ -236,7 +236,7 @@ test("staging resumes a copy interrupted after the directory exchange only with 
     cpSync(path.join(candidate, releaseManifestName), pending);
     const deployed = path.join(deployment, "dist");
     writeFileSync(path.join(deployed, "runtime/main.js"), "unknown");
-    assert.throws(() => stageCopyInstaller(candidate, deployment), /SHA-256/);
+    assert.throws(() => stageCopyInstaller(candidate, deployment), { issue: "digest" });
     assert.equal(sha256File(manifest), original);
     cpSync(path.join(candidate, "dist"), deployed, { recursive: true });
     assert.equal(stageCopyInstaller(candidate, deployment), staged);
@@ -253,7 +253,7 @@ test("the Linux copy installer promotes the selected files and retains the immut
     const candidate = fixture(root, "1.0.0");
     const store = path.join(deployment, "state/releases");
     const staged = stageCopyInstaller(candidate, deployment);
-    assert.throws(() => replaceCopyInstaller(deployment), /no active/);
+    assert.throws(() => replaceCopyInstaller(deployment), { issue: "noActive" });
     selectRelease(staged, store);
     rmSync(candidate, { recursive: true });
     replaceCopyInstaller(deployment);
@@ -280,7 +280,7 @@ test("a session-only marker cannot bless a repackaged retired runtime", (context
         writeFileSync(file, "obsolete");
         assert.throws(
             () => versionManifest(dist, "1.0.0", releasePlatform()),
-            /session-only/,
+            { issue: "session" },
             name,
         );
         rmSync(file);
@@ -298,7 +298,9 @@ test("even a matching manifest cannot activate an incomplete window runtime", (c
             path.join(root, releaseManifestName),
             JSON.stringify(versionManifest(dist, version, releasePlatform())),
         );
-        assert.throws(() => selectRelease(root, path.join(directory, "releases")), /release lacks/);
+        assert.throws(() => selectRelease(root, path.join(directory, "releases")), {
+            issue: "missing",
+        });
     }
     const root = fixture(directory, "2.0.0");
     const dist = path.join(root, "dist");
@@ -321,6 +323,6 @@ test("a session-only release cannot roll back the window controller or ledger pr
     delete manifest.windowProtocol;
     writeFileSync(file, JSON.stringify(manifest));
     const before = readFileSync(path.join(store, "active.json"));
-    assert.throws(() => selectRelease(old, store), /官方窗口协议/);
+    assert.throws(() => selectRelease(old, store), { issue: "windowProtocol" });
     assert.deepEqual(readFileSync(path.join(store, "active.json")), before);
 });

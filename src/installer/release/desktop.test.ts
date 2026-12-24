@@ -30,13 +30,15 @@ test("consumer installation verifies the platform, protocols, runtime and instal
     const { root, dist, publish } = payload(t);
     const verify = () => verifyDesktopFiles(root, "linux-x86_64");
     assert.equal(verify().version, "1.0.0");
-    assert.throws(() => verifyPrivateNode(join(dist, "bin/codex-enhancer.js")), /内置运行环境/);
-    assert.throws(() => verifyDesktopFiles(root, "windows-x64"), /当前系统/);
+    assert.throws(() => verifyPrivateNode(join(dist, "bin/codex-enhancer.js")), {
+        issue: "runtime",
+    });
+    assert.throws(() => verifyDesktopFiles(root, "windows-x64"), { issue: "desktopPlatform" });
     publish({ windowProtocol: 1 });
-    assert.throws(verify, /版本清单/);
+    assert.throws(verify, { issue: "desktopManifest" });
     publish({ platform: "macos-arm64" });
-    assert.throws(() => verifyDesktopFiles(root, "macos-arm64"), /不完整/);
+    assert.throws(() => verifyDesktopFiles(root, "macos-arm64"), { issue: "desktopIncomplete" });
     publish();
     writeFileSync(join(dist, "official/inject.js"), "altered");
-    assert.throws(verify, /版本清单/);
+    assert.throws(verify, { issue: "desktopManifest" });
 });

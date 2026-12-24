@@ -49,13 +49,32 @@ test("the installed board service authenticates the exact desktop payload indepe
             [
                 "--no-global-search-paths",
                 "-e",
-                'console.log(require("./compat/service/identity.js").serviceBuild())',
+                'try { console.log(require("./compat/service/identity.js").serviceBuild()) } catch (error) { if (error.issue === "desktopManifest") process.exit(74); throw error }',
             ],
             { cwd: dist, encoding: "utf8", stdio: "pipe" },
         ).trim();
     assert.equal(identify(), sha256(JSON.stringify(manifest)));
+    for (const [locale, expected] of [
+        ["en-US", "Cancel"],
+        ["zh-CN", "取消"],
+    ]) {
+        const button = execFileSync(
+            node,
+            [
+                "--no-global-search-paths",
+                "-e",
+                'require("./i18n/command/initialize.js"); console.log(require("./i18n/command/desktop.js").desktopText("cancel"))',
+            ],
+            {
+                cwd: dist,
+                encoding: "utf8",
+                env: { ...process.env, CODEX_ENHANCER_LANGUAGE: locale },
+            },
+        );
+        assert.equal(button.trim(), expected);
+    }
     appendFileSync(join(dist, "official/inject.js"), "altered");
-    assert.throws(identify, /版本清单/);
+    assert.throws(identify, { status: 74, stdout: "" });
     unlinkSync(file);
     assert.throws(identify, /ENOENT/);
 });

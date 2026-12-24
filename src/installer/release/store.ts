@@ -15,6 +15,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import * as path from "node:path";
+import { releaseIssue, releaseText } from "../../i18n/command/release.js";
 import { isSha256, sha256File } from "../file-hash.js";
 import { assertSystemPath } from "../in-place/target.js";
 import {
@@ -65,10 +66,10 @@ export function releasePointer(store: string): ReleasePointer | null {
     const file = path.join(store, "active.json");
     if (!existsSync(file)) return null;
     const value: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof value !== "object" || value === null) throw new Error("invalid release activation");
+    if (typeof value !== "object" || value === null) throw releaseIssue("activation");
     const entry = value as Partial<ReleasePointer>;
     if (!isSha256(entry.current) || (entry.previous !== null && !isSha256(entry.previous))) {
-        throw new Error("invalid release activation");
+        throw releaseIssue("activation");
     }
     return entry as ReleasePointer;
 }
@@ -102,7 +103,7 @@ export function publishRelease(
     const copyManifest = kind === "control" ? copyFileSync : cpSync;
     copyManifest(releaseManifestPath(source), releaseManifestPath(stage));
     const platform = system ? "in-place" : undefined;
-    verifyRelease(stage, platform, id, "release manifest changed while staging");
+    verifyRelease(stage, platform, id, releaseText("staged"));
     if (system) setSystemReleasePermissions(stage, kind === "control");
     renameSync(stage, target);
 }
@@ -131,18 +132,20 @@ function removeLock(lock: string, owner: string): void {
         allowErrno(() => rmdirSync(lock), "ENOENT", "ENOTEMPTY");
 }
 
-function clearExitedOwner(lock: string, operation: string): void {
+type LockOperation = "transaction" | "copy" | "switchRelease";
+
+function clearExitedOwner(lock: string, operation: LockOperation): void {
     const names = allowErrno(() => readdirSync(lock), "ENOENT")?.value;
     const owner = names?.[0];
     if (!owner) return;
     const pid = /^(\d+)-[a-f0-9-]+$/.exec(owner)?.[1];
-    if (!pid || names?.length !== 1) throw new Error(`unknown transaction lock at ${lock}`);
+    if (!pid || names?.length !== 1) throw releaseIssue("lock", { path: lock });
     if (allowErrno(() => process.kill(Number(pid), 0), "ESRCH"))
-        throw new Error(`another ${operation} is in progress (pid ${pid})`);
+        throw releaseIssue(operation, { pid });
     removeLock(lock, owner);
 }
 
-function acquireLock(lock: string, owner: string, operation: string): void {
+function acquireLock(lock: string, owner: string, operation: LockOperation): void {
     withTemporaryDirectorySync(path.join(path.dirname(lock), ".lock-"), (candidate) => {
         writeFileSync(path.join(candidate, owner), "");
         if (!allowErrno(() => renameSync(candidate, lock), "ENOTEMPTY", "EEXIST")) {
@@ -155,7 +158,7 @@ function acquireLock(lock: string, owner: string, operation: string): void {
 export function withDirectoryLock<Result>(
     lock: string,
     change: () => Result,
-    operation = "transaction",
+    operation: LockOperation = "transaction",
 ): Result {
     const owner = `${process.pid}-${randomUUID()}`;
     acquireLock(lock, owner, operation);
@@ -185,7 +188,7 @@ function finishCopyExchange(store: string, deployment: string) {
         !active ||
         sha256File(pending) !== releasePointer(store)?.current
     )
-        throw new Error("cannot verify the interrupted copy upgrade");
+        throw releaseIssue("interrupted");
     if (filesMatch(active.files, releaseFiles(path.join(deployment, "dist")))) {
         renameSync(pending, releaseManifestPath(deployment));
         syncPath(deployment);
@@ -208,7 +211,7 @@ function withCopyInstaller<Result>(deployment: string, run: (store: string) => R
             assertRemovalSafe(path.join(deployment, "dist"));
             return run(store);
         },
-        "copy upgrade",
+        "copy",
     );
 }
 
@@ -221,7 +224,7 @@ export function stageCopyInstaller(candidate: string, deployment: string) {
 export function replaceCopyInstaller(deployment: string) {
     withCopyInstaller(deployment, (store) => {
         const id = releasePointer(store)?.current;
-        if (!id) throw new Error("no active copy upgrade");
+        if (!id) throw releaseIssue("noActive");
         const active = path.join(store, id);
         verifyRelease(active, releasePlatform(), id);
         if (id === sha256File(releaseManifestPath(deployment))) return;
@@ -253,14 +256,14 @@ export function selectRelease(candidate: string | null, store = releaseStore()):
         const staged = candidate === null ? null : stageRelease(candidate, store);
         const pointer = releasePointer(store);
         const current = staged?.id ?? pointer?.previous;
-        if (!current) throw new Error("no earlier board release is installed");
+        if (!current) throw releaseIssue("noPrevious");
         const manifest = staged?.manifest ?? storedRelease(store, current);
         const previous = pointer?.current ?? null;
         if (!staged || previous !== current) writePointer(store, { current, previous });
         return manifest;
     };
     mkdirSync(store, { recursive: true, mode: store === inPlaceReleaseStore() ? 0o755 : 0o700 });
-    return withDirectoryLock(path.join(store, ".activating"), change, "update or rollback");
+    return withDirectoryLock(path.join(store, ".activating"), change, "switchRelease");
 }
 
 export function needsRuntimeUpgrade(store = releaseStore()) {
@@ -301,7 +304,7 @@ function updateStatus(start: boolean): UpdateStatus {
     if (!existsSync(manifest)) return status;
     const candidate = readReleaseManifest(manifest);
     if (candidate.platform !== releasePlatform())
-        throw new Error(`update candidate is for ${candidate.platform}`);
+        throw releaseIssue("candidate", { platform: candidate.platform });
     if (start) selectRelease(packageRoot);
     const active = releasePointer(releaseStore())?.current;
     const target = sha256File(manifest);
