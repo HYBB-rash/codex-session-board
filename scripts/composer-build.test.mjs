@@ -39,6 +39,14 @@ const sidebarSource = `export const __webpack_modules__={
     copy(e,t,n) { t.homeDraftClientThreadId=e.homeDraftClientThreadId; },
     automatic(e,t,n) { t.registerSubmitHandler(() => n(e.submitTarget, e.ownMessageTiming)); },
     markers(e,t,n) { t.scroll = "data-app-action-sidebar-scroll"; },
+    frame(e,t,n) { return { "data-app-shell-workspace-row": true, "data-app-shell-frame": true }; },
+    surface(e,t,n) { return { "data-app-shell-main-surface": true }; },
+    bar(e,t,n) { return { "data-app-shell-titlebar": true }; },
+    scroll(e,t,n) { t.timelineScroll = "data-app-action-timeline-scroll"; },
+    popup(e,t,n) { return { "data-composer-overlay-floating-ui": true }; },
+    query(e,t,n) {
+        return e.querySelector("[data-app-shell-frame] [data-app-shell-workspace-row] [data-app-shell-titlebar] [data-app-shell-main-surface] [data-app-action-timeline-scroll] [data-composer-overlay-floating-ui]");
+    },
     shell(e,t,n) {
         const markers = n("markers");
         return { "data-app-shell-page-sidebar": true, ...markers.rW.sidebarScroll };
@@ -143,6 +151,33 @@ test("sidebar matching distinguishes the marker table from a consuming factory",
         .comparisons[0];
     assert.equal(comparison.status, "changed");
     assert.equal(comparison.previousLocatorStillMatches, false);
+    assert.equal(behavior.status, "requires-runtime-verification");
+    assert.equal(report.automaticallyEnablesBindings, false);
+});
+
+test("the overlay tracks shell declarations independently of legacy panes and selector consumers", (context) => {
+    const { index } = createFixture(context);
+    assert.equal(index.roleEvidence.conversationLayout.status, "unknown");
+    const candidate = { ...index, records: index.records.filter((row) => row.entry !== sidebar) };
+    const report = compareBuildIndexes(index, candidate);
+    const { buildMatching, behavior } = report.capabilities["conversation-layout"];
+    for (const [role, id] of [
+        ["conversationFrame", "frame"],
+        ["conversationSurface", "surface"],
+        ["conversationTitlebar", "bar"],
+        ["timelineScrollMarker", "scroll"],
+        ["composerOverlay", "popup"],
+    ]) {
+        const rows = index.records.filter((row) => row.roles.includes(role));
+        assert.deepEqual(
+            rows.map((row) => row.id),
+            [id],
+        );
+        assert.equal(
+            buildMatching.find((match) => match.role === role).comparisons[0].status,
+            "missing",
+        );
+    }
     assert.equal(behavior.status, "requires-runtime-verification");
     assert.equal(report.automaticallyEnablesBindings, false);
 });

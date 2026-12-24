@@ -56,15 +56,21 @@ const capabilities = {
     "conversation-layout": {
         roles: [
             "shellWorkspace",
-            "conversationLayout",
+            "conversationFrame",
+            "conversationSurface",
             "conversationTitlebar",
-            "mainTimeline",
+            "timelineScrollMarker",
+            "composerOverlay",
             "nativeConversationFocus",
             "activePage",
             "rightConversationPane",
             "conversationSummary",
         ],
         rerun: [
+            "pinned summary, subagent details and full-width pane",
+            "sidebar animation, zoom, splitter drag and wheel input",
+            "composer popup Escape before overlay dismissal",
+            "native page and board return after persistent frame drift",
             "float, expand and restore",
             "focus return",
             "host rerender",
