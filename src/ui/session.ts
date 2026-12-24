@@ -132,6 +132,10 @@ export function canMoveSession(card: BoardSession) {
     );
 }
 
+export function canResumeCloud(card: BoardSession) {
+    return Boolean(card.cloudManaged && card.manual && card.cloudExecution && canMoveSession(card));
+}
+
 export function canChooseSessionState(card: BoardSession, state: string): boolean {
     return (
         isCloudState(state) &&

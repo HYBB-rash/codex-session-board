@@ -2,6 +2,66 @@ import { ref, shallowRef } from "vue";
 import type { BoardDependencies } from "./columns";
 import { type BoardSession, canChooseSessionState } from "./session";
 
+const stickySelector = 'button[data-action="edit-defer-reason"]';
+
+function leftSticky(button: HTMLElement, start: PointerEvent, event: PointerEvent) {
+    const { clientX: x, clientY: y } = event;
+    if (Math.hypot(x - start.clientX, y - start.clientY) > 4) return true;
+    const root = button.getRootNode();
+    return !(
+        (root instanceof Document || root instanceof ShadowRoot) &&
+        button.contains(root.elementFromPoint(x, y))
+    );
+}
+
+function guardStickyPress(viewport: HTMLElement) {
+    let press: { button: HTMLButtonElement; start: PointerEvent } | undefined;
+    let blocked: number | undefined;
+
+    function begin(event: PointerEvent) {
+        blocked = undefined;
+        press = undefined;
+        if (event.button !== 0 || !(event.target instanceof Element)) return;
+        const button = event.target.closest<HTMLButtonElement>(stickySelector);
+        if (!button) return;
+        press = { button, start: event };
+        if (event.isTrusted) button.setPointerCapture(event.pointerId);
+    }
+
+    function track(event: PointerEvent) {
+        if (!press || event.pointerId !== press.start.pointerId || blocked !== undefined) return;
+        if (leftSticky(press.button, press.start, event)) blocked = event.pointerId;
+    }
+
+    function finish(event: PointerEvent) {
+        if (press?.start.pointerId !== event.pointerId) return;
+        if (event.type === "pointerup") track(event);
+        press = undefined;
+    }
+
+    viewport.addEventListener("pointerdown", begin, true);
+    viewport.addEventListener("pointermove", track, true);
+    viewport.addEventListener("pointerup", finish, true);
+    viewport.addEventListener("pointercancel", finish, true);
+    viewport.addEventListener(
+        "click",
+        (event) => {
+            if (blocked === undefined || !event.detail) return;
+            if (event instanceof PointerEvent && event.pointerId !== blocked) return;
+            blocked = undefined;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        },
+        true,
+    );
+
+    return () => {
+        if (!press) return false;
+        blocked = press.start.pointerId;
+        return true;
+    };
+}
+
 function scrollAtPoint(viewport: HTMLElement, point: { x: number; y: number }) {
     const bounds = viewport.getBoundingClientRect();
     if (!(point.y >= bounds.top && point.y <= bounds.bottom)) return;
@@ -16,6 +76,7 @@ function scrollAtPoint(viewport: HTMLElement, point: { x: number; y: number }) {
 }
 
 export function createCardDrag(viewport: HTMLElement, dependencies: BoardDependencies) {
+    const blockStickyDrag = guardStickyPress(viewport);
     const dragged = shallowRef<BoardSession | null>(null);
     const destination = ref<string | null>(null);
     let dragPoint: { x: number; y: number } | null = null;
@@ -54,10 +115,13 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
 
     function start(session: BoardSession, event: DragEvent) {
         if (
+            blockStickyDrag() ||
             !dependencies.actions(session).canAdjust ||
             !dependencies.currentMove(session) ||
             dependencies.editorOpen() ||
-            (event.target as Element).closest(".card-actions, .session-link-icon") ||
+            (event.target as Element).closest(
+                `.card-actions, .session-link-icon, ${stickySelector}`,
+            ) ||
             !event.dataTransfer
         ) {
             event.preventDefault();

@@ -18,8 +18,15 @@ import {
 import { retainCloudPlacement } from "./drafts";
 import type SessionEditor from "./SessionEditor.vue";
 
+export type CardField = "edit-note" | "rename" | "edit-defer-reason" | "deferred";
+
 export interface EditorPorts {
     present(session: BoardSession): boolean;
+    reason?: {
+        save(session: BoardSession, reason: string): Promise<void>;
+        button(session: BoardSession): HTMLButtonElement | undefined;
+        current(session: BoardSession): BoardSession | undefined;
+    };
     save(session: BoardSession, edit: ReturnType<typeof stateEdit>): Promise<void>;
     refresh(session: BoardSession): Promise<BoardSession>;
     rename?: {
@@ -90,6 +97,7 @@ function noteReceipt(current: BoardSession | undefined, confirmed: BoardSession)
             ...current,
             note: confirmed.note,
             inputVersion: confirmed.inputVersion,
+            sectionVersion: confirmed.sectionVersion,
             version: confirmed.version,
         }
     );
@@ -222,6 +230,70 @@ export async function saveSessionEdit(
     confirmedPlacement?.();
 }
 
+function reasonSaved(card: BoardSession | undefined, previous: BoardSession, reason: string) {
+    return (
+        card &&
+        matchesSession(previous, card) &&
+        !card.archived &&
+        card.version === previous.version + 1 &&
+        card.inputVersion === previous.inputVersion &&
+        card.state === "deferred" &&
+        (card.deferReason ?? "") === reason &&
+        card.note === previous.note
+    );
+}
+
+async function saveReason(ports: EditsPorts, session: BoardSession, reason: string) {
+    const { accountScope, sessions } = ports.snapshot();
+    const current = sessions.find((row) => matchesSession(session, row));
+    if (
+        !current ||
+        session.state !== "deferred" ||
+        !matchesSessionMove(session, current) ||
+        !ports.canOpenEditor(current)
+    )
+        throw new Error("原搁置已变化，请重新核对当前会话。");
+    if (reason === (current.deferReason ?? "")) return;
+    const done = ports.changes.patch(accountScope, session, { deferReason: reason || null });
+    ports.invalidateSnapshot();
+    try {
+        const receipt = await ports.request("/api/state", {
+            ...sessionRevision(session),
+            intent: "edit-defer-reason",
+            deferReason: reason,
+        });
+        const data = ports.snapshot();
+        const confirmed = confirmedSessionState(data, session, receipt);
+        const latest = data.sessions.find((row) => matchesSession(session, row));
+        if (
+            data.accountScope !== accountScope ||
+            !reasonSaved(confirmed, session, reason) ||
+            !latest ||
+            (!matchesSessionMove(session, latest) && !reasonSaved(latest, session, reason))
+        )
+            throw new Error("原搁置已变化，请重新核对当前会话。");
+        ports.accept({
+            ...latest,
+            version: confirmed.version,
+            sectionVersion: confirmed.sectionVersion,
+            deferReason: reason || null,
+        });
+    } catch (error) {
+        done.rollback();
+        ports.invalidateSnapshot();
+        await ports.load();
+        const data = ports.snapshot();
+        if (
+            data.accountScope !== accountScope ||
+            !data.sessions.some((row) => reasonSaved(row, session, reason))
+        )
+            throw error;
+    } finally {
+        ports.invalidateSnapshot();
+        done();
+    }
+}
+
 function confirmedTitle(card?: BoardSession) {
     return card?.confirmedCloudTitle ?? card?.title;
 }
@@ -287,6 +359,19 @@ export function createBoardEdits(
         return readBackTitle(session, desired);
     }
     const editor: EditorPorts = {
+        reason: {
+            save: (session, reason) => saveReason(ports, session, reason),
+            current: (session) =>
+                ports.snapshot().sessions.find((row) => matchesSession(session, row)),
+            button(session) {
+                if (!editor.present(session)) return;
+                return (
+                    root.querySelector<HTMLButtonElement>(
+                        `${cardSelector(session.id)} [data-action="edit-defer-reason"]`,
+                    ) ?? undefined
+                );
+            },
+        },
         present: (session) =>
             ports.snapshot().sessions.some((row) => !row.archived && matchesSession(session, row)),
         rename: {

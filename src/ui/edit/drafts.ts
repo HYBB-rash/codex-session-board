@@ -99,3 +99,26 @@ export function failedEdit(card: BoardSession, update?: FailedEdit | null) {
     } else if (update) failedEdits.set(key, update);
     return failedEdits.get(key) ?? pendingCloudPlacement(card);
 }
+
+const reasonDrafts = new Map<string, { version: number; inputVersion: number; text: string }>();
+
+export function reasonDraft(card: BoardSession, text?: string | null) {
+    const key = draftKey(card);
+    const { version, inputVersion } = card;
+    if (text === null) reasonDrafts.delete(key);
+    else if (text !== undefined) reasonDrafts.set(key, { version, inputVersion, text });
+    const draft = reasonDrafts.get(key);
+    return draft?.version === version && draft.inputVersion === inputVersion
+        ? draft.text
+        : undefined;
+}
+
+const titles = new Map<string, { original: string; text: string }>();
+
+export function titleDraft(card: BoardSession, text?: string | null) {
+    const key = draftKey(card);
+    if (text === null) titles.delete(key);
+    else if (text !== undefined) titles.set(key, { original: card.title, text });
+    const draft = titles.get(key);
+    return draft?.original === card.title ? draft.text : undefined;
+}

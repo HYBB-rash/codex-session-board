@@ -91,6 +91,8 @@ export function projectPriority(
 
 function canProjectEdit(card: BoardSession, active: BoardSession | undefined, patch: SessionPatch) {
     if (!active || active.archived || active.version > card.version) return false;
+    if ("deferReason" in patch && !("state" in patch))
+        return active.state === "deferred" && matchesSessionMove(card, active);
     return !("state" in patch) || card.cloudManaged || matchesSessionMove(card, active);
 }
 
