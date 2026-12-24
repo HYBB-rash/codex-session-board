@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { runtimeIssue } from "../../i18n/wire/runtime.js";
 import { createWindowWatches } from "./file-watches.js";
 
 test("a late release can only settle its own window, host and watch ID", () => {
@@ -8,8 +9,8 @@ test("a late release can only settle its own window, host and watch ID", () => {
     const id = crypto.randomUUID();
     const replacement = crypto.randomUUID();
     const next = crypto.randomUUID();
-    assert.throws(() => first("local", "unowned", "register"));
-    assert.throws(() => first("local", id, "unknown"));
+    assert.throws(() => first("local", "unowned", "register"), { message: runtimeIssue.owner });
+    assert.throws(() => first("local", id, "unknown"), { message: runtimeIssue.watch });
     assert.deepEqual(first("local", id, "register"), []);
     assert.deepEqual(first("local", replacement, "register"), [id]);
     assert.deepEqual(second("local", id, "register"), []);

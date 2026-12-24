@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { IpcMain } from "electron";
 import * as server from "../../compat/server.js";
+import { runtimeIssue } from "../../i18n/wire/runtime.js";
 import { type BoardRelayRequest, createBoardBroker } from "./broker.js";
 
 const authority = "codex-enhancer:board-authority";
@@ -54,7 +55,7 @@ for (const retirement of ["did-navigate", "render-process-gone"]) {
         ipc.emit(result, old, { id: second.id, value: "wrong document" });
         ipc.emit(result, current, { id: second.id, value: "current" });
         ipc.emit(authority, old, undefined);
-        await assert.rejects(pending, /窗口已关闭/);
+        await assert.rejects(pending, { message: runtimeIssue.closed });
         assert.equal(await next, "current");
         assert.equal(service.activeAccount?.(), "account");
         for (let i = 0; i < 20; i++) ipc.emit(authority, current, "account");

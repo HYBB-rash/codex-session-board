@@ -12,6 +12,7 @@ import { historyDiagnostics } from "./issues/history.js";
 import { migrationDetail, migrationDiagnostics } from "./issues/migration.js";
 import { nativeWindowDiagnostics } from "./issues/nativeWindow.js";
 import { projectDiagnostics } from "./issues/project.js";
+import { runtimeDiagnostics } from "./issues/runtime.js";
 import { serviceArchiveDiagnostics } from "./issues/serviceArchive.js";
 import { serviceDetail } from "./issues/serviceDetail.js";
 import { serviceEditDiagnostics } from "./issues/serviceEdit.js";
@@ -21,6 +22,7 @@ import { sideChatDiagnostics } from "./issues/sideChat.js";
 import { storageDiagnostics } from "./issues/storage.js";
 
 const known = new Map([
+    ...runtimeDiagnostics,
     ...historyDiagnostics,
     ...desktopWorldDiagnostics,
     ...archiveWindowDiagnostics,

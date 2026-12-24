@@ -1,4 +1,4 @@
-import { phaseIsFromTurn } from "../../extensions/activity.js";
+import { checkingInputReason, phaseIsFromTurn } from "../../extensions/activity.js";
 import {
     type DesktopConnection,
     type HostConnection,
@@ -325,7 +325,7 @@ export function createNativeSends(
                 deferReason: null,
                 canArchive: false,
                 codexStatus: undefined,
-                archiveReason: "正在核对新输入",
+                archiveReason: checkingInputReason,
                 canDefer: false,
             };
         });

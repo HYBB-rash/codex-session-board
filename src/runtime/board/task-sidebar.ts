@@ -6,6 +6,7 @@ import {
 import { accountKey, cloudThreadId, isUuid } from "../../extensions/desktop/identity.js";
 import { withSidebarArchive } from "../../extensions/desktop/sidebar-archive.js";
 import type { BoardService } from "../../extensions/service.js";
+import { runtimeIssue } from "../../i18n/wire/runtime.js";
 import { isRecord, sameJsonValue } from "../../object.js";
 import type { DesktopResults } from "../../ui/archive/pilot.js";
 import type { BoardSnapshot } from "../../ui/controller.js";
@@ -70,7 +71,7 @@ export function createTaskSidebarBoard(
             sectionVersion !== card.sectionVersion ||
             card.cloudSource !== "work"
         )
-            throw new Error("侧栏归档资格已失效，请重新核对");
+            throw new Error(runtimeIssue.eligibility);
         const write: SidebarArchiveWrite = {
             action: "change",
             id,
@@ -97,10 +98,10 @@ export function createTaskSidebarBoard(
     return {
         desktopResults,
         async archive(body: object, card: BoardSession) {
-            if (!isRecord(body)) throw new Error("缺少归档请求");
+            if (!isRecord(body)) throw new Error(runtimeIssue.archive);
             const { id } = body;
             if (id !== card.id || card.accountScope !== board.accountScope())
-                throw new Error("当前会话已变更");
+                throw new Error(runtimeIssue.changed);
             if (card.cloudSource || cloud.owns(card.id)) {
                 try {
                     return await archiveCloud(card, body);
@@ -183,7 +184,7 @@ export function createTaskSidebarBoard(
         },
         save(edit?: object) {
             const { id } = isRecord(edit) ? edit : {};
-            if (!edit || typeof id !== "string") throw new Error("缺少会话状态");
+            if (!edit || typeof id !== "string") throw new Error(runtimeIssue.state);
             return cloud.owns(id)
                 ? cloud.edit(board.snapshot(), edit)
                 : board.request("/api/state", edit);

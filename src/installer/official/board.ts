@@ -8,7 +8,7 @@ import { errorText } from "../../error-text.js";
 import { clientUpdateChannel } from "../../extensions/client-updates.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { controllerIssue, controllerText } from "../../i18n/command/controller.js";
-import { compatPrefix } from "../../i18n/wire/compat.js";
+import { compatIssue, compatPrefix } from "../../i18n/wire/compat.js";
 import { createBoardAuthority } from "../../runtime/board/authority/ports/host.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
@@ -171,9 +171,9 @@ export async function invokeOfficialBoard(
         evaluate(
             connection,
             `(async () => {
-                if (!(${ownsBridge(binding)})) throw new Error("Codex 看板已重新连接，请重试");
+                if (!(${ownsBridge(binding)})) throw new Error(${JSON.stringify(compatIssue.reconnected)});
                 const value = await (${script});
-                if (!(${ownsBridge(binding)})) throw new Error("Codex 看板已重新连接，请重试");
+                if (!(${ownsBridge(binding)})) throw new Error(${JSON.stringify(compatIssue.reconnected)});
                 return value;
             })()`,
             30000,
@@ -637,7 +637,7 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
                   "codex-enhancer:board-relay",
                   request,
               );
-              if (!delivered) throw new Error("Codex 看板已重新连接，请重试");
+              if (!delivered) throw new Error(compatIssue.reconnected);
           })
         : undefined;
     const controller = new AbortController();

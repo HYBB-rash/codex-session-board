@@ -3,6 +3,8 @@ import { join } from "node:path";
 import type { IpcMain, IpcMainEvent, WebContents } from "electron";
 import { hostUnavailableError } from "../../compat/board-availability.js";
 import { startBoardServer } from "../../compat/server.js";
+import { runtimeIssue } from "../../i18n/wire/runtime.js";
+import { storageIssue } from "../../i18n/wire/storage.js";
 import { stateDir } from "../../installer/paths.js";
 import { boardUpdateStatus } from "../../installer/release/store.js";
 import { boardDocument, boardFrame, handleBoard } from "../ipc/guard.js";
@@ -34,13 +36,13 @@ export function createBoardRelay<Owner>(
         if (activeOwner !== owner) return;
         activeOwner = undefined;
         activeAccount = undefined;
-        pending.cancel("Codex 窗口已关闭");
+        pending.cancel(runtimeIssue.closed);
     }
 
     function publish(owner: Owner, account: unknown): void {
         if (activeOwner !== undefined && activeOwner !== owner) return;
         const next = typeof account === "string" ? account : undefined;
-        if (activeAccount !== next) pending.cancel("Codex 看板账号已变更");
+        if (activeAccount !== next) pending.cancel(runtimeIssue.account);
         activeOwner = owner;
         activeAccount = next;
     }
@@ -67,7 +69,7 @@ export function createBoardRelay<Owner>(
             account,
             ...(body === undefined ? {} : { body }),
         };
-        return pending.request(id, owner, 30000, "Codex 看板请求超时", () => {
+        return pending.request(id, owner, 30000, runtimeIssue.timeout, () => {
             void Promise.resolve(send(owner, request)).catch((error: unknown) =>
                 pending.reject(id, error),
             );
@@ -106,7 +108,7 @@ export function createBoardBroker() {
         const watches = new WeakMap<WebContents, ReturnType<typeof createWindowWatches>>();
         handleBoard(ipcMain, fileWatchChannel, ({ sender, senderFrame }, host, id, action) => {
             if (sender.isDestroyed() || senderFrame !== sender.mainFrame)
-                throw new Error("enhancer IPC rejected");
+                throw new Error(storageIssue.ipc);
             const update = watches.get(sender) ?? createWindowWatches();
             watches.set(sender, update);
             return update(host, id, action);

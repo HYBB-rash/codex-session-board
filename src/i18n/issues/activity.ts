@@ -3,6 +3,7 @@ import { pairDiagnostics } from "../pair.js";
 import { activityIssue } from "../wire/activity.js";
 
 const activityReason = messages({
+    checkingInput: { "en-US": "Checking for new input", "zh-CN": "正在核对新输入" },
     approval: {
         "en-US": "Waiting for your approval to continue.",
         "zh-CN": "等待你批准后继续执行。",
