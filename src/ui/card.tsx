@@ -120,6 +120,8 @@ function sessionExcerpt({ session, model }: SessionCardProps) {
     )
         return;
     if (session.source === "cloud") {
+        if (session.cloudSource === "work" && session.state === "review" && !session.readOnly)
+            return session.reviewExcerpt?.trim();
         if (
             session.cloudSource === "work" &&
             session.state === "blocked" &&

@@ -53,6 +53,7 @@ import {
     type ThreadId,
 } from "../../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../../extensions/desktop/session-link.js";
+import { cachedWorkReviews } from "../../../extensions/desktop/work-messages.js";
 import {
     type CloudInterruption,
     type CloudLifecycleWrite,
@@ -1969,6 +1970,8 @@ export function withCloudBoard(
         if (!board.cloudAccount()) return { ...localSnapshot(), cloudEnabled: false };
         const visit = cloud.generation();
         const data = await cloud.snapshot(base, force, Boolean(boardRoute));
+        if (boardRoute && visit && visit === cloud.generation())
+            data.sessions = await cachedWorkReviews(data.sessions, signal);
         signal?.throwIfAborted();
         if (!force) displayedVisit = visit;
         return currentView(data, visit);

@@ -138,6 +138,11 @@ function examples() {
         reason: "需要你的回答",
     };
     const confirmed = make("Work 等待输入", "blocked", { ...work, cloudExecution: "blocked" });
+    const workReview = make("Work 回复", "review", {
+        ...work,
+        reviewExcerpt: result,
+        cloudExecution: "review",
+    });
     const other = make("手动管理", "blocked", { ...work, cloudExecution: "review", manual: true });
     const sessions = [
         running,
@@ -146,12 +151,14 @@ function examples() {
         blocked,
         confirmed,
         other,
+        workReview,
+        make("Work 只读", "review", { ...work, readOnly: true, reviewExcerpt: result }),
         make("等待补充", "deferred"),
         make("待核对", "review", { reviewExcerpt: "未核实" }),
         make("已撤权", "review", { readOnly: true, reviewExcerpt: result, previewTurnId: "old" }),
     ];
 
-    return { ...cards, confirmed, sessions, work };
+    return { ...cards, confirmed, sessions, work, workReview };
 }
 
 function cardReads({ accountScope, project, sessions }) {
@@ -188,7 +195,7 @@ function cardReads({ accountScope, project, sessions }) {
 
 function checkContent(
     { row, find, root },
-    { running, review, deferred, blocked, result, work, project, confirmed },
+    { running, review, deferred, blocked, result, work, project, confirmed, workReview },
 ) {
     const content = (item, selector) => row(item).querySelector(selector)?.textContent;
     const excerpt = (item) => content(item, ".card-excerpt");
@@ -202,7 +209,8 @@ function checkContent(
             !row(review).querySelector("strong") &&
             excerpt(blocked) === blocked.reason &&
             excerpt(confirmed) === work.reason &&
-            root.querySelectorAll(".card-excerpt").length === 3,
+            excerpt(workReview) === result &&
+            root.querySelectorAll(".card-excerpt").length === 4,
         "missing, untrusted or non-literal card content",
     );
     requireInBrowser(
