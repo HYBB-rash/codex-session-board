@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { macCheckIssue } from "../../i18n/command/macCheck.js";
 import { sha256File } from "../asar.js";
 import { assertIsolatedPath, assertSeparateFromSource } from "../copy.js";
 import type { InstallState } from "../install.js";
@@ -22,33 +23,33 @@ export function withMacCopyLock<Result>(source: string, operation: () => Result)
 
 export function hasBundle(entry: string): boolean {
     const stat = fs.lstatSync(entry, { throwIfNoEntry: false });
-    if (stat && !stat.isDirectory()) throw new Error(`expected a macOS app directory at ${entry}`);
+    if (stat && !stat.isDirectory()) throw macCheckIssue("directory", { path: entry });
     return Boolean(stat);
 }
 
 export function dittoBundle(source: string, destination: string): void {
-    if (hasBundle(destination)) throw new Error(`macOS bundle already exists at ${destination}`);
+    if (hasBundle(destination)) throw macCheckIssue("conflict", { path: destination });
     execFileSync("/usr/bin/ditto", [source, destination], { stdio: "inherit" });
 }
 
 export function officialBackup(codeHash: string): string {
-    if (!/^[a-f0-9]{40}$/.test(codeHash)) throw new Error("invalid official macOS signature hash");
+    if (!/^[a-f0-9]{40}$/.test(codeHash)) throw macCheckIssue("signature");
     return path.join(paths.backupDir, `mac-${codeHash}.app`);
 }
 
 export function verifyBundleState(bundle: string, state: InstallState): void {
     const receipt = state.mac;
-    if (!receipt) throw new Error("missing macOS bundle receipt");
+    if (!receipt) throw macCheckIssue("receipt");
     const { path: relativeArchive, originalSha256, patchedSha256 } = state.files.archive;
     const archive = path.join(bundle, relativeArchive);
     const removed = state.status === "removed";
     const expectedArchive = removed ? originalSha256 : patchedSha256;
     if (!hasBundle(bundle) || sha256File(archive) !== expectedArchive) {
-        throw new Error(`macOS archive does not match the installation receipt at ${bundle}`);
+        throw macCheckIssue("archive", { path: bundle });
     }
     const signature = removed ? verifyOfficialCopy(bundle, archive) : verifyMacSignature(bundle);
     const expectedCodeHash = removed ? receipt.originalCodeHash : receipt.patchedCodeHash;
-    if (signature !== expectedCodeHash) throw new Error("macOS signature differs from the receipt");
+    if (signature !== expectedCodeHash) throw macCheckIssue("mismatch");
 }
 
 export function recoverMacCopy(
@@ -63,7 +64,7 @@ export function recoverMacCopy(
     const target = hasBundle(paths.testApp);
     const previous = hasBundle(displaced);
     if (pending && !candidate) {
-        if (!target) throw new Error("missing macOS bundle after publication");
+        if (!target) throw macCheckIssue("publish");
         verifyBundleState(paths.testApp, pending);
         try {
             persist(pending);
@@ -74,7 +75,7 @@ export function recoverMacCopy(
             throw error;
         }
     } else if (previous) {
-        if (!pending || target) throw new Error("conflicting macOS copy transaction paths");
+        if (!pending || target) throw macCheckIssue("paths");
         fs.renameSync(displaced, paths.testApp);
     }
     clearMacWorkspace();
@@ -89,7 +90,7 @@ function clearMacWorkspace(): void {
 export function publishMacCopy(state: InstallState, hadPrevious: boolean): void {
     assertIsolatedPath(paths.testApp, state.source.path);
     if (hasBundle(paths.testApp) !== hadPrevious) {
-        throw new Error("macOS copy target changed while preparing the transaction");
+        throw macCheckIssue("changed");
     }
     publishFile(`${macPending}.next`, macPending, `${JSON.stringify(state, null, 2)}\n`, 0o600);
     if (hadPrevious) fs.renameSync(paths.testApp, displaced);

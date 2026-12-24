@@ -34,7 +34,7 @@ test("framework detection finds one enabled digest across a read boundary", (con
     writeFileSync(binary, Buffer.concat([padding, slot]));
     assert.equal(embeddedFramework(bundle), realpathSync(binary));
     writeFileSync(binary, Buffer.concat([padding, slot, slot]));
-    assert.throws(() => embeddedFramework(bundle), /multiple enabled ASAR digest slots/);
+    assert.throws(() => embeddedFramework(bundle), { issue: "slots" });
 });
 
 test("the framework digest uses Electron's dictionary hash and the arm64 section", (context) => {
@@ -72,7 +72,7 @@ test("the framework digest uses Electron's dictionary hash and the arm64 section
     const file = openSync(binary, "r");
     try {
         assert.equal(assertFrameworkDigest(file, digest), slotOffset + sentinel.length + 2);
-        assert.throws(() => assertFrameworkDigest(file, Buffer.alloc(32)), /does not match/);
+        assert.throws(() => assertFrameworkDigest(file, Buffer.alloc(32)), { issue: "digest" });
     } finally {
         closeSync(file);
     }

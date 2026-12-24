@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { archiveCheckIssue } from "../../i18n/command/archiveCheck.js";
+import { macCheckIssue } from "../../i18n/command/macCheck.js";
 import { sha256ArchiveHeader } from "../asar.js";
 import { type Detection, readFuses } from "../detect.js";
 import { isSha256 } from "../file-hash.js";
@@ -41,7 +42,7 @@ export function embeddedFramework(appDirectory: string): string | null {
         if (!fs.statSync(binary, { throwIfNoEntry: false })?.isFile()) continue;
         const offsets = embeddedDigestOffsets(binary);
         if (offsets.length === 0) continue;
-        if (offsets.length !== 1 || match) throw new Error("multiple enabled ASAR digest slots");
+        if (offsets.length !== 1 || match) throw macCheckIssue("slots");
         match = fs.realpathSync(binary);
     }
     return match;
@@ -56,7 +57,7 @@ export function integrityDigest(manifest: Readonly<Record<string, IntegrityEntry
     const hash = createHash("sha256");
     for (const key of Object.keys(manifest).sort()) {
         const entry = manifest[key];
-        if (!entry) throw new Error("missing ASAR integrity entry");
+        if (!entry) throw macCheckIssue("missing");
         hash.update(key).update(entry.algorithm).update(entry.hash);
     }
     return hash.digest();
@@ -76,10 +77,10 @@ function validEntry(entry: unknown): entry is IntegrityEntry {
 function readIntegrity(plist: string): Record<string, IntegrityEntry> {
     const record: unknown = JSON.parse(extractPlist(plist, "ElectronAsarIntegrity", "json"));
     if (typeof record !== "object" || !record || Array.isArray(record)) {
-        throw new Error("invalid ASAR integrity dictionary");
+        throw macCheckIssue("manifest");
     }
     const entries = Object.entries(record).map(([key, entry]): [string, IntegrityEntry] => {
-        if (!validEntry(entry)) throw new Error(`invalid integrity entry for ${key}`);
+        if (!validEntry(entry)) throw macCheckIssue("entry", { key });
         return [key, entry];
     });
     return Object.fromEntries(entries);
@@ -89,13 +90,13 @@ function segmentSlot(commands: Buffer, offset: number, size: number): number[] {
     const segment = commands.toString("ascii", offset + 8, offset + 20);
     if (segment !== "__DATA_CONST") return [];
     const sectionCount = commands.readUInt32LE(offset + 64);
-    if (72 + sectionCount * 80 > size) throw new Error("invalid framework sections");
+    if (72 + sectionCount * 80 > size) throw macCheckIssue("sections");
     const slots: number[] = [];
     for (let section = offset + 72; section < offset + 72 + sectionCount * 80; section += 80) {
         const name = commands.toString("ascii", section, section + 16).replace(/\0+$/, "");
         if (name !== "__asar_integrity") continue;
         if (commands.readBigUInt64LE(section + 40) !== BigInt(slotLength)) {
-            throw new Error("unsupported ASAR digest section size");
+            throw macCheckIssue("size");
         }
         slots.push(commands.readUInt32LE(section + 48));
     }
@@ -105,25 +106,25 @@ function segmentSlot(commands: Buffer, offset: number, size: number): number[] {
 function digestSection(file: number): number {
     const header = readExactBytes(file, 32, 0, truncatedFramework);
     if (header.readUInt32LE(0) !== 0xfeedfacf || header.readUInt32LE(4) !== 0x0100000c) {
-        throw new Error("embedded ASAR integrity requires a thin arm64 framework");
+        throw macCheckIssue("arch");
     }
     const commandsSize = header.readUInt32LE(20);
-    if (commandsSize > 1024 * 1024) throw new Error("invalid framework load command size");
+    if (commandsSize > 1024 * 1024) throw macCheckIssue("commands");
     const commands = readExactBytes(file, commandsSize, header.length, truncatedFramework);
     const offsets: number[] = [];
     for (let offset = 0; offset < commands.length; ) {
-        if (offset + 8 > commands.length) throw new Error("truncated framework load command");
+        if (offset + 8 > commands.length) throw macCheckIssue("truncated");
         const command = commands.readUInt32LE(offset);
         const size = commands.readUInt32LE(offset + 4);
         if (size < 8 || offset + size > commands.length) {
-            throw new Error("invalid framework load command");
+            throw macCheckIssue("invalid");
         }
         if (command === 0x19 && size >= 72) offsets.push(...segmentSlot(commands, offset, size));
         offset += size;
     }
     const [slot] = offsets;
     if (slot === undefined || offsets.length !== 1) {
-        throw new Error("missing or repeated ASAR digest section");
+        throw macCheckIssue("duplicate");
     }
     return slot;
 }
@@ -137,7 +138,7 @@ export function assertFrameworkDigest(file: number, digest: Buffer): number {
         slot[sentinel.length + 1] !== 1 ||
         !slot.subarray(sentinel.length + 2).equals(digest)
     ) {
-        throw new Error("enabled framework ASAR digest does not match the signed plist");
+        throw macCheckIssue("digest");
     }
     return offset + sentinel.length + 2;
 }
@@ -153,22 +154,22 @@ export function verifyEmbeddedIntegrity(copy: Detection, binary: string): Embedd
     const framework = path.join(copy.appDir, "Contents/Frameworks/Codex Framework.framework");
     const expected = fs.realpathSync(path.join(framework, "Codex Framework"));
     if (binary !== expected || !binary.startsWith(`${framework}${path.sep}`)) {
-        throw new Error("unsupported Codex framework location");
+        throw macCheckIssue("location");
     }
     const fuses = readFuses(binary)?.flags;
     const required = ["EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar"];
     if (!fuses || !required.every((name) => fuses[name])) {
-        throw new Error("the Codex ASAR integrity fuses must remain enabled");
+        throw macCheckIssue("fuses");
     }
     const plist = bundlePlist(copy.appDir);
     const { archivePath, relativeArchive } = copy.archive;
     if (fs.realpathSync(plist) !== plist || fs.realpathSync(archivePath) !== archivePath) {
-        throw new Error("ASAR integrity metadata must reside inside the app bundle");
+        throw macCheckIssue("inside");
     }
     const key = relativeArchive.replace(/^Contents\//, "");
     const manifest = readIntegrity(plist);
     if (manifest[key]?.hash !== sha256ArchiveHeader(archivePath)) {
-        throw new Error("ASAR header does not match the signed plist");
+        throw macCheckIssue("header");
     }
     const digest = integrityDigest(manifest);
     withFileDescriptor(binary, "r", (file) => assertFrameworkDigest(file, digest));
@@ -183,7 +184,7 @@ export function updateEmbeddedIntegrity(copy: Detection, integrity: EmbeddedInte
     withFileDescriptor(integrity.binary, "r+", (file) => {
         const offset = assertFrameworkDigest(file, integrity.digest);
         if (fs.writeSync(file, digest, 0, digest.length, offset) !== digest.length) {
-            throw new Error("could not replace the framework ASAR digest");
+            throw macCheckIssue("replace");
         }
     });
 }
