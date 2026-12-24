@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sha256Hex } from "../encoding.js";
+import { accountKey } from "./identity.js";
 import type { DesktopModules } from "./native-modules.js";
-import { bindDictation } from "./sticky-dictation.js";
+import { bindDictation, type Dictate } from "./sticky-dictation.js";
 
 const build = "26.1215.41732";
 const signedIn = {
@@ -14,7 +16,7 @@ const signedIn = {
     accountId: "workspace",
 };
 
-function fixture() {
+async function fixture(version = build, scopeOverride?: string) {
     const values = new Map<string, unknown>([
         ["user", "u"],
         ["auth", signedIn],
@@ -109,11 +111,24 @@ function fixture() {
         ),
     }) satisfies DesktopModules;
     const controller = new AbortController();
-    const open = (version = build) =>
-        bindDictation(loader, version, () => {
+    const board = new AbortController();
+    let available: Dictate | undefined;
+    await bindDictation(
+        loader,
+        version,
+        () => {
             if (state.ambiguous) throw new Error("ambiguous renderer");
             return state.bound;
-        });
+        },
+        {
+            accountScope: scopeOverride ?? (await sha256Hex(accountKey(signedIn))),
+            signal: board.signal,
+            update(value) {
+                available = value;
+            },
+        },
+    );
+    const open = () => available;
     const input = {
         signal: controller.signal,
         recording(finish: () => void) {
@@ -133,6 +148,7 @@ function fixture() {
     }
     return {
         calls,
+        board,
         watchers,
         controller,
         binding,
@@ -154,7 +170,7 @@ function fixture() {
 
 test("sticky voice binds only a capable signed-in window and checks it again before capture", async () => {
     for (const key of ["account", "user", "voice"]) {
-        const f = fixture();
+        const f = await fixture();
         const listen = f.open();
         assert.ok(listen);
         f.change(key, undefined);
@@ -165,7 +181,7 @@ test("sticky voice binds only a capable signed-in window and checks it again bef
 });
 
 test("sticky voice respects microphone ownership and only finishes once", async () => {
-    const f = fixture();
+    const f = await fixture();
     const listen = f.open();
     assert.ok(listen);
     f.state.free = false;
@@ -181,12 +197,13 @@ test("sticky voice respects microphone ownership and only finishes once", async 
     assert.equal(await result, "等周五");
     f.preview();
     assert.deepEqual(f.calls, ["claim", "start", "ready", "等", "waiting", "finish", "dispose"]);
+    f.board.abort();
     assert.equal(f.watchers.size, 0);
 });
 
 test("sticky voice releases capture on cancellation, account change and window retirement", async () => {
     for (const cause of ["cancel", "account", "window", "permission"]) {
-        const f = fixture();
+        const f = await fixture();
         const listen = f.open();
         assert.ok(listen);
         const result = listen(f.input);
@@ -199,6 +216,7 @@ test("sticky voice releases capture on cancellation, account change and window r
         f.preview();
         f.stop();
         assert.deepEqual(f.calls, ["claim", "start", "ready", "dispose"]);
+        f.board.abort();
         assert.equal(f.watchers.size, 0);
     }
 });
@@ -207,7 +225,7 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test("the recorder is ready only after a live first frame, and failures release it", async () => {
     for (const cause of ["denied", "cancelled", "flushed"]) {
-        const f = fixture();
+        const f = await fixture();
         let fail!: () => void;
         f.state.firstFrame = new Promise<void>((_, reject) => {
             fail = () => reject(new Error("no frames"));
@@ -226,13 +244,14 @@ test("the recorder is ready only after a live first frame, and failures release 
             await assert.rejects(result);
             assert.deepEqual(f.calls, ["claim", "start", "dispose"]);
         }
+        f.board.abort();
         assert.equal(f.watchers.size, 0);
     }
 });
 
 test("cancel and lost window evidence invalidate preview and queued finish immediately", async () => {
     for (const cause of ["ambiguous", "cancel", "window"]) {
-        const f = fixture();
+        const f = await fixture();
         const result = f.begin();
         await turn();
         if (cause === "ambiguous") f.state.ambiguous = true;
@@ -242,13 +261,14 @@ test("cancel and lost window evidence invalidate preview and queued finish immed
         f.stop();
         await assert.rejects(result);
         assert.deepEqual(f.calls, ["claim", "start", "ready", "dispose"]);
+        f.board.abort();
         assert.equal(f.watchers.size, 0);
     }
 });
 
 test("two sticky editors cannot record concurrently even before the native claim settles", async () => {
-    const a = fixture();
-    const b = fixture();
+    const a = await fixture();
+    const b = await fixture();
     const first = a.begin();
     const second = assert.rejects(b.begin(), { name: "NotReadableError" });
     await turn();
@@ -259,13 +279,14 @@ test("two sticky editors cannot record concurrently even before the native claim
 });
 
 test("only reviewed dictation profiles with intact cached modules expose capture", async () => {
-    const f = fixture();
-    assert.equal(f.open("26.1212.42035"), undefined);
-    assert.equal(f.open("26.1218.51550"), undefined);
-    assert.equal(f.open("unknown"), undefined);
+    const f = await fixture();
+    for (const version of ["26.1212.42035", "26.1218.51550", "unknown"]) {
+        assert.equal((await fixture(version)).open(), undefined);
+    }
     const listen = f.open();
     assert.ok(listen);
     Reflect.deleteProperty(f.loader.c, "k7mz");
+    f.change("auth", signedIn);
     assert.equal(f.open(), undefined);
     await assert.rejects(listen(f.input));
     assert.deepEqual(f.calls, []);
@@ -281,7 +302,7 @@ test("native sign-in and selected workspace must agree until the result arrives"
         { authMethod: "apikey" },
         { hasChatGptToken: false },
     ]) {
-        const f = fixture();
+        const f = await fixture();
         const result = f.begin();
         await turn();
         f.change("auth", { ...signedIn, ...delta });
@@ -289,4 +310,22 @@ test("native sign-in and selected workspace must agree until the result arrives"
         await assert.rejects(result);
         assert.deepEqual(f.calls, ["claim", "start", "ready", "dispose"]);
     }
+});
+
+test("an account grant cannot outlive the visible board or be reused on reauthorization", async () => {
+    const foreign = await fixture(build, "another-board");
+    assert.equal(foreign.open(), undefined);
+    foreign.board.abort();
+    const f = await fixture();
+    const initial = f.open();
+    assert.ok(initial);
+    f.change("voice", { isCapable: false });
+    assert.equal(f.open(), undefined);
+    f.change("voice", { isCapable: true });
+    await assert.rejects(initial(f.input));
+    assert.deepEqual(f.calls, []);
+    f.board.abort();
+    await turn();
+    assert.equal(f.open(), undefined);
+    assert.equal(f.watchers.size, 0);
 });

@@ -1,19 +1,5 @@
-import {
-    computed,
-    type InjectionKey,
-    inject,
-    nextTick,
-    onBeforeUnmount,
-    onMounted,
-    type Ref,
-    ref,
-    shallowRef,
-    watch,
-} from "vue";
+import { computed, nextTick, onBeforeUnmount, type Ref, ref, watch } from "vue";
 import type { Dictate } from "../../extensions/desktop/sticky-dictation";
-
-export type OpenDictation = () => Promise<Dictate | undefined>;
-export const stickyVoice: InjectionKey<OpenDictation | undefined> = Symbol("stickyVoice");
 
 function failure(error: unknown) {
     switch (error instanceof Error ? error.name : "") {
@@ -33,10 +19,9 @@ export function useStickyVoice(
     input: Ref<HTMLTextAreaElement | undefined>,
     text: Ref<string>,
     notice: Ref<string>,
+    dictate: Readonly<Ref<Dictate | undefined>>,
     disabled: Ref<boolean>,
 ) {
-    const open = inject(stickyVoice, undefined);
-    const dictate = shallowRef<Dictate>();
     const phase = ref<"启动中" | "录音中" | "转录中">();
     const partial = ref<string>();
     const display = computed({
@@ -129,7 +114,12 @@ export function useStickyVoice(
         phase.value = "启动中";
         timeout(20000);
         const current = () =>
-            active === controller && !disabled.value && !retired && original === text.value;
+            active === controller &&
+            !disabled.value &&
+            !retired &&
+            original === text.value &&
+            dictate.value === run &&
+            field.closest("dialog")?.open;
         let caret = begin;
         try {
             const transcript = await record(controller, run, insert);
@@ -148,29 +138,18 @@ export function useStickyVoice(
         }
     }
 
-    onMounted(async () => {
-        if (!open) return;
-        const available = await open().catch(() => undefined);
-        if (!retired) dictate.value = available;
-    });
     watch(
-        disabled,
-        (value) => {
-            if (value && active) reset();
+        [disabled, dictate],
+        ([blocked]) => {
+            if (!active) return;
+            if (blocked) return reset();
+            cancel();
+            notice.value = "听写已中断，原文已保留。";
         },
         { flush: "sync" },
     );
-    const hide = () => {
-        if (document.hidden) reset();
-    };
-    onMounted(() => {
-        document.addEventListener("visibilitychange", hide);
-        window.addEventListener("pagehide", reset);
-    });
     onBeforeUnmount(() => {
         retired = true;
-        document.removeEventListener("visibilitychange", hide);
-        window.removeEventListener("pagehide", reset);
         reset();
     });
     return { display, phase, elapsed, dictate, start, cancel, stop: () => stop?.() };

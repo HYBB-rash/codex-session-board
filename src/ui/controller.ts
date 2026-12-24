@@ -11,6 +11,7 @@ import { type CatalogProject, createBoardBrowse, type HostIdentity } from "./bro
 import { type BoardModel, mountBoard } from "./columns";
 import { createBoardNewTarget } from "./connection/new/target";
 import { createProjectAssignment } from "./connection/project-assignment";
+import { createBoardDictation, type OpenDictation } from "./edit/board-voice";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { createBoardHealth } from "./health/banner";
 import type { BoardHealth } from "./health/report";
@@ -114,6 +115,7 @@ export function startBoardPage(
     desktopResults?: DesktopResults,
     filterMemory?: BoardFilterMemory,
     subscribedChanges?: SessionChanges,
+    openDictation?: OpenDictation,
 ) {
     const openConversation = conversation?.open;
     const changes = subscribedChanges ?? createSessionChanges();
@@ -136,7 +138,18 @@ export function startBoardPage(
     let observedAt = 0;
     let reading: { promise: Promise<void>; controller: AbortController } | undefined;
     let openingSession = false;
-    let visible = true;
+    const visible = ref(true);
+    const dictate = createBoardDictation(
+        openDictation,
+        () => {
+            const page = accepted.value;
+            if (!visible.value || readError.value || !page || page.offline) return;
+            return page.sessions.some((card) => card.state === "deferred")
+                ? page.accountScope
+                : undefined;
+        },
+        lifetime.signal,
+    );
 
     function byId<Element extends HTMLElement>(id: string): Element {
         const element = root.querySelector(`#${id}`);
@@ -326,7 +339,7 @@ export function startBoardPage(
     }
 
     const render = (resetState: string | null = null, withdrawn = false) => {
-        if ((!visible && !withdrawn) || lifetime.signal.aborted || dragActive()) return;
+        if ((!visible.value && !withdrawn) || lifetime.signal.aborted || dragActive()) return;
         browse.filters.update(displaySnapshot(), snapshot(), readError.value !== null);
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
@@ -502,7 +515,7 @@ export function startBoardPage(
     function applySnapshot(next: BoardSnapshot) {
         if (next.accountScope && !accepted.value?.accountScope)
             browse.filters.restore(next.accountScope);
-        const withdrawn = !visible && withdrawsSessions(next, true);
+        const withdrawn = !visible.value && withdrawsSessions(next, true);
         if (dragActive() && withdrawsSessions(next)) board.drag.cancel();
         accepted.value = next;
         observedAt = performance.now();
@@ -669,6 +682,7 @@ export function startBoardPage(
         ...page,
         changes,
         accept,
+        dictate,
         canOpenEditor: (session) => archive.cardActions(session).canOpenEditor,
         canAdjust: (session) =>
             archive.cardActions(session).canAdjust &&
@@ -734,12 +748,12 @@ export function startBoardPage(
     }
     let poll: number | undefined = window.setInterval(checkSnapshot, 4000);
     function setVisible(next: boolean) {
-        if (lifetime.signal.aborted || visible === next) return;
-        visible = next;
+        if (lifetime.signal.aborted || visible.value === next) return;
+        visible.value = next;
         window.clearInterval(poll);
-        poll = visible ? window.setInterval(checkSnapshot, 4000) : undefined;
-        pluginUpdate.setVisible(visible);
-        if (visible) {
+        poll = next ? window.setInterval(checkSnapshot, 4000) : undefined;
+        pluginUpdate.setVisible(next);
+        if (next) {
             render();
             void reload();
         } else board.drag.cancel();

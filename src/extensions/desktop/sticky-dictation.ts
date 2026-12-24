@@ -1,4 +1,6 @@
+import { sha256Hex } from "../encoding.js";
 import { type FedoraWindowApi, fedoraWindowApis } from "./fedora-modules.js";
+import { accountKey } from "./identity.js";
 import { type DesktopModules, loadedExports } from "./native-modules.js";
 import { recognizedEntry, sidebarBuild } from "./renderer.js";
 
@@ -155,55 +157,114 @@ function access(loader: DesktopModules, build: string, current: () => boolean) {
     const { auth, user, workspace, capability, getBinding, Capture, bound } = parts;
     const binding = getBinding();
     const { scope, abortController } = binding;
-    const userId = scope.get(user);
-    const accountId = scope.get(workspace);
-    if (typeof userId !== "string" || !userId || typeof accountId !== "string" || !accountId)
-        return;
-    function eligible(reader: Reader) {
+    function owner(reader: Reader = scope) {
         const login = reader.get(auth) as LoginState | undefined;
+        const userId = reader.get(user);
+        const accountId = reader.get(workspace);
         if (
-            !signedIn(login, userId, accountId) ||
-            reader.get(user) !== userId ||
-            reader.get(workspace) !== accountId
+            typeof userId !== "string" ||
+            !userId ||
+            typeof accountId !== "string" ||
+            !accountId ||
+            !signedIn(login, userId, accountId)
         )
-            return false;
+            return;
         const permission = reader.get(capability, { name: "dictation.composer" }) as {
             isCapable?: boolean;
         };
-        return permission?.isCapable === true;
+        if (
+            permission?.isCapable !== true ||
+            abortController.signal.aborted ||
+            !current() ||
+            !bound() ||
+            getBinding() !== binding
+        )
+            return;
+        return accountKey({ userId, accountId });
     }
-    const valid = () =>
-        current() &&
-        bound() &&
-        getBinding() === binding &&
-        !abortController.signal.aborted &&
-        eligible(scope);
-    if (!valid()) return;
-    return { binding, Capture, eligible, valid, account: { userId, accountId } };
+    return { binding, Capture, owner };
 }
 
-export async function desktopDictation(): Promise<Dictate | undefined> {
+interface Subscription {
+    accountScope: string;
+    signal: AbortSignal;
+    update(dictate: Dictate | undefined): void;
+}
+
+export async function desktopDictation(board: Subscription) {
     const entry = recognizedEntry();
     const build = sidebarBuild();
-    if (!entry || !fedoraWindowApis.get(build)?.dictation) return;
+    if (!entry || !fedoraWindowApis.get(build)?.dictation || board.signal.aborted) return;
     const src = entry.src;
     const current = () =>
         recognizedEntry() === entry && entry.src === src && sidebarBuild() === build;
     const loader: DesktopModules = (await import(src)).__webpack_require__;
-    return bindDictation(loader, build, current);
+    return bindDictation(loader, build, current, board);
 }
 
-export function bindDictation(
+export async function bindDictation(
     loader: DesktopModules,
     build: string,
     current: () => boolean,
-): Dictate | undefined {
+    board: Subscription,
+) {
+    if (board.signal.aborted) return;
     const native = access(loader, build, current);
-    if (native) return (input) => record(native, input);
-    return;
+    if (!native) return;
+    const { binding, Capture, owner } = native;
+    const signal = AbortSignal.any([board.signal, binding.abortController.signal]);
+    if (signal.aborted) return;
+    let grant: { key: string; controller: AbortController } | undefined;
+    function retire() {
+        if (!grant) return;
+        grant.controller.abort();
+        grant = undefined;
+        board.update(undefined);
+    }
+    async function offer(key: string, controller: AbortController) {
+        const valid = () => !signal.aborted && !controller.signal.aborted && owner() === key;
+        try {
+            if ((await sha256Hex(key)) !== board.accountScope || !valid()) return;
+            board.update((input) =>
+                record(
+                    { binding, Capture, valid },
+                    {
+                        ...input,
+                        signal: AbortSignal.any([input.signal, controller.signal]),
+                    },
+                ),
+            );
+        } catch {
+            if (controller === grant?.controller) retire();
+        }
+    }
+    let pending: Promise<void> | undefined;
+    const detach = binding.scope.watch((reader) => {
+        try {
+            const key = owner(reader);
+            if (key === grant?.key) return;
+            retire();
+            if (!key || signal.aborted) return;
+            grant = { key, controller: new AbortController() };
+            pending = offer(key, grant.controller);
+        } catch {
+            retire();
+        }
+    });
+    const close = () => {
+        retire();
+        detach();
+    };
+    if (signal.aborted) close();
+    else signal.addEventListener("abort", close, { once: true });
+    await pending;
 }
 
-type Native = NonNullable<ReturnType<typeof access>>;
+interface Native {
+    binding: Binding;
+    Capture: Recorder;
+    valid(): boolean;
+}
 
 let recording = false;
 
@@ -217,7 +278,7 @@ async function record(native: Native, input: VoiceInput) {
     }
 }
 
-async function captureSpeech({ binding, Capture, eligible, valid }: Native, input: VoiceInput) {
+async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceInput) {
     const { scope, abortController } = binding;
     const signal = AbortSignal.any([input.signal, abortController.signal]);
     if (!valid() || signal.aborted) throw new Error("当前无法听写");
@@ -294,16 +355,8 @@ async function captureSpeech({ binding, Capture, eligible, valid }: Native, inpu
         if (!current() || finishing) return;
         input.recording(stop);
     }
-    let detach: (() => void) | undefined;
     try {
         signal.addEventListener("abort", abort, { once: true });
-        detach = scope.watch((reader) => {
-            try {
-                if (!eligible(reader)) abort();
-            } catch (error) {
-                fail(error);
-            }
-        });
         void start().catch(fail);
         const transcript = await result;
         if (!current() || typeof transcript !== "string") throw new Error("听写已中断");
@@ -312,10 +365,6 @@ async function captureSpeech({ binding, Capture, eligible, valid }: Native, inpu
         retired = true;
         signal.removeEventListener("abort", abort);
         listeners.abort();
-        try {
-            capture.dispose();
-        } finally {
-            detach?.();
-        }
+        capture.dispose();
     }
 }

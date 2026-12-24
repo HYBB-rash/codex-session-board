@@ -17,6 +17,7 @@ import {
     type SessionChanges,
 } from "../session-changes";
 import { chooseStickyPrompt } from "../shared/card/sticky-prompts";
+import type { BoardDictation } from "./board-voice";
 import { retainCloudReason } from "./drafts";
 import type SessionEditor from "./SessionEditor.vue";
 
@@ -25,6 +26,7 @@ export type CardField = "edit-note" | "rename" | "edit-defer-reason";
 export interface EditorPorts {
     present(session: BoardSession): boolean;
     reason: {
+        dictate: BoardDictation;
         save(session: BoardSession, reason: string): Promise<void>;
         button(session: BoardSession): HTMLButtonElement | undefined;
         current(session: BoardSession): BoardSession | undefined;
@@ -45,6 +47,7 @@ export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
 type SessionEdit = { state: string | null; note?: never } | { note: string; state?: never };
 
 interface EditsPorts extends BoardWritePorts {
+    dictate: BoardDictation;
     request(
         path: "/api/sessions" | "/api/state" | "/api/cloud-rename" | "/api/cloud-verify-edit",
         body?: object,
@@ -314,6 +317,7 @@ export function createBoardEdits(
     }
     const editor: EditorPorts = {
         reason: {
+            dictate: ports.dictate,
             save: (session, reason) => saveReason(ports, session, reason),
             current: (session) =>
                 ports.snapshot().sessions.find((row) => matchesSession(session, row)),

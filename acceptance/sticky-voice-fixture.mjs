@@ -1,9 +1,9 @@
-export async function desktopDictation() {
+export async function desktopDictation({ update }) {
     window.inputs ??= [];
-    return (input) => {
+    update((input) => {
         const pending = Promise.withResolvers();
         window.inputs.push({ ...input, ...pending });
-        input.recording(() => input.stopping());
+        if (!window.holdStart) input.recording(() => input.stopping());
         return pending.promise;
-    };
+    });
 }

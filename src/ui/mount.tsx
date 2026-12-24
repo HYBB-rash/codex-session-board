@@ -5,7 +5,7 @@ import type { BoardFilterMemory } from "./browse/filters";
 import navigationStyles from "./browse/navigation.css?inline";
 import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
-import type { OpenDictation } from "./edit/sticky-voice";
+import type { OpenDictation } from "./edit/board-voice";
 import type { BoardInstall } from "./install";
 import sharedStyles from "./page.css?inline";
 import type { SessionChanges } from "./session-changes";

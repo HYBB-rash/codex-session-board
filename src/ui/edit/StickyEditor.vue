@@ -52,7 +52,7 @@ const text = ref(draft ?? original);
 const busy = ref(false);
 const notice = ref(draft === undefined ? "" : "已恢复未保存的便签，请核对。");
 const changed = computed(() => !busy.value && !matchesSessionMove(card, ports.current(card)));
-const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(input, text, notice, computed(() => busy.value || changed.value));
+const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(input, text, notice, computed(() => ports.dictate(card)), computed(() => busy.value || changed.value));
 const tooLong = computed(() => text.value.length > 2000);
 const message = computed(() => {
     if (changed.value) return "原搁置已变化。可复制文字，关闭后重新核对。";
