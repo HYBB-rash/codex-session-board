@@ -8,26 +8,32 @@ interface HealthPorts extends HealthSources, Pick<BoardWritePorts, "announce" | 
     request(path: "/api/connect" | "/api/refresh", body: object): Promise<unknown>;
 }
 
-function hostReadInstructions(host: HealthReport) {
-    if (host.canConnect) return "此主机未启用连接。点击下方连接按钮后，再查看读取结果。";
-    if (host.key === "service") return "请重新检查。仍未恢复时，可把技术诊断提供给维护者。";
-    if (host.attention)
-        return "请先确认这台主机的 Codex 是否可用，再点击“重新检查”。仍未恢复时，可把技术诊断提供给维护者。";
-    return "需要更新结果时，可点击“重新检查”。";
+function connectionNotice(
+    snapshot: BoardSnapshot,
+    { error, loaded }: ReturnType<HealthPorts["readState"]>,
+    reports: HealthReport[],
+) {
+    if (snapshot.offline) return snapshot.health.error || "看板离线";
+    if (error) return loaded ? "会话列表暂时无法更新，显示上次结果" : "暂时无法读取会话";
+    const issues = reports.filter((host) => host.attention);
+    if (issues.some((host) => host.key === "service")) return "部分数据尚未更新";
+    return issues.length ? `${issues.length} 台主机需检查` : "";
 }
 
-function healthSummary(
-    snapshot: BoardSnapshot,
-    current: HealthReport | undefined,
-    { error, loaded }: ReturnType<HealthPorts["readState"]>,
-    ready: boolean | undefined,
-    others: number,
-) {
-    if (snapshot.offline) return snapshot.health.error ?? "看板离线";
-    if (error) return `看板连接暂时断开，${loaded ? "显示上次结果" : "尚未读取会话"}`;
-    if (current) return `${current.label}${ready ? " · 连接正常" : `：${current.status}`}`;
-    if (others) return `有 ${others} 台主机需要处理`;
-    return "请选择主机查看读取与连接情况";
+function orderReports(reports: HealthReport[], selected: string, list: HTMLElement) {
+    const positions = new Map(
+        Array.from(list.children, (row, index) => [row.getAttribute("data-key"), index] as const),
+    );
+    if (positions.size) {
+        const rank = (host: HealthReport) => positions.get(host.key) ?? positions.size;
+        return reports.toSorted((a, b) => rank(a) - rank(b));
+    }
+    return reports.toSorted(
+        (a, b) =>
+            Number(b.key === "service") - Number(a.key === "service") ||
+            Number(b.attention) - Number(a.attention) ||
+            Number(b.key === selected) - Number(a.key === selected),
+    );
 }
 
 export function createBoardHealth(
@@ -37,6 +43,7 @@ export function createBoardHealth(
 ) {
     const view = shallowReactive({
         message: "",
+        workFirst: false,
         tone: "",
         notice: "",
         reading: true,
@@ -72,35 +79,37 @@ export function createBoardHealth(
 
     function HostRow({ host, prefix }: { host: HealthReport; prefix: string }) {
         const { hostId, key } = host;
-        const diagnostics = `diagnostics:${key}`;
-        const errorText = host.diagnostics.map(([label, error]) => `${label}：${error}`).join("\n");
-        const lastRead = host.lastRead
-            ? `上次成功读取：${ports.date(host.lastRead)}`
-            : "缓存时间未提供，不能确认资料是否最新。";
+        const diagnostic = `diagnostics:${key}`;
+        const action = host.canConnect && hostId;
+        const details = host.diagnostics.map(([label, reason]) => `${label}：${reason}`);
         return (
-            <details class="health-host" data-key={key}>
-                <summary data-focus={key}>{`${host.label}：${prefix}${host.status}`}</summary>
+            <details class="health-host" data-key={key} data-affected={host.attention || undefined}>
+                <summary data-focus={key}>
+                    <strong>{host.label}</strong>
+                    <span>
+                        {prefix}
+                        {host.ready ? "已连接" : host.status}
+                    </span>
+                </summary>
+                {host.advice && <p>{host.advice}</p>}
+                {action && (
+                    <button
+                        type="button"
+                        data-focus={`connect:${key}`}
+                        disabled={connecting.has(action)}
+                        onClick={(event) => recheck(event, { hostId: action })}>
+                        连接这台主机
+                    </button>
+                )}
                 {!host.unsupported && (
-                    <>
+                    <details class="diagnostics" data-key={diagnostic}>
+                        <summary data-focus={diagnostic}>
+                            {details.length ? "读取详情与技术诊断" : "读取详情"}
+                        </summary>
                         <p>{host.effects.join("\n")}</p>
-                        <p class="reason">{lastRead}</p>
-                        <p class="reason">{hostReadInstructions(host)}</p>
-                        {host.canConnect && hostId && (
-                            <button
-                                type="button"
-                                data-focus={`connect:${key}`}
-                                disabled={connecting.has(hostId)}
-                                onClick={(event) => recheck(event, { hostId })}>
-                                连接这台主机
-                            </button>
-                        )}
-                        {host.diagnostics.length > 0 && (
-                            <details class="diagnostics" data-key={diagnostics}>
-                                <summary data-focus={diagnostics}>技术诊断</summary>
-                                <p>{errorText}</p>
-                            </details>
-                        )}
-                    </>
+                        {host.lastRead ? <p>上次成功读取：{ports.date(host.lastRead)}</p> : null}
+                        {details.length > 0 && <p>{details.join("\n")}</p>}
+                    </details>
                 )}
             </details>
         );
@@ -120,32 +129,21 @@ export function createBoardHealth(
         const focus = active?.getAttribute("data-focus");
         const focusedHost = active?.closest(".health-host")?.getAttribute("data-key");
         const prefix = readState.error ? "上次记录 · " : "";
-        const sorted = reports.toSorted(
-            (first, second) =>
-                Number(second.key === selectedHost) - Number(first.key === selectedHost),
-        );
+        const sorted = orderReports(reports, selectedHost, list);
         const rows = sorted.map((host) => <HostRow key={host.key} host={host} prefix={prefix} />);
         renderVue(<Fragment>{rows}</Fragment>, list);
-        if (first)
-            sorted.forEach((host, index) => {
-                const section = list.children[index];
-                if (section instanceof HTMLDetailsElement)
-                    section.open =
-                        host.key === selectedHost || (selectedHost === "all" && host.attention);
-            });
+        if (first) {
+            const host = sorted[0];
+            const section = list.firstElementChild;
+            if (section instanceof HTMLDetailsElement && host)
+                section.open = host.attention || (host.key === selectedHost && !!host.canConnect);
+        }
         if (!focus || active === root.activeElement) return;
         const targets = [...list.querySelectorAll<HTMLElement>("[data-focus]")];
         (
             targets.find((node) => node.getAttribute("data-focus") === focus) ||
             targets.find((node) => node.getAttribute("data-focus") === focusedHost)
         )?.focus({ preventScroll: true });
-    }
-
-    function headerNotice({ reports, readState }: ReturnType<typeof read>, summary: string) {
-        if (ports.snapshot().offline || readState.error) return summary;
-        const affected = reports.filter((host) => host.attention);
-        if (affected.some((host) => host.key === "service")) return "部分数据未更新";
-        return affected.length ? `${affected.length} 台主机需检查` : "";
     }
 
     function updateReadStatus({ readState, reports, selectedHost }: ReturnType<typeof read>) {
@@ -163,42 +161,29 @@ export function createBoardHealth(
 
     function render() {
         const reading = read();
-        const { selectedHost, reports, readState } = reading;
-        const current = reports.find((host) => host.key === selectedHost);
-        const others = reports.filter(
-            (host) =>
-                host.key !== selectedHost &&
-                host.key !== "service" &&
-                host.attention &&
-                !host.unsupported,
-        ).length;
-        const attention = reports.some((host) => host.attention);
-        const ready = current?.ready && !attention;
-        const summary = healthSummary(ports.snapshot(), current, readState, ready, others);
-        const otherHosts = current && others ? ` · 另有 ${others} 台主机需要处理` : "";
-        const readError = reports.some((host) => host.key === "service")
-            ? " · 另有资料读取问题"
-            : "";
-        const managementNotices = unsupportedNotices(reports);
-        view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
-        view.notice = headerNotice(reading, summary);
+        const { reports, readState } = reading;
         updateReadStatus(reading);
-        view.tone = attention ? "error" : ready ? "ready" : "";
+        const ready = reports.length > 0 && reports.every((host) => host.ready);
+        view.notice = connectionNotice(ports.snapshot(), readState, reports);
+        view.tone = view.notice ? "error" : ready ? "ready" : "";
+        view.message = view.notice || (view.reading ? "正在读取会话…" : "");
         if (detail.open) renderDetails(reading);
     }
 
     function openDetails() {
-        const reading = read();
-        const { selectedHost } = reading;
-        if (list.getAttribute("data-scope") !== selectedHost) renderVue(null, list);
-        list.setAttribute("data-scope", selectedHost);
-        renderDetails(reading);
+        if (detail.open) return;
+        const snapshot = ports.snapshot();
+        const sync = snapshot.cloudSync;
+        view.workFirst =
+            !view.notice &&
+            Boolean(snapshot.cloudIssues?.length || (sync && sync.state !== "read"));
+        renderVue(null, list);
+        renderDetails(read());
         detail.showModal();
+        detail.querySelector("h2")?.focus({ preventScroll: true });
+        const body = detail.querySelector("#health-body");
+        if (body) body.scrollTop = 0;
     }
 
     return { render, view, openDetails, recheck };
-}
-
-function unsupportedNotices(reports: HealthReport[]) {
-    return [...new Set(reports.filter((host) => host.unsupported).map(({ status }) => status))];
 }

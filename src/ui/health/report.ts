@@ -43,6 +43,7 @@ export interface HealthReport {
     key: string;
     label: string;
     status: string;
+    advice?: string;
     ready?: boolean | undefined;
     attention: boolean;
     unread?: boolean;
@@ -145,6 +146,7 @@ function summarizeDiagnostics(reading: HostReading) {
 type HostDiagnostics = ReturnType<typeof summarizeDiagnostics>;
 
 function sessionReadIssue(current: HostHealth, hasSessions: boolean) {
+    if (current.connected === false) return "暂时无法连接";
     if (!current.lastSuccessAt)
         return hasSessions ? "显示已有会话，更新时间待确认" : "正在等待读取会话";
     if (!current.scanComplete) return "会话列表尚未读取完整";
@@ -153,10 +155,14 @@ function sessionReadIssue(current: HostHealth, hasSessions: boolean) {
     return undefined;
 }
 
+function listFailure({ catalog, rows }: HostReading) {
+    if (catalog?.cached) return "会话列表暂时无法更新";
+    return rows.length ? "会话列表暂时无法更新，显示已有记录" : "尚未读取会话，请检查连接";
+}
+
 function sessionStatus(reading: HostReading, diagnostic: HostDiagnostics) {
     const { current, rows, projectError, partial, blocked, readonly, listError } = reading;
-    if (listError)
-        return rows.length ? "会话列表暂时无法更新，显示已有记录" : "尚未读取会话，请检查连接";
+    if (listError) return listFailure(reading);
     if (blocked) return "可以查看会话，暂时不能修改";
     if (readonly) return "部分会话暂时不能修改";
     if (partial) return "部分自动状态更新未完成";
@@ -164,7 +170,9 @@ function sessionStatus(reading: HostReading, diagnostic: HostDiagnostics) {
     if (projectError) return "项目列表暂不可读，保留上次分类";
     if (diagnostic.pendingProject) return "部分会话的项目归属待确认";
     if (current.historyError) return "部分会话历史暂不可读，保留已有记录";
-    return sessionReadIssue(current, rows.length > 0) ?? "会话列表已读取 · 自动状态已连接";
+    if (current.taskStateError) return "暂时无法读取管理记录";
+    if (current.archiveReadError || current.archiveMigrationError) return "归档记录尚未更新";
+    return sessionReadIssue(current, rows.length > 0) ?? "会话列表已读取";
 }
 
 function projectReadStatus(catalog: BoardSnapshot["projectCatalog"]) {
@@ -187,13 +195,15 @@ function primaryHostStatus(reading: HostReading, diagnostic: HostDiagnostics): s
         reading;
     if (idle)
         return `${host.enabled === false ? "尚未连接" : "主机已移除"}${rows.length ? " · 显示缓存" : " · 尚未读取会话"}`;
+    if (reading.current.deferredSectionError) return "待处理列表尚未更新";
     const canUseCatalog = !diagnostic.faults && !blocked && !readonly;
     if (local && canUseCatalog) {
         const project = projectReadStatus(projectCatalog);
         if (project) return project;
     }
     if (catalog?.error) return "主机目录暂时无法更新，保留上次结果";
-    if (catalog && canUseCatalog && !listError) return catalogReadStatus(catalog);
+    if (catalog && canUseCatalog && !listError && reading.current.connected !== false)
+        return catalogReadStatus(catalog);
     return sessionStatus(reading, diagnostic);
 }
 
@@ -257,11 +267,25 @@ function isReady(reading: HostReading, diagnostic: HostDiagnostics, cachedProjec
         : projectCatalog.loaded && !projectCatalog.error && !projectReadStatus(projectCatalog);
     return (
         !idle &&
+        current.connected !== false &&
         !diagnostic.attention &&
         projectReady &&
         !sessionReadIssue(current, rows.length > 0) &&
         !cachedProjects
     );
+}
+
+function nextStep(reading: HostReading, diagnostic: HostDiagnostics) {
+    if (reading.idle)
+        return reading.host.enabled === false ? "连接后可以查看这台主机上的最新会话。" : "";
+    if (reading.listError || reading.current.connected === false)
+        return reading.local
+            ? "确认本机的 Codex 正在运行，然后点「重新检查」。"
+            : "检查这台主机的远程连接，然后点「重新检查」。";
+    if (reading.blocked || reading.readonly) return "请检查这台主机的访问权限，再重新检查连接。";
+    if (diagnostic.pendingProject) return "返回「全部会话」可以找到项目归属尚未确认的会话。";
+    if (diagnostic.attention) return "先点「重新检查」。如果问题仍然存在，可以展开读取详情。";
+    return "";
 }
 
 function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
@@ -274,9 +298,13 @@ function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
     return {
         key: host.value,
         label: sources.catalog.hostName(host),
-        status: catalog?.cached ? `${status} · 缓存时间：${date(catalog.capturedAt)}` : status,
+        status:
+            catalog?.cached && catalog.capturedAt
+                ? `${status} · ${date(catalog.capturedAt)} 的缓存`
+                : status,
+        advice: nextStep(reading, diagnostic),
         ready: isReady(reading, diagnostic, cachedProjects),
-        attention: diagnostic.attention,
+        attention: diagnostic.attention || (!reading.idle && current.connected === false),
         unread:
             !reading.idle &&
             Boolean(
@@ -305,7 +333,8 @@ export function healthReports(
         reports.push({
             key: hostId,
             label: hostLabel,
-            status: reason,
+            status: "暂不支持管理",
+            advice: reason,
             attention: true,
             effects: [],
             diagnostics: [],
@@ -322,6 +351,7 @@ export function healthReports(
             key: "service",
             label: "其他读取问题",
             status: "部分资料未更新",
+            advice: "请重新检查连接。仍未恢复时，可展开技术诊断查看原因。",
             attention: true,
             effects: ["已有记录已保留。这里的问题尚未定位到具体主机，请展开诊断核对。"],
             diagnostics: global,
@@ -331,6 +361,7 @@ export function healthReports(
             key: selectedHost,
             label: sources.selectedHostLabel(),
             status: "主机已移除 · 尚未读取会话",
+            advice: "在「筛选」中选择其他主机，或返回「全部会话」。",
             effects: ["原来的显示范围已保留。请在主机菜单选择另一台主机。"],
             diagnostics: [],
             attention: true,

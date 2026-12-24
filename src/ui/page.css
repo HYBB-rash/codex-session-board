@@ -660,26 +660,75 @@ dialog textarea,
         min-height: 44px;
     }
 }
-.health.ready #health-summary::before {
-    content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: light-dark(#53745c, #a3c6aa);
-    margin-right: 6px;
+#health-details[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: min(680px, calc(100dvh - 32px));
+    padding: 18px 0 14px;
+    overflow: hidden;
+}
+#health-details-title {
+    margin: 0 20px 14px;
+    outline: 0;
+}
+#health-body {
+    padding: 0 20px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-block: 1px solid var(--line);
+}
+#health-body > section {
+    padding-block: 12px;
+}
+#health-body > section + section {
+    border-top: 1px solid var(--line);
+}
+.connection-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+}
+#health-body h3 {
+    font-size: 14px;
+    margin: 0;
+}
+#health-summary {
+    color: var(--muted);
+    font-size: 12px;
+    margin: 0;
+}
+#health-details > .dialog-actions {
+    margin: 14px 12px 0;
+    flex: none;
+}
+#health-details > .dialog-actions button {
+    padding-inline: clamp(5px, 2vw, 11px);
+}
+#health-help {
+    margin-right: auto;
 }
 .health-host {
-    margin: 12px 0;
-    padding: 10px;
+    margin-top: 8px;
+    padding: 10px 12px;
     overflow-wrap: anywhere;
 }
 .health-host summary {
     cursor: pointer;
-    font-weight: 600;
+}
+.health-host summary span {
+    color: var(--muted);
+    margin-inline-start: 10px;
+}
+.health-host[data-affected] summary span {
+    color: var(--warning);
 }
 .health-host p {
     margin: 8px 0;
+}
+.health-host .diagnostics {
+    margin-top: 8px;
+    font-size: 12px;
 }
 input[type="search"] {
     width: 180px;

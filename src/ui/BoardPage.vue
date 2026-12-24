@@ -121,56 +121,68 @@
         </form>
     </dialog>
     <dialog id="health-details" aria-labelledby="health-details-title">
-        <h2 id="health-details-title">{{ conversation ? "连接与同步" : "连接详情" }}</h2>
-        <label v-if="conversation && board?.cloudWorkspace.enabled() !== undefined">
-            <input
-                id="cloud-workspace"
-                type="checkbox"
-                :checked="board?.cloudWorkspace.enabled()"
-                :disabled="board?.busy() || board?.cloudWorkspace.pending()"
-                @change="board?.cloudWorkspace.toggle($event)">
-            在此工作区的看板管理 Work
-        </label>
-        <p v-if="conversation && board?.cloudWorkspace.enabled()" class="reason">
-            管理状态保存在本机。尚未确认执行状态时仍可移卡和编辑备注。调整项目请使用客户端原生菜单。
-        </p>
-        <div class="wrap-row">
-            <template v-if="conversation && board?.cloudWorkspace.enabled()">
-                <button v-if="board.cloudWorkspace.progress()?.state === 'running'" type="button" class="quiet"
-                        :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('stop')">停止同步</button>
-                <button v-else-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="quiet"
-                        :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('resume')">继续同步</button>
-                <button v-else type="button" class="quiet" title="读取当前工作区的 Work 会话、归档和项目目录，不加载正文"
-                        :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">同步历史会话</button>
+        <h2 id="health-details-title" tabindex="-1">{{ conversation ? "连接与同步" : "连接详情" }}</h2>
+        <div id="health-body">
+            <template v-for="part in healthSections" :key="part">
+                <section v-if="part === 'codex'" aria-label="Codex">
+                    <div class="connection-heading">
+                        <h3>Codex</h3>
+                        <button
+                            id="ssh-settings"
+                            class="quiet"
+                            type="button"
+                            :hidden="!board?.sshSettings.available()"
+                            @click="closeDialog($event); board?.sshSettings.open()">
+                            远程连接设置
+                        </button>
+                    </div>
+                    <p id="health-summary" role="status">{{ board?.health.view.message }}</p>
+                    <div id="health-detail-list"></div>
+                </section>
+                <section v-else-if="showWork" aria-label="ChatGPT Work">
+                    <h3>ChatGPT Work</h3>
+                    <label v-if="conversation && board?.cloudWorkspace.enabled() !== undefined">
+                        <input
+                            id="cloud-workspace"
+                            type="checkbox"
+                            :checked="board?.cloudWorkspace.enabled()"
+                            :disabled="board?.busy() || board?.cloudWorkspace.pending()"
+                            @change="board?.cloudWorkspace.toggle($event)">
+                        在此工作区的看板管理 Work
+                    </label>
+                    <p v-if="conversation && board?.cloudWorkspace.enabled()" class="reason">
+                        管理状态保存在本机。尚未确认执行状态时仍可移卡和编辑备注。调整项目请使用客户端原生菜单。
+                    </p>
+                    <div class="wrap-row">
+                        <template v-if="conversation && board?.cloudWorkspace.enabled()">
+                            <button v-if="board.cloudWorkspace.progress()?.state === 'running'" type="button" class="quiet"
+                                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('stop')">停止同步</button>
+                            <button v-else-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="quiet"
+                                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('resume')">继续同步</button>
+                            <button v-else type="button" class="quiet" title="读取当前工作区的 Work 会话、归档和项目目录，不加载正文"
+                                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">同步历史会话</button>
+                        </template>
+                    </div>
+                    <div v-if="conversation && board?.cloudWorkspace.progress()" id="cloud-sync-status" class="health muted-caption" role="status">
+                        历史同步 · 已获取 {{ board.cloudWorkspace.progress()?.count }} 条 · {{ board.cloudWorkspace.progress()?.message }}
+                        <button v-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="row-action"
+                                :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
+                    </div>
+                    <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
+                        正在核对客户端已加载的 Work 会话…
+                    </div>
+                    <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
+                        Work · {{ board.cloudIssues()?.join(" · ") }}
+                    </div>
+                    <p v-if="board?.cloudWorkspace.error()" class="notice" role="alert">
+                        {{ board.cloudWorkspace.error() }}
+                    </p>
+                </section>
             </template>
         </div>
-        <div v-if="conversation && board?.cloudWorkspace.progress()" id="cloud-sync-status" class="health muted-caption" role="status">
-            历史同步 · 已获取 {{ board.cloudWorkspace.progress()?.count }} 条 · {{ board.cloudWorkspace.progress()?.message }}
-            <button v-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="row-action"
-                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
-        </div>
-        <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
-            正在核对客户端已加载的 Work 会话…
-        </div>
-        <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
-            Work · {{ board.cloudIssues()?.join(" · ") }}
-        </div>
-        <p id="health-summary" class="reason" role="status">{{ board?.health.view.message || "正在读取会话…" }}</p>
-        <div id="health-detail-list"></div>
-        <button
-            id="ssh-settings"
-            class="quiet"
-            type="button"
-            :hidden="!board?.sshSettings.available()"
-            @click="closeDialog($event); board?.sshSettings.open()">
-            打开 Codex 远程连接设置
-        </button>
-        <p v-if="board?.cloudWorkspace.error()" class="notice" role="alert">
-            {{ board.cloudWorkspace.error() }}
-        </p>
         <div class="dialog-actions">
+            <button id="health-help" type="button" class="quiet" @click="recovery?.showModal()">连接帮助</button>
             <button id="health-close" type="button" @click="closeDialog">关闭</button>
-            <button id="health-help" type="button" @click="recovery?.showModal()">连接帮助</button>
             <button id="health-recheck" type="button" @click="board?.health.recheck($event)">重新检查</button>
         </div>
     </dialog>
@@ -320,6 +332,12 @@ const notice = computed(() => {
         : "";
     const activity = sync || (current.cloudLoading() ? "正在加载 Work 会话" : "");
     return [issue, activity].filter(Boolean).join(" · ");
+});
+const healthSections = computed(() => board.value?.health.view.workFirst ? ["work", "codex"] : ["codex", "work"]);
+const showWork = computed(() => {
+    const current = board.value;
+    return current && ((props.conversation && current.cloudWorkspace.enabled() !== undefined) ||
+        current.cloudLoading() || current.cloudIssues()?.length || current.cloudWorkspace.progress());
 });
 const connectionTitle = computed(() => [props.conversation ? "连接与同步" : "连接详情", notice.value].filter(Boolean).join(" · "));
 function manageProjects() {
