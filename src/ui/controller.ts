@@ -25,7 +25,6 @@ import {
     sessionDate as date,
     type PreviewSession,
     type SessionRows,
-    sessionSummaries,
 } from "./session";
 import {
     createSessionChanges,
@@ -834,7 +833,6 @@ export function startBoardPage(
             submit: archive.click,
             status: archive.cardActions,
         },
-        summaries: () => sessionSummaries(snapshot()).filter(browse.filters.matchesRecovery),
         cloudIssues: () => snapshot().cloudIssues,
         cloudLoading: () => snapshot().cloudLoading === true,
         cloudWorkspace: {

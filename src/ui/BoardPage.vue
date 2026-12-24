@@ -325,7 +325,7 @@ function manageProjects() {
     projectManager.value?.open();
 }
 const recent = computed(() => board.value?.recent());
-const summaries = computed(() => board.value?.summaries() ?? []);
+const summaries = computed(() => board.value?.filters.view.summaries ?? []);
 const emptyMessage = computed(() => {
     const current = board.value;
     if (!current || current.filters.view.matching.length || summaries.value.length) return "";

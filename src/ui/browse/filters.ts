@@ -1,8 +1,12 @@
 import { computed, nextTick, shallowReactive, shallowRef } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
-import type { RecoveringSession } from "../../extensions/service.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
-import { type BoardSession, cloudSourceLabels } from "../session";
+import {
+    type BoardSession,
+    cloudSourceLabels,
+    type SessionSummary,
+    sessionSummaries,
+} from "../session";
 import type { MenuGroup } from "../shared/command-menu";
 import type { Choice } from "../shared/selection";
 import { boardAttention, dailyProject } from "./attention";
@@ -66,6 +70,7 @@ export function createBoardFilters(
         projects: [] as Choice[],
         hostLabel: "全部主机",
         matching: [] as BoardSession[],
+        summaries: [] as SessionSummary[],
         total: 0,
         locked: false,
         cloudEnabled: false,
@@ -77,6 +82,7 @@ export function createBoardFilters(
     const loadingCloud = shallowRef(false);
     let owner: string | undefined;
     let confirmedSnapshot: BoardSnapshot | undefined;
+    let summaries: SessionSummary[] = [];
     let confirmedAttention: ReturnType<typeof boardAttention> | undefined;
     let catalogKey = "";
     let catalogOptions: Choice[] = [];
@@ -218,25 +224,12 @@ export function createBoardFilters(
             .includes(query);
     }
 
-    function matchesRecovery(
-        session: Pick<
-            RecoveringSession,
-            "id" | "title" | "hostLabel" | "hostId" | "cloudSource" | "cloudProject" | "projectId"
-        >,
-    ) {
-        if (state.history !== "active") return false;
-        if (state.source !== "all" && state.source !== (session.cloudSource ?? "codex"))
-            return false;
-        if (session.cloudSource && !includesCloud()) return false;
-        if (
-            state.host !== "all" &&
-            state.host !== hostValue(session.hostId, session.hostId === "local")
-        )
-            return false;
+    function summaryInScope(session: SessionSummary) {
         return (
-            state.project !== dailyProject &&
-            matchesProject(session) &&
-            (!searching() || matchesSearch(session, state.query.trim().toLowerCase(), []))
+            state.history === "active" &&
+            (state.host === "all" ||
+                (!session.cloudSource &&
+                    state.host === hostValue(session.hostId, session.hostId === "local")))
         );
     }
 
@@ -251,19 +244,21 @@ export function createBoardFilters(
                 session.archivePending
             );
         });
-        view.total = sessions.length;
+        const entries = summaries.filter(summaryInScope);
+        view.total = sessions.length + entries.length;
         const query = state.query.trim().toLowerCase();
-        view.matching = sessions.filter(
-            (session) =>
-                (state.source === "all" || state.source === (session.cloudSource ?? "codex")) &&
-                matchesProject(session) &&
-                (!searching() || matchesSearch(session, query, projectCatalog.items)),
-        );
+        const matches = (session: BoardSession | SessionSummary) =>
+            (state.source === "all" || state.source === (session.cloudSource ?? "codex")) &&
+            matchesProject(session) &&
+            (!searching() || matchesSearch(session, query, projectCatalog.items));
+        view.matching = sessions.filter(matches);
+        view.summaries = state.project === dailyProject ? [] : entries.filter(matches);
     }
 
     function update(snapshot: BoardSnapshot, confirmed = snapshot, stale = false) {
         if (confirmedSnapshot !== confirmed) {
             confirmedSnapshot = confirmed;
+            summaries = sessionSummaries(confirmed);
             confirmedAttention = boardAttention(confirmed);
         }
         view.attention = stale ? undefined : confirmedAttention;
@@ -415,7 +410,6 @@ export function createBoardFilters(
         loadingCloud,
         loadOlderCloudPage,
         cloudSearch,
-        matchesRecovery,
         state,
         view,
         searching,

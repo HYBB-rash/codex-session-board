@@ -20,6 +20,7 @@ import {
     reviewRollback,
     rollbackHelpers,
 } from "./board-continuity.mjs";
+import { guidanceHelpers, summarySearch } from "./board-guidance.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
@@ -2395,6 +2396,9 @@ async function webScenarioCheck(context, scenario, helpers, ...args) {
     });
     await browser.run(server, 12000);
 }
+
+test("board searches count visible session summaries once within the active scope", (context) =>
+    desktopBoardCheck(context, summarySearch, guidanceHelpers));
 
 async function desktopBoardCheck(context, fixture, helpers, budget) {
     const browser = browserFixture(context);

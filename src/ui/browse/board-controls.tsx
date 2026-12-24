@@ -88,6 +88,7 @@ export function ActiveFilters({
     visibility: Visibility;
 }) {
     const { state, view } = filters;
+    const count = view.matching.length + view.summaries.length;
     const hiddenMatches =
         filters.searching() && visibility.enabled()
             ? view.matching.filter((card) => card.state === "in_progress").length
@@ -146,7 +147,7 @@ export function ActiveFilters({
                 id="count"
                 hidden={!filters.searching()}
                 title={`${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}
-                class="count">{`${partial ? "已读取的会话中" : ""}找到 ${view.matching.length} 条`}</span>
+                class="count">{`${partial ? "已读取的会话中" : ""}找到 ${count} 条`}</span>
             {hiddenMatches > 0 && (
                 <button
                     class="filter-chip"
@@ -156,7 +157,7 @@ export function ActiveFilters({
                     disabled={view.locked}
                     onClick={visibility.revealMatches}>
                     临时显示进行中
-                    {hiddenMatches < view.matching.length ? `（${hiddenMatches}）` : ""}
+                    {hiddenMatches < count ? `（${hiddenMatches}）` : ""}
                 </button>
             )}
         </div>
