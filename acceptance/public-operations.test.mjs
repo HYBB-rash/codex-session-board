@@ -949,7 +949,7 @@ test("the client launcher passes the argument array without a shell", (context) 
     const argumentsToPreserve = ["a path with spaces", "$literal", "single'quote"];
     const expected = state.files.archive.patchedSha256;
     state.files.archive.patchedSha256 = "0".repeat(64);
-    assert.throws(() => launch(argumentsToPreserve), /verify the copy/);
+    assert.throws(() => launch(argumentsToPreserve), { issue: "check" });
     assert.equal(spawn.mock.calls.length, 0);
     state.files.archive.patchedSha256 = expected;
     assert.equal(launch(argumentsToPreserve), 91);
