@@ -1,0 +1,238 @@
+#board-filters,
+.project-choice,
+.attention-counts,
+.attention-counts > span,
+.session-search {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+#board-filters {
+    flex: 1;
+    gap: 3px;
+    margin-inline-start: -6px;
+}
+#all-sessions + h1 {
+    max-width: calc(100% - 130px);
+}
+#project-filter {
+    max-width: 100%;
+    gap: 10px;
+    padding: 3px 7px;
+    background: transparent;
+    border-color: transparent;
+}
+#project-filter:is(:hover, [aria-expanded="true"]),
+.header-actions .quiet:is([aria-expanded="true"], [aria-pressed="true"], [data-active]) {
+    color: var(--ink);
+    background: var(--subtle);
+}
+:is(#all-sessions, #other-attention) {
+    padding: 6px;
+    flex: none;
+}
+.attention-counts,
+.project-choice {
+    gap: 10px;
+}
+.attention-counts {
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+.attention-counts > span {
+    gap: 5px;
+}
+.attention-counts .review {
+    color: var(--warning);
+}
+.attention-counts .blocked {
+    color: var(--danger);
+}
+.attention-counts > span::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+#board-filters .dropdown-panel {
+    width: 382px;
+    font-size: 13px;
+    font-weight: 400;
+    padding: 8px;
+}
+#board-filters .dropdown-search {
+    border-color: transparent;
+    margin-bottom: 6px;
+    flex: none;
+    outline-offset: -1px;
+}
+#board-filters .dropdown-group-label {
+    padding: 10px 8px 4px;
+}
+#board-filters .dropdown-option {
+    padding: 3px 8px;
+    min-height: 40px;
+    line-height: 1.35;
+    font-size: 13px;
+}
+#board-filters .dropdown-option::before {
+    order: 1;
+}
+.project-choice {
+    flex: 1;
+}
+.project-choice svg,
+.dropdown-footer svg {
+    flex: none;
+    color: var(--muted);
+}
+.project-name {
+    flex: 1;
+    min-width: 0;
+}
+.project-name > span,
+.project-owner,
+.filter-chip > span {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+#other-attention .attention-counts {
+    pointer-events: none;
+}
+.project-owner {
+    max-width: 28%;
+    color: var(--muted);
+    font-size: 11px;
+}
+.dropdown-footer {
+    border: none;
+    margin-top: 8px;
+    padding: 9px 8px;
+    justify-content: flex-start;
+    gap: 10px;
+    color: var(--muted);
+}
+#board-filters .dropdown-list {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 6px;
+    max-height: min(460px, 62dvh);
+}
+.header-actions {
+    gap: 3px;
+    flex: 0 0 auto;
+    max-width: 100%;
+}
+.header-actions .health {
+    margin: 0;
+}
+.header-actions > button.quiet,
+:is(#archive-history-open, #health-more) {
+    height: 34px;
+    padding: 6px 8px;
+}
+#health-more {
+    position: relative;
+}
+.connection-notice {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    color: transparent;
+    overflow: hidden;
+    background: var(--warning);
+    outline: 2px solid var(--bg);
+}
+.action-divider {
+    height: 18px;
+    border-inline-start: 1px solid var(--line);
+    margin: 0 6px;
+}
+#new-session {
+    margin-left: 8px;
+}
+.options-menu {
+    width: 214px;
+}
+.options-menu .dropdown-group {
+    min-inline-size: 0;
+}
+.options-menu .dropdown-option {
+    font-size: 13px;
+}
+.options-menu .dropdown-group + * {
+    margin-top: 6px;
+}
+.options-menu .dropdown-group:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 6px;
+}
+.active-filters {
+    gap: 8px;
+    margin: -4px 0 8px;
+    font-size: 12px;
+}
+.session-search {
+    flex: 0 1 320px;
+}
+.session-search input {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+}
+.filter-chip {
+    max-width: 100%;
+    padding: 4px 7px 4px 10px;
+    background: var(--subtle);
+    border-color: transparent;
+}
+.filter-chip svg {
+    flex: none;
+    width: 14px;
+}
+.filter-chip:hover {
+    border-color: var(--hover);
+}
+@container (min-width: 1060px) {
+    .active-filters[hidden] + .jump:not(:has(.state-count)) + .feedback {
+        margin: -12px 0 -4px;
+    }
+}
+@container (max-width: 900px) {
+    .action-label {
+        display: none;
+    }
+}
+@container (max-width: 740px) {
+    #board-filters {
+        flex: none;
+    }
+    .header-actions {
+        justify-content: flex-start;
+    }
+    #new-session {
+        margin-left: auto;
+    }
+}
+@container (max-width: 410px) {
+    .header-actions {
+        gap: 1px;
+    }
+    .header-actions > button.quiet,
+    :is(#archive-history-open, #health-more) {
+        padding-inline: 5px;
+    }
+    .action-divider {
+        margin: 0 2px;
+    }
+    #new-session {
+        padding-inline: 7px;
+    }
+}
