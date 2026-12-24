@@ -44,3 +44,13 @@ export const sidebarAction = messages({
         "zh-CN": "组内置顶，{title}，{origin}",
     },
 });
+
+export const sidebarInfo = messages({
+    state: { "en-US": "Board status", "zh-CN": "管理状态" },
+    execution: { "en-US": "Execution", "zh-CN": "执行情况" },
+    unknown: { "en-US": "Unconfirmed", "zh-CN": "待确认" },
+    updated: { "en-US": "Last updated", "zh-CN": "最近更新" },
+    note: { "en-US": "Note", "zh-CN": "备注" },
+    deferred: { "en-US": "Reason for deferring", "zh-CN": "搁置原因" },
+    blocked: { "en-US": "Can’t archive", "zh-CN": "无法归档" },
+});

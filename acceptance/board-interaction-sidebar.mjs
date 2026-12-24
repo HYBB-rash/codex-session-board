@@ -202,7 +202,9 @@ export async function exerciseCloud() {
         const tip = q("[role=tooltip]:popover-open");
         check(tip && tip.innerText.includes("ChatGPT Work"), "missing source");
         check(
-            !/本机|private message/.test(tip.innerText) && count === calls.length,
+            tip.querySelector(".task-meta").dataset.host !== "local" &&
+                !tip.innerText.includes("private message") &&
+                count === calls.length,
             "detail fetched or leaked",
         );
         check(
@@ -218,16 +220,29 @@ export async function exerciseCloud() {
         const pending = await until(() => writes[0], "no scoped native action");
         const data = await cloud.snapshot(base, false, true);
         check(
-            changes.project(data).sessions.length === 0 &&
-                q(".task-progress")?.textContent === "归档中",
+            changes.project(data).sessions.length === 0 && q(".task-progress")?.checkVisibility(),
             "optimistic feedback not isolated",
         );
         check(writes.length === 1, "duplicate native action");
         pending.resolve("undone");
         await until(
-            () => q(".recent-bubble:popover-open")?.textContent.includes("撤销"),
+            () =>
+                !q(".task-progress") &&
+                q(".recent-bubble:popover-open") &&
+                q(".task-title:enabled"),
             "native undo lost",
         );
+        const reason = q(".recent-bubble .recent-reason");
+        for (const [language, message] of [
+            ["zh-CN", "客户端已撤销归档"],
+            ["en-US", "The client undid the archive action."],
+        ]) {
+            await sidebarLanguage(q, language);
+            check(
+                reason.isConnected && reason.textContent === message && writes.length === 1,
+                "native undo feedback did not follow language or repeated the archive",
+            );
+        }
         check(q(".task-pin")?.ariaPressed === "true", "undo lost Work pin");
         await action();
         const sent = await until(() => writes[1], "retry after undo unavailable");
@@ -896,6 +911,32 @@ export async function exerciseHandle() {
     }
 }
 
+async function checkRemoteInfo(q, info, tip, calls, count) {
+    const remoteTip = tip();
+    const active = info("ssh-session").getRootNode().activeElement;
+    for (const [language, project, phase] of [
+        ["en-US", "Project name unavailable", "Turn completed"],
+        ["zh-CN", "项目名称暂不可读", "本轮已结束"],
+    ]) {
+        await sidebarLanguage(q, language);
+        check(
+            tip() === remoteTip &&
+                remoteTip.querySelector(".task-meta").dataset.host === "remote-ssh:server" &&
+                remoteTip.querySelector(".task-meta").textContent.includes("测试主机") &&
+                remoteTip.querySelector("strong").textContent === "Review 同名会话" &&
+                info("ssh-session").getRootNode().activeElement === active &&
+                remoteTip.scrollWidth <= remoteTip.clientWidth &&
+                calls.length === count,
+            "language changed the tooltip, request count or target",
+        );
+        check(
+            remoteTip.querySelector(".task-meta").textContent.includes(project) &&
+                remoteTip.querySelector("[data-task-execution]").textContent === phase,
+            "project name or execution not localized",
+        );
+    }
+}
+
 export async function exerciseSidebar() {
     const { q, dispose, update, calls } = nativeFixture();
     const row = (id) => q(`[data-task-id="${id}"]`).parentElement;
@@ -954,28 +995,49 @@ export async function exerciseSidebar() {
         check(!tip(), "scroll left stale timer");
         point(info("ssh-session"), "pointermove");
         await wait(300);
-        check(
-            tip()?.innerText.includes("测试主机 · 项目名称暂不可读"),
-            "remote project confused with absent project",
-        );
+        await checkRemoteInfo(q, info, tip, calls, count);
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
         check(!tip(), "Escape failed");
         row("other").querySelector(".task-title").focus();
         info("other").click();
         await wait(20);
         check(
-            tip()?.innerText.includes("未命名会话") &&
-                tip().innerText.includes("项目待确认") &&
-                !/private preview|最近更新/.test(tip().innerText),
+            tip() && !tip().innerText.includes("private preview") && !tip().querySelector("time"),
             "preview or unknown facts exposed",
         );
+        await sidebarLanguage(q, "en-US");
+        check(
+            tip().querySelector("strong").textContent === "Untitled session" &&
+                tip().querySelector(".task-meta").textContent.includes("Project unconfirmed"),
+            "untranslated missing session title or project",
+        );
         point(info("other"), "pointerleave");
+        update({
+            title: "未命名会话",
+            note: "本轮已结束",
+            deferReason: "会话正在等待批准",
+            updatedAt: 1700000000,
+        });
+        await wait(20);
         row("local-session").querySelector(".task-title").focus();
         info("local-session").click();
         await wait(20);
+        const updated = tip().querySelector("time");
+        const before = updated.textContent;
         check(
-            tip()?.innerText.includes("日常会话") && calls.length === count,
-            "unnecessary sidebar request",
+            tip().querySelector(".task-meta").textContent.includes("Daily sessions"),
+            "missing daily project",
+        );
+        check(
+            tip().querySelector("strong").textContent === "未命名会话" &&
+                tip().querySelector("[data-task-note]").textContent === "本轮已结束" &&
+                tip().querySelector("[data-task-reason]").textContent === "会话正在等待批准",
+            "translated user content",
+        );
+        await sidebarLanguage(q, "zh-CN");
+        check(
+            updated.isConnected && updated.textContent !== before && calls.length === count,
+            "wrong date or unnecessary sidebar request",
         );
         update({ accessId: "new" });
         await wait(20);

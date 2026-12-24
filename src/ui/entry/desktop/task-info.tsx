@@ -1,6 +1,9 @@
 import { computed, nextTick, onBeforeUnmount, onUpdated, type Ref, shallowRef } from "vue";
 import { common } from "../../../i18n/common";
+import { type LiveText, readText } from "../../../i18n/core";
+import { displayDiagnostic } from "../../../i18n/diagnostics";
 import { scopeText } from "../../../i18n/scope";
+import { sidebarInfo } from "../../../i18n/sidebar";
 import { sidebarDetached } from "../../../sidebar/contract";
 import { type BoardSession, cloudSourceLabels, sessionDate } from "../../session";
 import { validTime } from "../../sorting";
@@ -16,43 +19,55 @@ export function sessionOrigin(card: BoardSession) {
         .join(" · ");
 }
 
-type Details = { card: BoardSession; state: string; project: string; blocked?: string | undefined };
+type Details = {
+    card: BoardSession;
+    state: string;
+    project: string;
+    blocked?: LiveText | undefined;
+};
 
 function TaskFacts({ card, state, project, blocked }: Details) {
-    const updated = validTime(card.updatedAt) && sessionDate(card.updatedAt);
+    const updated = validTime(card.updatedAt) && card.updatedAt;
+    const execution = card.cloudStatus || card.codexStatus;
     return (
         <>
             <strong>{sessionName(card)}</strong>
-            <div class="task-meta">
+            <div class="task-meta" data-host={card.hostId}>
                 {sessionOrigin(card)} · {project}
             </div>
             <dl>
-                <dt>管理状态</dt>
+                <dt>{sidebarInfo("state")}</dt>
                 <dd>{state}</dd>
-                <dt>执行情况</dt>
-                <dd>{card.cloudStatus || card.codexStatus || "待确认"}</dd>
+                <dt>{sidebarInfo("execution")}</dt>
+                <dd data-task-execution="">
+                    {execution ? displayDiagnostic(execution) : sidebarInfo("unknown")}
+                </dd>
                 {updated && (
                     <>
-                        <dt>最近更新</dt>
-                        <dd>{updated}</dd>
+                        <dt>{sidebarInfo("updated")}</dt>
+                        <dd>
+                            <time datetime={new Date(updated * 1000).toISOString()}>
+                                {sessionDate(updated)}
+                            </time>
+                        </dd>
                     </>
                 )}
                 {card.note && (
                     <>
-                        <dt>备注</dt>
-                        <dd>{card.note}</dd>
+                        <dt>{sidebarInfo("note")}</dt>
+                        <dd data-task-note="">{card.note}</dd>
                     </>
                 )}
                 {card.deferReason && (
                     <>
-                        <dt>搁置原因</dt>
-                        <dd>{card.deferReason}</dd>
+                        <dt>{sidebarInfo("deferred")}</dt>
+                        <dd data-task-reason="">{card.deferReason}</dd>
                     </>
                 )}
                 {blocked && (
                     <>
-                        <dt>无法归档</dt>
-                        <dd>{blocked}</dd>
+                        <dt>{sidebarInfo("blocked")}</dt>
+                        <dd>{displayDiagnostic(readText(blocked))}</dd>
                     </>
                 )}
             </dl>

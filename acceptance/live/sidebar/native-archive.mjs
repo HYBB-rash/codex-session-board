@@ -45,7 +45,7 @@ function measure(id) {
         alpha: Number(getComputedStyle(archive).opacity),
         hits: hits(archive),
         infoHits: hits(info),
-        tip: tip && { x: rect(tip).x, text: tip.innerText },
+        tip: tip && { x: rect(tip).x, host: tip.querySelector(".task-meta").dataset.host },
         edge: root.host.closest("aside").getBoundingClientRect().right,
     };
 }
@@ -80,7 +80,7 @@ async function hover(client, id) {
     assert.equal(after.infoHits, 20);
     assert.equal(after.info.x - after.archive.x - after.archive.width, 6);
     assert.ok(after.tip.x >= after.edge);
-    assert.match(after.tip.text, /Codex.*本机/);
+    assert.equal(after.tip.host, "local");
     return after;
 }
 
