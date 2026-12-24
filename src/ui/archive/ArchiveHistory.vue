@@ -1,6 +1,6 @@
 <template>
-<button type="button" id="archive-history-open" class="quiet" @click="showHistory">
-    已归档会话
+<button type="button" id="archive-history-open" class="quiet" title="已归档会话" aria-label="已归档会话" @click="showHistory">
+    <BoardIcon name="archive" />
 </button>
 <dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="closed">
     <header class="archive-heading">
@@ -63,6 +63,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
 import { withInFlight } from "../../runtime/requests.js";
+import { BoardIcon } from "../browse/icon";
 import type { CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels, sessionVisitKey } from "../session";
 import { matchesSession } from "../session-changes";

@@ -90,6 +90,7 @@ export const Selection = defineComponent(
             query.value = "";
             highlighted.value = undefined;
             panel.show(props.search ? "input" : '[aria-selected="true"]:not(:disabled)');
+            if (props.search) panel.menu.value?.querySelector(".dropdown-list")?.scrollTo(0, 0);
         }
         function choose(value: Value) {
             if (

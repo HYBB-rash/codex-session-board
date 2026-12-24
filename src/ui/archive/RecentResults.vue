@@ -1,9 +1,9 @@
 <template>
 <button
-    ref="trigger" id="recent-results-open" type="button" class="quiet"
+    ref="trigger" id="recent-results-open" title="近期结果" type="button" class="quiet"
     popovertarget="recent-results-list" :aria-expanded="expanded"
     :aria-label="unread ? `近期结果，${unread} 条未读` : '近期结果'">
-    近期结果
+    <BoardIcon name="recent" />
     <span v-if="unread" class="recent-count" aria-hidden="true">{{ unread }}</span>
 </button>
 <section
@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { BoardIcon } from "../browse/icon";
 import { sessionDate } from "../session";
 import { type AccountResults, type RecentResult, resultLabel } from "./recent-results";
 

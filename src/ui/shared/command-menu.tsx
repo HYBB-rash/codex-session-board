@@ -1,4 +1,4 @@
-import { defineComponent, ref, type SetupContext, useId, watch } from "vue";
+import { defineComponent, onBeforeUpdate, ref, type SetupContext, useId, watch } from "vue";
 import { DropdownPanel, RadioOptions, usePositionedMenu } from "./positioned-menu";
 
 export interface Command {
@@ -77,6 +77,7 @@ export interface MenuGroup {
 }
 
 interface OptionsMenuProps {
+    id: string;
     label: string;
     groups: MenuGroup[];
     disabled: boolean;
@@ -94,6 +95,16 @@ export const OptionsMenu = defineComponent(
                 if (disabled && panel.expanded.value) panel.close(false);
             },
         );
+        onBeforeUpdate(() => {
+            const node = panel.menu.value;
+            if (!node || !panel.expanded.value) return;
+            const focus = (node.getRootNode() as ShadowRoot | Document).activeElement;
+            if (!focus || !node.contains(focus) || focus === node) return;
+            const id = focus.getAttribute("data-option-id");
+            const group = props.groups.find((item) => item.id === focus.closest("fieldset")?.id);
+            if (id ? !group?.options.some((item) => item.id === id) : focus.id !== props.action?.id)
+                panel.close();
+        });
         function run(action: () => void) {
             if (!panel.expanded.value || props.disabled) return;
             panel.close();
@@ -107,6 +118,7 @@ export const OptionsMenu = defineComponent(
                     type="button"
                     class={["quiet", attrs.class]}
                     disabled={props.disabled}
+                    id={props.id}
                     title={props.label}
                     aria-label={props.label}
                     ref={trigger}>
@@ -144,5 +156,5 @@ export const OptionsMenu = defineComponent(
             </>
         );
     },
-    { inheritAttrs: false, props: ["label", "groups", "disabled", "action"] },
+    { inheritAttrs: false, props: ["id", "label", "groups", "disabled", "action"] },
 );
