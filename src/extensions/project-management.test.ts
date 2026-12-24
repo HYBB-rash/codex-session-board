@@ -261,7 +261,7 @@ test("SSH with a read-only project protocol keeps discovery and association avai
             name: "Unavailable",
             path: "/fixture/unavailable",
         }),
-        /尚未确认支持项目写入/,
+        { name: "ProjectConflict" },
     );
     assert.deepEqual(data.writes, []);
 });
@@ -328,7 +328,7 @@ test("a removal token only authorizes the project that was previewed", async () 
             revision: project.revision,
             token,
         });
-    await assert.rejects(remove(second), /请重新确认移除项目/);
+    await assert.rejects(remove(second), { name: "ProjectConflict" });
     assert.deepEqual(data.writes, []);
     assert.equal((await remove(first)).state, "applied");
     assert.deepEqual(data.writes, ["native:remove"]);
@@ -350,7 +350,7 @@ test("a changed target blocks deletion after the preview", async () => {
             revision: item.revision,
             token: removal.token,
         }),
-        /项目.*已变更/,
+        { name: "ProjectConflict" },
     );
     assert.deepEqual(data.writes, []);
     assert.equal(data.native.size, 1);
@@ -370,7 +370,7 @@ test("ambiguous native entries require an explicit selection before linking", as
         projectId: item.id,
         revision: item.revision,
     } as const;
-    await assert.rejects(projects.submit(input), /确认要关联/);
+    await assert.rejects(projects.submit(input), { name: "ProjectConflict" });
     const linked = await projects.submit({ ...input, nativeId: "other" });
     assert.equal(linked.state, "applied");
     assert.equal(data.journal().bindings[0]?.native.id, "other");

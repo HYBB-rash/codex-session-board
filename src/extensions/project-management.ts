@@ -1,4 +1,6 @@
 import { errorText } from "../error-text.js";
+import { projectIssue } from "../i18n/wire/project.js";
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import { serialQueue } from "../runtime/requests.js";
 import { hostPath } from "./desktop/host-path.js";
 import { normalizedPath } from "./project-identity.js";
@@ -47,8 +49,6 @@ interface RemovalConsent extends ProjectRemovalPreview {
     scope: string;
     revision: string;
 }
-
-const unverifiedProjectWrite = "当前 SSH 连接尚未确认支持项目写入";
 
 function isProjectWrite(action: ProjectIntent["action"]): action is ProjectWriteAction {
     return action !== "link" && action !== "mirror";
@@ -203,9 +203,9 @@ function itemFor(
                 path: roots.join("、"),
             })),
         }),
-        ...(intent && { operationId: intent.id, message: "同步待确认" }),
-        ...(!intent && !host.writable && { message: "项目写入需要连接到同一数据源的 SSH" }),
-        ...(occupied && { message: "该原生目录已关联到其他项目" }),
+        ...(intent && { operationId: intent.id, message: projectIssue.sync }),
+        ...(!intent && !host.writable && { message: projectIssue.source }),
+        ...(occupied && { message: projectIssue.linked }),
     };
 }
 
@@ -225,7 +225,7 @@ function pendingItems(journal: ProjectJournal, hosts: ProjectHost[], items: Mana
                 revision: "",
                 actions: host.connected ? ["continue"] : [],
                 native: "pending",
-                message: "同步待确认",
+                message: projectIssue.sync,
                 operationId: intent.id,
             },
         ];
@@ -250,7 +250,7 @@ function unresolvedBindings(
             revision: "",
             actions: [],
             native: "pending",
-            message: "远端项目或原生入口待核对，已保留原生登记",
+            message: projectIssue.retained,
         });
         represented.add(binding.key);
     }
@@ -267,17 +267,17 @@ function changeFor(input: ProjectSubmission, before: ProjectValue | null): Proje
     if (input.action === "remove") return null;
     const name =
         input.action === "rename" || !before
-            ? requireText(input.name, "请填写项目名称")
+            ? requireText(input.name, projectIssue.name)
             : before.name;
     if (input.action !== "create" && input.action !== "changeDirectory" && before)
         return { name, roots: before.roots };
     const path = typeof input.path === "string" ? input.path : "";
-    if (!path || path.includes("\0")) throw projectError("请选择主机上已有的目录");
+    if (!path || path.includes("\0")) throw projectError(projectIssue.directory);
     const absolute = hostPath(path);
-    if (!absolute) throw projectError("工作目录必须是目标主机上的绝对路径");
+    if (!absolute) throw projectError(projectIssue.absolute);
     const roots = [absolute, ...(before?.roots.slice(1) ?? [])];
     if (new Set(roots.map(normalizedPath)).size !== roots.length)
-        throw projectError("该工作目录已登记在这个项目中");
+        throw projectError(projectIssue.duplicate);
     return { name, roots };
 }
 
@@ -307,7 +307,7 @@ function needsNativeConsent(intent: ProjectIntent, previous: NativeProjectValue)
 
 function existingResult({ done, key }: ProjectIntent, retry: boolean) {
     if (done || retry) return done;
-    return { state: "pending", message: "已有操作待核对", projectId: key } as const;
+    return { state: "pending", message: projectIssue.pending, projectId: key } as const;
 }
 
 function selectedNative(
@@ -324,7 +324,7 @@ function selectedNative(
         : matches.length === 1
           ? matches[0]
           : undefined;
-    if (!selected && (nativeId || matches.length)) throw projectError("请确认要关联的原生项目");
+    if (!selected && (nativeId || matches.length)) throw projectError(projectIssue.select);
     return selected ?? null;
 }
 
@@ -343,7 +343,7 @@ export function createProjectManagement(ports: ProjectPorts) {
     const consents = new Map<string, RemovalConsent>();
 
     async function saveIntent(scope: string, journal: ProjectJournal, intent: ProjectIntent) {
-        if (scope !== (await ports.scope())) throw projectError("Codex 账号已变更");
+        if (scope !== (await ports.scope())) throw projectError(serviceHostIssue.account);
         const intents = journal.intents.filter((entry) => entry.id !== intent.id);
         const next = {
             ...journal,
@@ -401,7 +401,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             ports.native.catalog().catch(() => null),
             Promise.all(hosts.map(async (host) => ({ host, writes: await supportedWrites(host) }))),
         ]);
-        if (scope !== (await ports.scope())) throw projectError("Codex 账号已变更");
+        if (scope !== (await ports.scope())) throw projectError(serviceHostIssue.account);
         const items = rows.flatMap(({ host, writes }) =>
             host.projects.map((project) => itemFor(host, project, journal, native, writes)),
         );
@@ -414,13 +414,13 @@ export function createProjectManagement(ports: ProjectPorts) {
                 label: host.label,
                 canCreate:
                     writes.has("create") && native?.capabilities.get(host.id)?.canCreate === true,
-                ...(!host.writable && { reason: "项目写入需要连接到同一数据源的 SSH" }),
+                ...(!host.writable && { reason: projectIssue.source }),
                 ...(!host.local &&
                     host.writable &&
                     writes.size !== projectWriteActions.length && {
-                        reason: unverifiedProjectWrite,
+                        reason: projectIssue.ssh,
                     }),
-                ...(native === null && { reason: "当前窗口的原生项目目录不可用" }),
+                ...(native === null && { reason: projectIssue.catalog }),
             })),
             items,
         };
@@ -431,14 +431,14 @@ export function createProjectManagement(ports: ProjectPorts) {
             const project = host.projects.find((value) => host.key(value.id) === key);
             if (project && (!hostId || hostId === host.id)) return { host, project };
         }
-        throw projectError("项目列表已变更，请刷新后重试");
+        throw projectError(projectIssue.listChanged);
     }
 
     async function removalPreview(key: string, revision: string): Promise<ProjectRemovalPreview> {
         const scope = await ports.scope();
         const item = (await readCatalog()).items.find(({ id }) => id === key);
         if (!item?.actions.includes("remove") || item.revision !== revision)
-            throw projectError("项目已变更，请刷新并重新确认移除");
+            throw projectError(projectIssue.removeChanged);
         const { host, project } = sourceFor(key);
         const counts = await ports.usage(host.id, project.id);
         const token = crypto.randomUUID();
@@ -460,22 +460,21 @@ export function createProjectManagement(ports: ProjectPorts) {
             consent.revision !== input.revision ||
             consent.token !== input.token
         )
-            throw projectError("请重新确认移除项目");
+            throw projectError(projectIssue.confirm);
         consents.delete(key);
         const current = await ports.usage(hostId, projectId);
         if (current.active !== consent.active || current.archived !== consent.archived)
-            throw projectError("会话归属数量已变更，请重新确认移除");
+            throw projectError(projectIssue.counts);
     }
 
     async function prepareCreate(input: ProjectSubmission, catalog: NativeProjectCatalog) {
         const host = ports.hosts().find(({ id }) => id === input.hostId);
-        if (!host || !writableHost(host)) throw projectError("目标主机尚未确认可以新建项目");
-        if (!catalog.capabilities.get(host.id)?.canCreate)
-            throw projectError("当前桌面版本未提供原生项目新建");
+        if (!host || !writableHost(host)) throw projectError(projectIssue.host);
+        if (!catalog.capabilities.get(host.id)?.canCreate) throw projectError(projectIssue.create);
         if (!host.local && !(await ports.target.supportsWrite(host.id, "create")))
-            throw projectError(unverifiedProjectWrite);
+            throw projectError(projectIssue.ssh);
         const after = changeFor(input, null);
-        if (!after?.roots[0]) throw projectError("请选择主机上已有的目录");
+        if (!after?.roots[0]) throw projectError(projectIssue.directory);
         await validateProjectDirectory(host, after, catalog.entries);
         return {
             id: input.operationId,
@@ -498,9 +497,9 @@ export function createProjectManagement(ports: ProjectPorts) {
         const { host, project } = sourceFor(input.projectId, input.hostId);
         const item = itemFor(host, project, journal, catalog, await supportedWrites(host));
         if (!item.actions.includes(action) || item.revision !== input.revision)
-            throw projectError("项目或可用动作已变更，请刷新");
+            throw projectError(projectIssue.actions);
         const target = await ports.target.read(host.id, project.id);
-        if (!sameProject(target, project)) throw projectError("目标项目已变更，请刷新");
+        if (!sameProject(target, project)) throw projectError(projectIssue.target);
         const native = catalog.entries;
         const bound = findNative(native, usableBinding(host, journal.bindings, item.id)?.native);
         const after = changeFor(input, project);
@@ -540,11 +539,7 @@ export function createProjectManagement(ports: ProjectPorts) {
                     usesPath(entry),
             )
         )
-            throw projectError(
-                previous
-                    ? "该目录已有项目登记，请选择其他目录"
-                    : "该目录已有项目登记，请使用现有项目",
-            );
+            throw projectError(previous ? projectIssue.another : projectIssue.useExisting);
     }
 
     async function observeNative(intent: ProjectIntent, desired: ProjectChange | null) {
@@ -555,7 +550,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             ({ hostId, roots }) =>
                 hostId === intent.hostId && desired && sameRoots(roots, desired.roots),
         );
-        return uniqueProject(matches, "原生目录出现多个相同路径的项目");
+        return uniqueProject(matches, projectIssue.nativeDuplicate);
     }
 
     async function confirmNative(intent: ProjectIntent) {
@@ -564,12 +559,12 @@ export function createProjectManagement(ports: ProjectPorts) {
         if (matchesProject(current, desired) && (intent.nativeBefore || intent.nativeAttempted))
             return current;
         if (!sameNative(current, intent.nativeBefore))
-            throw projectError("原生项目目录已变更，请核对两侧记录");
+            throw projectError(projectIssue.nativeChanged);
         const receipt = await ports.native.write(intent);
         const observed = await observeNative({ ...intent, nativeAfter: receipt }, desired);
         if (desired && !receipt && sameNative(observed, intent.nativeBefore))
-            throw projectError("目录授权未完成，项目没有保存", "ProjectConsentCancelled");
-        if (!matchesProject(observed, desired)) throw new Error("尚未确认原生目录变更");
+            throw projectError(projectIssue.consent, "ProjectConsentCancelled");
+        if (!matchesProject(observed, desired)) throw new Error(projectIssue.nativePending);
         return observed;
     }
 
@@ -579,18 +574,18 @@ export function createProjectManagement(ports: ProjectPorts) {
         if (!host.local || !intent.after) return null;
         const listed = await ports.target.list(host.id);
         const matches = listed.filter((project) => matchesProject(project, intent.after));
-        return uniqueProject(matches, "目标主机出现多个同名同目录项目");
+        return uniqueProject(matches, projectIssue.hostDuplicate);
     }
 
     async function confirmTarget(host: ProjectHost, intent: ProjectIntent) {
         const actual = await observeTarget(host, intent);
         if (matchesProject(actual, intent.after)) return actual;
-        if (host.local || !isProjectWrite(intent.action)) throw new Error("尚未确认目标项目变更");
-        if (!sameProject(actual, intent.targetBefore))
-            throw projectError("目标项目已由其他窗口修改，请重新确认");
+        if (host.local || !isProjectWrite(intent.action))
+            throw new Error(projectIssue.targetPending);
+        if (!sameProject(actual, intent.targetBefore)) throw projectError(projectIssue.concurrent);
         const sent = await ports.target.write(host.id, intent);
         const read = await observeTarget(host, { ...intent, targetAfter: sent });
-        if (!matchesProject(read, intent.after)) throw new Error("尚未确认目标项目变更");
+        if (!matchesProject(read, intent.after)) throw new Error(projectIssue.targetPending);
         return read;
     }
 
@@ -612,7 +607,7 @@ export function createProjectManagement(ports: ProjectPorts) {
         const actual = await observeTarget(host, intent);
         const intended = isProjectWrite(intent.action) ? intent.after : intent.targetBefore;
         if (!sameProject(actual, intent.targetBefore) && !matchesProject(actual, intended))
-            throw projectError("目标项目已变更，请重新确认");
+            throw projectError(projectIssue.verify);
     }
 
     async function assertWriteSupport(host: ProjectHost, intent: ProjectIntent) {
@@ -622,12 +617,12 @@ export function createProjectManagement(ports: ProjectPorts) {
             isProjectWrite(action) &&
             !(await ports.target.supportsWrite(host.id, action))
         )
-            throw new Error(unverifiedProjectWrite);
+            throw new Error(projectIssue.ssh);
     }
 
     async function apply(scope: string, journal: ProjectJournal, intent: ProjectIntent) {
         const host = intentHost(intent);
-        if (!host) return { state: "pending", message: "请重新连接项目所属主机" } as const;
+        if (!host) return { state: "pending", message: projectIssue.reconnect } as const;
         try {
             await assertWriteSupport(host, intent);
             await assertTargetExpectation(host, intent);
@@ -672,16 +667,16 @@ export function createProjectManagement(ports: ProjectPorts) {
             sameNative(native, intent.nativeBefore) &&
             sameProject(actual, intent.targetBefore)
         ) {
-            const done = { state: "conflict", message: "已在 Codex 原生目录撤销移除" } as const;
+            const done = { state: "conflict", message: projectIssue.undo } as const;
             await saveIntent(scope, journal, { ...intent, done });
         } else return;
         ports.changed();
     }
 
     async function submit(input: ProjectSubmission) {
-        if (!ports.enabled()) throw projectError("当前配置尚未启用项目管理");
+        if (!ports.enabled()) throw projectError(projectIssue.disabled);
         if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.operationId))
-            throw projectError("项目操作 ID 无效");
+            throw projectError(projectIssue.operation);
         const scope = await ports.scope();
         let journal = await ports.load(scope);
         const previous = journal.intents.find(({ id }) => id === input.operationId);
@@ -690,14 +685,14 @@ export function createProjectManagement(ports: ProjectPorts) {
                 existingResult(previous, input.action === "continue") ??
                 apply(scope, journal, previous)
             );
-        if (input.action === "continue") throw projectError("操作已变更，请刷新");
+        if (input.action === "continue") throw projectError(projectIssue.changed);
         const native = await ports.native.catalog();
         const intent =
             input.action === "create"
                 ? await prepareCreate(input, native)
                 : await prepareExisting(input, input.action, journal, native, scope);
         if (journal.intents.some((entry) => !entry.done && sameIntent(entry, intent)))
-            throw projectError("该项目或目录已有操作待核对");
+            throw projectError(projectIssue.busy);
         journal = await saveIntent(scope, journal, intent);
         return apply(scope, journal, intent);
     }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { projectIssue } from "../../i18n/wire/project.js";
 import { createDesktopConnection, nativeRequestTimeoutMs } from "./connection.js";
 import { hostId, localHostId, type ThreadId } from "./identity.js";
 import { localMembershipReply, readLocalMemberships } from "./local-projects.js";
@@ -73,11 +74,12 @@ test("contradictory, foreign and malformed membership evidence stays unconfirmed
         assert.deepEqual(await readLocalMemberships(registry, home, [id]), {
             [id]: { kind: "unconfirmed" },
         });
-    await assert.rejects(readLocalMemberships(services(null), home, [id]), /归属无效/);
-    await assert.rejects(
-        readLocalMemberships(services({ [id]: local }, [], []), home, [id]),
-        /映射无效/,
-    );
+    await assert.rejects(readLocalMemberships(services(null), home, [id]), {
+        message: projectIssue.membership,
+    });
+    await assert.rejects(readLocalMemberships(services({ [id]: local }, [], []), home, [id]), {
+        message: projectIssue.mapping,
+    });
     assert.deepEqual(await readLocalMemberships(services({}), assert.fail, [id]), {});
     assert.equal(await readLocalMemberships({}, assert.fail, [id]), null);
 });
@@ -93,7 +95,9 @@ test("the membership bridge rejects unscoped requests and unrelated replies", ()
         { [id]: null },
         [],
     ])
-        assert.throws(() => localMembershipReply(invalid, [id]), /回执无效/);
+        assert.throws(() => localMembershipReply(invalid, [id]), {
+            message: projectIssue.membershipReceipt,
+        });
 });
 
 test("a replaced connection cannot deliver local project evidence", async () => {

@@ -1,3 +1,4 @@
+import { projectIssue } from "../../i18n/wire/project.js";
 import { isRecord, object } from "../../object.js";
 import { isThreadId, localHostId, type ThreadId } from "./identity.js";
 
@@ -17,13 +18,13 @@ function localId(value: unknown): value is string {
 
 function lookup(value: unknown): Record<string, unknown> {
     if (value == null) return {};
-    if (!isRecord(value)) throw new Error("原生项目映射无效");
+    if (!isRecord(value)) throw new Error(projectIssue.mapping);
     return value;
 }
 
 function state(reply: unknown) {
     const result = object<"value">(reply);
-    if (!result || !Object.hasOwn(result, "value")) throw new Error("原生项目状态无效");
+    if (!result || !Object.hasOwn(result, "value")) throw new Error(projectIssue.state);
     return lookup(result.value);
 }
 
@@ -59,11 +60,11 @@ export async function readLocalMemberships(
         await registry.readMemberships(),
     );
     if (!isRecord(memberships?.assignments) || !Array.isArray(memberships.projectlessThreadIds))
-        throw new Error("原生会话项目归属无效");
+        throw new Error(projectIssue.membership);
     const { assignments } = memberships;
     const projectless = new Set<unknown>(memberships.projectlessThreadIds);
     const assigned = threads.some((id) => Object.hasOwn(assignments, id));
-    if (typeof application?.read !== "function") throw new Error("无法核对原生项目映射");
+    if (typeof application?.read !== "function") throw new Error(projectIssue.lookup);
     const [hosts, mapping, path] = await Promise.all([
         application.read("thread-project-membership-host-ids"),
         assigned && application.read("app-server-project-id-by-legacy-project-id-by-host"),
@@ -81,7 +82,7 @@ export async function readLocalMemberships(
 
 export function localMembershipReply(value: unknown, threads: readonly ThreadId[]) {
     if (value === null) return;
-    const error = "原生项目归属回执无效";
+    const error = projectIssue.membershipReceipt;
     if (!isRecord(value)) throw new Error(error);
     const allowed = new Set(threads);
     const result = new Map<ThreadId, LocalMembership>();

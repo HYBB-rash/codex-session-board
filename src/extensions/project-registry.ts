@@ -1,3 +1,4 @@
+import { projectIssue } from "../i18n/wire/project.js";
 import {
     type DesktopConnection,
     type HostConnection,
@@ -24,7 +25,7 @@ function nativeRequest(
     const base = { kind: "project-registry" as const, hostId };
     if (!before && desired)
         return { ...base, action: "create", operationId: intent.id, ...desired };
-    if (!before) throw new Error("缺少原生项目登记");
+    if (!before) throw new Error(projectIssue.registration);
     const expected = { name: before.name, roots: before.roots };
     return desired
         ? { ...base, action: "update", projectId: before.id, expected, ...desired }
@@ -67,7 +68,7 @@ export function createProjectRegistries(
             !Array.isArray(result?.entries) ||
             !result.entries.every((entry) => isNativeProject(entry) && entry.hostId === hostId)
         )
-            throw new Error("原生项目目录回执无效");
+            throw new Error(projectIssue.catalogReceipt);
         return {
             entries: result.entries,
             canCreate: result.canCreate === true,
@@ -92,10 +93,10 @@ export function createProjectRegistries(
             const command = nativeRequest(intent);
             const { canCreate, canEdit, canRemove } = await readNativeHost(command.hostId);
             const allowed = { create: canCreate, update: canEdit, remove: canRemove };
-            if (!allowed[command.action]) throw new Error("当前桌面版本未提供此原生项目操作");
+            if (!allowed[command.action]) throw new Error(projectIssue.unsupported);
             const result = await nativeCall(command);
             if (result !== null && !isNativeProject(result))
-                throw new Error("原生项目操作回执无效");
+                throw new Error(projectIssue.actionReceipt);
             return result;
         },
     };
@@ -128,13 +129,13 @@ export function createProjectRegistries(
             const { action, targetBefore: before, after: desired } = intent;
             if (action === "create" && desired)
                 return desktop.projectRegistry.create(connection, desired, intent.id);
-            if (!before) throw new Error("目标项目身份未确认");
+            if (!before) throw new Error(projectIssue.identity);
             if (desired && (action === "rename" || action === "changeDirectory")) {
                 const change =
                     action === "rename" ? { name: desired.name } : { roots: desired.roots };
                 return desktop.projectRegistry.update(connection, before.id, change);
             }
-            if (action !== "remove") throw new Error("目标项目写操作无效");
+            if (action !== "remove") throw new Error(projectIssue.write);
             await desktop.projectRegistry.remove(connection, before.id);
             return null;
         },
