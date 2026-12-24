@@ -24,7 +24,9 @@ For a new session, [target selection](connection/new/target.ts) asks the officia
 
 ## Edit drafts
 
-[Deferring](edit/edits.ts) from either surface commits only placement. Click the board's [sticky note](edit/StickyEditor.vue) to add a reason. [Prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) stay local so refreshing keeps the same hint without writing it to the session.
+[Desktop dictation](../extensions/desktop/sticky-dictation.ts) uses the window’s idle recorder independently of Composer. Drafts exclude provisional transcripts.
+
+[Deferring](edit/edits.ts) sets placement alone. The board’s [sticky note](edit/StickyEditor.vue) edits reasons separately. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
 
 The desktop [editor](edit/SessionEditor.vue) and all sticky notes await confirmation. Other Web and MCP forms close on submission. Disconnect closes the form. Late receipts cannot end newer edits.
 

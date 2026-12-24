@@ -24,7 +24,9 @@
 
 ## 编辑草稿
 
-看板与侧栏[拖入待处理](edit/edits.ts)只提交搁置决定。点击看板[便利贴](edit/StickyEditor.vue)才补写原因。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)留在本机，避免刷新时换句或把提示写入会话。
+[桌面听写](../extensions/desktop/sticky-dictation.ts)仅借用当前窗口空闲的录音器，不操作会话输入框。识别结果可能反复修订，中间文本不写入可恢复草稿。
+
+看板与侧栏[拖入待处理](edit/edits.ts)只提交搁置决定。搁置原因通过看板[便利贴](edit/StickyEditor.vue)单独编辑。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)留在本机，避免刷新时换句或把提示写入会话。
 
 桌面[编辑器](edit/SessionEditor.vue)与各端便利贴等待保存确认，网页和 MCP 的其他表单提交后关窗。断线撤下表单，旧回执不能结束后续编辑。
 
