@@ -52,31 +52,56 @@ export function createBoardHealth(
         reading: true,
         unavailable: "",
         incomplete: false,
+        checking: false,
+        error: "",
     });
     const connecting = new Set<string>();
 
-    async function recheck(
-        event: MouseEvent,
-        { hostId, recovery }: { hostId?: string; recovery?: HTMLDialogElement | null } = {},
-    ) {
-        if (hostId && connecting.has(hostId)) return;
-        if (hostId) connecting.add(hostId);
-        const button = event.currentTarget as HTMLButtonElement;
-        button.disabled = true;
+    function beginCheck(hostId: string | undefined) {
+        if (hostId) {
+            if (
+                connecting.has(hostId) ||
+                !read().reports.some((report) => report.hostId === hostId && report.canConnect)
+            )
+                return false;
+            connecting.add(hostId);
+            render();
+        } else {
+            if (view.checking) return false;
+            view.checking = true;
+        }
+        view.error = "";
+        return true;
+    }
+
+    async function recheck({
+        hostId,
+        recovery,
+    }: {
+        hostId?: string;
+        recovery?: HTMLDialogElement | null;
+    } = {}) {
+        if (!beginCheck(hostId)) return;
         try {
             if (hostId) await ports.request("/api/connect", { hostId });
             else await ports.request("/api/refresh", {});
             await ports.load();
-            if (recovery) {
+            if (ports.readState().error) {
+                view.error = "仍然无法读取会话，请稍后再试。";
+            } else if (recovery?.open) {
                 recovery.close();
-                ports.announce("已请求重新检查连接，请查看上方连接状态。");
+                ports.announce("已重新检查连接。");
             }
         } catch (error) {
+            view.error = hostId
+                ? "未能连接这台主机，请检查远程连接设置。"
+                : "重新检查失败，请稍后再试。";
             ports.announce(error instanceof Error ? error.message : String(error), true);
         } finally {
-            if (hostId) connecting.delete(hostId);
-            button.disabled = false;
-            if (hostId) render();
+            if (hostId) {
+                connecting.delete(hostId);
+                render();
+            } else view.checking = false;
         }
     }
 
@@ -99,8 +124,8 @@ export function createBoardHealth(
                     <button
                         type="button"
                         data-focus={`connect:${key}`}
-                        disabled={connecting.has(action)}
-                        onClick={(event) => recheck(event, { hostId: action })}>
+                        aria-disabled={connecting.has(action)}
+                        onClick={() => recheck({ hostId: action })}>
                         连接这台主机
                     </button>
                 )}
@@ -131,7 +156,7 @@ export function createBoardHealth(
         const active = root.activeElement;
         const focus = active?.getAttribute("data-focus");
         const focusedHost = active?.closest(".health-host")?.getAttribute("data-key");
-        const prefix = readState.error ? "上次记录 · " : "";
+        const prefix = readState.error && readState.loaded ? "上次记录 · " : "";
         const sorted = orderReports(reports, selectedHost, list);
         const rows = sorted.map((host) => <HostRow key={host.key} host={host} prefix={prefix} />);
         renderVue(<Fragment>{rows}</Fragment>, list);
@@ -175,6 +200,7 @@ export function createBoardHealth(
 
     function openDetails() {
         if (detail.open) return;
+        view.error = "";
         const snapshot = ports.snapshot();
         const sync = snapshot.cloudSync;
         view.workFirst =

@@ -21,6 +21,7 @@ import {
     rollbackHelpers,
 } from "./board-continuity.mjs";
 import {
+    connectionChecks,
     emptyDestinations,
     guidanceHelpers,
     hostDetails,
@@ -2426,6 +2427,9 @@ test("connection details prioritize current failures on open and preserve positi
 
 test("connection details identify the selected owner and open the relevant failing source", (context) =>
     desktopBoardCheck(context, scopedConnection, guidanceHelpers));
+
+test("connection rechecks retain focus and surface failure inside the active dialog without syncing history", (context) =>
+    desktopBoardCheck(context, connectionChecks, guidanceHelpers));
 
 async function desktopBoardCheck(context, fixture, helpers, budget) {
     const browser = browserFixture(context);

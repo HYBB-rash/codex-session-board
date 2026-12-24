@@ -22,8 +22,10 @@ function guidanceBoard(mount, initialRead) {
         cloudActiveStatus: "incomplete",
     };
     const calls = [];
+    const checks = [];
     const request = async (path, body) => {
         calls.push([path, body]);
+        if (path === "/api/refresh" && checks.length) return checks.shift();
         if (initialRead && path === "/api/sessions") {
             const first = initialRead;
             initialRead = undefined;
@@ -43,7 +45,7 @@ function guidanceBoard(mount, initialRead) {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         await Promise.resolve();
     };
-    return { data, root, calls, local, find, refresh, search, unmount };
+    return { data, root, calls, checks, local, find, refresh, search, unmount };
 }
 
 export const guidanceHelpers = [
@@ -347,6 +349,44 @@ export async function scopedConnection(mount) {
         find("#health-recheck").click();
         await until(() => !hint()?.includes("连接详情"), "no recovery");
         requireInBrowser(root.activeElement !== find("#cloud-workspace"), "a setting took focus");
+    } finally {
+        unmount();
+    }
+}
+
+export async function connectionChecks(mount) {
+    const { data, find, root, run, hint, checks, calls, refresh, unmount } = guidanceActions(mount);
+    try {
+        await until(() => hint()?.includes("新建会话"), "not ready");
+        data.cloudIssues = ["跳过 7 条记录"];
+        refresh();
+        await until(() => hint()?.includes("部分 Work"), "missing Work gap");
+        run("查看连接详情");
+        const button = find("#health-recheck");
+        const pending = Promise.withResolvers();
+        checks.push(pending.promise);
+        const before = calls.length;
+        button.focus();
+        button.click();
+        button.click();
+        requireInBrowser(calls.length === before + 1, "duplicate recheck");
+        pending.reject(new Error("fixture read failed"));
+        await until(() => find("#health-details [role=alert]"), "error hidden behind modal");
+        requireInBrowser(root.activeElement === button, "failed recheck lost focus");
+        requireInBrowser(!find(".work-issues").open, "technical details shown by default");
+        find(".work-issues summary").click();
+        requireInBrowser(find(".work-issues").textContent.includes("7 条"), "Work issue lost");
+        find("#health-help").click();
+        requireInBrowser(find("#connection-recovery").open, "connection help missing");
+        data.cloudIssues = [];
+        find("#connection-recheck").click();
+        await until(() => !find("#connection-recovery").open, "help did not close");
+        requireInBrowser(
+            !find("#health-details [role=alert]") &&
+                find("#health-details").open &&
+                !calls.some(([path]) => path === "/api/cloud-sync"),
+            "dismissed details, stale error, or unexpected history read",
+        );
     } finally {
         unmount();
     }

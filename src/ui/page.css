@@ -693,6 +693,43 @@ dialog textarea,
     font-size: 14px;
     margin: 0;
 }
+#health-body label {
+    margin: 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink);
+}
+#cloud-workspace {
+    accent-color: var(--ink);
+    margin: 0;
+}
+#cloud-sync-status {
+    margin-block: 5px;
+}
+#health-body summary {
+    cursor: pointer;
+}
+.work-issues summary {
+    color: var(--warning);
+}
+.work-issues p {
+    user-select: text;
+}
+.connection-error {
+    margin: 10px 20px 0;
+}
+#connection-recovery dt {
+    font-weight: 600;
+}
+#connection-recovery dd {
+    color: var(--muted);
+    margin: 4px 0 12px;
+}
+:is(#connection-recovery, #health-details) button[aria-disabled="true"] {
+    cursor: default;
+    opacity: 0.6;
+}
 #health-summary {
     color: var(--muted);
     font-size: 12px;
@@ -712,9 +749,6 @@ dialog textarea,
     margin-top: 8px;
     padding: 10px 12px;
     overflow-wrap: anywhere;
-}
-.health-host summary {
-    cursor: pointer;
 }
 .health-host .host-status {
     color: var(--muted);
