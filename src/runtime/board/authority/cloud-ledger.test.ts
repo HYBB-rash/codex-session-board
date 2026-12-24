@@ -13,6 +13,7 @@ import {
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId, isThreadId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createBoardAuthority } from "./ports/host.js";
@@ -77,8 +78,9 @@ test("cloud record reads exclude misplaced keys without rewriting legacy data", 
     for (const extra of [{ priority: null }, { priorityRevision: {} }]) {
         assert.throws(
             () => records({ account: scope, id, expected: 3, record: { ...next, ...extra } }),
-            /无效的会话生命周期提交/,
+            Error,
         );
+        assert.deepEqual(records(scope), { [id]: own });
         assert.equal(readFileSync(file, "utf8"), raw);
     }
     records({ account: scope, id, expected: 3, record: next });
@@ -115,7 +117,7 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
     const loser = a.status === "fulfilled" ? b : a;
     assert.equal([a, b].filter((result) => result.status === "fulfilled").length, 1);
     assert(loser.status === "rejected");
-    assert.match(String(loser.reason), /卡片已更新/);
+    assert.equal(loser.reason.code, 1);
     const winner = a.status === "fulfilled" ? first : second;
     assert.deepEqual(await worker(directory, current.scope), {
         [current.id]: winner.record,
@@ -228,15 +230,21 @@ for (const [view, origin] of views) {
         const { edit, disk, access } = accessFixture(t, origin);
         const before = disk();
         const write = await edit(current);
-        const invalid = /原生.*证据/;
+        const invalid = { message: cloudIssue.expiredEvidence };
         const siblingKey = encodeCloudCardId(current.scope, sibling);
         await assert.rejects(access({ ...write, id: siblingKey }, current.owner), invalid);
         await assert.rejects(access(write, current.owner, {}), invalid);
         for (const [, other] of switches) {
-            await assert.rejects(access(other.scope, current.owner), /工作区已变更/);
-            await assert.rejects(access({ ...write, id: other.id }, current.owner), invalid);
+            await assert.rejects(access(other.scope, current.owner), {
+                message: cloudIssue.workspaceChanged,
+            });
+            await assert.rejects(access({ ...write, id: other.id }, current.owner), {
+                message: cloudIssue.turnEvidence,
+            });
             const foreign = { ...write, account: other.scope, id: other.id };
-            await assert.rejects(access(foreign, current.owner), /工作区已变更/);
+            await assert.rejects(access(foreign, current.owner), {
+                message: cloudIssue.workspaceChanged,
+            });
             await assert.rejects(access(foreign, other.owner, {}), invalid);
         }
         assert.equal(disk(), before);
@@ -253,7 +261,9 @@ for (const [view, origin] of views) {
             const write = await edit(current);
             await context(other.owner);
             await context(current.owner);
-            await assert.rejects(access(write, current.owner), /原生.*证据/);
+            await assert.rejects(access(write, current.owner), {
+                message: cloudIssue.expiredEvidence,
+            });
             assert.equal(disk(), before);
             await access(await edit(current), current.owner);
         });
@@ -268,8 +278,8 @@ for (const [view, origin] of views) {
             const next = await edit(other);
             release(current.owner);
             await Promise.all([
-                assert.rejects(read, /工作区已变更/),
-                assert.rejects(save, /工作区已变更|原生.*证据/),
+                assert.rejects(read, { message: cloudIssue.workspaceChanged }),
+                assert.rejects(save, { message: cloudIssue.workspaceChanged }),
             ]);
             assert.equal(disk(), before);
             await access(next, other.owner);
@@ -285,8 +295,10 @@ for (const owner of [null, otherUser.owner, otherWorkspace.owner]) {
         const { edit, disk, access } = accessFixture(t, "tpp");
         const before = disk();
         const write = await edit(current);
-        await assert.rejects(access(write, owner), /工作区(已变更|不可用)/);
-        await assert.rejects(access(write, current.owner), /原生.*证据/);
+        await assert.rejects(access(write, owner), {
+            message: owner ? cloudIssue.workspaceChanged : cloudIssue.workspaceMissing,
+        });
+        await assert.rejects(access(write, current.owner), { message: cloudIssue.expiredEvidence });
         assert.equal(disk(), before);
     });
 }
@@ -298,7 +310,7 @@ test("even the first ledger read cannot outlive an observed account switch", asy
     await context(otherUser.owner);
     await context(current.owner);
     held.release(current.owner);
-    await assert.rejects(initial, /工作区已变更/);
+    await assert.rejects(initial, { message: cloudIssue.workspaceChanged });
     const { scope } = current;
     const [left, right] = await Promise.all([
         access(scope, current.owner),
@@ -314,7 +326,7 @@ test("a retired client directory read cannot displace the new workspace visit", 
     const pending = read("client-directory", held.result);
     const latest = await edit(otherWorkspace);
     held.release({ coverage: "local", conversations: [], rows: [], nextOffset: null });
-    await assert.rejects(pending, /工作区已变更/);
+    await assert.rejects(pending, { message: cloudIssue.workspaceChanged });
     assert.equal(disk(), before);
     await access(latest, otherWorkspace.owner);
 });
@@ -327,7 +339,7 @@ test("a directory started before switching away and back cannot revoke the new v
     await context(current.owner);
     const latest = await edit(current);
     held.release({ coverage: "local", conversations: [] });
-    await assert.rejects(pending, /工作区已变更/);
+    await assert.rejects(pending, { message: cloudIssue.workspaceChanged });
     await access(latest, current.owner);
 });
 
@@ -365,7 +377,7 @@ for (const change of [{ origin: "unsupported" }, { origin: null }, { running: tr
             coverage: "local",
             conversations: [{ ...detailRow("tpp"), ...change }],
         });
-        await assert.rejects(access(write, current.owner), /原生.*证据/);
+        await assert.rejects(access(write, current.owner), { message: cloudIssue.expiredEvidence });
         assert.equal(disk(), before);
     });
 }
@@ -378,13 +390,13 @@ test("disabling and re-enabling the workspace retires pending ledger access and 
     const read = access(current.scope, held.result);
     const save = access(write, held.result);
     await enable(false);
-    await assert.rejects(access(current.scope, current.owner), /停用/);
+    await assert.rejects(access(current.scope, current.owner), { message: cloudIssue.disabled });
     await enable(true);
     const next = await edit(current);
     held.release(current.owner);
     await Promise.all([
-        assert.rejects(read, /工作区已变更/),
-        assert.rejects(save, /工作区已变更|原生.*证据/),
+        assert.rejects(read, { message: cloudIssue.workspaceChanged }),
+        assert.rejects(save, { message: cloudIssue.workspaceChanged }),
     ]);
     assert.equal(disk(), before);
     await access(next, current.owner);
@@ -505,10 +517,9 @@ for (const [view, origin] of views) {
         });
         const peer = await second.show();
         assert.notEqual(peer.sectionVersion, deferred.session.sectionVersion);
-        await assert.rejects(
-            second.edit(deferred.session, { intent: "resume-automatic" }),
-            /会话已更新/,
-        );
+        await assert.rejects(second.edit(deferred.session, { intent: "resume-automatic" }), {
+            message: cloudIssue.updated,
+        });
         await second.edit(peer, { intent: "save-note", note: "Review after lunch" });
         const reopened = ledgerView(createBoardAuthority(directory, "official"), origin);
         for (const same of [
@@ -539,10 +550,9 @@ for (const [view, origin] of views) {
             assert.equal(returned.version, original.version);
             assert.notEqual(returned.sectionVersion, original.sectionVersion);
             const before = readFileSync(file, "utf8");
-            await assert.rejects(
-                window.edit(original, { intent: "defer", note: "Stale" }),
-                /会话已更新/,
-            );
+            await assert.rejects(window.edit(original, { intent: "defer", note: "Stale" }), {
+                message: cloudIssue.updated,
+            });
             assert.deepEqual(await window.show(), returned);
             assert.equal(readFileSync(file, "utf8"), before);
         });
@@ -579,7 +589,7 @@ for (const [view, origin] of views) {
             assert.equal(latest.note, "Latest");
             const before = readFileSync(file, "utf8");
             late.release();
-            await assert.rejects(pending, /工作区已变更/);
+            await assert.rejects(pending, { message: cloudIssue.boardWorkspace });
             assert.deepEqual(await window.show(), latest);
             assert.equal(readFileSync(file, "utf8"), before);
             assert.equal((await window.show(other)).note, other.scope);
@@ -597,7 +607,7 @@ test("a reused native ID cannot carry a saved note to another origin after resta
     const view = await official.snapshot();
     assert.deepEqual(view.sessions, []);
     assert("cloudIssues" in view);
-    assert.deepEqual(view.cloudIssues, ["客户端会话缺少来源依据"]);
+    assert.deepEqual(view.cloudIssues, [cloudIssue.originEvidence]);
     assert(!JSON.stringify(view).includes("Work only"));
     await assert.rejects(official.board.verifyEdit(card.id));
     const reopened = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
@@ -620,7 +630,7 @@ test("a fresh Work turn discovered while saving invalidates the sticky note", as
     };
     await assert.rejects(
         view.edit(deferred.session, { intent: "edit-defer-reason", deferReason: "stale" }),
-        /新一轮/,
+        { message: cloudIssue.deferralReplaced },
     );
     const currentCard = await view.show();
     assert.equal(currentCard.state, "in_progress");
@@ -648,7 +658,7 @@ test("Work reason edits preserve the original decision across windows and restar
     await assert.rejects(first.edit(card, { intent: "edit-defer-reason" }));
     const { session } = await first.edit(card, reason("new"));
     assert.equal(session.deferReason, "new");
-    await assert.rejects(peer.edit(stale, reason("stale")), /已更新/);
+    await assert.rejects(peer.edit(stale, reason("stale")), { message: cloudIssue.updated });
     const revised = await peer.show();
     assert.equal(revised.deferReason, "new");
     assert.equal(read().selectedAt, before.selectedAt);
@@ -671,7 +681,7 @@ test("a current Work row cannot claim an unbound note after a restart", async (t
     const view = await official.snapshot();
     assert.deepEqual(view.sessions, []);
     assert("cloudIssues" in view);
-    assert.deepEqual(view.cloudIssues, ["客户端会话来源与已确认身份冲突，等待重新核对"]);
+    assert.deepEqual(view.cloudIssues, [cloudIssue.originConflict]);
     assert(!JSON.stringify(view).includes(legacy.note));
     await assert.rejects(official.board.verifyEdit(current.id));
     assert.equal(readFileSync(file, "utf8"), before);
@@ -686,7 +696,7 @@ test("a detail receipt cannot bind the opposite origin to a newly saved record",
             { ...write, record: { ...write.record, cloudOrigin: "unsupported" } },
             current.owner,
         ),
-        /来源/,
+        { message: cloudIssue.nativeOrigin },
     );
     assert.equal(disk(), before);
     await access(write, current.owner);
@@ -936,7 +946,7 @@ test("a repeated summary preserves the active identity grant while a concurrent 
             { ...write, evidence: next.id, expected: 2, record: { ...write.record, version: 3 } },
             owner,
         ),
-        /归档/,
+        { message: cloudIssue.archived },
     );
     const reloaded = (await read("client-directory", directory)) as {
         conversations: CloudConversation[];
@@ -1201,7 +1211,7 @@ function pairedObservers(t: TestContext, origin: "tpp") {
                     crypto.randomUUID(),
                 );
                 if (card.canArchive) await request;
-                else await assert.rejects(request, /重新确认归档/);
+                else await assert.rejects(request, { message: cloudIssue.archiveSelection });
                 assert.equal(card.version, record?.version);
                 assert.equal(!!card.cloudArchiveTurn, !!card.canArchive);
                 assert.deepEqual(
@@ -1278,7 +1288,7 @@ for (const [name, origin] of views) {
         set({ activity: running, running: true });
         const first = await left.verify(["in_progress", "in_progress", 1, false, true, 1, 1]);
         await right.place(await right.card());
-        await assert.rejects(left.place(first.card), /已更新/);
+        await assert.rejects(left.place(first.card), { message: cloudIssue.updated });
         set({
             activity: {
                 ...running,
@@ -1292,7 +1302,7 @@ for (const [name, origin] of views) {
         await Promise.all([left.card(), right.card()]);
         const before = await left.verify(["deferred", "review", 3, true, true, 1, 3]);
         assert.equal(before.record?.execution?.at, null);
-        assert.equal(before.card.cloudStatus, "本轮已结束");
+        assert.equal(before.card.cloudStatus, cloudIssue.ended);
         set({ activity: dated });
         await Promise.all([right.card(), left.card()]);
         for (const observer of [left, right]) {
@@ -1312,7 +1322,7 @@ for (const [name, origin] of views) {
         set({ activity: dated });
         const conflict = await left.verify(["deferred", undefined, 5, true, true, 1, 5]);
         assert.equal(conflict.record?.cloudPhaseConflict, "optimistic");
-        assert.equal(conflict.card.cloudStatus, "执行记录不一致，待核对");
+        assert.equal(conflict.card.cloudStatus, cloudIssue.phaseConflict);
     });
 }
 
@@ -1623,6 +1633,9 @@ for (const [label, origin] of views)
             ...active,
             activity: { ...detailRow(origin).activity, turnId: sibling, phase: null },
         };
-        assert.match(validateCloudChange(selection, changed) ?? "", /新一轮/);
-        assert.match(validateCloudChange(selection, { ...active, running: true }) ?? "", /新一轮/);
+        assert.equal(validateCloudChange(selection, changed), cloudIssue.newTurn);
+        assert.equal(
+            validateCloudChange(selection, { ...active, running: true }),
+            cloudIssue.newTurn,
+        );
     });

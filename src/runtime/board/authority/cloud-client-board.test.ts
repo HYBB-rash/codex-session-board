@@ -6,6 +6,7 @@ import { createDesktopConnection } from "../../../extensions/desktop/connection.
 import { encodeCloudCardId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import type { BoardSession } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { type CloudBoardPorts, createCloudBoard, withCloudBoard } from "./cloud-board.js";
@@ -147,7 +148,7 @@ test("retired ChatGPT project requests cannot look up targets, dispatch moves or
         previousProjectId: null,
     };
     for (const path of ["/api/cloud-project-targets", "/api/cloud-project-move"]) {
-        await assert.rejects(request(path, input), /操作暂不可用/);
+        await assert.rejects(request(path, input), { message: cloudIssue.unavailable });
     }
     assert.equal("projectTargets" in board, false);
     const change = {
@@ -299,7 +300,7 @@ test("after client reconnect both sessions return and client summaries permit ar
     assert.deepEqual(disconnected.recoveringSessions, []);
     assert.deepEqual(disconnected.archivedSessions, []);
     assert.ok("cloudIssues" in disconnected);
-    assert.deepEqual(disconnected.cloudIssues, ["客户端已离线"]);
+    assert.deepEqual(disconnected.cloudIssues, [cloudIssue.offline]);
     await assert.rejects(board.verifyEdit(work.id));
     await assert.rejects(board.verifyEdit(other.id));
     rows(summary);
@@ -346,7 +347,7 @@ test("Work reconnect invalidates the old form even when the session and version 
     assert.ok(fresh?.sectionVersion);
     assert.equal(fresh.id, id);
     assert.equal(fresh.version, version);
-    await assert.rejects(write(sectionVersion), /云端会话已更新/);
+    await assert.rejects(write(sectionVersion), { message: cloudIssue.updated });
     assert.deepEqual(records, saved);
     assert.notEqual(fresh.sectionVersion, old.sectionVersion);
     await write(fresh.sectionVersion);
@@ -357,7 +358,7 @@ test("a retired visit cannot publish a delayed client directory", async () => {
     const { snapshot, disable } = fixture();
     const pending = snapshot();
     disable();
-    await assert.rejects(pending, /工作区已变更/);
+    await assert.rejects(pending, { message: cloudIssue.boardWorkspace });
     assert.deepEqual(await snapshot(), base);
 });
 
@@ -409,7 +410,7 @@ test("an older detail cannot replace a newer displayed Work turn when the user l
             { kind: "archive", archived: true, updatedAt: 20, turn: card.cloudArchiveTurn },
             crypto.randomUUID(),
         ),
-        /失效|核对/,
+        { message: cloudIssue.confirmationExpired },
     );
     await board.verifyEdit(card.id);
     assert.equal(records[card.id], latest);
@@ -467,7 +468,9 @@ test("an archive receipt survives a missing client page without permitting unver
     assert.equal(receipt?.archiveConfirmedAt, 120);
     assert.equal(receipt.canRestore, false);
     assert.equal(receipt.canOpen, false);
-    await assert.rejects(board.archiveTranscript(receipt.id), /重新确认/);
+    await assert.rejects(board.archiveTranscript(receipt.id), {
+        message: cloudIssue.sessionPending,
+    });
     assert.deepEqual(calls, []);
     rows(summary);
     const restored = await snapshot();
@@ -528,7 +531,7 @@ test("a delayed peer confirmation cannot rename a reconnected client's card", as
             intent: "save-note",
             note: "new",
         });
-    await assert.rejects(edit(original), /已更新/);
+    await assert.rejects(edit(original), { message: cloudIssue.updated });
     assert.equal((await edit(current)).session.note, "new");
 });
 
@@ -669,10 +672,10 @@ test("cloud captions require explicit facts and keep pending replies separate fr
     const states: [Partial<CloudConversation>, string | undefined][] = [
         [{}, undefined],
         [{ activity: null }, undefined],
-        [{ detailBehind: true }, "客户端尚未加载最新一轮"],
-        [{ activity: pending }, "已收到回复，尚未确认本轮结束"],
-        [{ activity: { ...pending, checkingReply: true } }, "已收到回复，正在核对执行状态"],
-        [{ phaseConflict: "branch" }, "执行记录不一致，待核对"],
+        [{ detailBehind: true }, cloudIssue.detailBehind],
+        [{ activity: pending }, cloudIssue.pendingReply],
+        [{ activity: { ...pending, checkingReply: true } }, cloudIssue.checkingReply],
+        [{ phaseConflict: "branch" }, cloudIssue.phaseConflict],
     ];
     for (const [data, caption] of states) {
         rows({ ...summary, ...data });
@@ -692,7 +695,7 @@ test("cloud captions require explicit facts and keep pending replies separate fr
     }
     rows(complete);
     const [ended] = (await snapshot()).sessions;
-    assert.equal(ended?.cloudStatus, "本轮已结束");
+    assert.equal(ended?.cloudStatus, cloudIssue.ended);
 });
 
 test("native Undo wakes only its original visit and requires a matching live active row", async () => {
@@ -785,8 +788,8 @@ for (const order of [
         assert.equal(card.canRename, false);
         assert.equal(card.sessionLink, undefined);
         assert.equal(card.cloudArchiveTurn, undefined);
-        await assert.rejects(board.verifyEdit(card.id), /确认首发/);
-        await assert.rejects(board.open(card.id), /确认首发/);
+        await assert.rejects(board.verifyEdit(card.id), { message: cloudIssue.newDraft });
+        await assert.rejects(board.open(card.id), { message: cloudIssue.newDraft });
         assert.equal(live.recoveringSessions.length, 0);
         rows({ ...summary, origin: "unsupported" });
         const conflict = await snapshot();
@@ -810,7 +813,7 @@ for (const order of [
         assert.deepEqual(disconnected.recoveringSessions, []);
         assert.deepEqual(disconnected.archivedSessions, []);
         assert.ok("cloudIssues" in disconnected);
-        assert.deepEqual(disconnected.cloudIssues, ["客户端已离线"]);
+        assert.deepEqual(disconnected.cloudIssues, [cloudIssue.offline]);
         await assert.rejects(board.verifyEdit(card.id));
         await assert.rejects(board.open(card.id));
         assert.deepEqual(records, saved);

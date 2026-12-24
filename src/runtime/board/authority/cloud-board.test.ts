@@ -6,6 +6,7 @@ import { createDesktopConnection } from "../../../extensions/desktop/connection.
 import { isThreadId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import type { BoardService } from "../../../extensions/service.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createTaskSidebarBoard } from "../task-sidebar.js";
@@ -112,7 +113,7 @@ test("disabling cloud access during the initial read retires its publication", a
     let publications = 0;
     const unsubscribe = board.subscribe(() => publications++);
     const refresh = board.snapshot(base, true);
-    const retired = assert.rejects(refresh, /工作区已变更/);
+    const retired = assert.rejects(refresh, { message: cloudIssue.boardWorkspace });
     await new Promise<void>((done) => setImmediate(done));
     disable();
     assert.equal(await board.snapshot(base, false), base);
@@ -532,14 +533,16 @@ for (const { change, archived } of lostWriteCases) {
         assert.equal(routeProtected, false);
         assert(journal);
         if (archiving) {
-            await assert.rejects(board.open(card.id), /等待客户端|归档待核对/);
+            await assert.rejects(board.open(card.id), { message: cloudIssue.syncAdvice });
             await assert.rejects(
                 board.edit(base, { ...sessionRevision(card), intent: "save-note", note: "Stale" }),
-                /等待客户端|归档待核对/,
+                { message: cloudIssue.syncAdvice },
             );
         }
         if (!archived)
-            await assert.rejects(board.changeConversation(card, request, "fixture"), /等待客户端/);
+            await assert.rejects(board.changeConversation(card, request, "fixture"), {
+                message: archiving ? cloudIssue.syncAdvice : cloudIssue.unconfirmed,
+            });
         await board.observeInBackground();
         const current = await board.snapshot(base, false, true);
         const settled = (after.archived ? current.archivedSessions : current.sessions)[0];
