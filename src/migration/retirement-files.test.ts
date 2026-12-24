@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { boardHints, inventory, parsePlan } from "./retirement-files.js";
 import { oldInstallation } from "./retirement-fixture.js";
-import { readPriorityBlocks } from "./retirement-guard.js";
+import { checkArchivedMarker } from "./retirement-guard.js";
 
 test("inventory lists all account scopes and offline clients without touching user files", (t) => {
     const sample = oldInstallation(t);
@@ -40,7 +40,7 @@ test("inventory rejects path escapes, mixed output and linked source files", (t)
     assert.throws(() => inventory(sample));
 });
 
-test("a migration block is limited to the verified scope, priority journal and affected session", (t) => {
+test("archived migration markers must match the journal, scope and session identities", (t) => {
     const { scope, priorityStore, thread, store } = oldInstallation(t);
     const marker = {
         schema: 1,
@@ -49,8 +49,8 @@ test("a migration block is limited to the verified scope, priority journal and a
         digest: "b".repeat(64),
         blocked: [thread],
     };
-    assert.deepEqual(readPriorityBlocks(marker, scope, priorityStore), new Set([thread]));
-    assert.throws(() => readPriorityBlocks(marker, scope, store));
-    assert.throws(() => readPriorityBlocks(marker, "a".repeat(64), priorityStore));
-    assert.throws(() => readPriorityBlocks({ ...marker, blocked: ["bad"] }, scope, priorityStore));
+    assert.doesNotThrow(() => checkArchivedMarker(marker, scope, priorityStore));
+    assert.throws(() => checkArchivedMarker(marker, scope, store));
+    assert.throws(() => checkArchivedMarker(marker, "a".repeat(64), priorityStore));
+    assert.throws(() => checkArchivedMarker({ ...marker, blocked: ["bad"] }, scope, priorityStore));
 });

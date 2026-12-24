@@ -10,15 +10,15 @@ import { object } from "../object.js";
 import { inspect } from "./files.js";
 import {
     backup,
+    checkDetachedOutput,
     inspectInstallation,
     restore,
     seal,
     summary,
     verifyArchive,
 } from "./retirement-archive.js";
-import { applyPriorities } from "./retirement-commit.js";
+import { reconcile } from "./retirement-evidence.js";
 import { hash, readJson, readOwned, safeDirectory } from "./retirement-files.js";
-import { priorityPlan } from "./retirement-plan.js";
 
 const usage = `node dist/migration/retirement.js
     inspect PLAN
@@ -27,7 +27,6 @@ const usage = `node dist/migration/retirement.js
     verify ARCHIVE
     restore ARCHIVE NEW_DIRECTORY
     preview ARCHIVE EVIDENCE [NEW_PRIVATE_PREVIEW_FILE]
-    apply ARCHIVE EVIDENCE TOKEN
     retire-columns ARCHIVE DIGEST`;
 
 function retiredColumns(data: unknown) {
@@ -78,29 +77,16 @@ function retireColumns(directory: string, digest: string) {
     });
 }
 
-function counts(actions: string[]) {
-    const result: Record<string, number> & { pending?: number; conflict?: number } = {};
-    for (const action of actions) result[action] = (result[action] ?? 0) + 1;
-    return result;
-}
-
 function preview(directory: string, evidence: string, output?: string) {
-    const plan = priorityPlan(verifyArchive(directory), readJson(evidence));
+    const archive = verifyArchive(directory);
+    const report = reconcile(archive, readJson(evidence));
     if (output) {
-        safeDirectory(dirname(output));
-        writePrivateFile(output, `${JSON.stringify(plan, null, 2)}\n`);
+        checkDetachedOutput(directory, archive.plan, output);
+        writePrivateFile(output, `${JSON.stringify(report, null, 2)}\n`);
     }
-    return { token: plan.token, counts: counts(plan.changes.map(({ action }) => action)) };
-}
-
-function apply(directory: string, evidence: string, token: string) {
-    const { receipt, name } = applyPriorities(directory, () => readJson(evidence), token);
-    return {
-        token,
-        receipt: name.slice(-69, -5),
-        counts: counts(receipt.rows.map(({ status }) => status)),
-        blocked: receipt.marker?.blocked.length ?? 0,
-    };
+    const counts = { archived: 0, pending: 0, conflict: 0, confirmed: 0 };
+    for (const { outcome } of report.decisions) counts[outcome]++;
+    return { digest: report.digest, counts };
 }
 
 export function retirement(args: string[]) {
@@ -109,7 +95,6 @@ export function retirement(args: string[]) {
     const source = resolve(path);
     if (command === "preview" && second)
         return preview(source, resolve(second), third ? resolve(third) : undefined);
-    if (command === "apply" && second && third) return apply(source, resolve(second), third);
     if (command === "retire-columns" && second && args.length === 3)
         return retireColumns(source, second);
     if (command === "restore" && second && args.length === 3)
@@ -138,7 +123,7 @@ function run(args: string[]) {
         const message =
             error instanceof Error && error.message === usage
                 ? usage
-                : "核对失败，请检查范围、权限、摘要、目录与来源版本。保留原始记录并按原操作号重试。";
+                : "核对失败，请保留原始记录并检查范围、权限、摘要、目录与来源版本。";
         console.error(message);
         process.exitCode = 1;
     }

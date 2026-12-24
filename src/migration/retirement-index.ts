@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { hostId, isUuid } from "../extensions/desktop/identity.js";
-import { isPriority, type Priority } from "../extensions/priority-types.js";
 import { object } from "../object.js";
 import {
     boardHints,
@@ -11,17 +10,13 @@ import {
     readJson,
     readOwned,
 } from "./retirement-files.js";
-import { priorityGuardFile, readPriorityBlocks } from "./retirement-guard.js";
+import { checkArchivedMarker } from "./retirement-guard.js";
 
-export interface Revision {
+interface Revision {
     path: string;
     sha256: string;
     version: number;
     operation: string;
-}
-export interface SavedPriority extends Revision {
-    key: string;
-    value: Priority;
 }
 export interface Dispatch {
     threadId: string;
@@ -54,7 +49,7 @@ export interface ScopeIndex {
     scope: string;
     stores: Partial<Record<"tasks" | "todos" | "priorities", string>>;
     records: Source[];
-    priorities: SavedPriority[];
+    priorities: (Revision & { key: string; value: "high" | "medium" | "low" | null })[];
     tasks: (Revision & { thread: string })[];
     problems: string[];
     orphanBlobs: string[];
@@ -172,8 +167,8 @@ function decodeFile(
 ) {
     const store = scope.stores[kind];
     check(store);
-    if (kind === "priorities" && name === priorityGuardFile) {
-        readPriorityBlocks(data, scope.scope, store);
+    if (kind === "priorities" && name === "migration-v1.json") {
+        checkArchivedMarker(data, scope.scope, store);
         return;
     }
     const row = object<"operation" | "record" | "value" | "version" | "schemaVersion" | "session">(
@@ -183,8 +178,10 @@ function decodeFile(
     const { id, version, key } = revisionName(name, kind === "priorities");
     const revision = { path: file.path, sha256: file.sha256, version, operation: row.operation };
     if (kind === "priorities") {
-        check(row.version === version && isPriority(row.value));
-        scope.priorities.push({ ...revision, key, value: row.value });
+        const { value } = row;
+        check(row.version === version);
+        check(value === null || value === "high" || value === "medium" || value === "low");
+        scope.priorities.push({ ...revision, key, value });
     } else if (kind === "tasks") {
         const record = row.schemaVersion === 2 ? row.session : row.record;
         check(

@@ -99,7 +99,6 @@ function verifiedScope(archive: Archive, raw: unknown) {
         | "threads"
         | "writersStopped"
         | "draftsExported"
-        | "resolutions"
     >(raw);
     const account = archive.index.accounts.find((row) => row.scope === evidence?.scope);
     if (
@@ -116,9 +115,9 @@ function verifiedScope(archive: Archive, raw: unknown) {
         !archive.plan.draftsExported
     )
         throw new Error("当前回执与封存范围不符，无法核实旧端停写或原生身份");
-    const resolutions = evidence.resolutions ?? [];
-    if (!Array.isArray(resolutions)) throw new Error("优先级冲突选择无效");
-    return { account, threads: evidence.threads, resolutions, epoch: evidence.epoch };
+    if (account.problems.length || archive.index.board.problems.length)
+        throw new Error("请先核对损坏的记录或缺失的附件");
+    return { account, threads: evidence.threads, epoch: evidence.epoch };
 }
 
 function conflictingHint(
@@ -156,7 +155,7 @@ function ambiguous(account: ScopeIndex, source: Source, dispatch: Dispatch) {
 }
 
 export function reconcile(archive: Archive, raw: unknown) {
-    const { account, threads, epoch, resolutions } = verifiedScope(archive, raw);
+    const { account, threads, epoch } = verifiedScope(archive, raw);
     const latest = new Map(account.records.map((row) => [row.id, row]));
     const decisions = [...latest.values()].map((row) => {
         const { id, phase, sha256, version, dispatch } = row;
@@ -176,5 +175,12 @@ export function reconcile(archive: Archive, raw: unknown) {
         if (!turn) return { source, thread, outcome: "pending" as const };
         return { source, thread, turn, outcome: "confirmed" as const };
     });
-    return { account, decisions, resolutions, epoch, evidence: hash(JSON.stringify(raw)) };
+    return {
+        digest: archive.digest,
+        hostId: archive.plan.hostId,
+        scope: account.scope,
+        epoch,
+        evidence: hash(JSON.stringify(raw)),
+        decisions,
+    };
 }

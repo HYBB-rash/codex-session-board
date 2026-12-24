@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { retirement } from "./retirement.js";
+import { inventory } from "./retirement-files.js";
 import { evidence, oldInstallation, save } from "./retirement-fixture.js";
 
 function run(expected: number, ...args: string[]) {
@@ -17,8 +19,9 @@ function run(expected: number, ...args: string[]) {
     return result.stdout ? JSON.parse(result.stdout) : null;
 }
 
-test("standalone CLI leaves the source private, reports disconnected hosts and writes explicit acknowledgments", (t) => {
+test("standalone CLI checks dispatch evidence without transferring data to host journals", (t) => {
     const sample = oldInstallation(t);
+    const original = inventory(sample);
     const file = join(sample.root, "plan.json");
     const plan = {
         hostId: sample.hostId,
@@ -38,19 +41,29 @@ test("standalone CLI leaves the source private, reports disconnected hosts and w
     const proof = join(sample.root, "evidence.json");
     save(proof, evidence(sample, digest));
     const details = join(sample.root, "private.json");
-    const { token, counts } = run(2, "preview", directory, proof, details);
-    assert.equal(counts.copy, 1);
+    assert.deepEqual(run(2, "preview", directory, proof, details), {
+        digest,
+        counts: { confirmed: 1, archived: 1, pending: 1, conflict: 0 },
+    });
     assert.equal(statSync(details).mode & 0o777, 0o600);
+    const report = JSON.parse(readFileSync(details, "utf8"));
+    assert.equal(
+        report.decisions.find((entry: { thread?: string }) => entry.thread === sample.thread)?.turn,
+        sample.turnId,
+    );
+    assert.doesNotMatch(JSON.stringify(report), /Draft |priorities|token/);
     run(1, "preview", directory, proof, details);
-    run(1, "apply", directory, proof, "bad");
-    const receipt = run(2, "apply", directory, proof, token);
-    assert.equal(receipt.counts.copied, 1);
-    assert.equal(receipt.counts.pending, 1);
-    assert.deepEqual(run(2, "apply", directory, proof, token), receipt);
+    for (const folder of [sample.priorities, sample.board, join(directory, "contents")]) {
+        const output = join(folder, "preview.json");
+        assert.throws(() => retirement(["preview", directory, proof, output]), /分离/);
+        assert.equal(existsSync(output), false);
+    }
+    assert.throws(() => retirement(["apply", directory, proof, "old-token"]), /inspect PLAN/);
     assert.equal(
         run(2, "restore", directory, join(sample.root, "restored")).files,
         run(2, "verify", directory).files,
     );
+    assert.deepEqual(inventory(sample), original);
 });
 
 test("only retired column preferences are removed after digest confirmation, with no stale overwrite", (t) => {
