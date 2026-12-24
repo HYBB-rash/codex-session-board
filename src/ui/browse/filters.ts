@@ -53,8 +53,15 @@ function projectCatalogUnavailable(
         const catalog = local ? health.catalog : remote;
         if (!catalog?.complete || catalog.pending) return true;
     }
-    if (local) return projectCatalog.error || !projectCatalog.loaded;
-    if (remote) return remote.error || remote.cached || !remote.complete;
+    if (local)
+        return (
+            projectCatalog.error ||
+            projectCatalog.cached ||
+            projectCatalog.pending ||
+            projectCatalog.incomplete ||
+            !projectCatalog.loaded
+        );
+    if (remote) return remote.error || remote.cached || remote.pending || !remote.complete;
     return health.remoteError;
 }
 
@@ -68,6 +75,7 @@ export function createBoardFilters(
     const view = shallowReactive({
         hosts: [] as Choice[],
         projects: [] as Choice[],
+        projectUnavailable: false,
         hostLabel: "全部主机",
         matching: [] as BoardSession[],
         summaries: [] as SessionSummary[],
@@ -148,6 +156,7 @@ export function createBoardFilters(
         remote: HostCatalog | undefined,
     ) {
         const selected = projects.find((option) => option.id === state.project);
+        view.projectUnavailable = false;
         if (selected) return projects;
         const prior = view.projects.find((option) => option.id === state.project);
         const projectingRemoval =
@@ -162,13 +171,17 @@ export function createBoardFilters(
         const unavailable = isCloudProjectFilter(state.project)
             ? Boolean(
                   snapshot.cloudLoading ||
+                      snapshot.cloudActiveStatus === "loading" ||
                       snapshot.cloudIssues?.length ||
                       snapshot.cloudActiveStatus === "incomplete" ||
                       snapshot.cloudActiveStatus === "more",
               )
             : projectCatalogUnavailable(local, sourceHost, snapshot, memory !== undefined);
         const retained = missingProject(prior, projectingRemoval, Boolean(unavailable));
-        if (retained) return [...projects, retained];
+        if (retained) {
+            view.projectUnavailable = !projectingRemoval;
+            return [...projects, retained];
+        }
         state.project = "all";
         ports.announce("项目已移除，已返回全部会话。");
         return projects;
@@ -378,7 +391,7 @@ export function createBoardFilters(
         if (ports.locked()) return;
         Object.assign(state, overview);
         ports.changed();
-        root.querySelector<HTMLElement>("#project-filter")?.focus({ preventScroll: true });
+        root.getElementById("project-filter")?.focus();
     }
 
     function clearRestriction(kind: "search" | "filters" | "history") {
@@ -388,7 +401,7 @@ export function createBoardFilters(
         if (kind === "history") state.history = "active";
         ports.changed();
         const target = { search: "search", filters: "filters-open", history: "view-open" };
-        root.getElementById(target[kind])?.focus({ preventScroll: true });
+        root.getElementById(target[kind])?.focus();
     }
 
     return {
@@ -398,6 +411,7 @@ export function createBoardFilters(
             if (!group || isCloudProjectFilter(state.project)) return state.host;
             return hostValue(group.id, group.id === "local");
         },
+        selectedHostLabel: () => selected.value?.group?.name ?? view.hostLabel,
         filterGroups: () => [
             group("host", "主机", view.hosts),
             ...(view.cloudEnabled ? [group("source", "来源", sources)] : []),
@@ -421,7 +435,9 @@ export function createBoardFilters(
         loadOlderCloudPage,
         cloudSearch,
         includesWork,
-        includesCodex: () => state.source !== "work" && !isCloudProjectFilter(state.project),
+        includesCodex: () =>
+            (state.source === "all" || state.source === "codex") &&
+            !isCloudProjectFilter(state.project),
         clearRestriction,
         state,
         view,

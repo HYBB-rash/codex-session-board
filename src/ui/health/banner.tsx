@@ -4,6 +4,7 @@ import { type HealthReport, type HealthSources, healthReports } from "./report";
 
 interface HealthPorts extends HealthSources, Pick<BoardWritePorts, "announce" | "load"> {
     selectedHost(): string;
+    workOnly(): boolean;
     readState(): { error: string | null; loaded: boolean };
     request(path: "/api/connect" | "/api/refresh", body: object): Promise<unknown>;
 }
@@ -28,10 +29,12 @@ function orderReports(reports: HealthReport[], selected: string, list: HTMLEleme
         const rank = (host: HealthReport) => positions.get(host.key) ?? positions.size;
         return reports.toSorted((a, b) => rank(a) - rank(b));
     }
+    const affected = (host: HealthReport) =>
+        host.attention || (host.key === selected && (host.canConnect || host.unread));
     return reports.toSorted(
         (a, b) =>
             Number(b.key === "service") - Number(a.key === "service") ||
-            Number(b.attention) - Number(a.attention) ||
+            Number(Boolean(affected(b))) - Number(Boolean(affected(a))) ||
             Number(b.key === selected) - Number(a.key === selected),
     );
 }
@@ -86,7 +89,7 @@ export function createBoardHealth(
             <details class="health-host" data-key={key} data-affected={host.attention || undefined}>
                 <summary data-focus={key}>
                     <strong>{host.label}</strong>
-                    <span>
+                    <span class="host-status">
                         {prefix}
                         {host.ready ? "已连接" : host.status}
                     </span>
@@ -175,7 +178,7 @@ export function createBoardHealth(
         const snapshot = ports.snapshot();
         const sync = snapshot.cloudSync;
         view.workFirst =
-            !view.notice &&
+            (!view.notice || ports.workOnly()) &&
             Boolean(snapshot.cloudIssues?.length || (sync && sync.state !== "read"));
         renderVue(null, list);
         renderDetails(read());

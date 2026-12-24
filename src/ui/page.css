@@ -716,11 +716,11 @@ dialog textarea,
 .health-host summary {
     cursor: pointer;
 }
-.health-host summary span {
+.health-host .host-status {
     color: var(--muted);
     margin-inline-start: 10px;
 }
-.health-host[data-affected] summary span {
+.health-host[data-affected] .host-status {
     color: var(--warning);
 }
 .health-host p {

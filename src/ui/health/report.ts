@@ -360,9 +360,9 @@ export function healthReports(
         reports.unshift({
             key: selectedHost,
             label: sources.selectedHostLabel(),
-            status: "主机已移除 · 尚未读取会话",
+            status: "暂时无法读取这台主机的会话",
             advice: "在「筛选」中选择其他主机，或返回「全部会话」。",
-            effects: ["原来的显示范围已保留。请在主机菜单选择另一台主机。"],
+            effects: ["保留了原来的显示范围，当前没有这台主机的连接信息。"],
             diagnostics: [],
             attention: true,
         });

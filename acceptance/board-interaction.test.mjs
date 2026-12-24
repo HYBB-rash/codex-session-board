@@ -23,7 +23,11 @@ import {
 import {
     emptyDestinations,
     guidanceHelpers,
+    hostDetails,
+    incomingMatch,
+    scopedConnection,
     summarySearch,
+    transientProjects,
     unavailableBoard,
 } from "./board-guidance.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
@@ -2410,6 +2414,18 @@ test("empty board actions preserve other filters, focus and hidden running inten
 
 test("empty board distinguishes pending reads and failures within the selected source", (context) =>
     desktopBoardCheck(context, unavailableBoard, guidanceHelpers));
+
+test("loading project directories cannot widen scope or announce project removal", (context) =>
+    desktopBoardCheck(context, transientProjects, guidanceHelpers));
+
+test("matches arriving on an empty board preserve keyboard focus without taking it", (context) =>
+    desktopBoardCheck(context, incomingMatch, guidanceHelpers));
+
+test("connection details prioritize current failures on open and preserve positions until closed", (context) =>
+    desktopBoardCheck(context, hostDetails, guidanceHelpers));
+
+test("connection details identify the selected owner and open the relevant failing source", (context) =>
+    desktopBoardCheck(context, scopedConnection, guidanceHelpers));
 
 async function desktopBoardCheck(context, fixture, helpers, budget) {
     const browser = browserFixture(context);

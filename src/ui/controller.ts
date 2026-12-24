@@ -596,7 +596,8 @@ export function startBoardPage(
     const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
         ...page,
         selectedHost: browse.filters.selectedHost,
-        selectedHostLabel: () => browse.filters.view.hostLabel,
+        workOnly: () => !browse.filters.includesCodex(),
+        selectedHostLabel: browse.filters.selectedHostLabel,
         catalog: browse.catalog,
         date,
         readState: () => ({ error: readError.value, loaded: accepted.value !== undefined }),
