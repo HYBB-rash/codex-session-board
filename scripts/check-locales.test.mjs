@@ -65,3 +65,53 @@ test("diagnostic logs, CSS and native selectors do not become translation resour
         [],
     );
 });
+
+import { checkBoundaries } from "./check-locale-boundaries.mjs";
+
+test("state, persistence and component identity cannot come from a translation", () => {
+    const header = 'import { stateName as name } from "../i18n/common.js";\n';
+    for (const code of [
+        'if (name(state) === "To review") work();',
+        'switch (name(state)) {case "待处理": break}',
+        "const item = { id: name(state) };",
+        "<div key={name(state)} />",
+        'storage.setItem("group", JSON.stringify([name(state)]));',
+    ])
+        assert.ok(checkBoundaries("src/ui/rows.tsx", header + code).length, code);
+    for (const attr of [
+        ':key="name(state)"',
+        ':disabled="name(state) === selected"',
+        'v-if="name(state) === selected"',
+    ])
+        assert.ok(
+            checkBoundaries(
+                "src/ui/rows.vue",
+                `<template><div ${attr}/></template><script setup lang="ts">${header}</script>`,
+            ).length,
+            attr,
+        );
+    assert.deepEqual(
+        checkBoundaries(
+            "src/ui/Card.tsx",
+            header + "const item = <div key={state} data-id={card.id}>{name(state)}</div>;",
+        ),
+        [],
+    );
+    assert.deepEqual(
+        checkBoundaries(
+            "src/ui/sort.ts",
+            header + 'function display(state) { return name("sentence", { state: name(state) }); }',
+        ),
+        [],
+    );
+});
+
+test("business dependencies distinguish stable wire facts from translated display names", () => {
+    for (const path of ["src/extensions/placement.ts", "src/runtime/board/ops.ts"]) {
+        assert.equal(checkBoundaries(path, 'import {common} from "../i18n/common.js"').length, 1);
+        assert.deepEqual(
+            checkBoundaries(path, 'import {legacy} from "../i18n/wire/compat.js"'),
+            [],
+        );
+    }
+});

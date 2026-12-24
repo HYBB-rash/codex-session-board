@@ -21,12 +21,12 @@ export function sessionOrigin(card: BoardSession) {
 
 type Details = {
     card: BoardSession;
-    state: string;
+    stateLabel: string;
     project: string;
     blocked?: LiveText | undefined;
 };
 
-function TaskFacts({ card, state, project, blocked }: Details) {
+function TaskFacts({ card, stateLabel, project, blocked }: Details) {
     const updated = validTime(card.updatedAt) && card.updatedAt;
     const execution = card.cloudStatus || card.codexStatus;
     return (
@@ -37,7 +37,7 @@ function TaskFacts({ card, state, project, blocked }: Details) {
             </div>
             <dl>
                 <dt>{sidebarInfo("state")}</dt>
-                <dd>{state}</dd>
+                <dd>{stateLabel}</dd>
                 <dt>{sidebarInfo("execution")}</dt>
                 <dd data-task-execution="">
                     {execution ? displayDiagnostic(execution) : sidebarInfo("unknown")}

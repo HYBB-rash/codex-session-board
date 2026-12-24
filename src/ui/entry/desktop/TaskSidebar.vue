@@ -273,7 +273,7 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
     const state = activePlacement(card.state);
     return {
         card,
-        state: state ? stateName(state) : columnText("unplaced"),
+        stateLabel: state ? stateName(state) : columnText("unplaced"),
         project: project === undefined ? scopeText("unknown") : project === null ? common("daily") :
             cloudProjectName(card) || projectNames.value.get(projectScope(project)) || sidebarText("projectUnavailable"),
         blocked: archive.status(card).blocked,

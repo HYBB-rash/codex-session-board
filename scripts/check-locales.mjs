@@ -2,6 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import ts from "typescript";
+import { checkLocaleBoundaries } from "./check-locale-boundaries.mjs";
 import { checkSurfaces } from "./check-localized-surfaces.mjs";
 
 const { locales } = createRequire(import.meta.url)("../src/i18n/core.ts");
@@ -84,7 +85,7 @@ export function checkCatalog(path, source) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-    for (const error of checkSurfaces()) {
+    for (const error of [...checkSurfaces(), ...checkLocaleBoundaries()]) {
         console.error(error);
         process.exitCode = 1;
     }
