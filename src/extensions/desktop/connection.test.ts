@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getLocale, readText, setLocale } from "../../i18n/core.js";
+import { diagnosticText, displayDiagnostic } from "../../i18n/diagnostics.js";
+import { nativeConnectionIssue, nativeConnectionWire } from "../../i18n/wire/nativeConnection.js";
+import { sideChatIssue } from "../../i18n/wire/sideChat.js";
 import { createWindowWatches } from "../../runtime/board/file-watches.js";
 import {
     createDesktopConnection,
@@ -81,7 +85,7 @@ test("identical thread IDs on different hosts require matching native response h
             hostId: remote,
             message: { id: localFrame.request.id },
         });
-        await assert.rejects(localRead, /回执主机不一致/);
+        await assert.rejects(localRead, { message: nativeConnectionIssue.host });
         desktop.receive({
             type: "mcp-response",
             hostId: remote,
@@ -110,11 +114,15 @@ test("a disconnected catalog host retires pending reads and prior connection epo
         const reading = desktop.read(before, thread, false);
         catalog = [localHostId];
         desktop.knownHosts();
-        await assert.rejects(reading, /连接已变更/);
-        assert.throws(() => desktop.capture(remote), /连接已断开/);
+        await assert.rejects(reading, { message: nativeConnectionIssue.changed });
+        assert.throws(() => desktop.capture(remote), {
+            message: nativeConnectionWire.offline(remote),
+        });
         catalog = [localHostId, remoteName];
         desktop.knownHosts();
-        assert.throws(() => desktop.assertCurrent(before), /连接已变更/);
+        assert.throws(() => desktop.assertCurrent(before), {
+            message: nativeConnectionIssue.refresh,
+        });
         assert.equal(desktop.capture(remote).hostId, remote);
     } finally {
         Reflect.set(globalThis, "window", original);
@@ -141,7 +149,9 @@ test("discovery verifies a live local host when the window has no startup catalo
         });
     };
     const mismatch = desktop.discoverHosts();
-    assert.throws(() => desktop.capture(localHostId), /连接已断开/);
+    assert.throws(() => desktop.capture(localHostId), {
+        message: nativeConnectionWire.offline(localHostId),
+    });
     prove(remoteName);
     assert.deepEqual(await mismatch, []);
     const valid = desktop.discoverHosts();
@@ -173,7 +183,9 @@ test("discovery cannot revive an explicitly disconnected local host", async () =
         message: { id, result: { data: [thread], nextCursor: null } },
     });
     await discovery;
-    assert.throws(() => desktop.capture(localHostId), /连接已断开/);
+    assert.throws(() => desktop.capture(localHostId), {
+        message: nativeConnectionWire.offline(localHostId),
+    });
 });
 
 test("a bounded native call ignores a reply received after its deadline", async () => {
@@ -190,7 +202,9 @@ test("a bounded native call ignores a reply received after its deadline", async 
     try {
         desktop.knownHosts();
         const connection = desktop.capture(localHostId);
-        await assert.rejects(desktop.read(connection, thread, false, 10), /请求超时/);
+        await assert.rejects(desktop.read(connection, thread, false, 10), {
+            message: nativeConnectionWire.timeout("thread/read"),
+        });
         desktop.receive({
             type: "mcp-response",
             hostId: localHostId,
@@ -329,7 +343,9 @@ test("loaded pagination sends its opaque cursor and requires UUID rows with an e
         { data: [], nextCursor: "" },
     ]) {
         result = invalid;
-        await assert.rejects(desktop.loaded(connection, null, 100), /分页回执无效/);
+        await assert.rejects(desktop.loaded(connection, null, 100), {
+            message: nativeConnectionWire.page("thread/loaded/list"),
+        });
     }
 });
 
@@ -377,7 +393,7 @@ test("native side chat links send the scoped identity and validate the response"
     result = { kind: "available", links: [{ parentThreadId: thread, childThreadId: false }] };
     assert.deepEqual(await desktop.sideChatLinks(connection, sidebarContext), {
         kind: "unavailable",
-        reason: "Codex 侧边会话关系回执无效",
+        reason: sideChatIssue.invalidLinks,
     });
 });
 
@@ -396,14 +412,13 @@ test("a native side chat link reply fails after connection replacement or its de
         });
     }
     pending.resolve({ kind: "available", links: [] });
-    await assert.rejects(old, /连接已变更/);
+    await assert.rejects(old, { message: nativeConnectionIssue.refresh });
 
     const late = delayedSidebarReply();
     const next = sideChatConnection(() => late.promise);
-    await assert.rejects(
-        next.desktop.sideChatLinks(next.connection, sidebarContext, 10),
-        /读取超时/,
-    );
+    await assert.rejects(next.desktop.sideChatLinks(next.connection, sidebarContext, 10), {
+        message: sideChatIssue.linksTimeout,
+    });
     late.resolve({ kind: "available", links: [] });
     next.desktop.assertCurrent(next.connection);
 });
@@ -432,12 +447,14 @@ test("window RPC discovers only live hosts and retires reads across reconnection
     const read = desktop.read(before, thread, false);
     catalog = [];
     await desktop.discoverHosts();
-    await assert.rejects(read, /连接已变更/);
-    assert.throws(() => desktop.capture(localHostId), /断开/);
+    await assert.rejects(read, { message: nativeConnectionIssue.changed });
+    assert.throws(() => desktop.capture(localHostId), {
+        message: nativeConnectionWire.offline(localHostId),
+    });
     catalog = [localHostId];
     await desktop.discoverHosts();
     pending.resolve({ thread: { id: thread } });
-    assert.throws(() => desktop.assertCurrent(before), /连接已变更/);
+    assert.throws(() => desktop.assertCurrent(before), { message: nativeConnectionIssue.refresh });
     assert.equal((await desktop.read(desktop.capture(localHostId), thread, false)).id, thread);
 });
 
@@ -523,7 +540,9 @@ test("a late unwatch cannot remove the replacement connection's subscription", a
     });
     await desktop.discoverHosts();
     await desktop.taskFiles.watch(desktop.capture(localHostId), "/tmp/task", "same");
-    assert.throws(() => desktop.taskFiles.unwatch(old, "same"), /连接已变更/);
+    assert.throws(() => desktop.taskFiles.unwatch(old, "same"), {
+        message: nativeConnectionIssue.refresh,
+    });
     lifetime.abort();
     assert.deepEqual(calls, ["fs/watch", "fs/unwatch", "fs/watch", "fs/unwatch"]);
 });
@@ -633,7 +652,9 @@ test("a native reply queued before reconnection cannot complete an old read", as
         },
     });
     desktop.knownHosts();
-    await assert.rejects(desktop.read(desktop.capture(localHostId), thread, false), /连接已变更/);
+    await assert.rejects(desktop.read(desktop.capture(localHostId), thread, false), {
+        message: nativeConnectionIssue.refresh,
+    });
 });
 
 test("replacing a native client under one host ID invalidates the previous edit epoch", async () => {
@@ -660,7 +681,7 @@ test("replacing a native client under one host ID invalidates the previous edit 
             threadId: thread,
             projectId: "fixture",
         }),
-        /连接已变更/,
+        { message: nativeConnectionIssue.refresh },
     );
     await desktop.writeThread(desktop.capture(localHostId), "thread/metadata/update", {
         threadId: thread,
@@ -709,4 +730,35 @@ test("a document clears the pending side chat timer during shutdown", async (con
     await assert.rejects(scan);
     pending.resolve({ kind: "available", links: [] });
     assert.equal(clearedAtExit, 1);
+});
+
+test("desktop diagnostics keep host identifiers and external messages unchanged", (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const host = "remote-ssh:用户 (a) {host}";
+    const raw = nativeConnectionWire.offline(host);
+    const detail = diagnosticText(new Error(raw));
+    setLocale("en-US");
+    assert.equal(readText(detail), `Codex disconnected from host ${host}.`);
+    assert.equal(
+        displayDiagnostic(nativeConnectionWire.timeout("thread/read")),
+        "Codex request timed out (thread/read).",
+    );
+    assert.equal(
+        displayDiagnostic(nativeConnectionWire.page("project/list")),
+        "Invalid page response from Codex (project/list).",
+    );
+    for (const message of [
+        "Codex thread/unknown 请求超时",
+        "Codex thread/read 分页回执无效",
+        "Codex 连接已断开 (external process)",
+        "project not found: 项目名称",
+    ])
+        assert.equal(displayDiagnostic(message), message);
+    setLocale("zh-CN");
+    assert.equal(readText(detail), raw);
+    assert.equal(
+        displayDiagnostic(nativeConnectionWire.timeout("thread/read")),
+        "Codex thread/read 请求超时",
+    );
 });

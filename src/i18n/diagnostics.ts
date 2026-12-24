@@ -10,6 +10,7 @@ import { compatDetail, compatDiagnostics } from "./issues/compat.js";
 import { desktopWorldDiagnostics } from "./issues/desktopWorld.js";
 import { historyDiagnostics } from "./issues/history.js";
 import { migrationDetail, migrationDiagnostics } from "./issues/migration.js";
+import { nativeConnectionDetail, nativeConnectionDiagnostics } from "./issues/nativeConnection.js";
 import { nativeWindowDiagnostics } from "./issues/nativeWindow.js";
 import { projectDiagnostics } from "./issues/project.js";
 import { runtimeDiagnostics } from "./issues/runtime.js";
@@ -22,6 +23,7 @@ import { sideChatDiagnostics } from "./issues/sideChat.js";
 import { storageDiagnostics } from "./issues/storage.js";
 
 const known = new Map([
+    ...nativeConnectionDiagnostics,
     ...runtimeDiagnostics,
     ...historyDiagnostics,
     ...desktopWorldDiagnostics,
@@ -48,6 +50,7 @@ export function displayDiagnostic(source: string): string {
         compatDetail(source) ??
         bridgeDetail(source) ??
         cloudDetail(source) ??
+        nativeConnectionDetail(source) ??
         migrationDetail(source) ??
         serviceDetail(source, displayDiagnostic) ??
         source

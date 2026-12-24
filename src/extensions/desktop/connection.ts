@@ -1,5 +1,9 @@
 /// <reference lib="dom" />
 
+import { compatIssue } from "../../i18n/wire/compat.js";
+import { nativeConnectionIssue, nativeConnectionWire } from "../../i18n/wire/nativeConnection.js";
+import { nativeWindowIssue } from "../../i18n/wire/nativeWindow.js";
+import { serviceArchiveIssue } from "../../i18n/wire/serviceArchive.js";
 import { sideChatIssue } from "../../i18n/wire/sideChat.js";
 import { pendingRequests, whileActive, withTimeout } from "../../runtime/requests.js";
 import { base64Bytes } from "../encoding.js";
@@ -24,6 +28,13 @@ import {
     type ThreadId,
 } from "./identity.js";
 import { localMembershipReply } from "./local-projects.js";
+import {
+    type NativeMethod,
+    type PageMethod,
+    type ProjectWriteProbe,
+    projectWriteProbes,
+    type ThreadWriteFields,
+} from "./native-methods.js";
 import type { DesktopNavigation, DesktopRequest } from "./world.js";
 
 export {
@@ -125,9 +136,9 @@ async function matchTerminalBoundary(
 ) {
     let previous = Infinity;
     let head: string | null = null;
-    for await (const { data } of cursorPages(read, "时间线游标重复", {
+    for await (const { data } of cursorPages(read, nativeConnectionIssue.timelineCursor, {
         pages: () => 8,
-        exhausted: () => "时间线未找到本轮终止证据",
+        exhausted: () => nativeConnectionIssue.timelineEnd,
     })) {
         if (!data.length) return false;
         head ??= timelineTail(data.at(-1));
@@ -226,38 +237,6 @@ export async function* cursorPages<Row>(
     throw new Error(limit?.exhausted());
 }
 
-type PageMethod =
-    | "thread/list"
-    | "thread/loaded/list"
-    | "thread/turns/list"
-    | "thread/timeline/list"
-    | "project/list";
-const projectWriteProbes = {
-    create: { method: "project/create", field: "name" },
-    rename: { method: "project/update", field: "projectId" },
-    changeDirectory: { method: "project/update", field: "projectId" },
-    remove: { method: "project/delete", field: "projectId" },
-} as const;
-type ProjectWriteProbe = (typeof projectWriteProbes)[keyof typeof projectWriteProbes];
-type ThreadWriteFields = {
-    "thread/metadata/update": { threadId: ThreadId; projectId: string };
-};
-type NativeMethod =
-    | PageMethod
-    | ProjectWriteProbe["method"]
-    | keyof ThreadWriteFields
-    | "project/read"
-    | "thread/read"
-    | "thread/realtime/list"
-    | "fs/readDirectory"
-    | "fs/getMetadata"
-    | "fs/readFile"
-    | "fs/writeFile"
-    | "fs/remove"
-    | "fs/watch"
-    | "fs/unwatch"
-    | "command/exec";
-
 export interface HostFileEntry {
     fileName: string;
     isFile: boolean;
@@ -301,7 +280,7 @@ type HostSidebarCommand<
 
 export function hostManagementError(host: HostId): string | undefined {
     if (host === localHostId || isSshHost(host) || isRemoteControl(host)) return;
-    return "本版本支持通过 SSH 或 Remote Control 发现远程会话。";
+    return compatIssue.discovery;
 }
 
 export function requireManagedHost(host: HostId): void {
@@ -311,7 +290,7 @@ export function requireManagedHost(host: HostId): void {
 
 export function cardThread(id: string): ThreadRef {
     if (isThreadId(id)) return { hostId: localHostId, threadId: id };
-    if (!id.startsWith("[")) throw new Error("看板会话 ID 无效");
+    if (!id.startsWith("[")) throw new Error(nativeConnectionIssue.session);
     const pair: unknown = JSON.parse(id);
     if (Array.isArray(pair) && pair.length === 2) {
         const [host, thread] = pair;
@@ -319,7 +298,7 @@ export function cardThread(id: string): ThreadRef {
         if (target && isThreadId(thread) && encodeCardId(target, thread) === id)
             return { hostId: target, threadId: thread };
     }
-    throw new Error("看板会话 ID 无效");
+    throw new Error(nativeConnectionIssue.session);
 }
 
 export function threadIdentityError(message: string) {
@@ -410,14 +389,14 @@ function hostState(connected: boolean, catalog: boolean, client?: string) {
 }
 
 function windowClients(rows: unknown) {
-    if (!Array.isArray(rows)) throw new Error("原生主机目录无效");
+    if (!Array.isArray(rows)) throw new Error(nativeConnectionIssue.catalog);
     const ready = new Map<HostId, string>();
     for (const row of rows) {
         if (typeof row?.hostId !== "string" || !isUuid(row.client))
-            throw new Error("原生主机目录无效");
+            throw new Error(nativeConnectionIssue.catalog);
         const key = hostId(row.hostId);
         if (!key) continue;
-        if (ready.has(key)) throw new Error("原生主机目录重复");
+        if (ready.has(key)) throw new Error(nativeConnectionIssue.duplicate);
         ready.set(key, row.client);
     }
     return ready;
@@ -464,7 +443,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             suspendWatches();
             watches.clear();
             hosts.clear();
-            requests.cancel("看板已关闭");
+            requests.cancel(nativeConnectionIssue.closed);
         },
         { once: true },
     );
@@ -492,7 +471,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     function connectedHost(key: HostId) {
         requireManagedHost(key);
         const state = hosts.get(key);
-        if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
+        if (!state?.connected) throw new Error(nativeConnectionWire.offline(key));
         return state;
     }
 
@@ -502,7 +481,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
 
     function currentHost(connection: HostConnection) {
         const state = connectedHost(connection.hostId);
-        if (state.epoch !== connection.epoch) throw new Error("Codex 连接已变更，请刷新后重试");
+        if (state.epoch !== connection.epoch) throw new Error(nativeConnectionIssue.refresh);
         return state;
     }
 
@@ -516,7 +495,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         const scoped = { ...command, hostId: connection.hostId };
         const readTimeout = {
             "side-chat-links": sideChatIssue.linksTimeout,
-            "local-project-memberships": "Codex 本机项目归属读取超时",
+            "local-project-memberships": nativeConnectionIssue.projectTimeout,
             "data-home": null,
             move: null,
         }[command.kind];
@@ -544,7 +523,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         for (const [watchId, { connection }] of watches)
             if (connection.hostId === key) watches.delete(watchId);
         hosts.set(key, hostState(connected, present, client));
-        requests.cancel("Codex 连接已变更", (host) => host === key);
+        requests.cancel(nativeConnectionIssue.changed, (host) => host === key);
     }
 
     function receiveReply(
@@ -555,12 +534,12 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         const pending = requests.take(id);
         if (!pending) return;
         if (pending.owner !== key) {
-            pending.reject(new Error("Codex 回执主机不一致"));
+            pending.reject(new Error(nativeConnectionIssue.host));
             return;
         }
         if (reply.error) {
             pending.reject(
-                Object.assign(new Error(reply.error.message ?? "Codex 请求失败"), {
+                Object.assign(new Error(reply.error.message ?? nativeConnectionIssue.request), {
                     name: "NativeRequestRejected",
                     code: reply.error.code,
                 }),
@@ -577,11 +556,11 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         timeoutMs = nativeRequestTimeoutMs,
     ) {
         const id = crypto.randomUUID();
-        return requests.request(id, host, timeoutMs, `Codex ${method} 请求超时`, () => {
+        return requests.request(id, host, timeoutMs, nativeConnectionWire.timeout(method), () => {
             const rpc = transport.windowRpc?.();
             if (rpc) {
                 const client = hosts.get(host)?.client;
-                if (!client) throw new Error("原生连接尚未核对");
+                if (!client) throw new Error(nativeWindowIssue.unverified);
                 void rpc({ hostId: host, client, method, params, timeoutMs }).then(
                     (result) => receiveReply(host, id, { result }),
                     (error) => requests.reject(id, error),
@@ -631,7 +610,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                     reply.nextCursor === "")) ||
             (reply.nextCursor != null && typeof reply.nextCursor !== "string")
         ) {
-            throw new Error(`Codex ${method} 分页回执无效`);
+            throw new Error(nativeConnectionWire.page(method));
         }
         if (
             method === "thread/turns/list" &&
@@ -639,7 +618,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             (reply.nextCursor !== null ||
                 ("backwardsCursor" in reply && reply.backwardsCursor != null))
         )
-            throw new Error("宿主未返回已知的最新轮次，分页回执无效");
+            throw new Error(nativeConnectionIssue.turns);
         return { data: reply.data, nextCursor: reply.nextCursor ?? null };
     }
 
@@ -676,7 +655,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             !Array.isArray(value.roots) ||
             !value.roots.every((root) => typeof root?.path === "string")
         )
-            throw new Error("Codex 项目回执无效");
+            throw new Error(nativeConnectionIssue.project);
         return toProjectValue(value);
     }
 
@@ -722,8 +701,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             const metadata = (await request(connection, "fs/getMetadata", { path })) as {
                 isDirectory?: unknown;
             } | null;
-            if (metadata?.isDirectory !== true)
-                throw new Error("工作目录必须是目标主机上已存在的目录");
+            if (metadata?.isDirectory !== true) throw new Error(nativeConnectionIssue.root);
         },
         async read(connection: HostConnection, projectId: string): Promise<ProjectValue | null> {
             try {
@@ -794,7 +772,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 ? undefined
                 : options.timeoutMs + nativeRequestTimeoutMs,
         )) as { exitCode?: number; stdout?: string; stderr?: string } | null;
-        if (!Number.isSafeInteger(result?.exitCode)) throw new Error("目标主机命令回执无效");
+        if (!Number.isSafeInteger(result?.exitCode)) throw new Error(nativeConnectionIssue.command);
         return result as { exitCode: number; stdout?: string; stderr?: string };
     }
 
@@ -802,7 +780,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         const reply = (await request(connection, "fs/readFile", { path })) as {
             dataBase64?: string;
         } | null;
-        if (typeof reply?.dataBase64 !== "string") throw new Error("目标主机文件回执无效");
+        if (typeof reply?.dataBase64 !== "string") throw new Error(nativeConnectionIssue.file);
         return reply.dataBase64;
     }
 
@@ -811,7 +789,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             const reply = (await request(connection, "fs/readDirectory", { path })) as {
                 entries?: HostFileEntry[];
             } | null;
-            if (!Array.isArray(reply?.entries)) throw new Error("目标主机目录回执无效");
+            if (!Array.isArray(reply?.entries)) throw new Error(nativeConnectionIssue.folder);
             return reply.entries;
         },
         async read(connection: HostConnection, path: string): Promise<string> {
@@ -867,7 +845,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         signal?.throwIfAborted();
         const generation = ++discovery;
         const before = new Map(hosts);
-        const rows = await withTimeout(rpc(), 2500, "Codex 主机目录读取超时", signal);
+        const rows = await withTimeout(rpc(), 2500, nativeConnectionIssue.catalogTimeout, signal);
         signal?.throwIfAborted();
         if (generation !== discovery) return;
         const ready = windowClients(rows);
@@ -1005,7 +983,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             )
                 return {
                     status: "rejected",
-                    message: "此连接无法复用原生操作，请打开目标会话的官方菜单",
+                    message: nativeConnectionIssue.menu,
                 };
             const send = transport.nativeArchive;
             const id = crypto.randomUUID();
@@ -1016,7 +994,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                           id,
                           connection.hostId,
                           nativeRequestTimeoutMs,
-                          "原生操作结果待核对",
+                          serviceArchiveIssue.native,
                           () => {
                               void send(operation, client).then(
                                   (value) => receiveReply(connection.hostId, id, { result: value }),
@@ -1049,7 +1027,8 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             )) as {
                 thread?: Thread;
             } | null;
-            if (reply?.thread?.id !== threadId) throw threadIdentityError("Codex 回执会话不一致");
+            if (reply?.thread?.id !== threadId)
+                throw threadIdentityError(nativeConnectionIssue.thread);
             return reply.thread;
         },
         request,
@@ -1082,7 +1061,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         dataHome(connection: HostConnection, identity: DesktopAccount): Promise<string> {
             return hostSidebar(connection, { kind: "data-home", ...identity }, (home) => {
                 const path = dataHomePath(home);
-                if (!path) throw new Error("目标主机的 Codex 数据目录无效");
+                if (!path) throw new Error(nativeConnectionIssue.home);
                 return path;
             });
         },
