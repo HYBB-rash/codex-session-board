@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { cloudConversation } from "../cloud-directory.js";
 import { cloudWorld } from "./cloud.js";
 import { type ArchiveModule, clientArchive, readArchiveFact } from "./cloud-archive.js";
@@ -39,12 +40,14 @@ for (const fields of [{}, { conversation_origin: null }, { conversation_origin: 
                 row,
                 () => {},
             ),
-            /身份|来源/,
+            { message: cloudIssue.archiveIdentity },
         );
     });
     test(`a cached archive candidate must independently match the Work origin: ${kind}`, () => {
         const actions = native({ ...detail, ...fields });
-        assert.throws(() => clientArchive(scope, () => actions, actions, owner, row), /身份/);
+        assert.throws(() => clientArchive(scope, () => actions, actions, owner, row), {
+            message: cloudIssue.archiveChanged,
+        });
     });
 }
 
@@ -103,5 +106,5 @@ test("archive readback checks native idle across the exact read and discards the
             return { ...detail, conversation_origin: "tpp" };
         },
     };
-    await assert.rejects(read(), /归档入口/);
+    await assert.rejects(read(), { message: cloudIssue.archiveUnavailable });
 });

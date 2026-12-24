@@ -1,4 +1,5 @@
 import { errorText } from "../../error-text.js";
+import { cloudIssue, cloudRejectedPrefix } from "../../i18n/wire/cloud.js";
 import { object, sameJsonValue } from "../../object.js";
 import { cloudTerminalMessage, cloudTime, isLoadedCloudActivity } from "../cloud-activity.js";
 import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
@@ -19,7 +20,7 @@ export type CloudChange =
     | { kind: "rename"; title: string; previousTitle: string }
     | { kind: "archive"; archived: boolean; updatedAt: number; turn?: CloudArchiveSelection };
 
-export const nativeProjectOnly = "请在客户端原生菜单中调整会话项目";
+export const nativeProjectOnly = cloudIssue.nativeProject;
 
 export function supportedCloudChange(input: unknown) {
     const kind = object<"kind">(input)?.kind;
@@ -27,7 +28,7 @@ export function supportedCloudChange(input: unknown) {
 }
 
 export const cloudWriteRetryDelayMs = 15000;
-export const cloudInterruptionPending = "本轮中断原因尚未确认，请重新核对";
+export const cloudInterruptionPending = cloudIssue.interruption;
 
 interface CloudWriteTarget {
     action: "change";
@@ -155,9 +156,9 @@ function parseCloudArchiveChange(change: Record<string, unknown>): CloudChange {
         !Number.isFinite(updatedAt) ||
         updatedAt < 0
     )
-        throw new Error("Invalid App cloud archive change");
+        throw new Error(cloudIssue.invalidArchive);
     const turn = readCloudArchiveTurn(rawTurn);
-    if (rawTurn !== undefined && (!archived || !turn)) throw new Error("Invalid App archive turn");
+    if (rawTurn !== undefined && (!archived || !turn)) throw new Error(cloudIssue.invalidTurn);
     return { kind: "archive", archived, updatedAt, ...(turn && { turn }) };
 }
 
@@ -179,10 +180,10 @@ function parseSidebarArchive(id: ThreadId, input: Record<string, unknown>): Side
         expectedOrigin !== "tpp" ||
         change?.kind !== "archive"
     )
-        throw new Error("Invalid sidebar archive owner");
+        throw new Error(cloudIssue.invalidSidebarOwner);
     const parsed = parseCloudArchiveChange(change);
     if (parsed.kind !== "archive" || !parsed.archived || !parsed.turn)
-        throw new Error("Invalid sidebar archive turn");
+        throw new Error(cloudIssue.invalidSidebarTurn);
     return {
         action: "change",
         id,
@@ -199,7 +200,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
     const { boardRoute, generation, change: rawChange, retryPending } = input;
     const change = object(rawChange);
     if (!isThreadId(boardRoute) || !isThreadId(generation) || !change)
-        throw new Error("Invalid App cloud write owner");
+        throw new Error(cloudIssue.invalidOwner);
     const owner = {
         action: "change" as const,
         id,
@@ -218,7 +219,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
     }
     if (kind === "archive") return { ...owner, change: parseCloudArchiveChange(change) };
     if (kind === "project") throw new Error(nativeProjectOnly);
-    throw new Error("Invalid App cloud conversation change");
+    throw new Error(cloudIssue.invalidChange);
 }
 
 export type WritableCloudOrigin = "tpp";
@@ -244,7 +245,7 @@ export function concurrentCloudWrite(
 ): CloudWriteResult {
     return sameCloudWriteTarget(requested, pending)
         ? { status: "pending" }
-        : { status: "rejected", message: "此会话正在处理另一项操作，请稍后重试" };
+        : { status: "rejected", message: cloudIssue.operationBusy };
 }
 
 interface MutationPorts {
@@ -259,10 +260,10 @@ export function cloudMutationAccessError(
     change: Pick<CloudChange, "kind">,
     row: CloudConversation,
 ) {
-    if (row.storedOnly && change.kind === "rename") return "等待客户端确认当前标题";
-    if (row.nativeReadOnly) return "客户端已限制此会话的原生写入";
-    if (!writableCloudOrigin(row.origin)) return "此云端会话的来源尚未支持写入";
-    if (row.archived && change.kind !== "archive") return "请先恢复会话，再修改会话信息";
+    if (row.storedOnly && change.kind === "rename") return cloudIssue.titlePending;
+    if (row.nativeReadOnly) return cloudIssue.nativeReadOnly;
+    if (!writableCloudOrigin(row.origin)) return cloudIssue.originReadOnly;
+    if (row.archived && change.kind !== "archive") return cloudIssue.restoreFirst;
     if (
         change.kind !== "archive" &&
         !row.archived &&
@@ -279,7 +280,7 @@ export function validateCloudChange(
     const accessError = cloudMutationAccessError(change, row);
     if (accessError) return accessError;
     if (change.kind === "rename" && row.title !== change.previousTitle)
-        return "会话标题已更新，请核对当前标题后重新提交";
+        return cloudIssue.titleChanged;
     if (change.kind === "archive" && change.archived) return archiveRejection(change, row);
     return undefined;
 }
@@ -290,11 +291,11 @@ function archiveRejection(
 ) {
     if (turn) {
         if (!sameJsonValue(turn, cloudArchiveSelection(row, turn.version)))
-            return "会话在提交前有新一轮输入或回复，请核对后再归档";
+            return cloudIssue.newTurn;
         return;
     }
-    if (!sameCloudTime(row.updatedAt, updatedAt)) return "会话在提交前已经变更，请核对后再归档";
-    return "归档目标版本缺失，请刷新后再归档";
+    if (!sameCloudTime(row.updatedAt, updatedAt)) return cloudIssue.sessionChanged;
+    return cloudIssue.archiveVersion;
 }
 
 export function rejectedByApp(error: unknown) {
@@ -319,7 +320,7 @@ export async function confirmCloudMutation(
             return { status: "rejected", message: errorText(error) };
         ports.current();
         if (rejectedByApp(error))
-            return { status: "rejected", message: `App 拒绝了此操作：${errorText(error)}` };
+            return { status: "rejected", message: cloudRejectedPrefix + errorText(error) };
     }
     return readCloudMutation(change, ports);
 }

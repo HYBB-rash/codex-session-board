@@ -1,4 +1,5 @@
 import { errorText } from "../../error-text.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import type { CloudConversation } from "../cloud-directory.js";
 import {
     type ArchiveModule,
@@ -84,7 +85,7 @@ function nativeAction(
             return "read" as const;
         };
     }
-    throw new Error("客户端未提供此会话操作");
+    throw new Error(cloudIssue.operationUnsupported);
 }
 
 export async function changeWithClient(
@@ -106,13 +107,13 @@ export async function changeWithClient(
         check();
         const before = await read();
         check();
-        if (before.id !== command.id) throw new Error("会话身份已变更，请刷新");
+        if (before.id !== command.id) throw new Error(cloudIssue.identityChanged);
         const fact = requiresReadback(change.kind, before)
             ? await readArchiveFact(resolve, command, before, check)
             : undefined;
         const observed = fact?.row ?? before;
         if (matchesCloudChange(change, observed)) return { status: "confirmed", row: observed };
-        if (fact?.row.nativeReadOnly) throw new Error("客户端已限制此会话的原生写入");
+        if (fact?.row.nativeReadOnly) throw new Error(cloudIssue.nativeReadOnly);
         const message = validateCloudChange(change, before);
         if (message) return { status: "rejected", message, row: before };
         const apply = nativeAction(resolve, scope, command, before, check, fact);
@@ -123,8 +124,7 @@ export async function changeWithClient(
         return await reconcile(result, before).catch(() => ({ status: "pending" as const }));
     } catch (error) {
         if (handedOff && !rejectedByApp(error)) return { status: "pending" };
-        if (rejectedByApp(error))
-            return { status: "rejected", message: "客户端拒绝了操作，请在官方会话中核对访问权限" };
+        if (rejectedByApp(error)) return { status: "rejected", message: cloudIssue.accessDenied };
         return { status: "rejected", message: errorText(error) };
     }
     async function reconcile(
@@ -136,10 +136,10 @@ export async function changeWithClient(
             const { row } = await readArchiveFact(resolve, command, before, check);
             return row.archived
                 ? { status: "confirmed", row }
-                : { status: "rejected", message: "客户端未归档此会话，请核对权限后重试", row };
+                : { status: "rejected", message: cloudIssue.archiveDenied, row };
         }
         if (result === "pending") return { status: "pending" };
-        if (result === "undone") return { status: "rejected", message: "客户端已撤销归档" };
+        if (result === "undone") return { status: "rejected", message: cloudIssue.archiveUndone };
         if (result === "archived")
             return { status: "confirmed", row: { ...before, archived: true } };
         let row = await read();

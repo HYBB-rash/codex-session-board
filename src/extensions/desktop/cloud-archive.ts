@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import { type CloudConversation, cloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { type HistoryCommand, historyRequestMarkers } from "./cloud-history.js";
@@ -115,7 +116,7 @@ export const feedbackMarkers = [
     "onManualArchiveSuccess",
     "onArchiveUndoSuccess",
 ];
-const unavailable = "客户端归档入口不可用，请打开此会话并使用官方菜单";
+const unavailable = cloudIssue.archiveUnavailable;
 
 export async function readArchiveFact(
     resolve: (markers: string[]) => ArchiveModule,
@@ -150,7 +151,7 @@ export async function readArchiveFact(
         raw.is_accessible === false ||
         raw.is_temporary_chat
     )
-        throw new Error("客户端尚未确认会话身份或访问权限，请在官方会话中核对");
+        throw new Error(cloudIssue.archiveIdentity);
     const row = cloudConversation({ ...raw, id: before.id });
     return { row, raw };
 }
@@ -199,7 +200,7 @@ function checkedSummary(row: CloudConversation, fact?: ArchiveFact) {
         fact.row.projectId !== row.projectId ||
         !sameCloudTime(row.updatedAt, fact.row.updatedAt)
     )
-        throw new Error("会话或权限已变更，请同步历史会话后重试");
+        throw new Error(cloudIssue.archiveAccess);
 }
 
 export function clientArchive(
@@ -221,8 +222,7 @@ export function clientArchive(
     const candidate = archiveCandidate(fact?.raw, row, owner);
     for (const value of [cached ?? { id }, candidate]) {
         if (!value) continue;
-        if (!eZ(value, scope.get(Kw), scope.get(MS)))
-            throw new Error("请使用会话所有者账号，临时会话无法归档");
+        if (!eZ(value, scope.get(Kw), scope.get(MS))) throw new Error(cloudIssue.owner);
     }
     const lock = scope.get(V6, projectId?.startsWith("g-p-") ? projectId : undefined);
     if (
@@ -233,9 +233,9 @@ export function clientArchive(
                 value.context_scopes.includes("LOCKED_CHATS"),
         )
     )
-        throw new Error("会话已锁定，请在客户端解锁后重试");
+        throw new Error(cloudIssue.locked);
     if (lock !== "regular" && lock !== "unknown") throw new Error(unavailable);
-    if (!Ad(scope, id)) throw new Error("客户端正在处理此会话，请稍后再试");
+    if (!Ad(scope, id)) throw new Error(cloudIssue.clientBusy);
     return () =>
         new Promise<"archived" | "undone" | "pending" | "readback">((finish, reject) => {
             let stop: (() => void) | undefined;
@@ -305,6 +305,6 @@ function archiveCandidate(
             cached.is_accessible === false ||
             cached.is_read_only)
     )
-        throw new Error("客户端会话身份或访问资格已变更，请刷新后重试");
+        throw new Error(cloudIssue.archiveChanged);
     return cached;
 }

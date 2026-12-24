@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import type { CloudActivity } from "../cloud-activity.js";
 import { type CloudConversation, cloudConversation } from "../cloud-directory.js";
 import {
@@ -63,7 +64,7 @@ test("a restore checks the current App source before sending", async () => {
 const rename = { kind: "rename", title: "Draft", previousTitle: work.title } as const;
 
 const restrictedRows = [
-    { value: { ...work, archived: true }, reason: /请先恢复会话/, status: "archive" },
+    { value: { ...work, archived: true }, reason: cloudIssue.restoreFirst, status: "archive" },
     {
         value: {
             ...work,
@@ -74,7 +75,7 @@ const restrictedRows = [
                 unattributedInterruptionAt: 20,
             },
         },
-        reason: /中断原因尚未确认/,
+        reason: cloudIssue.interruption,
         status: "unresolved interruption",
     },
 ];
@@ -88,13 +89,13 @@ for (const { value: row, reason, status } of restrictedRows) {
             pause: async () => {},
         });
         assert.equal(result.status, "rejected");
-        assert.match(result.message, reason);
+        assert.equal(result.message, reason);
         assert.equal(result.row, row);
     });
 }
 
 const archivePrechecks = [
-    { state: "running", value: { ...work, running: true }, reason: /目标版本/ },
+    { state: "running", value: { ...work, running: true }, reason: cloudIssue.archiveVersion },
     {
         state: "unresolved interruption",
         value: {
@@ -106,11 +107,23 @@ const archivePrechecks = [
                 unattributedInterruptionAt: 20,
             },
         },
-        reason: /目标版本/,
+        reason: cloudIssue.archiveVersion,
     },
-    { state: "newer timestamp", value: { ...work, updatedAt: 30 }, reason: /已经变更/ },
-    { state: "older timestamp", value: { ...work, updatedAt: 15 }, reason: /已经变更/ },
-    { state: "missing timestamp", value: { ...work, updatedAt: null }, reason: /已经变更/ },
+    {
+        state: "newer timestamp",
+        value: { ...work, updatedAt: 30 },
+        reason: cloudIssue.sessionChanged,
+    },
+    {
+        state: "older timestamp",
+        value: { ...work, updatedAt: 15 },
+        reason: cloudIssue.sessionChanged,
+    },
+    {
+        state: "missing timestamp",
+        value: { ...work, updatedAt: null },
+        reason: cloudIssue.sessionChanged,
+    },
 ];
 
 for (const { state, value, reason } of archivePrechecks) {
@@ -125,7 +138,7 @@ for (const { state, value, reason } of archivePrechecks) {
             },
         );
         assert.equal(result.status, "rejected");
-        assert.match(result.message, reason);
+        assert.equal(result.message, reason);
         assert.equal(result.row, value);
     });
 }
@@ -275,7 +288,7 @@ test("a stale project move cannot start a read or dispatch even on explicit retr
         pause: async () => assert.fail(),
     });
     assert.equal(result.status, "rejected");
-    assert.match(result.message, /客户端原生菜单/);
+    assert.equal(result.message, cloudIssue.nativeProject);
 });
 
 test("a cloud write reply cannot deliver after the App workspace changes", async () => {
