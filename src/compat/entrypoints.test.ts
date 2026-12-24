@@ -132,6 +132,19 @@ test("HTTP and PWA use loopback, active origin and validated shared operations",
         assert.equal(response.headers.get("Cache-Control"), "no-store");
         assert.ok((await response.text()).length > 100);
     }
+    for (const [tag, lang, name] of [
+        ["zh-CN", "zh-CN", "Codex 会话看板"],
+        ["en-US", "en-US", "Codex session board"],
+        ["bad", "en-US", "Codex session board"],
+    ] as const) {
+        const response = await fetch(new URL(`/manifest.webmanifest?lang=${tag}`, url));
+        const manifest = await response.json();
+        assert.equal(manifest.lang, lang);
+        assert.equal(manifest.name, name);
+        assert.equal(manifest.id, "/");
+        assert.equal(manifest.start_url, "/");
+        assert.equal(response.headers.get("Cache-Control"), "no-store");
+    }
     const info = (await (await fetch(new URL("/api/info", url))).json()) as {
         requestToken: string;
     };

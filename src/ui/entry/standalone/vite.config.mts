@@ -3,6 +3,7 @@ import vueJsx from "@vitejs/plugin-vue-jsx";
 import { build } from "esbuild";
 import { defineConfig, type Plugin, build as viteBuild } from "vite";
 import { operationMetadata } from "../../../compat/operation-registry.js";
+import { manifestLabels } from "../../../i18n/standalone.js";
 import { boardVue } from "../vue.mjs";
 
 const packageInfo = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
@@ -31,21 +32,35 @@ function standaloneAssets(): Plugin {
             this.emitFile({
                 type: "asset",
                 fileName: "mcp.html",
-                source: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>会话看板</title></head><body><script>${script}</script></body></html>`,
+                source: `<!doctype html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codex Enhancer</title></head><body><script>${script}</script></body></html>`,
             });
-            for (const fileName of ["board.svg", "manifest.webmanifest"]) {
-                this.emitFile({
-                    type: "asset",
-                    fileName,
-                    source: readFileSync(`src/ui/assets/${fileName}`),
-                });
-            }
+            this.emitFile({
+                type: "asset",
+                fileName: "board.svg",
+                source: readFileSync("src/ui/assets/board.svg"),
+            });
+            const base = JSON.parse(readFileSync("src/ui/assets/manifest.webmanifest", "utf8"));
+            this.emitFile({
+                type: "asset",
+                fileName: "manifest.webmanifest",
+                source: JSON.stringify({ ...base, ...manifestLabels("en-US") }),
+            });
             this.emitFile({
                 type: "asset",
                 fileName: "board-operations.json",
                 source: `${JSON.stringify(operationMetadata, null, 4)}\n`,
             });
+            const offline = await build({
+                entryPoints: ["src/ui/entry/standalone/offline.ts"],
+                bundle: true,
+                write: false,
+                minify: true,
+                target: "es2022",
+            });
+            const page = offline.outputFiles[0]?.text;
+            if (!page) throw new Error("Missing offline script");
             const worker = await build({
+                define: { __OFFLINE__: JSON.stringify(page.replace(/<\/script/gi, "<\\/script")) },
                 entryPoints: ["src/ui/entry/standalone/sw.ts"],
                 bundle: true,
                 write: false,

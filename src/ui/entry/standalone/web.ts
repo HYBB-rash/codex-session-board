@@ -1,5 +1,6 @@
 import { offlineSnapshot } from "../../../compat/board-availability.js";
 import { jsonRequest } from "../../../compat/http-request";
+import { standalone } from "../../../i18n/standalone";
 import type { BoardRequest } from "../../controller";
 import { setupPwa } from "../../install";
 import { mountBoardPage } from "../../mount";
@@ -10,7 +11,7 @@ async function requestToken(signal?: AbortSignal): Promise<string> {
     const response = await fetch("/api/info", { ...browserRequest, ...(signal && { signal }) });
     if (!response.ok) throw new Error("本地看板服务未连接");
     const result = await response.json();
-    if (typeof result.requestToken !== "string") throw new Error("无法读取本地看板请求令牌");
+    if (typeof result.requestToken !== "string") throw new Error(standalone("token"));
     return result.requestToken;
 }
 
@@ -30,7 +31,7 @@ const transport: BoardRequest = async (path, body, _origin, signal) => {
     if (snapshot && (response.status === 401 || response.status === 403))
         return offlineSnapshot("本地看板访问权限已失效");
     const value = await response.json();
-    if (!response.ok) throw new Error(value.error || "本地看板操作失败");
+    if (!response.ok) throw new Error(value.error || standalone("local"));
     return value;
 };
 

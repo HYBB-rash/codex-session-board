@@ -4,6 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { errorText } from "../error-text.js";
 import { migrationRequest } from "../extensions/migration-requests.js";
+import { isLocale } from "../i18n/core.js";
+import { manifestLabels } from "../i18n/standalone.js";
 import { isHostUnavailableError, offlineSnapshot } from "./board-availability.js";
 import {
     argumentsFor,
@@ -157,6 +159,7 @@ async function respondAsset(
     path: string,
     response: ServerResponse,
     client: boolean,
+    query?: string,
 ): Promise<boolean> {
     if (path === "/api/info") {
         json(response, 200, {
@@ -170,7 +173,12 @@ async function respondAsset(
     }
     const asset = Object.hasOwn(assets, path) ? assets[path] : undefined;
     if (!asset) return false;
-    send(response, 200, await readFile(join(runtime.assetsDir, asset[0])), asset[1]);
+    const data = await readFile(join(runtime.assetsDir, asset[0]));
+    const lang = path === "/manifest.webmanifest" && new URLSearchParams(query).get("lang");
+    if (isLocale(lang)) {
+        const localized = { ...JSON.parse(data.toString("utf8")), ...manifestLabels(lang) };
+        send(response, 200, Buffer.from(JSON.stringify(localized)), asset[1]);
+    } else send(response, 200, data, asset[1]);
     return true;
 }
 
@@ -212,9 +220,10 @@ async function respondControl(
 async function respond(runtime: Runtime, request: IncomingMessage, response: ServerResponse) {
     headers(response, runtime.receipt.instance);
     const client = enforceOrigin(request, runtime);
-    const path = request.url?.split("?")[0] ?? "";
+    const [path = "", query] = (request.url ?? "").split("?", 2);
     if (!path.startsWith("/") || path.startsWith("//")) throw new RequestError(404, "接口不存在");
-    if (request.method === "GET" && (await respondAsset(runtime, path, response, client))) return;
+    if (request.method === "GET" && (await respondAsset(runtime, path, response, client, query)))
+        return;
     if (
         request.method === "POST" &&
         !client &&

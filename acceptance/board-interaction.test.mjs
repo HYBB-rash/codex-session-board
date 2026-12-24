@@ -5750,3 +5750,67 @@ async function floatingToolsFixture(mount) {
 
 test("floating session actions recheck host and access before archive", (context) =>
     desktopBoardCheck(context, floatingToolsFixture, []));
+test("PWA offline page uses the saved language without caching sessions or fetching translations", async (context) => {
+    const browser = browserFixture(context);
+    const worker = await readFile(new URL("../dist/board-assets/sw.js", import.meta.url));
+    async function exercise() {
+        try {
+            localStorage.setItem("codex-enhancer.language", "zh-CN");
+            await navigator.serviceWorker.register("/sw.js");
+            await navigator.serviceWorker.ready;
+            if (!navigator.serviceWorker.controller)
+                await new Promise((resolve) =>
+                    navigator.serviceWorker.addEventListener("controllerchange", resolve, {
+                        once: true,
+                    }),
+                );
+            const frame = document.createElement("iframe");
+            frame.src = "/?unreachable";
+            await new Promise((resolve) => {
+                frame.onload = resolve;
+                document.body.append(frame);
+            });
+            const find = (selector) => frame.contentDocument?.querySelector(selector);
+            requireInBrowser(
+                find("#offline")?.textContent === "会话看板离线",
+                "offline Chinese missing",
+            );
+            const reconnect = find("#reconnect");
+            const updated = new Promise((resolve) =>
+                frame.contentWindow.addEventListener("storage", resolve, { once: true }),
+            );
+            localStorage.setItem("codex-enhancer.language", "en-US");
+            await updated;
+            requireInBrowser(
+                reconnect.textContent === "Reconnect",
+                "offline language did not update",
+            );
+            requireInBrowser(
+                find("body").lang === "en-US" &&
+                    reconnect.getAttribute("href") === "/" &&
+                    (await caches.keys()).length === 0,
+                "offline state or navigation incorrect",
+            );
+            document.querySelector("output").textContent = "passed";
+        } catch (error) {
+            document.querySelector("output").textContent = error.message;
+        }
+    }
+    const done = Promise.withResolvers();
+    const html = `<!doctype html><meta charset="utf-8">${browser.waiting}<img src="/hold" alt="">
+        <script>${[requireInBrowser, exercise].join("\n")}\nexercise().finally(() => fetch("/release"))</script>`;
+    const server = createServer((request, response) => {
+        if (request.url === "/hold") return done.promise.then(() => response.end());
+        if (request.url === "/release") {
+            done.resolve();
+            return response.end();
+        }
+        if (request.url === "/")
+            return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
+        if (request.url === "/sw.js")
+            return response.setHeader("Content-Type", "text/javascript").end(worker);
+        if (request.url === "/?unreachable") return request.socket.destroy();
+        return response.writeHead(404).end();
+    });
+    await browser.run(server, 12000);
+});

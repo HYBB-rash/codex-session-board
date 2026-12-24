@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import { standalone } from "../i18n/standalone";
 
 interface InstallPromptEvent extends Event {
     prompt(): Promise<unknown>;
@@ -30,7 +31,7 @@ function registerWorker(signal: AbortSignal) {
         navigator.serviceWorker
             .register("/sw.js", { scope: "/", updateViaCache: "none" })
             .catch(() => {
-                reportInstallError(signal, "应用组件注册失败，请刷新重试。看板仍可正常使用。");
+                reportInstallError(signal, standalone("register"));
             });
     }
 }
@@ -52,7 +53,7 @@ export function setupPwa(): BoardInstall | undefined {
             await prompt.prompt();
             await prompt.userChoice;
         } catch {
-            reportInstallError(lifetime.signal, "未能打开安装窗口，请从浏览器菜单安装会话看板。");
+            reportInstallError(lifetime.signal, standalone("install"));
         }
     }
     window.addEventListener(

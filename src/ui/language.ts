@@ -95,6 +95,9 @@ function observeLanguage(surface: Surface) {
     } else {
         const title = () => {
             document.title = common("board");
+            const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+            if (surface === "web" && manifest)
+                manifest.href = `/manifest.webmanifest?lang=${getLocale()}`;
         };
         title();
         onLocale(title, signal);

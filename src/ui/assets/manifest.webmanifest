@@ -1,9 +1,5 @@
 {
     "id": "/",
-    "name": "Codex 会话看板",
-    "short_name": "会话看板",
-    "description": "通过 Enhancer 整理本机与远程 Codex 会话",
-    "lang": "zh-CN",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
