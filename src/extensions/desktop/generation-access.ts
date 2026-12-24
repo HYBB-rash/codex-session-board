@@ -49,6 +49,7 @@ export interface GenerationServices extends TitleServices {
 }
 
 export interface GenerationAccess {
+    clientId: string | undefined;
     manager: Manager;
     services: GenerationServices;
     signal: AbortSignal;
@@ -143,5 +144,7 @@ export async function verifyGeneration(
     if ((await whileActive(signal, () => manager.getHostId())) !== host)
         throw new Error("会话主机不一致");
     check();
-    return { services, manager, signal, host, check };
+    const clientId =
+        typeof window === "undefined" ? undefined : window.__codexEnhancerClients?.get(client);
+    return { services, manager, signal, host, check, clientId };
 }

@@ -4040,6 +4040,43 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return new Error("请在已归档会话中查看，恢复后可继续对话或编辑。");
     }
 
+    async function titleTarget(id: string, account: string, visit: string) {
+        const { connection } = activeTarget(id);
+        const context = requiredContext();
+        const client = desktop.windowClient(connection);
+        function check() {
+            requireAccountVisit(context);
+            desktop.assertCurrent(connection);
+            const card = confirmActiveRoute(id, connection);
+            if (
+                !client ||
+                !visit ||
+                card.accessId !== visit ||
+                card.accountScope !== account ||
+                card.readOnly ||
+                !card.catalogCurrent ||
+                card.hostId !== connection.hostId ||
+                card.presence !== "present" ||
+                desktop.windowClient(connection) !== client
+            )
+                throw new Error("当前会话身份或编辑资格已变更");
+            return card;
+        }
+        check();
+        await verifyActiveTarget(id, connection, context);
+        const card = check();
+        return {
+            client,
+            card,
+            check,
+            refresh() {
+                if (!isCurrentConnection(desktop, connection)) return;
+                notice(connection.hostId, card.threadId);
+                void reconcile().catch(reportFailure("board-title-read-failed"));
+            },
+        };
+    }
+
     async function preview(id: string) {
         const { card, connection } = activeTarget(id);
         const context = await freshContext();
@@ -5766,6 +5803,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         },
         snapshot,
         desktopSnapshot,
+        titleTarget,
         stopReceipt(connection: HostConnection, threadId: ThreadId, turn: string) {
             const id = encodeCardId(connection.hostId, threadId);
             const phase = currentHistoryRead(connection.hostId, id)?.phase;
