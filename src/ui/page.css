@@ -209,7 +209,7 @@ button.primary:hover {
 .health {
     margin: 0 0 8px;
 }
-:is(.muted-caption, .count, .column-count, .empty-column, .board-help, .reason),
+:is(.muted-caption, .count, .column-count, .board-help, .reason),
 dialog label {
     color: var(--muted);
     font-size: 12px;
@@ -705,8 +705,8 @@ input[type="search"] {
     background: var(--subtle);
 }
 .column-heading {
-    gap: 6px;
-    padding: 10px 8px 12px;
+    gap: 7px;
+    padding: 6px 4px 8px 8px;
 }
 dialog h2 {
     margin: 0 0 8px;
@@ -716,7 +716,7 @@ dialog h2 {
 .column h2 {
     gap: 7px;
     margin: 0;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
 }
@@ -728,14 +728,8 @@ dialog h2 {
     background: var(--accent);
     flex: none;
 }
-.column.in_progress h2::before {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
 .column-count {
-    margin-left: auto;
-    min-width: 20px;
-    padding: 1px 6px;
-    text-align: center;
+    margin-inline-end: auto;
     font-variant-numeric: tabular-nums;
 }
 .dropdown-trigger {
@@ -871,8 +865,7 @@ dialog {
     user-select: none;
 }
 .column.drop-target,
-.card:hover,
-.drag-active .empty-column {
+.card:hover {
     border-color: var(--hover);
 }
 .card:not([draggable="true"]) {
@@ -1181,16 +1174,6 @@ button.quiet:hover,
     #reply-body {
         padding: 8px 10px;
     }
-}
-.empty-column {
-    display: grid;
-    place-items: center;
-    min-height: 74px;
-    margin: 0;
-    padding: 16px 12px;
-    border: 1px dashed transparent;
-    border-radius: 10px;
-    text-align: center;
 }
 .board-help {
     margin-top: 8px;

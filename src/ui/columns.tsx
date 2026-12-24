@@ -14,7 +14,6 @@ export interface BoardModel {
     columns: ReturnType<typeof groupSessionColumns>["columns"];
     recovering: ReadonlySet<string>;
     hiddenColumn: string | undefined;
-    unread: boolean;
     unplaced: BoardSession[];
     searching: boolean;
     busy: boolean;

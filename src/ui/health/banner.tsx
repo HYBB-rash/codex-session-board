@@ -35,7 +35,7 @@ export function createBoardHealth(
     list: HTMLElement,
     ports: HealthPorts,
 ) {
-    const view = shallowReactive({ message: "", tone: "", notice: "" });
+    const view = shallowReactive({ message: "", tone: "", notice: "", unread: false });
     const connecting = new Set<string>();
 
     async function recheck(
@@ -103,13 +103,7 @@ export function createBoardHealth(
         const selectedHost = ports.selectedHost();
         const readState = ports.readState();
         const reports = healthReports(ports, selectedHost, readState.error);
-        const unread =
-            !ports.catalog.hostSessions(selectedHost).length &&
-            reports.some(
-                ({ key, lastRead }) =>
-                    (selectedHost === "all" || key === selectedHost) && !lastRead,
-            );
-        return { selectedHost, reports, readState, unread };
+        return { selectedHost, reports, readState };
     }
 
     function renderDetails({ selectedHost, reports, readState }: ReturnType<typeof read>) {
@@ -147,7 +141,8 @@ export function createBoardHealth(
         return affected.length ? `${affected.length} 台主机需检查` : "";
     }
 
-    function render(reading = read()) {
+    function render() {
+        const reading = read();
         const { selectedHost, reports, readState } = reading;
         const current = reports.find((host) => host.key === selectedHost);
         const others = reports.filter(
@@ -167,6 +162,16 @@ export function createBoardHealth(
         const managementNotices = unsupportedNotices(reports);
         view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
         view.notice = headerNotice(reading, summary);
+        view.unread = Boolean(
+            readState.error ||
+                ports.snapshot().offline ||
+                reports.some(
+                    (host) =>
+                        host.attention &&
+                        !host.lastRead &&
+                        (selectedHost === "all" || host.key === selectedHost),
+                ),
+        );
         view.tone = attention ? "error" : ready ? "ready" : "";
         if (detail.open) renderDetails(reading);
     }
@@ -180,7 +185,7 @@ export function createBoardHealth(
         detail.showModal();
     }
 
-    return { read, render, view, openDetails, recheck };
+    return { render, view, openDetails, recheck };
 }
 
 function unsupportedNotices(reports: HealthReport[]) {

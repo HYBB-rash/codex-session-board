@@ -11,6 +11,7 @@ const paths = {
     connection: "M8 15a5 5 0 1 1-.7-10A6.5 6.5 0 0 1 19 8a4 4 0 0 1 .5 7.8 M9 18l3 3 5-6",
     recent: "M3 5v5h5 M3.5 10a9 9 0 1 1 1.5 7 M12 7v5l3 2",
     close: "M6 6l12 12 M18 6L6 18",
+    more: "M5 12h.01 M12 12h.01 M19 12h.01",
 };
 
 export function BoardIcon({ name }: { name: "all" | keyof typeof paths }) {
@@ -19,7 +20,7 @@ export function BoardIcon({ name }: { name: "all" | keyof typeof paths }) {
             width="17"
             height="17"
             viewBox="0 0 24 24"
-            stroke-width="1.75"
+            stroke-width={name === "more" ? 3.5 : 1.75}
             stroke="currentColor"
             stroke-linecap="round"
             stroke-linejoin="round"

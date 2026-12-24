@@ -4,13 +4,12 @@
     type="button"
     class="dropdown-trigger column-sort"
     v-bind="triggerBindings(`sort-${state}`, open)"
-    :aria-label="`${label}排序，按${timeLabel}${labels[preference.direction]}`"
-    :title="preference.field === effectiveField || !effectiveField
-        ? `按${timeLabel}排列`
-        : `正在读取最近对话更新，当前按${timeLabels[effectiveField]}排列`"
+    :aria-label="description"
+    :title="description"
     :value="preference.direction"
     :disabled="disabled || submitting">
-    <span class="sort-label">{{ shortLabel }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span><DropdownArrow/>
+    <span v-if="custom" class="sort-label" aria-hidden="true">{{ shortLabel }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span>
+    <BoardIcon name="more"/>
 </button>
 <RadioMenu
     :bindings="menuBindings"
@@ -31,14 +30,24 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from "vue";
-import { DropdownArrow, RadioMenu, RadioOptions, usePositionedMenu } from "./shared/positioned-menu";
+import { defaultSessionSort } from "../extensions/column-sort.js";
+import { BoardIcon } from "./browse/icon";
+import { RadioMenu, RadioOptions, usePositionedMenu } from "./shared/positioned-menu";
 import { type Direction, type SortMenuProps, type TimeField, timeLabels } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
 const timeLabel = computed(() => timeLabels[props.preference.field]);
-const shortLabel = computed(() => ({ updated_at: "更新", created_at: "创建", recent_reply_at: "对话更新" })[props.preference.field]);
+const custom = computed(() => props.preference.field !== defaultSessionSort.field ||
+    props.preference.direction !== defaultSessionSort.direction);
+const activeField = computed(() => props.effectiveField ?? props.preference.field);
+const shortLabel = computed(() => ({ updated_at: "更新", created_at: "创建", recent_reply_at: "最近回复" })[activeField.value]);
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");
 const labels = { desc: "新的在前", asc: "旧的在前" };
+const description = computed(() => {
+    const order = `按${timeLabels[activeField.value]}排序，${labels[props.preference.direction]}`;
+    const pending = activeField.value !== props.preference.field ? `正在读取${timeLabel.value}，当前` : "";
+    return `${props.label}列更多操作，${pending}${order}`;
+});
 const directions = (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: labels[id] }));
 const fields = (["created_at", "recent_reply_at"] as const).map((id) => ({ id, name: timeLabels[id] }));
 const { expanded, show, close, menuBindings, triggerBindings } =
@@ -78,6 +87,14 @@ async function save(change: Partial<Pick<SortMenuProps["preference"], "field" | 
 <style scoped>
 .column-sort {
     padding: 3px 6px;
+    min-height: 30px;
     font-size: 11px;
+}
+@media (any-pointer: coarse) {
+    .column-sort {
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+    }
 }
 </style>

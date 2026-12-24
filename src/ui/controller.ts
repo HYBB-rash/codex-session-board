@@ -315,7 +315,7 @@ export function startBoardPage(
     const reportReplyScope = createReplySortScope(request);
     let replyAccount: string | undefined;
 
-    function boardModel(unread: boolean): BoardModel {
+    function boardModel(): BoardModel {
         const data = displaySnapshot();
         const { matching } = browse.filters.view;
         if (replyAccount !== data.accountScope) replyColumns.clear();
@@ -327,7 +327,6 @@ export function startBoardPage(
             archiveChanges: changes.archives.pending,
             recovering: new Set(data.recoveringSessions?.map(({ id }) => id)),
             hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,
-            unread,
             unplaced,
             searching: browse.filters.searching(),
             busy: busy(),
@@ -342,9 +341,8 @@ export function startBoardPage(
     const render = (resetState: string | null = null, withdrawn = false) => {
         if ((!visible.value && !withdrawn) || lifetime.signal.aborted || dragActive()) return;
         browse.filters.update(displaySnapshot(), snapshot(), readError.value !== null);
-        const reading = health.read();
-        board.update(boardModel(reading.unread), resetState);
-        health.render(reading);
+        board.update(boardModel(), resetState);
+        health.render();
     };
     const readsLocked = () => savingNow();
 
