@@ -2,7 +2,7 @@
 
 English | [中文](product-principles.zh.md)
 
-This bilingual contract alone defines target behavior for architecture, development and acceptance. Investigate deviations separately.
+This bilingual contract defines all target behavior. Investigate deviations separately.
 
 ## 1. Product boundaries
 
@@ -16,12 +16,12 @@ Deferred cards keep context and colored stickies, even blank. Reasons are option
 
 Start at **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** spans confirmed projectless work across hosts and sources. Quietly show verified nonzero review and blocker counts outside the selected project or Daily sessions, regardless of filters.
 
-- Codex and ChatGPT Work are distinct products with separate work environments.
-- Enhancer preserves official Codex Desktop, adding optional cross-source session management. It provides neither a team platform nor an independent task system.
-- Only the enhanced launcher loads Enhancer. Preserve native entry and connections. No separate server or post-exit observer for freshness.
-- The official client owns execution. Modes affect presentation only. Mode and board changes preserve execution, session identity and both ownership scopes.
+- Codex and ChatGPT Work have separate environments.
+- Enhancer adds optional cross-source management to official Codex Desktop. Team platforms and standalone tasks are excluded.
+- Only enhanced launches load Enhancer. Preserve native entry and connections. No extra servers or post-exit observers.
+- The client owns execution. Modes only affect presentation. Preserve execution, identity and ownership across mode and board changes.
 - Match each source client’s eligibility, semantics, confirmations and side effects. Preserve safeguards. Add no business restrictions or management-state gates. When uncertain, reuse the official action or direct users to its native controls.
-- Reuse official sessions and existing features. Preserve unrelated behavior. Sidebar, board, overlay, focus and other redesigns require approval.
+- Reuse official sessions and features. Preserve unrelated behavior. Redesigns require approval.
 
 <a id="session-ownership"></a>
 
@@ -113,7 +113,10 @@ Explain post-exit execution, account and workspace switching effects, and revers
 
 ## 7. Interaction continuity
 
-- On enhanced launch, verify the mode control before defaulting to the Enhancer sidebar. Preserve window choices across remounts. Enter with the drawer closed and native conversation and content unchanged.
+- Ship Simplified Chinese (zh-CN) and English (en-US) offline. Remember Follow client (default), 简体中文 or English. Follow verified client language, then system language, then English. Verify native compatibility independently.
+- Update Enhancer presentation instantly without restart or reload. Preserve sessions, execution, identities, data, eligibility, drafts, filters, scroll, disclosures, focus, overlays, user content, model output and official language.
+
+- Enhanced launches default to Enhancer after mode control verification. Preserve window choices across remounts. Enter with drawer closed and native content unchanged.
 - Show presses, departures, moves and rollbacks immediately. Preserve reading position, respect reduced motion and never imply confirmation.
 - Use the sidebar for scanning and switching, the board for project management. Put **Blocked** first, **To review** beside **Deferred** for dragging, and **In progress** last. Keep empty headings. Update counts without moving pressed or dragged targets. After keyboard archive, focus a neighboring title unless focus moved.
 - Local pins follow session identities across states, newest pin first per group. Preserve unread status, placement, native pins and board order. Prefer single-line titles. Reveal shortcuts on hover or keyboard focus, with touch access. Hover uses cached details without requests.
@@ -128,5 +131,5 @@ Explain post-exit execution, account and workspace switching effects, and revers
 
 - Limit coverage to reliably supported sources.
 - Distinguish requirements, proposals, implementation and verification. Verify capabilities before claiming support. Never weaken invariants to match code.
-- Encode enforceable rules in types, checks, tests and runtime constraints. Keep product semantics and tradeoffs here. Prompts alone cannot enforce these rules.
-- Determine file layout, tables, frameworks, retry counts, timeouts, and internal algorithms through investigation and acceptance checks. Present conflicts, evidence and options to the product owner. Product changes require approval.
+- Enforce rules through types, checks, tests and runtime constraints. Keep semantics and tradeoffs here. Prompts alone cannot enforce rules.
+- Investigate and verify implementation choices. Present conflicts, evidence and options to the product owner for approval before product changes.
