@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { getLocale, readText, setLocale } from "../../i18n/core.js";
+import { diagnosticText } from "../../i18n/diagnostics.js";
+import { desktopWorldIssue } from "../../i18n/wire/desktopWorld.js";
+import { sideChatIssue } from "../../i18n/wire/sideChat.js";
 import { parseDesktopCommand } from "./main.js";
 import { findAppScope, resolveLocalProjectId, sideChatLinks } from "./world.js";
 import { desktopContextSource, desktopWorldSource } from "./world-source.js";
@@ -11,7 +15,7 @@ test("the packaged desktop command runs only in the native top-level page", asyn
     const source = desktopWorldSource({ kind: "context" });
     await assert.rejects(
         runInNewContext(source, { window, location, document: { querySelectorAll: () => [] } }),
-        /Codex desktop window is unavailable/,
+        { message: desktopWorldIssue.window },
     );
     const document = { querySelectorAll: () => [] };
     const inspect = () => runInNewContext(desktopContextSource(), { window, location, document });
@@ -20,7 +24,7 @@ test("the packaged desktop command runs only in the native top-level page", asyn
     assert.equal((await inspect()).stage, "modules");
     await assert.rejects(
         runInNewContext(source, { window, location, document: { querySelectorAll: () => [] } }),
-        /Codex desktop module loader is unavailable/,
+        { message: desktopWorldIssue.modules },
     );
 });
 
@@ -77,10 +81,9 @@ test("local composer resolves an app-server ID to the native ID by the full proj
 test("local composer preserves an exact ID and rejects ambiguous root matches", () => {
     const duplicateRoots = { ...projects, "duplicate-project": { rootPaths: roots } };
     assert.equal(resolveLocalProjectId(duplicateRoots, "native-project", roots), "native-project");
-    assert.throws(
-        () => resolveLocalProjectId(duplicateRoots, "server-project", roots),
-        /多个本机项目使用相同目录/,
-    );
+    assert.throws(() => resolveLocalProjectId(duplicateRoots, "server-project", roots), {
+        message: desktopWorldIssue.ambiguous,
+    });
 });
 
 const parent = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -148,13 +151,13 @@ test("empty, malformed and unsupported side work registries produce distinct res
         const invalid = desktopSideChatFixture(value);
         assert.deepEqual(sideChatLinks(invalid.modules, invalid.scope, "local"), {
             kind: "unavailable",
-            reason: "Codex 侧边会话登记表无效",
+            reason: sideChatIssue.invalidIndex,
         });
     }
     const unsupported = Object.assign(empty.modules, { m: {} });
     assert.deepEqual(sideChatLinks(unsupported, empty.scope, "local"), {
         kind: "unavailable",
-        reason: "当前 Codex 版本未提供侧边会话关系",
+        reason: sideChatIssue.unsupported,
     });
 });
 
@@ -236,4 +239,21 @@ test("indexed Side Work parents resolve child families only on their strict host
         assert.equal(indexedSideChats(modern, new Set([parent]), [false]).kind, "unavailable");
         assert.equal(indexedSideChats(modern, new Map(), []).kind, "unavailable");
     }
+});
+
+test("packaged window checks keep English protocol details when the board is in Chinese", async (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const source = desktopWorldSource({ kind: "context" });
+    const location = { origin: "app://-", pathname: "/index.html" };
+    setLocale("zh-CN");
+    const failure = await runInNewContext(source, { window: { top: {} }, location }).catch(
+        (error: unknown) => error,
+    );
+    assert.equal(failure.message, desktopWorldIssue.window);
+    const feedback = diagnosticText(failure.message);
+    assert.equal(readText(feedback), "Codex 桌面窗口不可用。");
+    setLocale("en-US");
+    assert.equal(readText(feedback), "The Codex desktop window is unavailable.");
+    assert.equal(desktopWorldSource({ kind: "context" }), source);
 });

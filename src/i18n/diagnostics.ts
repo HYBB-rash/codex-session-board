@@ -7,6 +7,7 @@ import { authorityDiagnostics } from "./issues/authority.js";
 import { bridgeDetail, bridgeDiagnostics } from "./issues/bridge.js";
 import { cloudDetail, cloudDiagnostics } from "./issues/cloud.js";
 import { compatDetail, compatDiagnostics } from "./issues/compat.js";
+import { desktopWorldDiagnostics } from "./issues/desktopWorld.js";
 import { migrationDetail, migrationDiagnostics } from "./issues/migration.js";
 import { nativeWindowDiagnostics } from "./issues/nativeWindow.js";
 import { projectDiagnostics } from "./issues/project.js";
@@ -19,6 +20,7 @@ import { sideChatDiagnostics } from "./issues/sideChat.js";
 import { storageDiagnostics } from "./issues/storage.js";
 
 const known = new Map([
+    ...desktopWorldDiagnostics,
     ...archiveWindowDiagnostics,
     ...archiveDiagnostics,
     ...storageDiagnostics,

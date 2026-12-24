@@ -1,5 +1,7 @@
 /// <reference lib="dom" />
 
+import { cloudIssue } from "../../i18n/wire/cloud.js";
+import { desktopWorldIssue } from "../../i18n/wire/desktopWorld.js";
 import { sideChatIssue } from "../../i18n/wire/sideChat.js";
 import type {
     NativeProjectRegistry,
@@ -323,7 +325,7 @@ function shellScope(mark?: Mark) {
 
 function appScope(mark?: Mark): DesktopScope {
     const scope = shellScope(mark);
-    if (!scope) throw new Error("Codex desktop application context is unavailable");
+    if (!scope) throw new Error(desktopWorldIssue.context);
     return scope;
 }
 
@@ -332,7 +334,7 @@ function desktopRouter(): DesktopRouter {
         const router = current.memoizedProps?.value?.router;
         if (typeof router?.navigate === "function") return router;
     }
-    throw new Error("Codex navigation is unavailable");
+    throw new Error(desktopWorldIssue.navigation);
 }
 
 export function resolveLocalProjectId(projects: LocalProjects, projectId: string, roots: string[]) {
@@ -342,8 +344,7 @@ export function resolveLocalProjectId(projects: LocalProjects, projectId: string
     const matches = Object.entries(projects).filter(([, { rootPaths }]) =>
         sameProjectRoots(rootPaths, roots),
     );
-    if (matches.length > 1)
-        throw new Error("Codex 中有多个本机项目使用相同目录，无法确定要打开的项目");
+    if (matches.length > 1) throw new Error(desktopWorldIssue.ambiguous);
     return matches[0]?.[0];
 }
 
@@ -375,7 +376,7 @@ async function readNativeProjectEntries(
             .filter((project) => project.hostId === hostId)
             .map(remoteProjectValue);
     }
-    throw new Error("当前 Codex 版本无法读取此主机的原生项目目录");
+    throw new Error(desktopWorldIssue.read);
 }
 
 function assertDesktopAccount(
@@ -388,7 +389,7 @@ function assertDesktopAccount(
         actual.userId !== expected.userId ||
         scopeMatches?.() === false
     )
-        throw new Error("Codex account retired");
+        throw new Error(desktopWorldIssue.retired);
 }
 
 function sameProjectRoots(left: readonly string[], right: readonly string[]) {
@@ -409,7 +410,7 @@ function remoteProjectValue(project: NativeRemoteProject): NativeProjectValue {
 
 function remoteProjectTarget({ hostId, name, roots }: Omit<NativeProjectValue, "id">) {
     const remotePath = roots[0];
-    if (!remotePath || roots.length !== 1) throw new Error("Codex 原生远程目录只接受一个工作目录");
+    if (!remotePath || roots.length !== 1) throw new Error(desktopWorldIssue.directory);
     return { label: name, hostId, remotePath };
 }
 
@@ -470,8 +471,7 @@ async function nativeProjectRegistry(
     scope: DesktopScope,
 ): Promise<NativeProjectRegistry | NativeProjectValue | null> {
     const registry = nativeServices(modules);
-    if (!registry.appServices?.projectCatalog)
-        throw new Error("当前 Codex 版本的原生项目目录不可用");
+    if (!registry.appServices?.projectCatalog) throw new Error(desktopWorldIssue.catalog);
     const services = registry.appServices;
     const ownedReply = <Result>(value: Result): Result => {
         const current = appScope();
@@ -482,20 +482,20 @@ async function nativeProjectRegistry(
     const projects = services.projects;
     const capabilities = nativeProjectCapabilities(projects, command.hostId);
     if (command.action === "list") return { entries, ...capabilities };
-    if (!projects) throw new Error("当前 Codex 版本的原生项目写入不可用");
+    if (!projects) throw new Error(desktopWorldIssue.write);
     if (command.action === "create") {
-        if (!capabilities.canCreate) throw new Error("当前 Codex 版本无法新建此主机的原生项目");
+        if (!capabilities.canCreate) throw new Error(desktopWorldIssue.create);
         return ownedReply(await createRegistryProject(command, projects));
     }
     const current = entries.find(({ id }) => id === command.projectId);
     if (!nativeProjectMatches(current, command.expected))
-        throw new Error("Codex 原生项目已变更，请重新核对");
+        throw new Error(desktopWorldIssue.changed);
     if (command.action === "remove") {
-        if (!capabilities.canRemove) throw new Error("当前 Codex 版本无法移除此主机的原生项目");
+        if (!capabilities.canRemove) throw new Error(desktopWorldIssue.remove);
         await projects[`remove${projectMethodSuffix(current.hostId)}`]?.(current.id);
         return ownedReply(null);
     }
-    if (!capabilities.canEdit) throw new Error("当前 Codex 版本无法编辑此主机的原生项目");
+    if (!capabilities.canEdit) throw new Error(desktopWorldIssue.edit);
     if (!(await updateRegistryProject(current, command, projects))) return null;
     const readback = ownedReply(await readNativeProjectEntries(services, command.hostId));
     const updated = readback.find(({ id }) => id === current.id);
@@ -524,9 +524,9 @@ function composerProject(command: ComposerOpen, workspace: WorkspaceModule, scop
 function registerRemoteProject(command: ComposerOpen, modules: DesktopModules) {
     const initialPath = command.roots[0];
     if (command.hostId === "local" || command.roots.length !== 1 || !initialPath)
-        throw new Error("Codex 尚未登记此项目，请在原生项目设置中核对目录");
+        throw new Error(desktopWorldIssue.missing);
     const host: HostMessageModule = hostMessages(modules);
-    if (!host.O1) throw new Error("Codex 原生项目登记入口不可用");
+    if (!host.O1) throw new Error(desktopWorldIssue.register);
     host.O1.dispatchHostMessage({
         type: "remote-workspace-root-requested",
         mode: "add",
@@ -598,7 +598,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
     if (activeProject === undefined) return registerRemoteProject(command, modules);
     const composer: ComposerModule = exported(modules, nativeNewConversationMarkers);
     const start = composer.startNewConversation;
-    if (!start) throw new Error("当前 Codex 版本未提供原生输入页入口");
+    if (!start) throw new Error(desktopWorldIssue.composer);
     const options = {
         activeProject,
         codexAppMode: "codex" as const,
@@ -665,10 +665,10 @@ async function loadedModules(): Promise<DesktopModules> {
         const module = (await import(url.href)) as { __webpack_require__?: DesktopModules };
         if (!module.__webpack_require__?.m) continue;
         if (entry !== recognizedEntry() || script.src !== url.href || build !== sidebarBuild())
-            throw new Error("原生窗口入口已变化");
+            throw new Error(desktopWorldIssue.entry);
         return desktopModulesForBuild(module.__webpack_require__, build);
     }
-    throw new Error("Codex desktop module loader is unavailable");
+    throw new Error(desktopWorldIssue.modules);
 }
 
 function remoteHostNames(modules: DesktopModules, scope: DesktopScope): Record<string, string> {
@@ -690,7 +690,7 @@ function desktopAccountAtoms(modules: DesktopModules) {
     ]);
     const account = auth.chatGptAuthenticatedAccountId$;
     const user = auth.chatGptAuthenticatedUserId$;
-    if (!account || !user) throw new Error("Codex account capabilities are unavailable");
+    if (!account || !user) throw new Error(desktopWorldIssue.account);
     return { account, user };
 }
 
@@ -710,7 +710,7 @@ function desktopAccount(modules: DesktopModules, scope: DesktopScope, mark?: Mar
     const account = readDesktopAccount(scope, atoms);
     if (!account) {
         mark?.("sign-in");
-        throw new Error("Codex sign-in is required");
+        throw new Error(desktopWorldIssue.login);
     }
     return account;
 }
@@ -815,10 +815,10 @@ async function executionDataHome(modules: DesktopModules, hostId: string) {
                 Function.prototype.toString.call(value),
             ),
     );
-    if (readers.length !== 1) throw new Error("当前 Codex 版本的主机数据路径接口不可用");
+    if (readers.length !== 1) throw new Error(desktopWorldIssue.dataPath);
     const result = await readers[0]?.(hostId);
     const home = dataHomePath(result?.codexHome);
-    if (!home) throw new Error("目标主机未提供可用的 Codex 数据目录");
+    if (!home) throw new Error(desktopWorldIssue.dataHome);
     return home;
 }
 
@@ -839,10 +839,10 @@ async function moveSection(command: SectionMove, modules: DesktopModules, scope:
     const ownedKey = `codex:thread:${command.hostId}:${command.threadId}`;
     const sidebarPosition = sections.find((section) => section.itemKeys.includes(ownedKey));
     if (!sections.some((section) => section.id === command.to) || typeof move !== "function") {
-        throw new Error("Codex destination section is unavailable");
+        throw new Error(desktopWorldIssue.destination);
     }
     if (sidebarPosition && sidebarPosition.id !== command.from)
-        throw new Error("Sidebar placement changed");
+        throw new Error(desktopWorldIssue.moved);
     await move(scope, command.to, itemKey, null, { threadHostId: command.hostId });
     return null;
 }
@@ -1002,7 +1002,7 @@ async function desktopCloudCommand(
     account: DesktopAccount,
 ) {
     const atoms = desktopAccountAtoms(modules);
-    if (!scope.watch) throw new Error("此 App 构建无法观察工作区切换");
+    if (!scope.watch) throw new Error(desktopWorldIssue.workspace);
     const lifetime = new AbortController();
     let retired = false;
     const detach = scope.watch?.((reader) => {
@@ -1014,7 +1014,7 @@ async function desktopCloudCommand(
     });
     const current = () => {
         const identity = readDesktopAccount(scope, atoms);
-        if (retired || !identity) throw new Error("Codex account retired");
+        if (retired || !identity) throw new Error(desktopWorldIssue.retired);
         assertDesktopAccount(account, identity, () => scope === appScope());
     };
     try {
@@ -1057,7 +1057,7 @@ async function desktopCloudCommand(
                 () => desktopRouter().state?.location?.pathname,
             );
         if (command.action === "new") {
-            if (!navigator.onLine) throw new Error("客户端已离线");
+            if (!navigator.onLine) throw new Error(cloudIssue.offline);
             await openCloudComposer(
                 command,
                 scope,
@@ -1186,7 +1186,7 @@ export async function sampleDesktopContext(load = loadedModules) {
 }
 
 export async function desktopWorld(command: DesktopCommand | CloudCommand): Promise<unknown> {
-    if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
+    if (!isNativeDesktopWindow()) throw new Error(desktopWorldIssue.window);
     if (command.kind === "watch-workspace")
         return watchDesktopWorkspace(command.id, command.retireOnNavigation);
     const modules = await loadedModules();
