@@ -124,6 +124,7 @@ function captureCardFocus(
     if (!card) return;
     const id = card.getAttribute("data-id") ?? "";
     const same = sameVisit(frame, id);
+    const fromPaper = active.closest(".sticky-paper");
     const state = card.closest(".column")?.getAttribute("data-state");
     const action =
         active.getAttribute("data-action") ||
@@ -144,8 +145,9 @@ function captureCardFocus(
             (column) => column.getAttribute("data-state") === state,
         );
         const control = previousColumn?.querySelector<HTMLElement>(".column-sort");
-        const next = target && !isDisabled(target) ? target : control;
-        (next && !isDisabled(next) ? next : fallback()).focus({ preventScroll: true });
+        const title = fromPaper && current?.querySelector<HTMLElement>(".card-title:enabled");
+        const next = [target, title, control].find((item) => item && !isDisabled(item));
+        (next ?? fallback()).focus({ preventScroll: true });
     };
 }
 

@@ -479,6 +479,25 @@ test("one trusted card click shows audio levels in place and stop alone saves th
     ]);
 });
 
+test("stopping dictation from the keyboard keeps focus on the same card", async (context) => {
+    const { run, key, wait } = await voicePage(context);
+    await run(`window.owner = find('${blank}').closest('.card');find('${blank}').focus();true`);
+    await key("Enter", 13);
+    assert.ok(await wait("!!find('.sticky-stop')"));
+    await run("find('.sticky-stop').focus();true");
+    await key("Enter", 13);
+    assert.ok(await wait("find('.sticky-recorder')?.textContent.includes('转录')"));
+    await run("latest().resolve('明天确认');true");
+    assert.ok(
+        await wait("board.sessions[1].deferReason==='明天确认' && !find('.sticky-recorder')"),
+    );
+    assert.deepEqual(
+        await run(`[owner.querySelector('.card-title') === board.root.activeElement,
+            editorOpened,board.actions]`),
+        [true, false, ["edit-defer-reason"]],
+    );
+});
+
 async function startBlankDictation({ run, center, key, wait, hover, points }) {
     await center(blank);
     await run(`window.paper = find('${blank}').parentElement;
