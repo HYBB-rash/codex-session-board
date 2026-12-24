@@ -7,6 +7,7 @@ import { loadCliConfig, migrateSections } from "../compat/cli/config.js";
 import { connectBoard, stopBoard } from "../compat/client.js";
 import { serveMcp } from "../compat/mcp.js";
 import { assetsDirectory, object } from "../compat/operations.js";
+import { initializeCommandLocale } from "../i18n/command/locale.js";
 import {
     windowStateDir as defaultStateDir,
     stateDir as legacyStateDir,
@@ -158,4 +159,5 @@ async function main() {
     }
 }
 
+initializeCommandLocale();
 void main().catch(reportCliFailure);

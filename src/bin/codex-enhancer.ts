@@ -2,6 +2,7 @@
 
 import { resolve } from "node:path";
 import { desktopWorldSource } from "../extensions/desktop/world-source.js";
+import { initializeCommandLocale } from "../i18n/command/locale.js";
 import {
     acknowledgeLocalDebug,
     exclusiveControl,
@@ -205,4 +206,5 @@ async function main() {
     process.exitCode = command ? 1 : 0;
 }
 
+initializeCommandLocale();
 void main().catch(reportCliFailure);

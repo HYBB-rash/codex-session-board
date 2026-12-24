@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { initializeCommandLocale } from "../i18n/command/locale.js";
 import { IN_PLACE_ROOT } from "../installer/constants.js";
 import { assertSystemPath } from "../installer/in-place/target.js";
 import { assertSystemRegistrationClear } from "../installer/in-place/watcher.js";
@@ -95,6 +96,7 @@ async function main() {
     });
 }
 
+initializeCommandLocale();
 void main().catch((error: unknown) => {
     reportCliFailure(error);
     if (gui)
