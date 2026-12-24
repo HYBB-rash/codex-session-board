@@ -1,5 +1,5 @@
 import { createColumnViewport } from "./column-viewport";
-import type { BoardModel } from "./columns";
+import { type BoardFrame, focusedCard, sameVisit } from "./reading-order";
 import { cardSelector } from "./session";
 import { boardMotion } from "./session-motion";
 
@@ -20,15 +20,25 @@ function requiredElement<Element extends HTMLElement = HTMLElement>(
     return element;
 }
 
+function visibleTarget(cards: HTMLElement, bounds: DOMRect) {
+    for (const card of [focusedCard(cards), cards.querySelector<HTMLElement>(".card:hover")]) {
+        if (!card) continue;
+        const rect = card.getBoundingClientRect();
+        if (rect.top < bounds.bottom && rect.bottom > bounds.top) return card;
+    }
+    return;
+}
+
 function captureScroll(cards: HTMLElement) {
     if (!cards.getClientRects().length) return () => {};
     const top = cards.scrollTop;
     const bounds = cards.getBoundingClientRect();
     const anchor =
         top > 0
-            ? [...cards.querySelectorAll<HTMLElement>(".card")].find(
+            ? (visibleTarget(cards, bounds) ??
+              [...cards.querySelectorAll<HTMLElement>(".card")].find(
                   (card) => card.getBoundingClientRect().bottom > bounds.top,
-              )
+              ))
             : undefined;
     const id = anchor?.getAttribute("data-id");
     const offset = anchor ? anchor.getBoundingClientRect().top - bounds.top : 0;
@@ -105,25 +115,28 @@ function reviewNeighbor(card: Element, action: string) {
 function captureCardFocus(
     root: ShadowRoot | Document,
     fallback: () => HTMLElement,
-    pending: BoardModel["archiveChanges"],
+    frame: BoardFrame,
     moving: WeakSet<Element>,
 ) {
     const active = root.activeElement;
     if (!(active instanceof HTMLElement)) return;
     const card = active.closest(".card");
     if (!card) return;
-    const id = card.getAttribute("data-id");
+    const id = card.getAttribute("data-id") ?? "";
+    const same = sameVisit(frame, id);
     const state = card.closest(".column")?.getAttribute("data-state");
     const action =
         active.getAttribute("data-action") ||
         (active.closest(".project-tag") ? "project" : "preview");
     const archiving =
         action === "archive" &&
-        [...pending.values()].some((entry) => entry.archived && entry.session.id === id);
+        frame.model.archiveChanges.get(frame.prior.get(id)?.key ?? "")?.archived;
     const neighbor = archiving || moving.has(active) ? reviewNeighbor(card, action) : undefined;
     return (cards: HTMLElement[], columns: HTMLElement[]) => {
-        if (card.contains(root.activeElement) && !isDisabled(active)) return;
-        const current = cards.find((item) => item.getAttribute("data-id") === id);
+        if (same && card.contains(root.activeElement) && !isDisabled(active)) return;
+        const current = same
+            ? cards.find((item) => item.getAttribute("data-id") === id)
+            : undefined;
         const selector =
             action === "project" ? ".project-tag summary" : `[data-action="${action}"]`;
         const target = neighbor ? neighbor() : current?.querySelector<HTMLElement>(selector);
@@ -136,15 +149,17 @@ function captureCardFocus(
     };
 }
 
-function captureExpanded(cards: HTMLElement[]) {
+function captureExpanded(cards: HTMLElement[], frame: BoardFrame) {
     const expanded = new Map(
-        cards.map((card) => [
-            card.getAttribute("data-id"),
-            {
-                project: card.querySelector<HTMLDetailsElement>("details.project-tag")?.open,
-                note: Boolean(card.querySelector(".note-details[open]")),
-            },
-        ]),
+        cards
+            .filter((card) => sameVisit(frame, card.getAttribute("data-id") ?? ""))
+            .map((card) => [
+                card.getAttribute("data-id"),
+                {
+                    project: card.querySelector<HTMLDetailsElement>("details.project-tag")?.open,
+                    note: Boolean(card.querySelector(".note-details[open]")),
+                },
+            ]),
     );
     return (cards: HTMLElement[]) => {
         for (const card of cards) {
@@ -193,9 +208,10 @@ export function createBoardLayout(
         }
     }
 
-    function update(model: BoardModel, render: () => void, resetState?: string | null) {
+    function update(frame: BoardFrame, render: () => void, resetState?: string | null) {
+        const { model } = frame;
         const previous = cards();
-        const settle = motion(model, previous);
+        const settle = motion(frame, previous);
         const scroll = new Map(
             columns().map((column) => {
                 const state = column.getAttribute("data-state");
@@ -210,8 +226,8 @@ export function createBoardLayout(
             }),
         );
         const restoreUnplacedScroll = captureScroll(unplacedCards);
-        const restoreFocus = captureCardFocus(root, fallback, model.archiveChanges, moving);
-        const restoreExpanded = captureExpanded(previous);
+        const restoreFocus = captureCardFocus(root, fallback, frame, moving);
+        const restoreExpanded = captureExpanded(previous, frame);
         const work = model.unplaced.filter((session) => session.cloudSource).length;
         unplaced.hidden = !work;
         unplacedSummary.textContent = `未归列会话 ${work}`;

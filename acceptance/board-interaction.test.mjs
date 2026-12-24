@@ -9,7 +9,16 @@ import { build } from "vite";
 import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
 import { cardHelpers, continuousReview, reviewHelpers, stateCards } from "./board-cards.mjs";
-import { menuPlacement, narrowBoard, placementHelpers, queueHelpers } from "./board-continuity.mjs";
+import {
+    arrivalHelpers,
+    menuPlacement,
+    narrowBoard,
+    placementHelpers,
+    queueHelpers,
+    quietArrival,
+    reviewRollback,
+    rollbackHelpers,
+} from "./board-continuity.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
@@ -4113,6 +4122,12 @@ test("narrow board keeps the reading column and reveals only intentional search 
 
 test("card menus recheck placement, keep focus in the queue and never open the session", (context) =>
     desktopBoardCheck(context, menuPlacement, [...placementHelpers, chooseCardCommand]));
+
+test("a live arrival keeps the current menu stable while permissions and counts change", (context) =>
+    desktopBoardCheck(context, quietArrival, arrivalHelpers));
+
+test("rejection preserves the next archive target within a scrolled review column", (context) =>
+    desktopBoardCheck(context, reviewRollback, [...reviewHelpers, ...rollbackHelpers]));
 
 async function archiveMotion(mount) {
     const panel = document.querySelector("main");

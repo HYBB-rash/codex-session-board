@@ -1,9 +1,8 @@
-import { attemptKey } from "./archive/attempts";
 import type { BoardModel } from "./columns";
+import type { BoardFrame, Order } from "./reading-order";
 
 const easing = "cubic-bezier(.22,.8,.25,1)";
 const moving = new WeakMap<HTMLElement, Animation>();
-type Order = ReturnType<typeof order>;
 type Departure = {
     key: string;
     list: HTMLElement;
@@ -32,16 +31,6 @@ export function settleRow(row: HTMLElement, from: DOMRect | undefined) {
         easing,
     });
     moving.set(row, animation);
-}
-
-function order(model: BoardModel) {
-    const rows = new Map<string, { key: string; state: string | null; index: number }>();
-    const visible = model.columns.filter(({ state }) => state !== model.hiddenColumn);
-    for (const { sessions } of [...visible, { sessions: model.unplaced }])
-        sessions.forEach((session, index) => {
-            rows.set(session.id, { key: attemptKey(session), state: session.state, index });
-        });
-    return rows;
 }
 
 function reordered(previous: Order, current: Order) {
@@ -165,13 +154,8 @@ function changedArchives(prior: Order, next: Order, pending: BoardModel["archive
 }
 
 export function boardMotion() {
-    let previous: Order | undefined;
     const leaving = new Map<string, Departure>();
-    return (model: BoardModel, cards: HTMLElement[]) => {
-        const prior = previous;
-        const next = order(model);
-        previous = next;
-        if (!prior) return;
+    return ({ model, prior, next }: BoardFrame, cards: HTMLElement[]) => {
         const returning = returningTails(leaving, next, model.archiveChanges);
         const { removed, restoring } = changedArchives(prior, next, model.archiveChanges);
         if (!removed.size && !restoring && !returning.size && !reordered(prior, next)) return;

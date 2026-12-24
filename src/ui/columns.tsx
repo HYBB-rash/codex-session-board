@@ -3,6 +3,7 @@ import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import type { CardField, EditorPorts } from "./edit/edits";
 import { type BoardElements, createBoardLayout } from "./layout";
+import { createReadingOrder } from "./reading-order";
 import BoardColumns from "./SessionColumns.vue";
 import { type BoardSession, cardSelector } from "./session";
 import type { ProjectTag } from "./shared/card/details";
@@ -57,6 +58,7 @@ export type BoardControls = BoardDependencies & { drag: ReturnType<typeof create
 export function mountBoard(elements: BoardElements, dependencies: BoardDependencies) {
     const { viewport } = elements;
     const moving = new WeakSet<Element>();
+    const reading = createReadingOrder(viewport, dependencies);
     const layout = createBoardLayout(elements, moving);
     const drag = createCardDrag(viewport, dependencies);
     const controls: BoardControls = {
@@ -80,15 +82,21 @@ export function mountBoard(elements: BoardElements, dependencies: BoardDependenc
             layout.dispose();
             render(null, viewport);
         },
-        update: (model: BoardModel, resetState?: string | null) =>
+        update(model: BoardModel, resetState?: string | null) {
+            const frame = reading(model, resetState);
             layout.update(
-                model,
+                frame,
                 () =>
                     render(
-                        <BoardColumns model={model} dependencies={controls} layout={layout} />,
+                        <BoardColumns
+                            model={frame.model}
+                            dependencies={controls}
+                            layout={layout}
+                        />,
                         viewport,
                     ),
                 resetState,
-            ),
+            );
+        },
     };
 }

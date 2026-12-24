@@ -56,6 +56,7 @@ function placementSessions() {
             createdAt: 200 - sessions.length,
             title: `会话 ${sessions.length}`,
             canDefer: state === "review",
+            canArchive: true,
             ...extra,
         };
         sessions.push(card);
@@ -135,6 +136,94 @@ async function checkMenuRevision({ next, row, root, writes }) {
 }
 
 export const queueHelpers = [placementSessions, placementBoard];
+
+function finishMotion(cards) {
+    for (const card of cards) for (const animation of card.getAnimations()) animation.finish();
+}
+
+export const arrivalHelpers = [...queueHelpers, finishMotion];
+export const rollbackHelpers = [finishMotion];
+
+export async function quietArrival(mount) {
+    const { root, first, next, fixed, stop, row, writes } = placementBoard(mount);
+    const arrived = fixed[1];
+    const reviews = () => [...root.querySelectorAll("#column-review article")];
+    try {
+        const initial = await until(() => row(first), "missing initial review");
+        const before = initial.getBoundingClientRect().top;
+        initial.querySelector(".card-more").click();
+        const command = root.activeElement;
+        Object.assign(arrived, { state: "review", automaticState: "review", createdAt: 500 });
+        next.readOnly = true;
+        root.getElementById("refresh").click();
+        await until(() => reviews().includes(row(arrived)), "arrival was hidden");
+        requireInBrowser(
+            reviews()[0] === initial &&
+                reviews()[1] === row(next) &&
+                command === root.activeElement &&
+                command.matches("[role=menuitem]") &&
+                Math.abs(initial.getBoundingClientRect().top - before) < 1,
+            "new arrival displaced the open review menu",
+        );
+        requireInBrowser(
+            !row(next).querySelector("[data-command=move-deferred]") &&
+                root.querySelector("#column-review .column-count").textContent.trim() === "4",
+            "holding the reading order froze permissions or counts",
+        );
+        root.getElementById("project-filter").focus();
+        await until(() => reviews()[0] === row(arrived), "time order did not resume");
+        finishMotion(reviews());
+        const archive = initial.querySelector(".archive-check");
+        archive.focus();
+        requireInBrowser(root.activeElement === archive, "could not focus archive");
+        first.accessId = "replacement";
+        root.getElementById("refresh").click();
+        await until(() => row(first) !== initial, "old visit survived replacement");
+        requireInBrowser(
+            !row(first).contains(root.activeElement) && !writes.length,
+            "action focus transferred to a new visit",
+        );
+    } finally {
+        stop();
+    }
+}
+
+export async function reviewRollback(mount) {
+    const panel = document.querySelector("main");
+    panel.style.height = "520px";
+    const { sessions, request, writes } = reviewQueue();
+    for (let i = 3; i < 17; i++) {
+        const id = crypto.randomUUID();
+        sessions.push({ ...sessions[0], id, threadId: id, createdAt: 30 - i });
+    }
+    const stop = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const rows = () => [...root.querySelectorAll("#column-review article")];
+    try {
+        await until(() => rows().length === 17, "missing long queue");
+        const current = rows()[7].querySelector(".archive-check");
+        const next = rows()[8].querySelector(".archive-check");
+        const list = current.closest(".cards");
+        list.scrollTop =
+            current.getBoundingClientRect().top - list.getBoundingClientRect().top - 140;
+        current.focus({ preventScroll: true });
+        const y = current.getBoundingClientRect().top;
+        current.click();
+        await until(() => root.activeElement === next, "no handoff in the scrolled column");
+        finishMotion(rows());
+        writes[0].resolve({ item: { id: writes[0].id, status: "rejected" } });
+        await until(() => rows().length === 17, "rejected card not restored");
+        finishMotion(rows());
+        requireInBrowser(
+            root.activeElement === next &&
+                Math.abs(next.getBoundingClientRect().top - y) <= 1 &&
+                rows()[7].dataset.id === writes[0].id,
+            "rejection moved the current archive target",
+        );
+    } finally {
+        stop();
+    }
+}
 
 function checkEligibility({ fixed, stopped, row, work }) {
     for (const card of fixed)
