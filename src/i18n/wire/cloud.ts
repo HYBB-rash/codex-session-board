@@ -158,6 +158,20 @@ export const cloudIssue = {
     desktopOnly: "请从桌面看板打开此云端操作",
     unavailable: "此云端会话操作暂不可用",
     boardAccount: "看板账号已变更",
+    checkpoint: "同步进度损坏，请从头同步",
+    syncElsewhere: "另一窗口正在同步目录",
+    catalogStalled: "目录分页未推进",
+    cursorRepeated: "项目游标重复，请重新同步",
+    stageArchived: "归档会话",
+    stageActive: "活动会话",
+    stageProjects: "项目目录",
+    stageProjectSessions: "项目会话",
+    syncInterrupted: "上次同步中断",
+    syncThrottled: "客户端限流，请稍后继续同步",
+    syncFailed: "读取失败或超时，可继续同步",
+    invalidScope: "工作区无效",
+    syncStopped: "已停止，可继续同步",
+    syncPageLimit: "目录本批读取已达上限，可继续同步",
 } as const;
 
 export const cloudRejectedPrefix = "App 拒绝了此操作：";
@@ -167,3 +181,14 @@ export const cloudCatalogCounts = {
     skipped: (count: number) => `已跳过 ${count} 条身份无效的本机目录记录`,
     conflicts: (count: number) => `本机目录有 ${count} 条会话信息冲突，等待重新核对`,
 };
+
+export function cloudSyncSummary(overlap: boolean, skipped: number) {
+    return [
+        "活动、归档及项目目录已读至末页",
+        overlap && "分页有重叠，可能遗漏",
+        skipped && `跳过 ${skipped} 条`,
+        "云端覆盖范围未核实",
+    ]
+        .filter(Boolean)
+        .join("，");
+}

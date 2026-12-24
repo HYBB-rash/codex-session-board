@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getLocale, setLocale } from "../core.js";
-import { cloudCatalogCounts, cloudIssue, cloudRejectedPrefix } from "../wire/cloud.js";
+import {
+    cloudCatalogCounts,
+    cloudIssue,
+    cloudRejectedPrefix,
+    cloudSyncSummary,
+} from "../wire/cloud.js";
 import { cloudDetail, cloudDiagnostics } from "./cloud.js";
 
 test("Work wire reasons stay fixed across language changes and preserve external errors", (t) => {
@@ -44,4 +49,23 @@ test("catalog counts localize only complete messages with valid counts", (t) => 
     setLocale("zh-CN");
     for (const format of Object.values(cloudCatalogCounts))
         assert.equal(cloudDetail(format(1)), format(1));
+});
+
+test("persisted history summaries keep their overlap warning and skipped counts", (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    for (const overlap of [true, false]) {
+        for (const skipped of [0, 1, 2]) {
+            const raw = cloudSyncSummary(overlap, skipped);
+            setLocale("zh-CN");
+            assert.equal(cloudDetail(raw), raw);
+            setLocale("en-US");
+            const text = cloudDetail(raw);
+            assert.ok(text?.includes("Cloud coverage is unverified."));
+            assert.equal(text?.includes("Overlapping"), overlap);
+            assert.equal(text?.includes("Skipped"), skipped > 0);
+            if (skipped) assert.ok(text?.includes(skipped === 1 ? "1 entry" : "2 entries"));
+            assert.equal(cloudDetail(raw + " extra"), undefined);
+        }
+    }
 });

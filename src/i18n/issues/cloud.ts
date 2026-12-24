@@ -1,6 +1,11 @@
 import { messages } from "../core.js";
 import { pairDiagnostics } from "../pair.js";
-import { cloudCatalogCounts, cloudIssue, cloudRejectedPrefix } from "../wire/cloud.js";
+import {
+    cloudCatalogCounts,
+    cloudIssue,
+    cloudRejectedPrefix,
+    cloudSyncSummary,
+} from "../wire/cloud.js";
 
 const cloudReason = messages({
     archiveUnavailable: {
@@ -404,7 +409,7 @@ const cloudReason = messages({
     },
     syncAdvice: {
         "en-US":
-            "Waiting for the client to confirm the previous action. Select “Sync session history”. If confirmation is still pending, wait for tasks to finish, quit the client completely, restart the enhanced client and sync again.",
+            "Waiting for the client to confirm the previous action. Select “Sync history”. If confirmation is still pending, wait for tasks to finish, quit the client completely, restart the enhanced client and sync again.",
         "zh-CN":
             "等待客户端确认上次操作。请点击「同步历史会话」。若仍待核对，待任务结束后完全退出客户端，重新启动增强版并再次同步。",
     },
@@ -526,11 +531,71 @@ const cloudReason = messages({
         "zh-CN": "此云端会话操作暂不可用",
     },
     boardAccount: { "en-US": "The board’s account changed.", "zh-CN": "看板账号已变更" },
+    checkpoint: {
+        "en-US": "Saved sync progress is damaged. Start syncing from the beginning.",
+        "zh-CN": "同步进度损坏，请从头同步",
+    },
+    syncElsewhere: {
+        "en-US": "Another window is syncing the catalog.",
+        "zh-CN": "另一窗口正在同步目录",
+    },
+    catalogStalled: {
+        "en-US": "The catalog didn’t advance to the next page.",
+        "zh-CN": "目录分页未推进",
+    },
+    cursorRepeated: {
+        "en-US": "The project cursor repeated. Start syncing again.",
+        "zh-CN": "项目游标重复，请重新同步",
+    },
+    stageArchived: { "en-US": "Archived sessions", "zh-CN": "归档会话" },
+    stageActive: { "en-US": "Active sessions", "zh-CN": "活动会话" },
+    stageProjects: { "en-US": "Project catalog", "zh-CN": "项目目录" },
+    stageProjectSessions: { "en-US": "Project sessions", "zh-CN": "项目会话" },
+    syncInterrupted: { "en-US": "The last sync was interrupted.", "zh-CN": "上次同步中断" },
+    syncThrottled: {
+        "en-US": "The client reached its rate limit. Resume syncing later.",
+        "zh-CN": "客户端限流，请稍后继续同步",
+    },
+    syncFailed: {
+        "en-US": "The read failed or timed out. You can resume syncing.",
+        "zh-CN": "读取失败或超时，可继续同步",
+    },
+    invalidScope: { "en-US": "Invalid workspace.", "zh-CN": "工作区无效" },
+    syncStopped: { "en-US": "Sync stopped. You can resume it.", "zh-CN": "已停止，可继续同步" },
+    syncPageLimit: {
+        "en-US": "This batch reached the catalog page limit. Resume syncing to continue.",
+        "zh-CN": "目录本批读取已达上限，可继续同步",
+    },
 });
 
 export const cloudDiagnostics = pairDiagnostics(cloudIssue, (key) => cloudReason(key));
 
 const detail = messages({
+    syncComplete: {
+        "en-US":
+            "Reached the last page of active sessions, archives and projects. Cloud coverage is unverified.",
+        "zh-CN": "活动、归档及项目目录已读至末页，云端覆盖范围未核实",
+    },
+    syncOverlap: {
+        "en-US":
+            "Reached the last page of active sessions, archives and projects. Overlapping pages may have left gaps. Cloud coverage is unverified.",
+        "zh-CN": "活动、归档及项目目录已读至末页，分页有重叠，可能遗漏，云端覆盖范围未核实",
+    },
+    syncSkipped: {
+        "en-US": {
+            one: "Reached the last page of active sessions, archives and projects. Skipped {count} entry. Cloud coverage is unverified.",
+            other: "Reached the last page of active sessions, archives and projects. Skipped {count} entries. Cloud coverage is unverified.",
+        },
+        "zh-CN": "活动、归档及项目目录已读至末页，跳过 {count} 条，云端覆盖范围未核实",
+    },
+    syncOverlapSkipped: {
+        "en-US": {
+            one: "Reached the last page of active sessions, archives and projects. Overlapping pages may have left gaps. Skipped {count} entry. Cloud coverage is unverified.",
+            other: "Reached the last page of active sessions, archives and projects. Overlapping pages may have left gaps. Skipped {count} entries. Cloud coverage is unverified.",
+        },
+        "zh-CN":
+            "活动、归档及项目目录已读至末页，分页有重叠，可能遗漏，跳过 {count} 条，云端覆盖范围未核实",
+    },
     pending: {
         "en-US": {
             one: "Waiting to recheck {count} session in the local catalog.",
@@ -561,8 +626,13 @@ const detail = messages({
 export function cloudDetail(source: string) {
     if (source.startsWith(cloudRejectedPrefix))
         return detail("rejected", { reason: source.slice(cloudRejectedPrefix.length) });
+    if (source === cloudSyncSummary(false, 0)) return detail("syncComplete");
+    if (source === cloudSyncSummary(true, 0)) return detail("syncOverlap");
     const count = Number(source.match(/\d+/)?.[0]);
     if (Number.isSafeInteger(count)) {
+        if (source === cloudSyncSummary(false, count)) return detail("syncSkipped", { count });
+        if (source === cloudSyncSummary(true, count))
+            return detail("syncOverlapSkipped", { count });
         for (const key of ["pending", "skipped", "conflicts"] as const)
             if (source === cloudCatalogCounts[key](count)) return detail(key, { count });
     }

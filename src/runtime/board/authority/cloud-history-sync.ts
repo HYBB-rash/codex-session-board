@@ -9,6 +9,7 @@ import type {
     HistoryPageRequest,
 } from "../../../extensions/desktop/cloud-history.js";
 import { isThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
+import { cloudIssue, cloudSyncSummary } from "../../../i18n/wire/cloud.js";
 import { allowErrno, atomicWrite, withRecordLock } from "../../../installer/system-files.js";
 import type { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { cloudWriteOwner, cloudWriterActive } from "./cloud-write-owner.js";
@@ -49,7 +50,7 @@ function validPosition(page: HistoryPageRequest | null) {
         page.kind === "projects" || (page.kind === "project" && isCloudProjectId(page.projectId))
     );
 }
-const damaged = "同步进度损坏，请从头同步";
+const damaged = cloudIssue.checkpoint;
 function load(file: string): Checkpoint | undefined | null {
     const data = allowErrno(() => readFileSync(file, "utf8"), "ENOENT");
     if (!data) return;
@@ -88,7 +89,7 @@ function replace(file: string, expected: string | undefined, next: Checkpoint) {
                 previous?.run !== expected ||
                 (previous?.run !== next.run && cloudWriterActive(previous?.writer))
             )
-                throw new Error("另一窗口正在同步目录");
+                throw new Error(cloudIssue.syncElsewhere);
             if (previous === null) copyFileSync(file, `${file}.damaged-${randomUUID()}`);
             atomicWrite(file, next);
             return true;
@@ -109,14 +110,14 @@ function nextPage(
                 ? { kind: "projects", cursor: null }
                 : { kind: "history", archived: true, offset: 0 };
         if (typeof next !== "number" || !Number.isSafeInteger(next) || next <= page.offset)
-            throw Error("目录分页未推进");
+            throw Error(cloudIssue.catalogStalled);
         return { ...page, offset: next };
     }
     if (page.kind === "projects")
         state.projects = [...new Set([...state.projects, ...projects.map((p) => p.id)])];
     if (next !== null) {
         if (typeof next !== "string" || !next || state.cursors.includes(next))
-            throw Error("项目游标重复，请重新同步");
+            throw Error(cloudIssue.cursorRepeated);
         state.cursors.push(next);
         return { ...page, cursor: next };
     }
@@ -125,8 +126,9 @@ function nextPage(
     return projectId ? { kind: "project", projectId, cursor: null } : null;
 }
 function stage(page: HistoryPageRequest) {
-    if (page.kind === "history") return page.archived ? "归档会话" : "活动会话";
-    return page.kind === "projects" ? "项目目录" : "项目会话";
+    if (page.kind === "history")
+        return page.archived ? cloudIssue.stageArchived : cloudIssue.stageActive;
+    return page.kind === "projects" ? cloudIssue.stageProjects : cloudIssue.stageProjectSessions;
 }
 function report(state: Checkpoint) {
     const running = cloudWriterActive(state.writer);
@@ -139,7 +141,8 @@ function report(state: Checkpoint) {
         state: status,
         count: state.ids.length,
         requests: state.requests,
-        message: running && state.page ? stage(state.page) : state.message || "上次同步中断",
+        message:
+            running && state.page ? stage(state.page) : state.message || cloudIssue.syncInterrupted,
     };
 }
 function begin(previous?: Checkpoint): Checkpoint {
@@ -166,22 +169,36 @@ function updateCount(state: Checkpoint, page: HistoryPageRequest, batch: History
     state.ids = [...ids];
     state.skipped += batch.skipped + batch.conflicts.length;
 }
-function summary(state: Checkpoint) {
-    return [
-        "活动、归档及项目目录已读至末页",
-        state.overlap && "分页有重叠，可能遗漏",
-        state.skipped && `跳过 ${state.skipped} 条`,
-        "云端覆盖范围未核实",
-    ]
-        .filter(Boolean)
-        .join("，");
-}
+const syncFailures = new Set<string>([
+    cloudIssue.catalogStalled,
+    cloudIssue.cursorRepeated,
+    cloudIssue.syncPageLimit,
+    cloudIssue.syncElsewhere,
+    cloudIssue.projectCursor,
+    cloudIssue.historyIncomplete,
+    cloudIssue.directoryPage,
+    cloudIssue.directoryWorkspace,
+    cloudIssue.offline,
+    cloudIssue.historyUnavailable,
+    cloudIssue.syncAborted,
+    cloudIssue.directoryChanged,
+    cloudIssue.workspaceChanges,
+    cloudIssue.disabled,
+    cloudIssue.workspaceMissing,
+    cloudIssue.workspaceChanged,
+    cloudIssue.accessChanged,
+    cloudIssue.damagedCatalog,
+    cloudIssue.catalogSnapshot,
+    cloudIssue.snapshotProject,
+    cloudIssue.snapshotDuplicate,
+    cloudIssue.clientSnapshot,
+    cloudIssue.invalidConflict,
+    cloudIssue.withdrawals,
+]);
 function failure(error: unknown) {
-    if (isCloudRateLimited(error)) return "客户端限流，请稍后继续同步";
+    if (isCloudRateLimited(error)) return cloudIssue.syncThrottled;
     const text = errorText(error);
-    return /游标|目录|分页|切换|已变更|离线|停止|工作区|归属|冲突/.test(text)
-        ? text.slice(0, 80)
-        : "读取失败或超时，可继续同步";
+    return syncFailures.has(text) ? text : cloudIssue.syncFailed;
 }
 export function createHistorySync(
     directory: string,
@@ -189,7 +206,7 @@ export function createHistorySync(
 ) {
     const active = new Map<string, () => void>();
     function path(scope: string) {
-        if (!/^[a-f0-9]{64}$/.test(scope)) throw Error("工作区无效");
+        if (!/^[a-f0-9]{64}$/.test(scope)) throw Error(cloudIssue.invalidScope);
         return join(directory, "history-sync", `${scope}.json`);
     }
     function mergeBatch(scope: string, batch: HistoryBatch, checkedAt: number) {
@@ -218,7 +235,7 @@ export function createHistorySync(
             access.stop(state.run);
         });
         const check = () => {
-            if (stopped) throw Error("已停止，可继续同步");
+            if (stopped) throw Error(cloudIssue.syncStopped);
             access.current();
         };
         return consume();
@@ -226,7 +243,7 @@ export function createHistorySync(
             let pages = 0;
             try {
                 while (state.page) {
-                    if (++pages > 1000) throw Error("目录本批读取已达上限，可继续同步");
+                    if (++pages > 1000) throw Error(cloudIssue.syncPageLimit);
                     check();
                     const page = state.page;
                     const checkedAt = Date.now();
@@ -243,9 +260,9 @@ export function createHistorySync(
                     replace(file, state.run, state);
                     access.merged?.(page, batch);
                 }
-                state.message = summary(state);
+                state.message = cloudSyncSummary(state.overlap, state.skipped);
             } catch (error) {
-                state.message = stopped ? "已停止，可继续同步" : failure(error);
+                state.message = stopped ? cloudIssue.syncStopped : failure(error);
             } finally {
                 active.delete(scope);
                 delete state.writer;

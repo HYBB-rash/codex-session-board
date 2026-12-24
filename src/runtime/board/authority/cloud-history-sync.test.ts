@@ -8,6 +8,7 @@ import type {
     HistoryBatch,
     HistoryPageRequest,
 } from "../../../extensions/desktop/cloud-history.js";
+import { cloudIssue, cloudSyncSummary } from "../../../i18n/wire/cloud.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
 
@@ -53,7 +54,7 @@ test("sync checkpoints survive throttling, overlap and restart across history, a
         },
     };
     await first.run(scope, "start", access);
-    assert.match(first.progress(scope)?.message ?? "", /限流/);
+    assert.equal(first.progress(scope)?.message, cloudIssue.syncThrottled);
     assert.equal(catalogue.snapshot(scope)?.conversations.length, 1);
     const next = reopen();
     assert.equal(next.progress(scope)?.state, "paused");
@@ -75,7 +76,7 @@ for (const action of ["cancel", "switch"])
         });
         const pending = sync.run(scope, "start", {
             current() {
-                if (!active) throw Error("工作区已变更");
+                if (!active) throw Error(cloudIssue.workspaceChanged);
             },
             stop() {},
             read: () => held,
@@ -100,7 +101,7 @@ test("a looping project cursor suspends the scan without claiming completion", a
         },
     });
     assert.equal(sync.progress(scope)?.state, "paused");
-    assert.match(sync.progress(scope)?.message ?? "", /游标/);
+    assert.equal(sync.progress(scope)?.message, cloudIssue.cursorRepeated);
 });
 
 test("growth, failures during a project and reordered pages keep prior verified batches and deduplicate on resync", async (t) => {
@@ -133,7 +134,7 @@ test("growth, failures during a project and reordered pages keep prior verified 
     await resumed.run(scope, "resume", access);
     assert.equal(order.length, 6);
     assert.equal(order[5]?.kind, "project");
-    assert.match(resumed.progress(scope)?.message ?? "", /重叠/);
+    assert.equal(resumed.progress(scope)?.message, cloudSyncSummary(true, 0));
     await resumed.run(scope, "start", access);
     assert.equal(catalogue.snapshot(scope)?.conversations.length, 2);
     assert.equal(catalogue.snapshot(scope)?.conversations[0]?.projectId, "g-p-a");
@@ -149,7 +150,9 @@ test("one workspace scan owns the checkpoint while other workspaces remain indep
     const first = reopen();
     const access = { current() {}, stop() {}, read: () => held };
     const pending = first.run(scope, "start", access);
-    assert.throws(() => reopen().run(scope, "start", access), /另一窗口/);
+    assert.throws(() => reopen().run(scope, "start", access), {
+        message: cloudIssue.syncElsewhere,
+    });
     assert.equal(reopen().progress(scope)?.state, "running");
     first.stop(scope);
     release(empty);
@@ -201,10 +204,26 @@ test("a damaged checkpoint does not block directory access and can be replaced o
     await sync.run(scope, "start", access);
     const folder = join(dir, "history-sync");
     writeFileSync(join(folder, `${scope}.json`), "{");
-    assert.match(sync.progress(scope)?.message ?? "", /从头/);
-    assert.throws(() => sync.run(scope, "resume", access), /从头/);
+    assert.equal(sync.progress(scope)?.message, cloudIssue.checkpoint);
+    assert.throws(() => sync.run(scope, "resume", access), { message: cloudIssue.checkpoint });
     assert.deepEqual(catalogue.snapshot(scope)?.conversations, [one]);
     await sync.run(scope, "start", access);
     assert.equal(sync.progress(scope)?.state, "read");
     assert.ok(readdirSync(folder).some((name) => name.includes("damaged")));
+});
+
+test("an external message containing catalog keywords does not become checkpoint text", async (t) => {
+    const { scope, reopen } = fixture(t);
+    const session = reopen();
+    const detail = "目录 private external content";
+    await session.run(scope, "start", {
+        current() {},
+        stop() {},
+        async read() {
+            throw new Error(detail);
+        },
+    });
+    const checkpoint = reopen().progress(scope);
+    assert.equal(checkpoint?.state, "paused");
+    assert.equal(checkpoint?.message, cloudIssue.syncFailed);
 });
