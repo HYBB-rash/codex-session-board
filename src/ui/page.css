@@ -227,6 +227,7 @@ dialog label {
     font-size: 11px;
 }
 :is(.muted-caption, .project-manager-info, .side-chat-activity-value, .project-info, .task-hint),
+.archive-heading h2,
 .archive-entries > li,
 .archive-transcript section {
     overflow-wrap: anywhere;

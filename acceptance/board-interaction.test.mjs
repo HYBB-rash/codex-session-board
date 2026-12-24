@@ -3136,7 +3136,7 @@ async function cloudArchiveReturnFixture(mount) {
         id: `cloud-${kind}`,
         threadId: crypto.randomUUID(),
         hostId: undefined,
-        title: `Archived ${kind}`,
+        title: `Archived ${kind} ${"Session".repeat(18)}`,
         updatedAt: 20,
         source: "cloud",
         cloudSource: "work",
@@ -3336,6 +3336,7 @@ async function cloudArchiveReturnFixture(mount) {
 }
 
 async function verifyArchiveSearchLanguage({ root, history, search, cachedButton, reads }) {
+    history.style.width = "294px";
     const prior = search.value;
     search.value = "ChatGPT 默认工作区";
     search.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3358,6 +3359,16 @@ async function verifyArchiveSearchLanguage({ root, history, search, cachedButton
                 search.value === "ChatGPT 默认工作区" &&
                 reads.length === 1,
             "language changed the archived search or fetched another page",
+        );
+        const restore = history.querySelector('[data-action="restore"]');
+        const actionsFit = [cachedButton, restore].every((action) => {
+            const text = document.createRange();
+            text.selectNodeContents(action);
+            return text.getClientRects().length === 1 && action.scrollWidth <= action.clientWidth;
+        });
+        requireInBrowser(
+            history.scrollWidth <= history.clientWidth && actionsFit,
+            "narrow archive search clipped or wrapped actions",
         );
         requireInBrowser(
             search.ariaLabel === label && cachedButton.textContent.trim() === open,
@@ -3392,6 +3403,10 @@ async function verifyArchiveReaderLanguage({ root, history, back, transcripts, r
                 reads.length === 2 &&
                 transcripts.length === 2,
             "reader switch changed row, focus, scroll or request count",
+        );
+        requireInBrowser(
+            history.scrollWidth <= history.clientWidth,
+            "a long archive title pushed the close control out of view",
         );
         requireInBrowser(
             button.textContent.trim() === label &&
