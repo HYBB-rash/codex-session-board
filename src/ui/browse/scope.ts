@@ -1,3 +1,4 @@
+import { common } from "../../i18n/common.js";
 import type { LiveText } from "../../i18n/core.js";
 import { displayDiagnostic } from "../../i18n/diagnostics.js";
 import { scopeText } from "../../i18n/scope.js";
@@ -95,13 +96,16 @@ function sessionsOnHost({ sessions }: BoardSnapshot, host: string) {
     );
 }
 
-function labelForProject(item: CatalogProject, snapshot: BoardSnapshot) {
+function labelForProject(
+    item: CatalogProject,
+    snapshot: BoardSnapshot,
+    origin = item.origin && scopeText(item.origin),
+) {
     const name = (entry: CatalogProject) => localProjectFacts(entry).name;
     const itemName = name(item);
     const duplicates = projectsOnHost(snapshot, hostValue(item.hostId, !item.remote)).filter(
         (candidate) => name(candidate) === itemName,
     );
-    const origin = item.origin && scopeText(item.origin);
     const label = itemName + (origin ? ` · ${origin}` : "");
     if (duplicates.length < 2) return label;
     const paths = item.paths.join(" · ");
@@ -148,12 +152,27 @@ function projectDetails(
     return info;
 }
 
-function presentCloudProject(session: BoardSession, loading: boolean): ProjectTag {
+export interface SessionProject extends ProjectTag {
+    readonly searchLabels: readonly string[];
+}
+
+function presentCloudProject(session: BoardSession, loading: boolean): SessionProject {
     const pending = Boolean(session.projectId && !session.cloudProject);
-    const unknownProject = loading ? scopeText("loading") : scopeText("missing");
-    const label =
-        cloudProjectName(session) ?? (pending ? unknownProject : scopeText("defaultCloud"));
-    return { label, summary: label, pending, info: [label] };
+    const missing = loading ? "loading" : "missing";
+    const fallback = pending ? missing : "defaultCloud";
+    const label = cloudProjectName(session) ?? scopeText(fallback);
+    return {
+        label,
+        summary: label,
+        pending,
+        info: [label],
+        get searchLabels() {
+            if (session.cloudProjectMissing) return Object.values(common.catalog.untitledProject);
+            return session.cloudProject
+                ? [session.cloudProject]
+                : Object.values(scopeText.catalog[fallback]);
+        },
+    };
 }
 
 function projectSummary(name: string, pending: boolean, cached: boolean) {
@@ -161,7 +180,24 @@ function projectSummary(name: string, pending: boolean, cached: boolean) {
     return cached ? scopeText("cached", { name }) : name;
 }
 
-function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: string): ProjectTag {
+function projectSearchLabels(
+    snapshot: BoardSnapshot,
+    item: CatalogProject | undefined,
+    label: string,
+    pending: boolean,
+) {
+    if (!item) return Object.values(scopeText.catalog[pending ? "unknown" : "workspace"]);
+    if (!item.origin) return [label];
+    return Object.values(scopeText.catalog[item.origin]).map((origin) =>
+        labelForProject(item, snapshot, origin),
+    );
+}
+
+function presentProject(
+    session: BoardSession,
+    snapshot: BoardSnapshot,
+    host: string,
+): SessionProject {
     const catalog = snapshot.projectCatalog;
     const item = catalog.items.find((candidate) => candidate.id === session.projectId);
     const pending = Boolean(
@@ -178,6 +214,9 @@ function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: st
         summary: projectSummary(summaryLabel, Boolean(pending && item), cached),
         pending: pending || cached,
         info: projectDetails(session, label, pending || cached, item),
+        get searchLabels() {
+            return projectSearchLabels(snapshot, item, label, pending);
+        },
     };
 }
 

@@ -7,10 +7,10 @@ import { hostId, isSshHost } from "../../extensions/desktop/identity.js";
 import { archiveText, resultLabel } from "../../i18n/archive.js";
 import { type LiveText, readText } from "../../i18n/core.js";
 import { diagnosticText, displayDiagnostic, localizedError } from "../../i18n/diagnostics.js";
+import type { SessionProject } from "../browse/scope";
 import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, canMoveSession } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
-import type { ProjectTag } from "../shared/card/details";
 import { archiveBody, attemptKey, type PendingArchive, sameArchiveRevision } from "./attempts.js";
 import type { DesktopResults } from "./pilot";
 import { resultTarget } from "./recent-results";
@@ -27,7 +27,7 @@ interface ActionPorts extends BoardWritePorts {
 }
 
 interface ArchivePorts extends ActionPorts {
-    project(session: BoardSession): ProjectTag;
+    project(session: BoardSession): SessionProject;
     date(timestamp?: number): string;
     displaySnapshot(): BoardSnapshot;
 }
@@ -82,6 +82,7 @@ export function createBoardArchive(ports: ArchivePorts) {
         loadCloud: (next: boolean) => loadCloudHistory("/api/cloud-archive-page", { next }),
         loadCloudEntry: (id: string) => loadCloudHistory("/api/cloud-archive-entry", { id }),
         project: (session: BoardSession) => ports.project(session).label,
+        projectSearch: (session: BoardSession) => ports.project(session).searchLabels,
         date: ports.date,
         busy: (session: BoardSession) => ports.changes.busy(ports.snapshot().accountScope, session),
         read: (id: string, signal: AbortSignal) =>

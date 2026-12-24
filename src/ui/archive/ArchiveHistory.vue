@@ -1,11 +1,11 @@
 <template>
-<button type="button" id="archive-history-open" class="quiet" title="已归档会话" aria-label="已归档会话" @click="showHistory">
+<button type="button" id="archive-history-open" class="quiet" :title="archiveText('history')" :aria-label="archiveText('history')" @click="showHistory">
     <BoardIcon name="archive" />
 </button>
 <dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="closed">
     <header class="archive-heading">
-        <h2 id="archive-history-title">{{ reading?.session.title ?? "已归档会话" }}</h2>
-        <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">关闭</button>
+        <h2 id="archive-history-title">{{ reading ? sessionTitle(reading.session) : archiveText("history") }}</h2>
+        <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">{{ common("close") }}</button>
     </header>
     <p class="feedback archive-feedback" role="status">{{ displayDiagnostic(readText(message)) }}</p>
     <template v-if="reading">
@@ -23,15 +23,15 @@
         </div>
     </template>
     <template v-else>
-        <input v-model="query" type="search" placeholder="搜索标题、主机或项目" aria-label="搜索已归档会话">
+        <input v-model="query" type="search" :placeholder="archiveText('hint')" :aria-label="archiveText('search')">
         <p v-if="cloudStatus() === 'incomplete'" class="meta">Work 只显示客户端已加载的归档记录。</p>
         <p v-if="!matches.length">{{ emptyHistoryText }}</p>
         <ul v-else class="archive-entries">
             <li v-for="session in matches" :key="sessionVisitKey(session)" :data-archive-id="session.id" data-side-chat-host>
                 <div>
-                    <strong>{{ session.title }}</strong>
+                    <strong>{{ sessionTitle(session) }}</strong>
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
-                    <div class="meta">{{ session.cloudSource ? cloudSourceLabels[session.cloudSource] : session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
+                    <div class="meta">{{ sessionHost(session) }} · {{ project(session) || session.cwd || scopeText("workspace") }}</div>
                     <div class="meta">
                         {{ archiveDate(session) }}
                         <span v-if="session.cloudSource && session.archivePending && session.archiveMessage"> · {{ session.archiveMessage }}</span>
@@ -42,11 +42,11 @@
                     </div>
                 </div>
                 <div class="archive-entry-actions">
-                    <button type="button" class="row-action" data-side-chat-focus :disabled="!session.canOpen || busy(session)" @click="open(session)">
-                        打开
+                    <button type="button" class="row-action" data-action="open" data-side-chat-focus :disabled="!session.canOpen || busy(session)" @click="open(session)">
+                        {{ archiveText("open") }}
                     </button>
-                    <button type="button" class="row-action" :disabled="!session.canRestore || busy(session) || restoring.has(sessionVisitKey(session))" @click="restoreArchive(session)">
-                        {{ restoring.has(sessionVisitKey(session)) ? "恢复中…" : "恢复" }}
+                    <button type="button" class="row-action" data-action="restore" :disabled="!session.canRestore || busy(session) || restoring.has(sessionVisitKey(session))" @click="restoreArchive(session)">
+                        {{ archiveText(restoring.has(sessionVisitKey(session)) ? "restoring" : "restore") }}
                     </button>
                 </div>
             </li>
@@ -62,12 +62,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
+import { archiveText } from "../../i18n/archive";
+import { common } from "../../i18n/common";
 import { type LiveText, readText } from "../../i18n/core";
 import { displayDiagnostic } from "../../i18n/diagnostics";
+import { scopeText } from "../../i18n/scope";
+import { cloudDefaultTitle } from "../../i18n/wire/cloud";
 import { withInFlight } from "../../runtime/requests.js";
 import { BoardIcon } from "../browse/icon";
 import type { CloudHistoryStatus } from "../controller";
-import { type BoardSession, cloudSourceLabels, sessionVisitKey } from "../session";
+import { type BoardSession, cloudSourceLabels, sessionHost, sessionTitle, sessionVisitKey } from "../session";
 import { matchesSession } from "../session-changes";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { ResultTarget } from "./recent-results";
@@ -80,6 +84,7 @@ const props = defineProps<{
     busy(session: BoardSession): boolean;
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
+    projectSearch(session: BoardSession): readonly string[];
     read(id: string, signal: AbortSignal): Promise<unknown>;
     restore(session: BoardSession, inline: () => boolean): Promise<LiveText | undefined>;
 }>();
@@ -127,11 +132,22 @@ function archiveSortTime(session: BoardSession) {
         (session.cloudSource ? session.updatedAt ?? 0 : session.checkedAt ?? 0);
 }
 
+function searchTerms(session: BoardSession) {
+    const terms = [session.title, session.hostLabel, ...props.projectSearch(session), session.cwd];
+    if (session.titleMissing) {
+        const key = session.title === cloudDefaultTitle.draft ? "newSession" : "unnamed";
+        terms.push(...Object.values(common.catalog[key]));
+    }
+    if (session.cloudSource === "unknown") terms.push(...Object.values(common.catalog.unknownSource));
+    else if (session.cloudSource) terms.push(cloudSourceLabels[session.cloudSource]);
+    else if (session.hostId === "local" || !session.hostLabel) terms.push(...Object.values(scopeText.catalog.local));
+    return terms.filter(Boolean).join(" ").toLowerCase();
+}
+
 const matches = computed(() => {
     const text = query.value.trim().toLowerCase();
     return props.sessions()
-        .filter((session) => [session.title, session.hostLabel, props.project(session), session.cwd]
-            .filter(Boolean).join(" ").toLowerCase().includes(text))
+        .filter((session) => !text || searchTerms(session).includes(text))
         .sort((left, right) => archiveSortTime(right) - archiveSortTime(left));
 });
 

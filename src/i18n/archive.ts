@@ -1,6 +1,12 @@
 import { messages } from "./core.js";
 
 export const archiveText = messages({
+    history: { "en-US": "Archived sessions", "zh-CN": "已归档会话" },
+    hint: { "en-US": "Search by title, host, or project", "zh-CN": "搜索标题、主机或项目" },
+    search: { "en-US": "Search archived sessions", "zh-CN": "搜索已归档会话" },
+    open: { "en-US": "Open", "zh-CN": "打开" },
+    restore: { "en-US": "Restore", "zh-CN": "恢复" },
+    restoring: { "en-US": "Restoring…", "zh-CN": "恢复中…" },
     recent: { "en-US": "Recent results", "zh-CN": "近期结果" },
     unread: {
         "en-US": {

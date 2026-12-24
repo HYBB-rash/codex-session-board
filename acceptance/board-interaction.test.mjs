@@ -3229,6 +3229,7 @@ async function cloudArchiveReturnFixture(mount) {
         history.querySelector('[data-archive-id="cloud-cached"] [data-side-chat-focus]');
     const cachedButton = await until(cached, "cached Work row missing");
     const cachedRow = cachedButton.closest("[data-archive-id]");
+    await verifyArchiveSearchLanguage({ root, history, search, cachedButton, reads });
     requireInBrowser(
         !cachedButton.disabled &&
             cachedRow.querySelector("button:last-child").disabled &&
@@ -3335,8 +3336,41 @@ async function cloudArchiveReturnFixture(mount) {
     requireInBrowser(!history.isConnected, "disposed board restored an old history dialog");
 }
 
+async function verifyArchiveSearchLanguage({ root, history, search, cachedButton, reads }) {
+    const prior = search.value;
+    search.value = "ChatGPT 默认工作区";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    search.focus();
+    await sleep(20);
+    requireInBrowser(cachedButton.isConnected, "default project did not match");
+    for (const [lang, label, open] of [
+        ["en-US", "Search archived sessions", "Open"],
+        ["zh-CN", "搜索已归档会话", "打开"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(
+            () => root.querySelector(".board-page").lang === lang,
+            "history locale not applied",
+        );
+        requireInBrowser(
+            history.open &&
+                cachedButton.isConnected &&
+                root.activeElement === search &&
+                search.value === "ChatGPT 默认工作区" &&
+                reads.length === 1,
+            "language changed the archived search or fetched another page",
+        );
+        requireInBrowser(
+            search.ariaLabel === label && cachedButton.textContent.trim() === open,
+            "archive action or accessible name was not translated",
+        );
+    }
+    search.value = prior;
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 test("archived cloud conversations stay read only and return to the same search and row", (context) =>
-    desktopBoardCheck(context, cloudArchiveReturnFixture, []));
+    desktopBoardCheck(context, cloudArchiveReturnFixture, [verifyArchiveSearchLanguage]));
 
 async function olderCloudSearchFixture(mount) {
     const scope = "a".repeat(64);
