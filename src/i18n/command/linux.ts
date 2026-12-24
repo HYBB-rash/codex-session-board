@@ -2,6 +2,10 @@ import { messages } from "../core.js";
 import { commandIssues } from "./issues.js";
 
 export const linuxText = messages({
+    invalidPath: {
+        "en-US": "The launcher path contains control characters.",
+        "zh-CN": "启动器路径包含控制字符。",
+    },
     installFirst: { "en-US": "Run npm run install first.", "zh-CN": "请先运行 npm run install。" },
     missingUpdate: {
         "en-US": "Provide the directory containing the extracted board update.",

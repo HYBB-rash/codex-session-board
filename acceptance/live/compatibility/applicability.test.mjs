@@ -7,7 +7,10 @@ import { applicability } from "../../../scripts/compatibility/audit.mjs";
 import { begin, verifyEvidence } from "../../../scripts/compatibility/evidence.mjs";
 import { selectedFiles } from "../../../scripts/compatibility/selection.mjs";
 import { sha256 } from "../../../scripts/compatibility/workspace.mjs";
-import { linuxDesktopEntry } from "../../../src/installer/official/linux-entry.ts";
+import {
+    linuxDesktopEntry,
+    previousLinuxDesktopEntry,
+} from "../../../src/installer/official/linux-entry.ts";
 
 test("neither changing the schema nor deleting it can detach a summary from a review", (t) => {
     const state = mkdtempSync(join(tmpdir(), "applicability-"));
@@ -77,6 +80,16 @@ test("pin the launcher separately from the selected runtime, including after poi
     writeFileSync(pointer, JSON.stringify({ current: active.id }), { mode: 0o600 });
     const check = () => selectedFiles(installed, data);
     assert.equal(check().entry, bootstrap.id);
+    writeFileSync(entry, previousLinuxDesktopEntry(bootstrap.runtime));
+    assert.equal(check().entry, bootstrap.id);
+    for (const altered of [
+        previousLinuxDesktopEntry(bootstrap.runtime, "applications-development"),
+        desktop.replace("Name[zh_CN]=Codex 增强版", "Name[zh_CN]=other"),
+    ]) {
+        writeFileSync(entry, altered);
+        assert.throws(check, /desktop launcher changed/);
+    }
+    writeFileSync(entry, desktop);
     for (const { runtime } of [active, bootstrap]) {
         const version = runtime === active.runtime ? "1.2.0" : "1.1.9";
         writeFileSync(runtime, "replaced");

@@ -13,6 +13,11 @@ function inspect(work, run, payload, version) {
         throw new Error("Unexpected RPM output");
     const rpm = join(rpms, file);
     if (run("rpm", ["-qp", "--scripts", rpm]).trim()) throw new Error("Unexpected scriptlet");
+    const languages = run("rpm", ["-qp", "--queryformat", "[%{HEADERI18NTABLE}\\n]", rpm])
+        .trim()
+        .split("\n");
+    if (!["C", "zh_CN", "zh_SG"].every((tag) => languages.includes(tag)))
+        throw new Error("Missing RPM localization");
     mkdirSync(join(work, "check"));
     run("bsdtar", ["-xf", rpm, "-C", "check"]);
     const base = join(work, "check/usr/libexec", name);

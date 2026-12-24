@@ -13,6 +13,19 @@ test("Fedora RPM and development launchers use the host icon with distinct launc
     const development = linuxDesktopEntry("/opt/example/cli.js");
     for (const entry of [rpm, development]) {
         assert.deepEqual(entry.match(/^Icon=.*$/gm), ["Icon=chatgpt"]);
+        assert.match(entry, /^Name=Codex Enhancer$/m);
+        assert.match(entry, /^Name\[zh_CN\]=Codex 增强版$/m);
+        for (const field of ["Name", "GenericName", "Comment"]) {
+            const values = entry.split("\n").filter((line) => line.startsWith(field + "="));
+            assert.ok(values.every((line) => !/[\p{Script=Han}]/u.test(line)));
+            for (const language of ["zh_CN", "zh_SG"]) {
+                const translated = entry
+                    .split("\n")
+                    .filter((line) => line.startsWith(field + "[" + language + "]="));
+                assert.equal(translated.length, values.length);
+                assert.ok(translated.every((line) => /[\p{Script=Han}]/u.test(line)));
+            }
+        }
     }
     assert.match(rpm, /^StartupWMClass=codex-enhancer-trial$/m);
     assert.match(development, /^StartupWMClass=codex-enhancer$/m);

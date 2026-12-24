@@ -32,14 +32,20 @@ const state = join(linuxOfficialRoot, "state");
 const store = join(state, "releases");
 const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
 
-function entry(id: string) {
-    const cli = join(store, id, "dist", "bin", "codex-enhancer.js");
-    return linuxDesktopEntry(cli);
+function launcherPath(id: string) {
+    return join(store, id, "dist", "bin", "codex-enhancer.js");
 }
 
-function previousEntry(id: string) {
-    const cli = join(store, id, "dist", "bin", "codex-enhancer.js");
-    return previousLinuxDesktopEntry(cli);
+function entry(id: string) {
+    return linuxDesktopEntry(launcherPath(id), () => linuxIssue("invalidPath"));
+}
+
+function previousEntry(id: string, contents: string) {
+    const cli = launcherPath(id);
+    return (
+        contents === previousLinuxDesktopEntry(cli) ||
+        contents === previousLinuxDesktopEntry(cli, "applications-development")
+    );
 }
 
 function ownedEntry(file = enhanced) {
@@ -55,7 +61,7 @@ function ownedEntry(file = enhanced) {
         const id = /\/releases\/([a-f0-9]{64})\/dist\/bin\/codex-enhancer\.js/.exec(contents)?.[1];
         if (id) {
             const current = contents === entry(id);
-            if (current || contents === previousEntry(id))
+            if (current || previousEntry(id, contents))
                 return { id, dev: info.dev, ino: info.ino, current };
         }
     }

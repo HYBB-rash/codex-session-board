@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { json } from "./evidence.mjs";
 import { regular, sha256 } from "./workspace.mjs";
 
-const { linuxDesktopEntry } = createRequire(import.meta.url)(
+const { linuxDesktopEntry, previousLinuxDesktopEntry } = createRequire(import.meta.url)(
     "../../src/installer/official/linux-entry.ts",
 );
 
@@ -88,7 +88,11 @@ export function selectedFiles(installed, base) {
     const entryVersion = entry === current ? installed.version : verify(store, entry);
     assert.match(entryVersion, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
     const path = join(store, entry, "dist/bin/codex-enhancer.js");
-    assert.equal(lines.join("\n"), linuxDesktopEntry(path), "desktop launcher changed");
+    const contents = lines.join("\n");
+    assert(
+        contents === linuxDesktopEntry(path) || contents === previousLinuxDesktopEntry(path),
+        "desktop launcher changed",
+    );
     assert.equal(hash(pointer), pointerSha256);
     assert.equal(hash(desktop), desktopSha256);
     return { pointerSha256, desktopSha256, entry, entryVersion };

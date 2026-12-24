@@ -9,6 +9,8 @@ Name: codex-enhancer-trial
 Version: %{enhancer_version}
 Release: 1
 Summary: Local session board launcher for verified Codex desktop builds (internal trial)
+Summary(zh_CN): 适用于已验证 Codex 桌面版的本机会话看板启动器（内部试用）
+Summary(zh_SG): 适用于已验证 Codex 桌面版的本机会话看板启动器（内部试用）
 License: LicenseRef-Internal-Trial
 ExclusiveArch: x86_64
 Requires: /usr/bin/bash, /usr/bin/zenity, /usr/bin/notify-send, /usr/bin/rpm, /usr/bin/ss, /usr/bin/getfattr
@@ -16,6 +18,12 @@ Requires: /usr/bin/bash, /usr/bin/zenity, /usr/bin/notify-send, /usr/bin/rpm, /u
 %description
 Current-user session board for use with a separately installed official desktop
 client. Starts only after local confirmation. Internal evaluation build.
+
+%description -l zh_CN
+当前用户的会话看板，需另行安装官方桌面客户端。在本机确认授权后才能启动。仅供内部试用。
+
+%description -l zh_SG
+当前用户的会话看板，需另行安装官方桌面客户端。在本机确认授权后才能启动。仅供内部试用。
 
 %install
 dst="%{buildroot}%{_libexecdir}/%{name}"

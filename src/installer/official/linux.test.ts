@@ -189,18 +189,30 @@ test("the installed Linux Enhancer enables Wayland input for its window in a Way
     ]);
 });
 
-test("a legacy Fedora entry with the development icon is republished with the ChatGPT icon", {
+test("both exact historical Fedora entries can be upgraded to multilingual names", {
     skip: process.platform !== "linux" || process.arch !== "x64",
 }, (context) => {
     const { install } = linuxRpmFixture(context);
     const { path } = install();
-    const legacy = readFileSync(path, "utf8").replace(
-        "\nIcon=chatgpt\n",
-        "\nIcon=applications-development\n",
+    const current = readFileSync(path, "utf8");
+    const old = current.replace(
+        /^Name=Codex Enhancer\nName\[zh_CN\]=.+\nName\[zh_SG\]=.+$/m,
+        "Name=Codex 增强版",
     );
-    writeFileSync(path, legacy);
-    install();
-    assert.match(readFileSync(path, "utf8"), /^Icon=chatgpt$/m);
+    assert.notEqual(old, current);
+    for (const icon of ["chatgpt", "applications-development"]) {
+        writeFileSync(path, old.replace("Icon=chatgpt", "Icon=" + icon));
+        install();
+        assert.equal(readFileSync(path, "utf8"), current);
+    }
+    for (const custom of [
+        current.replace("Icon=chatgpt", "Icon=applications-development"),
+        current.replace("Name[zh_CN]=Codex 增强版", "Name[zh_CN]=custom"),
+    ]) {
+        writeFileSync(path, custom);
+        assert.throws(install, { issue: "custom" });
+        assert.equal(readFileSync(path, "utf8"), custom);
+    }
 });
 
 test("the Fedora enhanced entry reuses the stock ChatGPT icon name", () => {
