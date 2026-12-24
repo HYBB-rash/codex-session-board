@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "1.7.16",
+    "version": "1.7.17",
     "private": true,
     "description": "Controlled launcher and session management runtime for verified official Codex Desktop windows.",
     "bin": {
@@ -25,6 +25,7 @@
         "@types/node": "^26.6.9",
         "@vitejs/plugin-vue": "^6.0.11",
         "@vitejs/plugin-vue-jsx": "^5.1.6",
+        "@vue/compiler-dom": "^3.5.46",
         "electron": "45.5.0",
         "esbuild": "^0.28.2",
         "eslint": "^10.15.0",
