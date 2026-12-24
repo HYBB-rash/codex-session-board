@@ -171,10 +171,6 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
             dependencies.refresh();
             return;
         }
-        if (state === "deferred" && session.state !== state) {
-            dependencies.edit(session, state);
-            return;
-        }
         if (session.state === state) {
             dependencies.announce("状态未改变。");
             dependencies.refresh();

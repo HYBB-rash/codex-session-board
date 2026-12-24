@@ -16,19 +16,20 @@ import {
     matchesSessionMove,
     type SessionChanges,
 } from "../session-changes";
-import { retainCloudPlacement } from "./drafts";
+import { chooseStickyPrompt } from "../shared/card/sticky-prompts";
+import { retainCloudReason } from "./drafts";
 import type SessionEditor from "./SessionEditor.vue";
 
-export type CardField = "edit-note" | "rename" | "edit-defer-reason" | "deferred";
+export type CardField = "edit-note" | "rename" | "edit-defer-reason";
 
 export interface EditorPorts {
     present(session: BoardSession): boolean;
-    reason?: {
+    reason: {
         save(session: BoardSession, reason: string): Promise<void>;
         button(session: BoardSession): HTMLButtonElement | undefined;
         current(session: BoardSession): BoardSession | undefined;
     };
-    save(session: BoardSession, edit: ReturnType<typeof stateEdit>): Promise<void>;
+    save(session: BoardSession, note: string): Promise<void>;
     refresh(session: BoardSession): Promise<BoardSession>;
     rename?: {
         submit(session: BoardSession, title: string): Promise<string | undefined>;
@@ -41,14 +42,7 @@ export interface EditorPorts {
 
 export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
 
-export function stateEdit(
-    session: BoardSession,
-    state: string | null | undefined,
-    note?: string,
-    deferReason?: string,
-) {
-    return { ...sessionRevision(session), state, ...(note !== undefined && { note }), deferReason };
-}
+type SessionEdit = { state: string | null; note?: never } | { note: string; state?: never };
 
 interface EditsPorts extends BoardWritePorts {
     request(
@@ -104,82 +98,35 @@ function noteReceipt(current: BoardSession | undefined, confirmed: BoardSession)
     );
 }
 
-function editWasSaved(
-    current: BoardSession | undefined,
-    initial: BoardSession,
-    state: string | null | undefined,
-    note: string,
-    deferReason: string | null,
-) {
-    return (
-        current &&
-        current.version > initial.version &&
-        current.note === note &&
-        (state === null
-            ? current.cloudManaged && current.manual === false && current.state !== null
-            : state === undefined || current.state === state) &&
-        (state !== "deferred" || (current.deferReason ?? null) === deferReason)
-    );
+function editWasSaved(current: BoardSession | undefined, initial: BoardSession, edit: SessionEdit) {
+    if (!current || current.version <= initial.version) return false;
+    if (edit.state === undefined) return current.note === edit.note.trim();
+    if (current.note !== initial.note) return false;
+    if (edit.state === null)
+        return current.cloudManaged && current.manual === false && current.state !== null;
+    return current.state === edit.state && (edit.state !== "deferred" || !current.deferReason);
 }
 
-function cloudEditRequest(
-    session: BoardSession,
-    edit: ReturnType<typeof stateEdit>,
-    state: string,
-) {
-    const { state: _choice, deferReason, ...revision } = edit;
-    if (!canChooseSessionState(session, state)) throw new Error("当前无法调整此会话");
-    if (state === session.state)
-        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
-    return { ...revision, intent: "set-cloud-state", cloudState: state, deferReason };
-}
-
-function codexEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
-    const { state, deferReason, ...revision } = edit;
-    if (state === undefined || state === session.state)
-        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
-    if (state === "deferred" && session.canDefer && canChooseSessionState(session, state))
-        return { ...revision, intent: "defer", deferReason };
-    const target = state ?? session.automaticState;
-    if (session.state === "deferred" && target && canChooseSessionState(session, target))
+function sessionEditRequest(session: BoardSession, edit: SessionEdit, sessions: BoardSession[]) {
+    const revision = sessionRevision(session);
+    const { state } = edit;
+    if (state === undefined) return { ...revision, intent: "save-note", note: edit.note };
+    const current = sessions.find((row) => matchesSession(session, row));
+    if (!matchesSessionMove(session, current)) throw new Error("会话状态已变化，请重新选择。");
+    if (state === null) {
+        if (!current || !canResumeCloud(current)) throw new Error("当前无法恢复自动归列");
         return { ...revision, intent: "resume-automatic" };
-    throw new Error("会话状态由已确认的执行事实决定");
-}
-
-function sessionEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
-    const { state, deferReason: _reason, ...revision } = edit;
-    if (!session.lifecycleManaged || state === undefined) {
-        if (state !== undefined && state !== session.state) throw new Error("此会话仅可编辑备注");
-        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
     }
-    if (!session.cloudManaged) return codexEditRequest(session, edit);
-    return state === null
-        ? { ...revision, intent: "resume-automatic" }
-        : cloudEditRequest(session, edit, state);
+    if (state === session.state || !canChooseSessionState(session, state))
+        throw new Error("当前无法移入此状态列");
+    if (session.cloudManaged) return { ...revision, intent: "set-cloud-state", cloudState: state };
+    return { ...revision, intent: state === "deferred" ? "defer" : "resume-automatic" };
 }
 
-function editedState(
-    session: BoardSession,
-    edit: ReturnType<typeof stateEdit>,
-    intent: string,
-    sessions: BoardSession[],
-) {
-    if (intent === "save-note") return;
-    if (
-        !matchesSessionMove(
-            session,
-            sessions.find((row) => row.id === session.id),
-        )
-    )
-        throw new Error("会话状态已变化，请重新选择。");
-    if (intent === "resume-automatic" && !session.cloudManaged) return session.automaticState;
-    return edit.state;
-}
-
-function pendingEdit(state: string | null | undefined, note: string, deferReason: string | null) {
-    if (state === undefined) return { note };
-    if (state === null) return {};
-    return { state, note, deferReason };
+function pendingEdit(edit: SessionEdit) {
+    if (edit.state === undefined) return { note: edit.note.trim() };
+    if (edit.state === null) return {};
+    return { state: edit.state, deferReason: null };
 }
 
 export async function saveSessionEdit(
@@ -188,16 +135,12 @@ export async function saveSessionEdit(
         accept(session: BoardSession): void;
     },
     session: BoardSession,
-    edit: ReturnType<typeof stateEdit>,
+    edit: SessionEdit,
 ) {
-    const request = sessionEditRequest(session, edit);
     const { accountScope, sessions } = ports.snapshot();
-    const state = editedState(session, edit, request.intent, sessions);
-    const note = edit.note?.trim() ?? session.note;
-    const deferReason = state === "deferred" ? (edit.deferReason ?? null) : null;
-    const patch = pendingEdit(state, note, deferReason);
-    const confirmedPlacement = retainCloudPlacement(session, state, edit.deferReason);
-    const done = ports.changes.patch(accountScope, session, patch);
+    const request = sessionEditRequest(session, edit, sessions);
+    const done = ports.changes.patch(accountScope, session, pendingEdit(edit));
+    if (edit.state === "deferred") chooseStickyPrompt(session);
     ports.invalidateSnapshot();
     let rollbackOnFailure = !session.cloudManaged;
     try {
@@ -207,7 +150,7 @@ export async function saveSessionEdit(
         if (data.accountScope !== accountScope) throw new Error("看板账号已变更");
         const confirmed = confirmedSessionState(data, session, receipt);
         const next =
-            state === undefined
+            edit.state === undefined
                 ? noteReceipt(
                       data.sessions.find((row) => matchesSession(session, row)),
                       confirmed,
@@ -220,16 +163,12 @@ export async function saveSessionEdit(
         await ports.load();
         const data = ports.snapshot();
         const current = data.sessions.find((row) => matchesSession(session, row));
-        if (
-            data.accountScope !== accountScope ||
-            !editWasSaved(current, session, state, note, deferReason)
-        )
+        if (data.accountScope !== accountScope || !editWasSaved(current, session, edit))
             throw error;
     } finally {
         ports.invalidateSnapshot();
         done();
     }
-    confirmedPlacement?.();
 }
 
 function reasonSaved(card: BoardSession | undefined, previous: BoardSession, reason: string) {
@@ -257,6 +196,7 @@ async function saveReason(ports: EditsPorts, session: BoardSession, reason: stri
         throw new Error("原搁置已变化，请重新核对当前会话。");
     if (reason === (current.deferReason ?? "")) return;
     const done = ports.changes.patch(accountScope, session, { deferReason: reason || null });
+    const confirmedReason = retainCloudReason(session, reason);
     ports.invalidateSnapshot();
     try {
         const receipt = await ports.request("/api/state", {
@@ -294,6 +234,7 @@ async function saveReason(ports: EditsPorts, session: BoardSession, reason: stri
         ports.invalidateSnapshot();
         done();
     }
+    confirmedReason?.();
 }
 
 function confirmedTitle(card?: BoardSession) {
@@ -308,8 +249,6 @@ function canEditField(session: BoardSession, field: CardField) {
             return session.canRename === true;
         case "edit-defer-reason":
             return session.state === "deferred" && session.lifecycleManaged === true;
-        case "deferred":
-            return session.state !== "deferred" && canChooseSessionState(session, field);
     }
 }
 
@@ -409,9 +348,9 @@ export function createBoardEdits(
                 }
             },
         },
-        async save(session, edit) {
+        async save(session, note) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
-            await saveSessionEdit(ports, session, edit);
+            await saveSessionEdit(ports, session, { note });
         },
         async refresh(session) {
             const data = (await ports.request("/api/sessions")) as BoardSnapshot;
@@ -457,7 +396,7 @@ export function createBoardEdits(
             if (state === null && !canResumeCloud(latest)) return;
             try {
                 ports.announce("");
-                await saveSessionEdit(ports, session, stateEdit(session, state));
+                await saveSessionEdit(ports, session, { state });
             } catch (error) {
                 ports.announce(errorText(error), true);
             }

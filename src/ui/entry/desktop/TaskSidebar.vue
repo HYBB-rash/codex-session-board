@@ -54,7 +54,7 @@
                         <SideChatFailure v-if="card.hasSideChatError" />
                     </button>
                     <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
-                    <button v-if="!progress && !dragged && !deferring && taskLinkUrl(card)"
+                    <button v-if="!progress && !dragged && taskLinkUrl(card)"
                             :key="taskLinkUrl(card)" class="task-action task-quick task-link" type="button"
                             title="复制会话链接" :aria-label="`复制会话链接，${sessionName(card)}，${sessionOrigin(card)}`"
                             @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
@@ -94,11 +94,10 @@
     </dialog>
     <div id="task-details" ref="tip" popover="manual" role="tooltip"><Info /></div>
 </div>
-<div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" confirm-before-close /></div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
@@ -113,8 +112,7 @@ import {
     type SidebarScope,
     sessionsInSidebarScope,
 } from "../../browse/sidebar-scope";
-import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
-import SessionEditor from "../../edit/SessionEditor.vue";
+import { saveSessionEdit } from "../../edit/edits";
 import { type BoardSession, canChooseSessionState, canMoveSession, sessionSummaries, sessionVisitKey } from "../../session";
 import { matchesSession, matchesSessionMove, type SessionChanges } from "../../session-changes";
 import { SideChatFailure, UnreadTurn } from "../../shared/card/details";
@@ -144,11 +142,9 @@ const showEnhancer = computed(() => active.value);
 const loading = ref("正在读取会话…");
 const failure = shallowRef<{ card: BoardSession; message: string }>();
 const message = computed(() => failure.value && current(failure.value.card) ? failure.value.message : "");
-const editor = useTemplateRef("editor");
 const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
-const deferring = ref(false);
 const taskStates = computed<Record<string, string>>(() => model.value?.states ?? labels);
 let stop: (() => void) | undefined;
 let opening = 0;
@@ -166,7 +162,7 @@ const projected = computed(() => {
 const archive = useTaskArchive({
     board, model, changes,
     snapshot: () => projected.value ?? { states: labels, sessions: [], health: {}, projectCatalog: {loaded:false,items:[]} },
-    active: () => showEnhancer.value, dragging: () => !!dragged.value, editing: () => deferring.value,
+    active: () => showEnhancer.value, dragging: () => !!dragged.value,
 });
 const archiveMessage = archive.message;
 const links = useTaskLinks(taskList, () => showEnhancer.value ? projected.value?.sessions : undefined, board.accountScope);
@@ -230,7 +226,7 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
 });
 
 function info(card: BoardSession, event: Event) {
-    if (showEnhancer.value && !dragged.value && !deferring.value) showInfo(card, event);
+    if (showEnhancer.value && !dragged.value) showInfo(card, event);
 }
 
 watch(
@@ -276,12 +272,8 @@ async function open(card: BoardSession) {
     }
 }
 
-function writable(card: BoardSession) {
-    return !card.readOnly && !card.remote && !card.archived;
-}
-
 function canStart(card: BoardSession) {
-    return canMoveSession(card) && writable(card) && !changes.busy(model.value?.accountScope, card) && !deferring.value;
+    return canMoveSession(card) && !card.remote && !changes.busy(model.value?.accountScope, card);
 }
 
 function currentMove(card: BoardSession) {
@@ -340,13 +332,7 @@ function drop(state: string, event: DragEvent) {
     event.preventDefault();
     endDrag();
     if (!accepts(card, state) || !canStart(card)) return;
-    if (state === "deferred") {
-        if (!editor.value) return;
-        deferring.value = true;
-        void editor.value.open(card, editorPorts, state);
-        return;
-    }
-    void save(card, stateEdit(card, state)).catch((error) => {
+    void save(card, state).catch((error) => {
         if (!current(card)) return;
         failure.value = { card, message: errorText(error) };
         void board.refresh().catch(() => undefined);
@@ -358,14 +344,9 @@ function current(card: BoardSession) {
         model.value?.sessions.some((row) => !row.archived && matchesSession(card,row)) === true;
 }
 
-function sidebarElement<ElementType extends HTMLElement>(selector: string) {
-    const root = taskList.value?.getRootNode();
-    return root instanceof ShadowRoot ? root.querySelector<ElementType>(selector) : undefined;
-}
-
-async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
+async function save(card: BoardSession, state: string) {
     if (!current(card)) throw new Error("当前无法保存，请刷新后重试。");
-    if (edit.state) openByStatus.value[edit.state] = true;
+    openByStatus.value[state] = true;
     await saveSessionEdit({
         changes,
         snapshot: () => model.value ?? board.snapshot(),
@@ -384,7 +365,7 @@ async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
             model.value = { ...model.value, sessions: model.value.sessions.map((row) =>
                 matchesSession(confirmed, row) ? confirmed : row) };
         },
-    }, card, edit);
+    }, card, { state });
 }
 
 function cachedLabel(card: BoardSession) {
@@ -394,34 +375,12 @@ function cachedLabel(card: BoardSession) {
         : "离线，尚未确认";
 }
 
-const editorPorts: EditorPorts = {
-    present: current,
-    save,
-    async refresh(card) {
-        const snapshot = await board.refresh();
-        const next = snapshot.sessions.find((row) => matchesSession(card,row));
-        if (!next || !writable(next)) throw new Error("这条会话暂不可修改，请检查主机连接");
-        return next;
-    },
-    failed(text, card) {
-        if (current(card)) failure.value = { card, message: text };
-    },
-    async closed(card) {
-        deferring.value = false;
-        await nextTick();
-        if (!current(card)) return;
-        const title = sidebarElement<HTMLButtonElement>(`[data-task-id="${CSS.escape(card.id)}"]`);
-        (title?.closest("details[open]") ? title : sidebarElement<HTMLButtonElement>("#sidebar-project-scope"))?.focus();
-    },
-};
-
 onMounted(() => {
     stop = board.subscribe((snapshot, cloudPending) => {
         if (model.value && model.value.accountScope !== snapshot.accountScope) {
             closeInfo();
             opening++;
             endDrag();
-            deferring.value = false;
             failure.value = undefined;
             scope.value = "all";
             openByStatus.value = {};

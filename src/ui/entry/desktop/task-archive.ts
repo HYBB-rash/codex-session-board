@@ -13,7 +13,6 @@ interface SidebarPorts {
     snapshot(): BoardSnapshot;
     active(): boolean;
     dragging(): boolean;
-    editing(): boolean;
 }
 
 function credentialIssue(card: BoardSession) {
@@ -75,9 +74,9 @@ export function useTaskArchive(ports: SidebarPorts) {
         request,
         windowRequest: request,
         ...(board.desktopResults && { desktopResults: board.desktopResults }),
-        busy: () => !ports.active() || ports.dragging() || ports.editing(),
+        busy: () => !ports.active() || ports.dragging(),
         dragActive: ports.dragging,
-        editorOpen: ports.editing,
+        editorOpen: () => false,
         render() {},
         invalidateSnapshot() {},
         async load() {

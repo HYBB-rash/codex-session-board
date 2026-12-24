@@ -1,4 +1,3 @@
-import { isCloudState } from "../../extensions/session-intent.js";
 import { object } from "../../object.js";
 import type { BoardSession } from "../session";
 import { tryBrowserStorage } from "../shared/browser-storage";
@@ -43,60 +42,43 @@ export function readDraft(card: BoardSession) {
     return transientNotes.get(key) ?? tryBrowserStorage(stored) ?? null;
 }
 
-interface FailedEdit {
-    state: string;
-    deferReason: string;
-    message: string;
-}
-
-const failedEdits = new Map<string, FailedEdit>();
-
-export function retainCloudPlacement(card: BoardSession, state: unknown, deferReason?: string) {
-    if (!card.cloudManaged || !card.accountScope || !isCloudState(state)) return;
-    const key = `pending:${draftKey(card)}`;
-    const receipt = JSON.stringify({
-        token: crypto.randomUUID(),
-        version: card.version,
-        inputVersion: card.inputVersion,
-        state,
-        deferReason,
+export function retainCloudReason(card: BoardSession, text: string) {
+    if (!card.cloudManaged || !card.accountScope || card.state !== "deferred") return;
+    const key = `pending-reason:${draftKey(card)}`;
+    const receipt = tryBrowserStorage(() => {
+        const value = JSON.stringify({
+            token: crypto.randomUUID(),
+            version: card.version,
+            inputVersion: card.inputVersion,
+            text,
+        });
+        sessionStorage.setItem(key, value);
+        return value;
     });
-    tryBrowserStorage(() => sessionStorage.setItem(key, receipt));
+    if (!receipt) return;
     return () =>
         tryBrowserStorage(() => {
             if (sessionStorage.getItem(key) === receipt) sessionStorage.removeItem(key);
         });
 }
 
-function pendingCloudPlacement(card: BoardSession): FailedEdit | undefined {
-    if (!card.cloudManaged || !card.accountScope) return;
+function pendingCloudReason(card: BoardSession, discard: boolean) {
+    if (!card.cloudManaged || !card.accountScope || card.state !== "deferred") return;
+    const key = `pending-reason:${draftKey(card)}`;
     return tryBrowserStorage(() => {
-        const raw = sessionStorage.getItem(`pending:${draftKey(card)}`);
+        const raw = sessionStorage.getItem(key);
         if (!raw) return;
-        const pending = object<"version" | "inputVersion" | "state" | "deferReason">(
-            JSON.parse(raw),
-        );
+        const pending = object<"version" | "inputVersion" | "text">(JSON.parse(raw));
         if (
             pending?.version !== card.version ||
             pending.inputVersion !== card.inputVersion ||
-            !isCloudState(pending.state)
+            typeof pending.text !== "string"
         )
             return;
-        return {
-            state: pending.state,
-            deferReason: typeof pending.deferReason === "string" ? pending.deferReason : "",
-            message: "上次保存未确认，请核对管理状态后保存或取消。",
-        };
+        if (!discard) return pending.text;
+        sessionStorage.removeItem(key);
+        return undefined;
     });
-}
-
-export function failedEdit(card: BoardSession, update?: FailedEdit | null) {
-    const key = draftKey(card);
-    if (update === null) {
-        failedEdits.delete(key);
-        if (card.cloudManaged) tryBrowserStorage(() => sessionStorage.removeItem(`pending:${key}`));
-    } else if (update) failedEdits.set(key, update);
-    return failedEdits.get(key) ?? pendingCloudPlacement(card);
 }
 
 const reasonDrafts = new Map<string, { version: number; inputVersion: number; text: string }>();
@@ -104,12 +86,15 @@ const reasonDrafts = new Map<string, { version: number; inputVersion: number; te
 export function reasonDraft(card: BoardSession, text?: string | null) {
     const key = draftKey(card);
     const { version, inputVersion } = card;
-    if (text === null) reasonDrafts.delete(key);
-    else if (text !== undefined) reasonDrafts.set(key, { version, inputVersion, text });
+    if (text === null) {
+        reasonDrafts.delete(key);
+        return pendingCloudReason(card, true);
+    }
+    if (text !== undefined) reasonDrafts.set(key, { version, inputVersion, text });
     const draft = reasonDrafts.get(key);
     return draft?.version === version && draft.inputVersion === inputVersion
         ? draft.text
-        : undefined;
+        : pendingCloudReason(card, false);
 }
 
 const titles = new Map<string, { original: string; text: string }>();

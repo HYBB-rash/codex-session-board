@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { failedEdit, readDraft, retainCloudPlacement, writeDraft } from "../../ui/edit/drafts.js";
+import { readDraft, reasonDraft, retainCloudReason, writeDraft } from "../../ui/edit/drafts.js";
 import type { BoardSession } from "../../ui/session.js";
 
 const work: BoardSession = {
@@ -10,7 +10,7 @@ const work: BoardSession = {
     title: "Session",
     cloudManaged: true,
     cloudSource: "work",
-    state: "review",
+    state: "deferred",
     updatedAt: 10,
     note: "",
     version: 1,
@@ -18,7 +18,7 @@ const work: BoardSession = {
     sectionVersion: "visit",
 };
 
-test("interrupted cloud saves offer the exact unconfirmed choice only for the same scoped record revision", (t) => {
+test("interrupted Work reason saves restore only typed text at the original deferral revision", (t) => {
     const data = new Map<string, string>();
     const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
     Object.defineProperty(globalThis, "sessionStorage", {
@@ -38,22 +38,23 @@ test("interrupted cloud saves offer the exact unconfirmed choice only for the sa
     assert.equal(readDraft({ ...work, cloudSource: "unknown" }), null);
     assert.equal(readDraft({ ...work, accountScope: "another" }), null);
     assert.equal(readDraft({ ...work, id: "other" }), null);
-    const old = retainCloudPlacement(work, "deferred", "verify");
+    const old = retainCloudReason(work, "verify");
     const reopened = { ...work, sectionVersion: "new visit" };
-    assert.equal(failedEdit(reopened)?.state, "deferred");
-    assert.equal(failedEdit(reopened)?.deferReason, "verify");
-    assert.equal(failedEdit({ ...work, cloudSource: "unknown" }), undefined);
-    assert.equal(failedEdit({ ...work, id: "other" }), undefined);
-    assert.equal(failedEdit({ ...work, accountScope: "another" }), undefined);
-    assert.equal(failedEdit({ ...work, version: 2 }), undefined);
-    assert.equal(failedEdit({ ...work, inputVersion: 2 }), undefined);
-    const saved = retainCloudPlacement(work, "blocked");
+    assert.equal(reasonDraft(reopened), "verify");
+    assert.equal(reasonDraft({ ...work, state: "review" }), undefined);
+    assert.equal(reasonDraft({ ...work, cloudSource: "unknown" }), undefined);
+    assert.equal(reasonDraft({ ...work, id: "other" }), undefined);
+    assert.equal(reasonDraft({ ...work, accountScope: "another" }), undefined);
+    assert.equal(reasonDraft({ ...work, version: 2 }), undefined);
+    assert.equal(reasonDraft({ ...work, inputVersion: 2 }), undefined);
+    const saved = retainCloudReason(work, "");
     old?.();
-    assert.equal(failedEdit(reopened)?.state, "blocked");
+    assert.equal(reasonDraft(reopened), "");
     saved?.();
-    assert.equal(failedEdit(work), undefined);
-    retainCloudPlacement(work, "in_progress");
-    failedEdit(work, null);
-    assert.equal(failedEdit(work), undefined);
+    assert.equal(reasonDraft(work), undefined);
+    retainCloudReason(work, "discard");
+    reasonDraft(work, null);
+    assert.equal(reasonDraft(work), undefined);
+    assert.equal(readDraft(work), "unsaved");
     writeDraft(work, null);
 });
