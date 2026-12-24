@@ -94,7 +94,7 @@ Work sorting uses reply times the client has already confirmed. Sorting, searchi
 
 When the user closes an overlay opened by the board, focus returns to the originating card. If the card was replaced, look up its current node by identity. Native navigation leaves focus with the destination so the old board cannot steal it. [Navigation and layout](navigation.md) · [Replaced-node regression](../../acceptance/verify-host-mount.mjs)
 
-## Rechecks, priorities and old input
+## Rechecks and old input
 
 [Notifications](../../src/runtime/board/observation.ts) coalesce within the owning window. A check takes its batch at the start so changes arriving during reads remain queued. Editing and resending can replace history. Verify the current window’s connection, identity, branch and latest turn. Missing ancestors alone neither prove new execution nor invalidate current facts. Disconnects revoke the visit. Filters and pagination preserve its scope. [Host regressions](../../src/extensions/discovery.test.ts)
 
@@ -102,4 +102,4 @@ Catalog timestamps and read receipts can survive a same-second turn change. Othe
 
 A user can stop a turn before the first board read. Keep the original window, account and connection at click time. A targeted read can identify the interrupted turn. Attribution still requires the same [native click and stop record](../../src/runtime/board/window-stop.ts) and a durable terminal boundary.
 
-[Session priorities](../../src/extensions/session-authority/priority.ts) use the host’s session key. Verify an unmigrated priority store before enabling edits. After migration, isolate only conflicted records. [Reconcile earlier submissions](../../scripts/session-retirement.md) by host, session, client message ID and confirmed revision. Keep uncertain sends pending without replay or worktree changes.
+[Reconcile earlier submissions](../../scripts/session-retirement.md) by host, session, client message ID and confirmed revision. Keep uncertain sends pending without replay or worktree changes.

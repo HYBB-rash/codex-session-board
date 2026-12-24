@@ -6,6 +6,10 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 ## 1. Product boundaries
 
+**Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
+
+Let users check progress on demand. Keep In progress quiet and allow long deferrals with notes and context. Help users clear To review and Blocked one item at a time. Within a project, discreetly show verified nonzero counts for these two states elsewhere. Background updates must preserve reading position and interaction targets.
+
 - Codex is an independent product and development environment. ChatGPT Work is a separate product and work experience.
 - Enhancer adds optional session management across sources to official Codex Desktop. It preserves the official client and provides neither a team platform nor a separate task system.
 - Only the enhanced launcher loads Enhancer. Do not introduce a separate server. Maintaining real-time status alone does not authorize keeping observers running after exit.
@@ -17,7 +21,7 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 ## 2. Session identity and management ownership
 
-- Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Keep retired to-dos solely for [preservation, verification and migration](../scripts/session-retirement.md).
+- Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Keep retired to-dos solely for [preservation, verification and recovery](../scripts/session-retirement.md).
 - Verify Work and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
 - The owning host stores Codex decisions. The local host works independently. Verify ownership before local, SSH or Remote Control routes share decisions or allow the corresponding writes.
@@ -49,7 +53,7 @@ The sidebar and board classify each Codex session once using current native fact
 
 ### Work
 
-- Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes, priority and available tags. Moving a card preserves execution and its evidence.
+- Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes and available tags. Moving a card preserves execution and its evidence.
 - Automatic placement follows known facts in the table. Missing detail, eviction and restart preserve placement. Only a new turn or a subsequent phase of the same turn proven later than the decision can supersede it. Distinguish occurrence, observation and decision times. Rereads, syncs, catalog timestamps and read markers cannot establish progression. Preserve decisions when ordering is unclear.
 - Verify native access separately for opening, sending, renaming, archiving and restoring. A verified historical summary can initiate archive without another send, history backfill or management change. Questions, approvals and handoffs inform placement and concurrency checks.
 - Only the user’s Sync history action initiates enumeration of the current directory scope. Support stopping, resuming and repeating it. Report actual scope, counts and incomplete coverage. Merge batches without inferring deletion or archive from gaps. Retire old access on identity change.
@@ -59,8 +63,8 @@ The sidebar and board classify each Codex session once using current native fact
 
 ## 4. Visual projection and state consistency
 
-- Show the authoritative management state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it.
-- Optimistic UI feedback is allowed. Present an admissible change immediately and retain unconfirmed intent, causality, versions, and recovery information internally. Confirmation depends on reliable acknowledgments, readback, and appropriate retries. After a definite failure and exhaustion of the retry policy, verify the current state, correct the optimistic display, and explain the failure in a lightweight toast.
+- Project authoritative state at runtime. Users own their full titles. Never persist state in titles or infer state from them.
+- Optimistic feedback may show eligible changes immediately. Retain intent, causality, versions and recovery data until reliable receipts, readback and appropriate retries confirm them. On definitive failure after retries, verify current state, correct the display and show a brief toast.
 - Rollback, compensation, late receipts and retries must preserve newer authority, user actions, execution facts and titles. Never fabricate history after projection failure. Verify compensation boundaries and surface conflicts.
 - Use conditional ledger writes. The first valid commit wins. Reread stale versions and obtain renewed confirmation for conflicts. Never overwrite blindly, duplicate operations on retry or block unrelated work.
 
@@ -88,7 +92,7 @@ The sidebar and board classify each Codex session once using current native fact
 - Offline, show only client status. Hide its sessions, disallow edits and drafts, and preserve authoritative state and history. Connectivity alone cannot establish availability.
 - On reconnection, verify authoritative records and current facts, reconcile unresolved operations and restore each session independently.
 - Online, show each safely identifiable session with its permitted native actions. Unknown execution permits native archive. Unverified target or access blocks writes.
-- Prioritize running and waiting sessions in the background. Preserve decisions, notes, priorities and unresolved operations. Back off on temporary failures. Omit recovery panels, extra states and technical progress. Explain problems only on affected actions.
+- Prioritize running and waiting sessions in the background. Preserve decisions, notes and unresolved operations. Back off on temporary failures. Omit recovery panels, extra states and technical progress. Explain problems only on affected actions.
 - If verified history lacks facts after compatibility checks, stop repeated reads and alerts. Recheck on relevant events, catalog or execution changes, opening, continuation, refresh, permission changes or restart. Never infer termination or borrow child input.
 - Optional native read-only overlays require verified restrictions on all writes, including sends, edits and archive. Otherwise show safe history or identity alone. Successful verification automatically restores placement and lifts restrictions in place.
 - Recheck native changes after restart. Persistence alone cannot prove current facts. Mode changes and drawer toggles preserve observation and management without duplicate registration or interrupting agents.
@@ -102,12 +106,12 @@ The sidebar and board classify each Codex session once using current native fact
 - Slide the board over the workspace from the left. Fix its handle to the sidebar’s right edge during scrolling, yielding to the mode menu. Align the return handle opposite it on the board’s usable right edge. On hover or keyboard focus, expand handles into available space to explain opening the full board or returning to the sidebar. Slide the board back to the left when the user clicks the return handle or presses Escape. Ignore outside clicks. Freeze underlying interactions while preserving mounts and agent execution.
 - Reuse native content within verified source capabilities, consistent interactions, focus mode and opening and closing animations. Allow one session overlay. Throughout overlay and focus mode, block mouse and keyboard attempts to switch modes or collapse the drawer. Preserve return path, filters, ordering, scroll and view state.
 - Keep fixed margins around the session within the board, with room for external controls. The native client arranges summaries, subagent details and other panes inside. If the frame stays unusable and the same session is still verified, show it in the native page with a return to the board. Keep that view until the user leaves.
-- A session overlay can close on an outside click, its close button, or Escape. In focus mode, Escape first exits focus and a subsequent Escape closes the overlay. Inner popups and edits handle Escape first. Preserve unsaved edits until the user saves or cancels. Mode changes must respect that decision.
-- Provide one entry point for creating sessions. After source selection, reuse the native new-session experience inside the overlay. Do not create a card for an empty draft. Admit the session after the first message is sent successfully and the identity is confirmed. Use In progress when execution starts, and keep the session overlay open.
+- Close overlays by outside click, close button or Escape. Escape dismisses inner popups and edits first, then focus mode, then the overlay. Preserve edits until users save or cancel, including during mode changes.
+- Offer one creation entry. After source selection reuse native creation in the overlay. Add a card only after a successful first send and confirmed identity. Enter In progress on execution and keep the overlay open.
 
 ## 8. Development and review constraints
 
-- Prioritize reliability over feature coverage. Support fewer sources when that is the scope the evidence supports.
-- Distinguish product rules, technical proposals, current implementation, and verification results. Only report interface capabilities as implemented when verified. Do not weaken invariants to match the current code.
-- When types, checks, tests, or runtime constraints can express a rule, favor an executable contract during implementation. This document preserves product semantics and the rationale for tradeoffs. Do not rely solely on prompts to enforce mechanically verifiable rules.
+- Limit coverage to reliably supported sources.
+- Distinguish requirements, proposals, implementation and verification. Verify capabilities before claiming support. Never weaken invariants to match code.
+- Encode enforceable rules in types, checks, tests and runtime constraints. Keep product semantics and tradeoffs here. Prompts alone cannot enforce these rules.
 - Determine file layout, tables, frameworks, retry counts, timeouts, and internal algorithms through investigation and acceptance checks. When product goals conflict, present the evidence and options for the product owner to decide. Do not revise the product semantics without approval.

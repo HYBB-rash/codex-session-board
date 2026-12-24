@@ -10,13 +10,13 @@
 
 [侧边会话扫描](side-chat-scan.ts)共用父会话查找。读回失败且原生目录未登记关系时，只有仍可见的旧根会话可以沿用。
 
-卡片可用性、原生会话跳转、链接和优先级修改共用当前连接的目录查询。看板先列活跃卡片，随后跳过已列过同一 ID 的归档卡片。Remote Control 可以提供已确认的读取路由，SSH 链接和任务修改仍须各自核对权限。
+卡片可用性、原生会话跳转和链接共用当前连接的目录查询。看板先列活跃卡片，随后跳过已列过同一 ID 的归档卡片。Remote Control 可以提供已确认的读取路由，SSH 链接和任务修改仍须各自核对权限。
 
 [输入提示](host-input.ts)可沿用同轮缓存。编辑前重读最新轮次与用户消息，区分未加载和没有输入。
 
 [原生归档](../runtime/window-archive.ts)承担确认和执行，写入、认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。重连后，归档结果和迁移预览可再次读回账本保留的回执。
 
-[优先级](session-authority/priority.ts)按会话提交。旧数据见[保全工具](../../scripts/session-retirement.md)。
+旧待办数据由[保全工具](../../scripts/session-retirement.md)单独处理。
 
 [配置读取器](settings.ts)按同一份清单校验和返回支持的字段，旧配置中已退役的选项不会生效。
 

@@ -30,7 +30,7 @@ Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work
 
 ## Previews, native routes and focus
 
-[Columns](SessionColumns.vue) count confirmed placements. A [title](card.tsx) can still open independently. Both [drag targets](session.ts) recheck eligibility and return deferred sessions to their native placement. Desktop [priority](priority.tsx) uses the session key. Web and MCP are read-only.
+[Columns](SessionColumns.vue) count confirmed placements. A [title](card.tsx) can still open independently. Both [drag targets](session.ts) recheck eligibility and return deferred sessions to their native placement. Columns [sort by time](sorting.ts) independently.
 
 The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or host picker. The [window host](../runtime/host.ts) owns native overlays.
 

@@ -1,4 +1,4 @@
-# Preserving legacy drafts and transferring session priorities
+# Preserving legacy drafts and verifying initial sends
 
 English | [中文](session-retirement.zh.md)
 
@@ -39,7 +39,7 @@ node dist/migration/retirement.js restore "$ARCHIVE" "$NEW_DIRECTORY"
 
 `ARCHIVE` is the directory named by the `digest` from `seal` under the plan’s `archive`. `contents/manifest.json` records the version, source paths, bytes and file hashes. `contents/index.json` includes private draft text, revision states, attachment paths, native threads, checkout details and pending mappings. Originals are under `contents/snapshot`. Restore to a separate new directory and inspect `NEW_DIRECTORY/snapshot`. Worktrees, Git branches, native sessions and user files stay in place and require separate backups. Preserve damaged originals, copies and failure reports. Never restore over a live ledger or launch an old writer that could retry a send.
 
-## Verification and conditional publication
+## Verify initial sends
 
 Prepare a private `evidence.json` for each scope. Use read-only official client receipts from the same host, scope and connection epoch. Check identity, working directory, project and persistence via `thread/read`. Follow `thread/turns/list` with `itemsView=full` from the null cursor through the final page. Retain every turn ID and item type and include `clientId` for user messages. Omit message text, credentials and native logs. In the example below, `stores` must match the IDs in the index. Omit absent stores. Recheck any change in authorization, epoch or origin. The tool checks the supplied evidence for consistency. It cannot authenticate how an external operator obtained those receipts. Leave uncertain sends pending and never resend.
 
@@ -62,10 +62,14 @@ Prepare a private `evidence.json` for each scope. Use read-only official client 
 
 ```sh
 node dist/migration/retirement.js preview "$ARCHIVE" evidence.json new-private-preview.json
-node dist/migration/retirement.js apply "$ARCHIVE" evidence.json "$TOKEN"
-node dist/migration/retirement.js retire-columns "$ARCHIVE" "$DIGEST"
 ```
 
-Use `TOKEN` from that preview. `apply` checks each row, appends to the destination journal against its own version and reads it back. Source and target versions are independent. After a lost reply, retry with the same input and token to check the original operation. `priority-*.json` in the archive retains results and prior and resulting versions. The priority journal’s `migration-v1.json` only records the digest, scope, store identity and restricted threads. Drafts in preparation leave unrelated sessions available. To decide a conflict, add a `resolutions` array to the evidence. Each entry contains `thread`, the source and target `sha256` values under `legacy` and `target`, and `take` set to `session` or `retired`. Review a fresh preview before applying. If source or destination changes, preserve newer values, seal again and recheck.
+`preview` checks initial sends only. It reports counts for archived, pending, conflicting and confirmed records. The optional detailed report requires a new private file outside the original host data, board and current sealed directory. Old store identifiers only establish archive scope. The tool never appends host revisions or resends messages.
 
-`retire-columns` checks the original board ledger separately against `DIGEST` and removes only the two retired column preference entries. To reverse a priority change, use the receipt and latest version for a conditional edit through ordinary session management. Clearing an originally absent value preserves the new revision. If lossless rollback is unavailable, keep both versions and the restriction. Track pending live checks independently from archive verification.
+## Remove obsolete column preferences separately
+
+Stop writers and verify the archive digest first. This command changes the original board ledger, removing only the retired to-do entries in both column preferences. Track pending live checks separately.
+
+```sh
+node dist/migration/retirement.js retire-columns "$ARCHIVE" "$DIGEST"
+```

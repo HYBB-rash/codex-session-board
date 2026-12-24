@@ -28,6 +28,4 @@ Credentials establish the service instance. A port can be reused, and the same i
 
 Card edit and archive confirmations retain their originating connection and account visit. Storage identity survives account visits. Embedded App requests bind to their calling document for every native check. Replacing it discards pending results and revokes further reads by the old request. [Stale form regression](../../src/extensions/discovery.test.ts) · [Document lifetime](../../src/runtime/ipc/guard.ts)
 
-A saved priority survives reconnection and account switches. Its edit scope ends when the host connection, Codex account visit, or cloud workspace visit changes. The board uses that scope for pending changes and retries. [Host priority](../../src/extensions/session-authority/priority.ts) · [Board projection](../../src/ui/session-changes.ts)
-
 A null host project ID can coexist with [native membership](../../src/extensions/desktop/local-projects.ts). Resolve IDs per host and data home for display only. [Assignment](../../src/extensions/project-assignment.test.ts) binds confirmation to connection, account visit, card revision and native selection. Recheck activity after verifying roots and selection. Verify lost receipts against the host project ID.

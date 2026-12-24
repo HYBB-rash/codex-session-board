@@ -83,7 +83,7 @@ flowchart LR
 
 ### 2.4 注入成功后仍会阻塞的能力
 
-- **原生 Windows 主机账本。** [world.ts 752–768](../../src/extensions/desktop/world.ts#L752) 与 [connection.ts 995–1001](../../src/extensions/desktop/connection.ts#L995) 都要求 `codexHome` 以 `/` 开头。默认 `taskState=host`，[task-store.ts](../../src/extensions/session-authority/task-store.ts#L290) 29–36、322–388、402–423 经 `command/exec` 使用 POSIX 工具创建私有目录、核身份并以硬链接排他发布修订。[优先级](../../src/extensions/session-authority/priority.ts#L65) 共用此路径。盘符或 UNC 路径会被现有判断拒绝。需先实测官方实际返回值及可用命令。按执行主机选能力，支持 Windows 路径、所有者 ACL、无覆盖提交、并发和重读。不能绕过官方授权直接代写，或改用另一份本地账本。
+- **原生 Windows 主机账本。** [world.ts 752–768](../../src/extensions/desktop/world.ts#L752) 与 [connection.ts 995–1001](../../src/extensions/desktop/connection.ts#L995) 都要求 `codexHome` 以 `/` 开头。默认 `taskState=host`，[task-store.ts](../../src/extensions/session-authority/task-store.ts#L290) 29–36、322–388、402–423 经 `command/exec` 使用 POSIX 工具创建私有目录、核身份并以硬链接排他发布修订。优先级（`b84d6046:src/extensions/session-authority/priority.ts#L65`） 共用此路径。盘符或 UNC 路径会被现有判断拒绝。需先实测官方实际返回值及可用命令。按执行主机选能力，支持 Windows 路径、所有者 ACL、无覆盖提交、并发和重读。不能绕过官方授权直接代写，或改用另一份本地账本。
 - **项目与云端。** [storage.ts 108–155、216–227](../../src/runtime/board/authority/storage.ts#L108) 仅为旧 `desktop` 或 Linux 提供 `board-project-journal`。`R/preload.ts` 211 暴露调用，`src/extensions/service.ts` 805–817 看设置及端口是否存在。启用功能前需对真实通道做能力协商，保留官方项目操作。Chat/Work 另按安装、账号、用户、工作区和来源划分。`R/board/authority/cloud-write-owner.ts` 已有三平台进程创建时间逻辑，可提取复用。
 - **Mac 冲突提示。** [notice-loader.ts 75–135](../../src/installer/official/notice-loader.ts#L75) 只读 `webview.asar`，按 [session-notices.ts 133–144](../../src/installer/official/session-notices.ts#L133) 两个摘要选择模块，在内存用断点、函数替换和重载调整原生提示。遇草稿、附件或不匹配时跳过。没有磁盘补丁，但会改变原生执行，且断开不能保证还原已加载函数。建议从默认路径撤出替换和重载，保留原生提示及可由公开事件实现的增强展示，单独验收冲突、重试、分支和无重复提交。
 

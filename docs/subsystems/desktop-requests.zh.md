@@ -28,6 +28,4 @@
 
 卡片编辑与归档确认绑定原连接代次和原账号访问。换回原账号仍使用原存储标识。嵌入式 App 请求的多次原生核对都绑定发起文档。文档替换时丢弃未返回的核对结果，旧请求也不能继续读新文档。[旧表单回归](../../src/extensions/discovery.test.ts) · [文档生命周期](../../src/runtime/ipc/guard.ts)
 
-已保存的优先级可在重连和账号切换后读回。宿主连接、Codex 账号访问或云端工作区访问换代时，原编辑资格随即失效。看板按此资格处理待确认的操作和重试。[宿主优先级](../../src/extensions/session-authority/priority.ts) · [看板投影](../../src/ui/session-changes.ts)
-
 宿主项目 ID 为空时，桌面端仍可保存[原生归属](../../src/extensions/desktop/local-projects.ts)。按主机和数据目录解析项目 ID，仅供展示。[项目分配](../../src/extensions/project-assignment.test.ts)的确认绑定连接、账号访问、卡片版本和原生选择。核对根目录和原生选择后，写入前复验活动状态。回执丢失时，从宿主项目 ID 确认结果。

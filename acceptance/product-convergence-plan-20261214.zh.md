@@ -101,7 +101,7 @@
 
 ### B4 · 让真实会话脱离 TODO，安全保全旧数据
 
-**执行边界。** 这是待实施的升级方案。默认完整保留数据。一次性迁移以用户可查的清单和可重复校验的归档交付，正常启动不再维护 TODO 状态。模块为 TODO 类型（`90495545:src/extensions/todo/types.ts`）、持久化（`90495545:src/extensions/session-authority/todo-store.ts`）、[宿主版本存储](../src/extensions/session-authority/task-store.ts)、[优先级](../src/extensions/session-authority/priority.ts)、X/todo/service、X/service、C/storage、R/board/todo-composer 和 I/official/board。
+**执行边界。** 这是待实施的升级方案。默认完整保留数据。一次性迁移以用户可查的清单和可重复校验的归档交付，正常启动不再维护 TODO 状态。模块为 TODO 类型（`90495545:src/extensions/todo/types.ts`）、持久化（`90495545:src/extensions/session-authority/todo-store.ts`）、[宿主版本存储](../src/extensions/session-authority/task-store.ts)、优先级（`90495545:src/extensions/session-authority/priority.ts`）、X/todo/service、X/service、C/storage、R/board/todo-composer 和 I/official/board。
 
 #### 4.1 先固定数据，再切写入
 
@@ -133,7 +133,7 @@
 
 #### 4.3 优先级迁移决策
 
-当前 H/priority 的 ownership 和 sessionKey 会在交接成功后读 `todo.<id>`，存在 preparing 时也能阻断未关联线程。目标是让 [PriorityEdit](../src/extensions/priority-types.ts) 的正常宿主路径只依赖核实过的 Session、权限和独立优先级版本。旧来源与 Work 继续用原 CloudPriorityEdit。
+当前 H/priority 的 ownership 和 sessionKey 会在交接成功后读 `todo.<id>`，存在 preparing 时也能阻断未关联线程。目标是让 PriorityEdit（`90495545:src/extensions/priority-types.ts`） 的正常宿主路径只依赖核实过的 Session、权限和独立优先级版本。旧来源与 Work 继续用原 CloudPriorityEdit。
 
 |同一核实范围内的证据|处理|恢复或冲突|
 |---|---|---|

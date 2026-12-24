@@ -30,7 +30,7 @@
 
 ## 预览、原生路由和焦点
 
-[四列](SessionColumns.vue)按已确认的状态计数。独立于归列的会话仍可从[标题](card.tsx)打开。两处[拖放](session.ts)复查当前资格，取消搁置的目标取自原生事实。[优先级](priority.tsx)按会话键核对，网页和 MCP 只读。
+[四列](SessionColumns.vue)按已确认的状态计数。独立于归列的会话仍可从[标题](card.tsx)打开。两处[拖放](session.ts)复查当前资格，取消搁置的目标取自原生事实。各列独立[按时间排序](sorting.ts)。
 
 [回复预览](preview/ReplyPreview.vue)只接收本次打开后的读取回执。旧快照不能撤销新答复入口。[控制器](controller.ts)同一时间只提交一次跳转，失败后保留预览供重试。关闭后还焦至卡片标题或主机筛选器。原生浮层由[窗口宿主](../runtime/host.ts)管理。
 
