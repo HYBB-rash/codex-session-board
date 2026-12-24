@@ -438,7 +438,7 @@ function messageHandler(frame, result, runTool) {
                 protocolVersion: data.params.protocolVersion,
                 hostInfo: { name: "acceptance", version: "1" },
                 hostCapabilities: { serverTools: {} },
-                hostContext: { theme: "light" },
+                hostContext: { theme: "light", locale: "zh-Hans" },
             };
         } else if (data.method === "tools/call") {
             const { name, arguments: args } = data.params;
@@ -499,6 +499,51 @@ function pageControls(frame) {
         );
     const title = () => find('article.card button[data-action="preview"]');
     return { child, transfer, find, drag, pointerClick, title };
+}
+
+async function checkMcpLanguage({ child, title, find }, { calls }) {
+    const field = find("#language-filter");
+    const session = title();
+    const label = () => find("#column-review h2").textContent;
+    const notify = (params) =>
+        child.postMessage(
+            {
+                jsonrpc: "2.0",
+                method: "ui/notifications/host-context-changed",
+                params,
+            },
+            location.origin,
+        );
+    requireInBrowser(label() === "待审阅", "MCP host locale ignored");
+    const before = calls.length;
+    session.focus();
+    notify({ locale: "en-GB" });
+    await until(() => label() === "To review", "MCP locale notification ignored");
+    requireInBrowser(child.document.activeElement === session, "host locale moved focus");
+    notify({ theme: "dark" });
+    await until(
+        () =>
+            child.document.documentElement.style.colorScheme === "dark" ||
+            child.document.documentElement.dataset.theme === "dark",
+        "host partial update missed",
+    );
+    requireInBrowser(label() === "To review", "partial context discarded host locale");
+    chooseOption(field, "en-US");
+    await until(() => field.dataset.value === "en-US", "MCP manual preference missing");
+    notify({ locale: "zh-CN", theme: "light" });
+    await until(
+        () =>
+            child.document.documentElement.style.colorScheme === "light" ||
+            child.document.documentElement.dataset.theme === "light",
+        "second host update missed",
+    );
+    requireInBrowser(label() === "To review", "host replaced explicit preference");
+    chooseOption(field, "auto");
+    await until(() => label() === "待审阅", "MCP did not restore the latest host locale");
+    requireInBrowser(
+        title() === session && calls.length === before && !find("#in-progress-visibility"),
+        "host locale changed identity, capability or tool traffic",
+    );
 }
 
 async function checkMcpPreview({ title, find }, { setPreviewResult }) {
@@ -1393,6 +1438,7 @@ async function fixture(scope) {
         const directCheck = {
             "project-management": checkProjectManagement,
             "mcp-preview": checkMcpPreview,
+            "mcp-language": checkMcpLanguage,
             sorting: checkColumnSort,
             "reply-sorting": checkReplySort,
             "open-creation-order": checkOpenKeepsCreationOrder,
@@ -1444,6 +1490,7 @@ async function check(context, scope) {
         pageControls,
         chooseCardCommand,
         checkMcpPreview,
+        checkMcpLanguage,
         checkNavigation,
         assertSavedCard,
         checkDeferral,
@@ -1739,6 +1786,25 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
     await until(() => toggle.textContent === "Show In progress", "English hidden action missing");
     chooseOption(reopened("#language-filter"), "auto");
     await until(() => reopened("#language-filter").dataset.value === "auto", "follow failed");
+    const child = replacement.contentWindow;
+    for (const [language, expected] of [
+        ["en-GB", "en-US"],
+        ["zh-SG", "zh-CN"],
+    ]) {
+        Object.defineProperty(child.navigator, "language", { configurable: true, value: language });
+        child.dispatchEvent(new child.Event("languagechange"));
+        await until(() => reopened(".board-page").lang === expected, "browser change ignored");
+    }
+    localStorage.setItem("codex-enhancer.language", "en-US");
+    await until(
+        () => reopened(".board-page").lang === "en-US",
+        "preference from another tab ignored",
+    );
+    localStorage.removeItem("codex-enhancer.language");
+    await until(
+        () => reopened(".board-page").lang === "zh-CN",
+        "deleting preference lost system language",
+    );
     requireStatusCounts(reopened, [1, 2, 0, 1]);
     reopened("#view-open").click();
     toggle.focus();
@@ -1767,6 +1833,13 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
         () => reopened("#column-in_progress") && reopened("#in-progress-visibility") !== toggle,
         "default visibility was not restored with storage blocked",
     );
+    for (const choice of ["zh-CN", "en-US", "auto"]) {
+        chooseOption(reopened("#language-filter"), choice);
+        await until(
+            () => reopened("#language-filter").dataset.value === choice,
+            "blocked storage prevented language selection",
+        );
+    }
     reopened("#view-open").click();
     reopened("#in-progress-visibility").click();
     requireInBrowser(!reopened("#column-in_progress"), "storage failure prevented toggle");
@@ -2084,6 +2157,9 @@ test("a browser board clears sessions when its HTTP listener stops and reopens o
     context.after(() => new Promise((done) => control.close(done)));
     await browser.run(server, 14_000);
 });
+
+test("MCP locale follows host context, preserves manual choice and never calls a tool", (context) =>
+    check(context, "mcp-language"));
 
 test("MCP preview respects private and public reply priority and rejects tool errors and empty results", (context) =>
     check(context, "mcp-preview"));

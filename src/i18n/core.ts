@@ -16,7 +16,11 @@ function languageScript(tag: string) {
     return `${language}-${script}`;
 }
 
-const variants = new Map(locales.map((locale) => [languageScript(locale), locale]));
+const variants = new Map<string, Locale>();
+for (const locale of locales) {
+    const key = languageScript(locale);
+    if (!variants.has(key)) variants.set(key, locale);
+}
 
 export function matchLocale(raw: unknown): Locale | undefined {
     if (typeof raw !== "string") return;
