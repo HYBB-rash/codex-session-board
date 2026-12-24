@@ -16,7 +16,9 @@ Theme variables cannot cross between board and sidebar roots. Register scoped st
 
 [Desktop builds](entry/desktop/vite.config.mts) exclude Vue DevTools [timers](../../acceptance/preload-reentry-fixture.cjs).
 
-The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
+[Attention](browse/attention.ts) uses unfiltered, confirmed snapshots. Optimistic project removal cannot establish projectless status. The open [switcher](browse/project-switcher.tsx) preserves targets as pages arrive. [Scoped searches](browse/filters.ts) can reuse keywords across projects. Query history cache and archives separately.
+
+The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Searching [host and directory facts](browse/project-choices.ts) supplied by callers never grants eligibility. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
 
 For a new session, [target selection](connection/new/target.ts) asks the official client to open its composer. The user sends the first message there. Recovery reuses the original operation or request ID. The remote connection button only opens Codex settings. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
 
@@ -32,7 +34,7 @@ Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work
 
 [Columns](SessionColumns.vue) count confirmed placements. A [title](card.tsx) can still open independently. Both [drag targets](session.ts) recheck eligibility and return deferred sessions to their native placement. Columns [sort by time](sorting.ts) independently.
 
-The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or host picker. The [window host](../runtime/host.ts) owns native overlays.
+The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or project switcher. The [window host](../runtime/host.ts) owns native overlays.
 
 The editor, previews and board layout use one [card ID selector](session.ts) for focus and scroll restoration. Dismissal and native navigation use different [focus rules](../../docs/subsystems/session-board.md#native-overlay-focus).
 

@@ -8,7 +8,9 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 **Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
 
-Let users check progress on demand. Keep In progress quiet and allow long deferrals with notes and context. Help users clear To review and Blocked one item at a time. Within a project, discreetly show verified nonzero counts for these two states elsewhere. Background updates must preserve reading position and interaction targets.
+Let users check progress on demand. Keep In progress quiet and allow long deferrals with notes and context. Help users clear To review and Blocked one item at a time. Discreetly show verified nonzero counts for both outside the selected project or Daily sessions, regardless of filters. Preserve reading position and targets during refreshes.
+
+New windows open in **All sessions**. Track deliberate project visits per window and account. **Daily sessions** includes only work confirmed to have no project, across hosts and sources.
 
 - Codex is an independent product and development environment. ChatGPT Work is a separate product and work experience.
 - Enhancer adds optional session management across sources to official Codex Desktop. It preserves the official client and provides neither a team platform nor a separate task system.

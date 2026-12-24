@@ -16,6 +16,8 @@
 
 [桌面构建](entry/desktop/vite.config.mts)排除 Vue 开发工具的[等待计时器](../../acceptance/preload-reentry-fixture.cjs)。
 
+[范围外提醒](browse/attention.ts)只看未经筛选的已确认快照，避免把移除项目的乐观预览当成无归属的证据。[项目切换器](browse/project-switcher.tsx)展开期间保留原有行的位置，避免分批读取替换指针下的目标。[范围内搜索](browse/filters.ts)可沿用关键词扩至所有项目。历史缓存与归档分开查询。
+
 [下拉框边界检查](../../scripts/check-dropdown-boundary.mjs)约束共享呈现和焦点处理。项目搜索使用调用方提供的[主机和目录事实](browse/project-choices.ts)，缩小候选不会授予资格。可在新建时选已有项目，调整项目由官方菜单处理。表单和即时操作各自负责确认与恢复。
 
 新建会话时，[目标选择](connection/new/target.ts)只请求打开官方输入页。首发由用户在原生 Composer 中确认。恢复新建时沿用原操作 ID 或请求 ID。远程连接入口只打开 Codex 设置。[项目面板](projects/ProjectManager.vue)关闭后丢弃旧读取，返回列表时还原焦点。
@@ -32,7 +34,7 @@
 
 [四列](SessionColumns.vue)按已确认的状态计数。独立于归列的会话仍可从[标题](card.tsx)打开。两处[拖放](session.ts)复查当前资格，取消搁置的目标取自原生事实。各列独立[按时间排序](sorting.ts)。
 
-[回复预览](preview/ReplyPreview.vue)只接收本次打开后的读取回执。旧快照不能撤销新答复入口。[控制器](controller.ts)同一时间只提交一次跳转，失败后保留预览供重试。关闭后还焦至卡片标题或主机筛选器。原生浮层由[窗口宿主](../runtime/host.ts)管理。
+[回复预览](preview/ReplyPreview.vue)只接收本次打开后的读取回执。旧快照不能撤销新答复入口。[控制器](controller.ts)同一时间只提交一次跳转，失败后保留预览供重试。关闭后还焦至卡片标题或看板标题上的项目切换器。原生浮层由[窗口宿主](../runtime/host.ts)管理。
 
 编辑器、预览和看板布局共用[卡片 ID 选择器](session.ts)还原焦点和滚动位置。桌面浮层的主动关闭与原生路由变化适用不同的[还焦规则](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
 
