@@ -1,5 +1,6 @@
-import { Fragment, onScopeDispose, render as renderVue, shallowReactive } from "vue";
+import { Fragment, onScopeDispose, render as renderVue, shallowReactive, watch } from "vue";
 import { stateName } from "../../i18n/common.js";
+import { getLocale } from "../../i18n/core.js";
 import { diagnosticLabel, healthStatus, healthText } from "../../i18n/health.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type HealthReport, type HealthSources, healthReports } from "./report";
@@ -234,6 +235,7 @@ export function createBoardHealth(
         if (body) body.scrollTop = 0;
     }
 
+    watch(getLocale, render, { flush: "sync" });
     onScopeDispose(() => renderVue(null, list));
     return { render, view, openDetails, recheck };
 }

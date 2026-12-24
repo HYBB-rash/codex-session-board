@@ -126,3 +126,108 @@ export const healthText = messages({
     prior: { "en-US": "Last known status · {status}", "zh-CN": "上次记录 · {status}" },
     detail: { "en-US": "{label}: {reason}", "zh-CN": "{label}：{reason}" },
 });
+
+export const healthDetail = messages({
+    listCached: {
+        "en-US": "Session list: Showing cached sessions. Updates are unconfirmed.",
+        "zh-CN": "会话列表：只显示缓存，尚未确认更新",
+    },
+    listStale: {
+        "en-US": "Session list: Can’t refresh. Keeping saved records.",
+        "zh-CN": "会话列表：暂时无法更新，保留已有记录",
+    },
+    listUnknown: {
+        "en-US": "Session list: Last load unconfirmed.",
+        "zh-CN": "会话列表：最近读取情况尚未确认",
+    },
+    listRead: { "en-US": "Session list: Loaded.", "zh-CN": "会话列表：已读取" },
+    listPartial: { "en-US": "Session list: Partially loaded.", "zh-CN": "会话列表：尚未读取完整" },
+    groupsDisabled: {
+        "en-US": "Status groups: Native groups are off.",
+        "zh-CN": "状态分组：不使用原生分组",
+    },
+    groupsStale: {
+        "en-US": "Status groups: Updates unconfirmed. Keeping the previous positions.",
+        "zh-CN": "状态分组：尚未确认更新，保留上次位置",
+    },
+    groupsRead: { "en-US": "Status groups: Verified.", "zh-CN": "状态分组：已读回" },
+    runtimeOffline: {
+        "en-US": "Automatic status: Disconnected. Keeping the previous status.",
+        "zh-CN": "自动状态：尚未连接，保留原状态",
+    },
+    runtimePartial: {
+        "en-US": "Automatic status: Some updates are incomplete.",
+        "zh-CN": "自动状态：部分更新未完成",
+    },
+    runtimeReady: { "en-US": "Automatic status: Connected.", "zh-CN": "自动状态：已连接" },
+    editsBlocked: {
+        "en-US": "Editing and archiving: Temporarily unavailable.",
+        "zh-CN": "修改与归档：暂不可用",
+    },
+    editsReadOnly: {
+        "en-US": "Editing and archiving: Some sessions are read-only.",
+        "zh-CN": "修改与归档：部分会话只读",
+    },
+    editsAvailable: {
+        "en-US": "Editing and archiving: See the available actions on each card.",
+        "zh-CN": "修改与归档：请以卡片上可用的操作为准",
+    },
+    projectsStale: {
+        "en-US": "Showing the last project list. Updates haven’t been confirmed.",
+        "zh-CN": "项目资料来自上次记录，暂未确认更新。",
+    },
+    projectsPending: {
+        "en-US":
+            "Some project assignments are unconfirmed. Select all projects on this host to see those sessions.",
+        "zh-CN": "有会话的项目归属待确认，可在此主机的全部项目中查看。",
+    },
+    captured: { "en-US": "Catalog snapshot: {date}", "zh-CN": "目录快照时间：{date}" },
+    catalogUpdating: {
+        "en-US": "Refreshing the catalog. Showing the last available results.",
+        "zh-CN": "目录正在刷新，当前先显示上次可用结果。",
+    },
+    connect: {
+        "en-US": "Connect to see the latest sessions on this host.",
+        "zh-CN": "连接后可以查看这台主机上的最新会话。",
+    },
+    checkLocal: {
+        "en-US": "Make sure Codex is running on this device, then select “Check again”.",
+        "zh-CN": "确认本机的 Codex 正在运行，然后点「重新检查」。",
+    },
+    checkRemote: {
+        "en-US": "Check the remote connection to this host, then select “Check again”.",
+        "zh-CN": "检查这台主机的远程连接，然后点「重新检查」。",
+    },
+    checkAccess: {
+        "en-US": "Check your access to this host, then check the connection again.",
+        "zh-CN": "请检查这台主机的访问权限，再重新检查连接。",
+    },
+    findSessions: {
+        "en-US": "Go back to “All sessions” to find sessions with unconfirmed project assignments.",
+        "zh-CN": "返回「全部会话」可以找到项目归属尚未确认的会话。",
+    },
+    checkFirst: {
+        "en-US": "Select “Check again”. If the problem persists, expand the loading details.",
+        "zh-CN": "先点「重新检查」。如果问题仍然存在，可以展开读取详情。",
+    },
+    otherIssues: { "en-US": "Other loading issues", "zh-CN": "其他读取问题" },
+    checkDetails: {
+        "en-US":
+            "Check the connection again. If the problem persists, expand the diagnostics for details.",
+        "zh-CN": "请重新检查连接。仍未恢复时，可展开技术诊断查看原因。",
+    },
+    issueSource: {
+        "en-US":
+            "Saved records are safe. Expand the diagnostics to identify which host is affected.",
+        "zh-CN": "已有记录已保留。这里的问题尚未定位到具体主机，请展开诊断核对。",
+    },
+    changeHost: {
+        "en-US": "Choose another host under “Filter” or go back to “All sessions”.",
+        "zh-CN": "在「筛选」中选择其他主机，或返回「全部会话」。",
+    },
+    scope: {
+        "en-US":
+            "Your selection is unchanged. There’s no connection information for this host right now.",
+        "zh-CN": "保留了原来的显示范围，当前没有这台主机的连接信息。",
+    },
+});

@@ -1,5 +1,5 @@
 import type { BoardService } from "../../extensions/service.js";
-import type { diagnosticLabel, healthStatus } from "../../i18n/health.js";
+import { type diagnosticLabel, healthDetail, type healthStatus } from "../../i18n/health.js";
 import type { BoardCatalog, HostCatalog, HostIdentity, HostOption } from "../browse/scope";
 import type { BoardSnapshot } from "../controller";
 
@@ -216,34 +216,33 @@ function primaryHostStatus(
 }
 
 function sessionListEffect({ idle, listError, current }: HostReading) {
-    if (idle) return "只显示缓存，尚未确认更新";
-    if (listError) return "暂时无法更新，保留已有记录";
-    if (!current.lastSuccessAt) return "最近读取情况尚未确认";
-    return current.scanComplete ? "已读取" : "尚未读取完整";
+    if (idle) return healthDetail("listCached");
+    if (listError) return healthDetail("listStale");
+    if (!current.lastSuccessAt) return healthDetail("listUnknown");
+    return current.scanComplete ? healthDetail("listRead") : healthDetail("listPartial");
 }
 
 function sectionReadEffect({ idle, current }: HostReading) {
-    if (!current.nativeSections) return "不使用原生分组";
-    if (current.nativeError || !current.nativeVerified || idle) return "尚未确认更新，保留上次位置";
-    return "已读回";
+    if (!current.nativeSections) return healthDetail("groupsDisabled");
+    if (current.nativeError || !current.nativeVerified || idle) return healthDetail("groupsStale");
+    return healthDetail("groupsRead");
 }
 
 function readingEffects(reading: HostReading) {
     const { idle, current, partial, blocked, readonly } = reading;
     const runtime =
         idle || !current.runtimeVerified
-            ? "尚未连接，保留原状态"
+            ? healthDetail("runtimeOffline")
             : partial
-              ? "部分更新未完成"
-              : "已连接";
+              ? healthDetail("runtimePartial")
+              : healthDetail("runtimeReady");
     const changes =
-        idle || blocked ? "暂不可用" : readonly ? "部分会话只读" : "请以卡片上可用的操作为准";
-    return [
-        `会话列表：${sessionListEffect(reading)}`,
-        `自动状态：${runtime}`,
-        `状态分组：${sectionReadEffect(reading)}`,
-        `修改与归档：${changes}`,
-    ];
+        idle || blocked
+            ? healthDetail("editsBlocked")
+            : readonly
+              ? healthDetail("editsReadOnly")
+              : healthDetail("editsAvailable");
+    return [sessionListEffect(reading), runtime, sectionReadEffect(reading), changes];
 }
 
 function hostEffects(
@@ -254,12 +253,11 @@ function hostEffects(
 ) {
     const { catalog, projectError } = reading;
     const effects = readingEffects(reading);
-    if (projectError || cachedProjects) effects.push("项目资料来自上次记录，暂未确认更新。");
-    if (diagnostic.pendingProject)
-        effects.push("有会话的项目归属待确认，可在此主机的全部项目中查看。");
+    if (projectError || cachedProjects) effects.push(healthDetail("projectsStale"));
+    if (diagnostic.pendingProject) effects.push(healthDetail("projectsPending"));
     if (catalog) {
-        effects.push(`目录快照时间：${date(catalog.capturedAt)}`);
-        if (catalog.pending) effects.push("目录正在刷新，当前先显示上次可用结果。");
+        effects.push(healthDetail("captured", { date: date(catalog.capturedAt) }));
+        if (catalog.pending) effects.push(healthDetail("catalogUpdating"));
     }
     return effects;
 }
@@ -284,15 +282,12 @@ function isReady(reading: HostReading, diagnostic: HostDiagnostics, cachedProjec
 }
 
 function nextStep(reading: HostReading, diagnostic: HostDiagnostics) {
-    if (reading.idle)
-        return reading.host.enabled === false ? "连接后可以查看这台主机上的最新会话。" : "";
+    if (reading.idle) return reading.host.enabled === false ? healthDetail("connect") : "";
     if (reading.listError || reading.current.connected === false)
-        return reading.local
-            ? "确认本机的 Codex 正在运行，然后点「重新检查」。"
-            : "检查这台主机的远程连接，然后点「重新检查」。";
-    if (reading.blocked || reading.readonly) return "请检查这台主机的访问权限，再重新检查连接。";
-    if (diagnostic.pendingProject) return "返回「全部会话」可以找到项目归属尚未确认的会话。";
-    if (diagnostic.attention) return "先点「重新检查」。如果问题仍然存在，可以展开读取详情。";
+        return reading.local ? healthDetail("checkLocal") : healthDetail("checkRemote");
+    if (reading.blocked || reading.readonly) return healthDetail("checkAccess");
+    if (diagnostic.pendingProject) return healthDetail("findSessions");
+    if (diagnostic.attention) return healthDetail("checkFirst");
     return "";
 }
 
@@ -355,11 +350,11 @@ export function healthReports(
     if (global.length)
         reports.push({
             key: "service",
-            label: "其他读取问题",
+            label: healthDetail("otherIssues"),
             status: "partialData",
-            advice: "请重新检查连接。仍未恢复时，可展开技术诊断查看原因。",
+            advice: healthDetail("checkDetails"),
             attention: true,
-            effects: ["已有记录已保留。这里的问题尚未定位到具体主机，请展开诊断核对。"],
+            effects: [healthDetail("issueSource")],
             diagnostics: global,
         });
     if (selectedHost !== "all" && !reports.some((report) => report.key === selectedHost))
@@ -367,8 +362,8 @@ export function healthReports(
             key: selectedHost,
             label: sources.selectedHostLabel(),
             status: "hostUnavailable",
-            advice: "在「筛选」中选择其他主机，或返回「全部会话」。",
-            effects: ["保留了原来的显示范围，当前没有这台主机的连接信息。"],
+            advice: healthDetail("changeHost"),
+            effects: [healthDetail("scope")],
             diagnostics: [],
             attention: true,
         });

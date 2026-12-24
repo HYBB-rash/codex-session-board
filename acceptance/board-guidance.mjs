@@ -282,9 +282,10 @@ async function checkDiagnosticLanguage(scene, remote, row) {
     const before = calls.length;
     const detail = row.querySelector('[data-diagnostic="sessions"]');
     const status = row.querySelector(".host-status");
-    for (const [lang, label, message] of [
-        ["en-US", "Session list: ", "No sessions loaded. Check the connection."],
-        ["zh-CN", "会话列表：", "尚未读取会话，请检查连接"],
+    const effects = row.querySelector(".diagnostics p");
+    for (const [lang, label, message, action] of [
+        ["en-US", "Session list: ", "No sessions loaded. Check the connection.", "Check again"],
+        ["zh-CN", "会话列表：", "尚未读取会话，请检查连接", "重新检查"],
     ]) {
         document.documentElement.lang = lang;
         await until(() => find(".board-page").lang === lang, "language did not update");
@@ -301,6 +302,8 @@ async function checkDiagnosticLanguage(scene, remote, row) {
             detail?.textContent === label + remote.error &&
                 status.dataset.status === "readFailed" &&
                 status.textContent === message &&
+                effects.textContent.startsWith(label) &&
+                row.querySelector("p").textContent.includes(action) &&
                 row.querySelector("strong").textContent === remote.hostLabel,
             "the diagnostic label did not update in place or changed raw host data",
         );
