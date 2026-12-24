@@ -26,6 +26,10 @@ Work 不按目录时间推断轮次结束。核不清轮次时保留管理决定
 
 Codex 以宿主活动目录核对编辑和归档资格，因为外部归档后普通详情仍可读。云端本地表单核对活动目录身份与版本。人工决定独立于执行摘要。无法证明执行发生在决定之后时保留决定。拒绝回执可触发恢复，账本保留未确认提交的读回依据。[原生并发契约](../product-principles.zh.md#archive) · [宿主校验](../../src/extensions/service.ts) · [云端回归](../../src/runtime/board/authority/cloud-board.test.ts)
 
-## 遗留标题任务
+## 标题归属
 
-读取旧账本时略过标题任务，不发起批量改写。下一次合法提交沿用原版本校验，保存现行字段。旧标题即使带有形似状态的文本，也按完整标题显示，因为无法证明这些文字由 Enhancer 写入。[旧记录解码](../../src/migration/session-placement.ts) · [兼容验收](../../acceptance/session-architecture-20261210.zh.md#退役持久标题同步)
+[首次命名](../../src/extensions/desktop/title-generation.ts)只调整已识别的原生提示，写入与同步仍归客户端。[卡片建议](../../src/ui/edit/title-edits.ts)停留在草稿，确认时复核原标题，避免覆盖其他窗口的新决定。
+
+[Work 上下文](../../src/extensions/desktop/work-detail.ts)按当前分支共享。被动展示只读缓存，以免浏览看板就批量加载历史。主动请求才按需补读。
+
+[解码](../../src/migration/session-placement.ts)略过旧标题任务，不批量改写。下次合法提交仍校验版本并只保存现行字段。疑似状态前缀来源不明，保留完整标题。[兼容证据](../../acceptance/session-architecture-20261210.zh.md#退役持久标题同步)

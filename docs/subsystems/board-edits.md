@@ -26,6 +26,10 @@ The [migration decoder](../../src/migration/session-placement.ts) reads historic
 
 Codex checks the active directory for edits and archive because archived detail remains readable. Cloud edits verify active identity and revision. Preserve choices until proven phase progression. Rejections can trigger recovery. The journal keeps uncertain submissions for readback. [Native concurrency contract](../product-principles.md#archive) · [Host checks](../../src/extensions/service.ts) · [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)
 
-## Legacy title jobs
+## Title ownership
 
-The decoder ignores old title jobs without a bulk rewrite. The next valid commit retains revision checks and saves current fields. A title may contain text that resembles a state label. Its origin is unknown, so the UI displays it in full. [Decoder](../../src/migration/session-placement.ts) · [Compatibility evidence](../../acceptance/session-architecture-20261210.zh.md#退役持久标题同步)
+[Initial naming](../../src/extensions/desktop/title-generation.ts) adapts recognized prompts. Desktop owns persistence and sync. Confirm [drafts](../../src/ui/edit/title-edits.ts) against the original title to protect concurrent edits.
+
+[Work context](../../src/extensions/desktop/work-detail.ts) follows the selected branch. Passive display requires cache hits. Only explicit requests fetch missing history.
+
+[Decoding](../../src/migration/session-placement.ts) ignores legacy title jobs without bulk rewrites. Commits retain revision checks and current fields. Keep prefixes of uncertain origin. [Evidence](../../acceptance/session-architecture-20261210.zh.md#退役持久标题同步)

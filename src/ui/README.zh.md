@@ -24,7 +24,7 @@
 
 ## 编辑草稿
 
-[桌面听写](../extensions/desktop/sticky-dictation.ts)仅在[已核实的版本](../extensions/desktop/fedora-modules.ts)借用当前窗口空闲的录音器，不操作会话输入框。一次[麦克风按下](edit/board-voice.ts)只对当时的搁置和账号授权有效。刷新和恢复草稿都不能延续这次意图。识别结果可能反复修订，中间文本不写入可恢复草稿。只有用户主动在[卡片](shared/card/StickyRecorder.tsx)上停止听写才直接保存最终结果。编辑器内听写仍需确认。
+[桌面听写](../extensions/desktop/sticky-dictation.ts)仅在[已核实的版本](../extensions/desktop/fedora-modules.ts)借用当前窗口空闲的录音器，不操作会话输入框。一次[麦克风按下](edit/board-voice.ts)只对当时的搁置和账号授权有效。刷新和恢复草稿都不能延续这次意图。识别结果可能反复修订，中间文本不写入可恢复草稿。[润色](entry/desktop/assistance.ts)只接收最终转写，跳过时直接采用原文。只有用户主动在[卡片](shared/card/StickyRecorder.tsx)上停止听写才直接保存最终结果。编辑器内听写仍需确认。
 
 看板和侧栏的[搁置决定](edit/edits.ts)与[便签](edit/StickyEditor.vue)分开保存。空便签方便日后补写。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)只在本机记忆，刷新保留，提示不写入会话。
 

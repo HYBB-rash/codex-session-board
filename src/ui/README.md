@@ -24,7 +24,7 @@ Theme variables cannot cross between board and sidebar roots. Register scoped st
 
 ## Edit drafts
 
-[Dictation](../extensions/desktop/sticky-dictation.ts) borrows an idle recorder on [verified builds](../extensions/desktop/fedora-modules.ts), leaving Composer untouched. Each [press](edit/board-voice.ts) binds one deferral and account grant. Never replay it or retain partials. Only explicit [card stops](shared/card/StickyRecorder.tsx) save final speech. Editors require confirmation.
+[Dictation](../extensions/desktop/sticky-dictation.ts) borrows idle recorders on [verified builds](../extensions/desktop/fedora-modules.ts), preserving Composer. Each [press](edit/board-voice.ts) binds one deferral and account grant. Never replay it or retain partials. [Cleanup](entry/desktop/assistance.ts) receives final speech only. Skipping keeps raw text. Only explicit [card stops](shared/card/StickyRecorder.tsx) save directly. Editors require confirmation.
 
 [Deferral](edit/edits.ts) and [reasons](edit/StickyEditor.vue) save separately. Blank stickies invite later edits. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
 

@@ -8,11 +8,11 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 **Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
 
-Keep running work recognizable, unobtrusive and inspectable on demand. Show titles alone. Only confirmed native execution permits a slow, steadily rotating light gray ring, static under reduced motion.
+Make running work unobtrusive, recognizable and inspectable on demand. Show titles alone. Only confirmed native execution permits a slow, steadily rotating light gray ring, static under reduced motion.
 
 Only **In progress** defaults to five cards plus stacked edges. Show total and remaining counts. Search reveals every match. Reviews and blockers surface without expansion.
 
-Deferred cards retain context and colored stickies, even blank. Reasons remain optional. Support sequential review and unblocking using only verified native details. Keep reading positions and targets stable.
+Deferred cards keep context and colored stickies, even blank. Reasons are optional. Skippable dictation cleanup preserves intent. Review and unblock sequentially using verified native details. Preserve reading positions and targets.
 
 Start at **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** spans confirmed projectless work across hosts and sources. Quietly show verified nonzero review and blocker counts outside the selected project or Daily sessions, regardless of filters.
 
@@ -69,7 +69,7 @@ The sidebar and board classify each Codex session once using current native fact
 
 ## 4. Visual projection and state consistency
 
-- Project authoritative state at runtime. Users own their full titles. Never persist state in titles or infer state from them.
+- Project authoritative state at runtime. Users own titles and confirm suggestions after initial naming. Never encode or infer state through titles.
 - Optimistic feedback may show eligible changes immediately. Retain intent, causality, versions and recovery data until reliable receipts, readback and appropriate retries confirm them. On definitive failure after retries, verify current state, correct the display and show a brief toast.
 - Rollback, compensation, late receipts and retries must preserve newer authority, user actions, execution facts and titles. Never fabricate history after projection failure. Verify compensation boundaries and surface conflicts.
 - Use conditional ledger writes. The first valid commit wins. Reread stale versions and obtain renewed confirmation for conflicts. Never overwrite blindly, duplicate operations on retry or block unrelated work.
