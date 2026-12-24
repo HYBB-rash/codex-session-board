@@ -205,11 +205,34 @@ function surface(ui, name) {
     return { row, begin, find, inColumn, open };
 }
 
+async function deferralHint(view, card) {
+    const row = view.row(card);
+    const button = row.querySelector(".card-actions .sticky-note.sticky-empty:enabled");
+    check(
+        button?.ariaLabel && !button.textContent.trim() && !row.querySelector(".sticky-strip"),
+        "blank deferral lost its labeled toolbar action or still shows paper",
+    );
+    button.click();
+    const field = () => view.find("#editor[open] #defer-reason");
+    await until(field, "blank deferral did not open");
+    const hint = field().placeholder;
+    check(
+        !field().value && hint.trim() && !row.textContent.includes(hint),
+        "blank deferral hint must stay in the editor placeholder",
+    );
+    view.find("#editor #cancel").click();
+    await until(() => {
+        const editor = view.find("#editor[open]");
+        for (const animation of editor?.getAnimations() ?? []) animation.finish();
+        return !editor;
+    }, "blank deferral did not close");
+    return hint;
+}
+
 async function checkOpening(view, fixture) {
     const { idle, revoked, review, waiting, previous } = fixture.cards;
     await until(() => view.row(idle) && view.row(review), "missing initial cards");
-    const reminder = () => view.row(previous)?.querySelector(".sticky-empty:enabled")?.textContent;
-    const original = reminder();
+    const original = view.find(".column") && (await deferralHint(view, previous));
     const row = view.row(review);
     const unread = row.querySelector(".session-unread[aria-label][title]");
     check(
@@ -225,10 +248,7 @@ async function checkOpening(view, fixture) {
         "duplicate input notice",
     );
     const input = view.row(waiting).querySelector(".follow");
-    if (view.find(".column")) {
-        check(input?.textContent === "有新输入", "input caption lost");
-        check(original?.trim(), "historical deferral without a reason lost its reminder");
-    }
+    if (view.find(".column")) check(input?.textContent === "有新输入", "input caption lost");
     view.open(revoked);
     view.open(idle);
     await until(() => fixture.opened.length, "plain session cannot open");
@@ -241,7 +261,8 @@ async function checkOpening(view, fixture) {
     );
     fixture.publish(Object.values(fixture.cards));
     await until(() => view.row(review), "columns missing after refresh");
-    check(reminder() === original, "refresh changed the reminder");
+    if (original)
+        check((await deferralHint(view, previous)) === original, "refresh changed the reminder");
 }
 
 async function checkDrag(view, { cards, writes }) {
@@ -272,9 +293,19 @@ async function checkDrag(view, { cards, writes }) {
 }
 
 async function checkEditorSurface(view, card) {
-    view.row(card).querySelector('[data-action="edit-note"]').click();
+    const row = view.row(card);
+    const edit = row.querySelector('[data-action="edit-note"]');
+    if (card.state === "in_progress") {
+        check(!edit && !row.textContent.includes(card.note), "running card exposed the note");
+        row.querySelector('[data-action="card-more"]').click();
+        const command = () =>
+            row.querySelector('.dropdown-panel:popover-open [data-command="edit-note"]:enabled');
+        await until(command, "running card lost the edit note command");
+        command().click();
+    } else edit.click();
     await until(() => view.find("#editor[open] #note"), "note editor did not open");
     const dialog = view.find("#editor[open]");
+    check(dialog.querySelector("#note").value === card.note, "editor lost the original note");
     const surface = getComputedStyle(dialog).backgroundColor;
     const ink = getComputedStyle(dialog).color;
     check(
@@ -337,8 +368,11 @@ function checkMove(write, card, target, intent) {
 }
 
 function checkReminder(row, note) {
-    const reminder = row.querySelector(".sticky-empty:disabled");
-    check(reminder?.textContent.trim(), "missing pending reminder");
+    const reminder = row.querySelector(".card-actions .sticky-empty:disabled");
+    check(
+        reminder?.ariaLabel && !reminder.textContent.trim() && !row.querySelector(".sticky-strip"),
+        "pending deferral needs a disabled toolbar action without paper",
+    );
     check(row.textContent.includes(note), "drop erased the note");
 }
 
@@ -373,9 +407,10 @@ async function rollback(view, fixture, both, key, target, intent) {
     );
     const row = both[0].row(card);
     const sticky = row.querySelector('[data-action="edit-defer-reason"]');
+    if (card.state === "in_progress") await checkEditorSurface(both[0], card);
+    else check(row.textContent.includes(card.note), "rollback lost the note");
     check(
-        row.textContent.includes(card.note) &&
-            (card.deferReason ? sticky?.textContent === card.deferReason : !sticky) &&
+        (card.deferReason ? sticky?.textContent === card.deferReason : !sticky) &&
             both.every((source) => source.row(card).draggable) &&
             fixture.writes.length === 1,
         "rollback lost data, retained a false reminder or repeated a write",

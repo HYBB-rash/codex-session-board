@@ -147,8 +147,10 @@ async function start(context, voice = false) {
 function positions() {
     const root = window.board?.root;
     const button = 'button[data-action="edit-defer-reason"]:enabled';
-    const sticky = root?.querySelector(`.card[draggable="true"] ${button}`);
-    const neighbor = root?.querySelector(`.card:not([draggable="true"]) ${button}`);
+    const sticky = root?.querySelector(`.card[draggable="true"] .sticky-strip ${button}`);
+    const neighbor = root?.querySelector(
+        `.card:not([draggable="true"]) .card-actions ${button}.sticky-empty`,
+    );
     if (!sticky || !neighbor) return;
     function center(node) {
         const { x, y, width, height } = node.getBoundingClientRect();
@@ -158,6 +160,7 @@ function positions() {
         note: center(sticky),
         tape: { x: center(sticky).x, y: sticky.getBoundingClientRect().top - 2 },
         neighbor: center(neighbor),
+        neighborTitle: center(neighbor.closest(".card").querySelector(".card-title")),
         title: center(sticky.closest(".card").querySelector(".card-title")),
         review: center(root.querySelector("#column-review .column-heading")),
     };
@@ -208,10 +211,10 @@ function input(socket) {
                 text: type === "keyDown" && key === "Enter" ? "\r" : "",
             });
     }
-    return { mouse, key, hold };
+    return { mouse, key, hold, hover: (point) => send("Mouse", { type: "mouseMoved", ...point }) };
 }
 
-async function checkStickyDrag({ mouse, points, report }) {
+async function checkStickyDrag({ mouse, hover, points, report }) {
     const { note, title, review, neighbor } = points;
     const shift = { ...note, x: note.x + 16 };
     await mouse(points.tape, shift, review, review);
@@ -226,19 +229,20 @@ async function checkStickyDrag({ mouse, points, report }) {
     assert.deepEqual(await report(), [false], "released over the next sticky");
     await mouse(note, title, note);
     assert.deepEqual(await report(), [false], "returning to the sticky opened it");
+    await hover(points.neighborTitle);
     await mouse(neighbor, note, neighbor);
     assert.deepEqual(await report(), [false], "dragging over a fixed card opened it");
 }
 
 test("sticky presses cannot move or open a card while title drags still work", async (context) => {
     const socket = await start(context);
-    const { mouse, key } = input(socket);
+    const { mouse, key, hover } = input(socket);
     const points = await pollOfficial(4000, () => evaluate(socket, `(${positions})()`));
     assert.ok(points, "no editable sticky on the desktop board");
     const { note, title, review } = points;
     const editor = "board.root.querySelector('dialog[open]')?.className ?? false";
     const report = () => evaluate(socket, `[...board.actions, ${editor}]`);
-    await checkStickyDrag({ mouse, points, report });
+    await checkStickyDrag({ mouse, hover, points, report });
     await mouse(note, { ...note, x: note.x + 1 });
     assert.deepEqual(await report(), ["sticky-dialog"], "small pointer jitter prevented editing");
     assert.equal(await evaluate(socket, '!!board.root.querySelector(".voice-start")'), false);
@@ -265,11 +269,11 @@ test("sticky presses cannot move or open a card while title drags still work", a
 
 const microphone = 'button[data-action="dictate-defer-reason"]';
 const shortcut = `.card[draggable=true] ${microphone}`;
-const blank = `.card:not([draggable=true]) ${microphone}`;
+const blank = `.card:not([draggable=true]) .card-actions ${microphone}.sticky-mic`;
 
 async function voicePage(context) {
     const socket = await start(context, true);
-    const { mouse, key, hold } = input(socket);
+    const { mouse, key, hold, hover } = input(socket);
     const run = (expression) => evaluate(socket, expression);
     const wait = (expression) =>
         pollOfficial(2000, async () => (await run(expression)) || undefined);
@@ -288,7 +292,7 @@ async function voicePage(context) {
         return point;
     };
     const tap = async (selector) => mouse(await center(selector));
-    return { run, tap, key, wait, mouse, points, center, hold };
+    return { run, tap, key, wait, mouse, points, center, hold, hover };
 }
 
 async function openVoice(context) {
@@ -336,7 +340,7 @@ test("sticky dictation previews only, restores cancelled text and requires confi
 });
 
 test("sticky dictation keeps the draft on denial and ignores a result after dismissal", async (context) => {
-    const { run, tap, wait } = await openVoice(context);
+    const { run, tap, wait, hover, points } = await openVoice(context);
     await tap(".voice-start");
     await run("latest().reject(new DOMException('denied','NotAllowedError'));true");
     assert.equal(await wait("find('#sticky-feedback')?.textContent.includes('麦克风')"), true);
@@ -346,7 +350,12 @@ test("sticky dictation keeps the draft on denial and ignores a result after dism
     await tap('[aria-label="取消听写"]');
     await tap("#cancel");
     await wait("!find('#editor')?.open");
-    await tap(".card:not([draggable=true]) .sticky-note");
+    await hover(points.neighborTitle);
+    await tap(".card:not([draggable=true]) .card-actions .sticky-empty");
+    assert.ok(
+        await wait("!!find('#editor[open] #defer-reason')"),
+        "empty sticky was not clickable",
+    );
     await run("latest().resolve('不属于此卡');true");
     assert.equal(await run("find('#defer-reason').value"), "");
     assert.deepEqual(await run("board.actions"), []);
@@ -414,10 +423,21 @@ test("one trusted card microphone click appends speech and saves only the confir
 test("keyboard dictation on a blank sticky leaves the reminder out of the draft and request", async (context) => {
     const { run, center, key, tap, wait } = await voicePage(context);
     await center(blank);
-    const hint = await run(`find('${blank}').focus();find(".sticky-empty").textContent`);
-    assert.ok(hint.trim());
+    await run(`find('${blank}').focus();true`);
+    assert.ok(
+        await wait(`board.root.activeElement === find('${blank}') &&
+            find('${blank}').checkVisibility({checkOpacity:true})`),
+        "keyboard did not reveal the microphone",
+    );
+    assert.equal(await run('find(".card-actions .sticky-empty").textContent.trim()'), "");
     await key("Enter", 13);
     assert.ok(await wait("!!find('.voice-stop')"));
+    const hint = await run("field.placeholder");
+    assert.ok(hint.trim());
+    assert.equal(
+        await run(`find('${blank}').closest(".card").textContent.includes(field.placeholder)`),
+        false,
+    );
     assert.deepEqual(await run("[inputs.length, field.value, field.placeholder]"), [1, "", hint]);
     await run("latest().preview('等等');true");
     await key("Escape", 27);
@@ -570,8 +590,17 @@ test("direct speech only appears on currently editable cards in this account", a
     await center(shortcut);
     const mics = "board.root.querySelectorAll('.sticky-mic').length";
     assert.equal(await run(mics), 2);
+    await run("board.sessions[1].readOnly=true;find('#refresh').click();true");
+    assert.ok(await wait(`${mics}===1 && !!find('${shortcut}')`));
+    assert.equal(
+        await run(`find('.card[data-id="'+board.sessions[1].id+'"]').querySelector(
+            '.sticky-paper,[data-command="edit-defer-reason"]') === null`),
+        true,
+        "blank read-only deferral offered a sticky",
+    );
     await run(
-        "board.sessions[0].readOnly=true;board.sessions[1].accountScope='b'.repeat(64);find('#refresh').click();true",
+        `board.sessions[0].readOnly=true;board.sessions[1].readOnly=false;
+        board.sessions[1].accountScope='b'.repeat(64);find('#refresh').click();true`,
     );
     assert.ok(await wait(`${mics}===0`));
     assert.deepEqual(await run("[inputs.length, board.actions]"), [0, []]);

@@ -146,6 +146,8 @@ function boardHost(frame, result, scope) {
             ? { hostId: `${scope}:fixture`, hostLabel: "测试 MacBook" }
             : undefined;
     let session = { ...initialCard(), canDefer, canArchive: true };
+    if (scope === "side-chat")
+        Object.assign(session, { projectId: "fixture", cwd: "/tmp/fixture", catalogCurrent: true });
     if (scope === "cloud-placement")
         session = {
             ...session,
@@ -246,7 +248,13 @@ function boardHost(frame, result, scope) {
                 remoteConnections: [{ ...remoteHost, connected: true, scanComplete: true }],
             }),
         },
-        projectCatalog: { loaded: true, items: [] },
+        projectCatalog: {
+            loaded: true,
+            items:
+                scope === "side-chat"
+                    ? [{ id: "fixture", label: "验收项目", hostId: "local", paths: [session.cwd] }]
+                    : [],
+        },
     });
     const background = {
         board_snapshot: snapshot,
@@ -431,6 +439,15 @@ async function until(read, message, attempts = 90) {
     throw new Error(message);
 }
 
+function chooseCardCommand(card, id) {
+    const trigger = card.querySelector(".card-more");
+    trigger.click();
+    const command = card.querySelector(`:popover-open [data-command="${id}"]:enabled`);
+    requireInBrowser(command, `missing menu command ${id}`);
+    command.click();
+    return trigger;
+}
+
 function pageControls(frame) {
     const child = frame.contentWindow;
     const transfer = new child.DataTransfer();
@@ -546,8 +563,9 @@ async function checkCloudPlacement({ find, drag, title }, { calls, current }) {
             "placement authorized archive",
         );
     }
-    const text = () => find("article.card").textContent;
-    requireInBrowser(text().includes("执行状态未确认"), "missing conservative fallback");
+    const text = () => find(".session-info[open]")?.textContent;
+    const trigger = chooseCardCommand(find("article.card"), "session-info");
+    await until(() => text()?.includes("执行状态未确认"), "missing conservative fallback");
     for (const [execution, caption] of [
         ["in_progress", "正在生成回复"],
         [undefined, "已收到回复，正在核对执行状态"],
@@ -565,7 +583,7 @@ async function checkCloudPlacement({ find, drag, title }, { calls, current }) {
             reason: "unrelated",
         });
         find("#refresh").click();
-        await until(() => text().includes(caption), `missing ${caption}`);
+        await until(() => text()?.includes(caption), `missing ${caption}`);
         requireInBrowser(
             !text().includes("执行状态未确认") && !text().includes("unrelated"),
             "conflicting caption",
@@ -575,7 +593,13 @@ async function checkCloudPlacement({ find, drag, title }, { calls, current }) {
                 !find('article.card button[data-action="archive"]:enabled'),
             "status changed manual placement or archive",
         );
+        requireInBrowser(!find(".card-excerpt"), "manual placement invented a result");
     }
+    find(".session-info").close();
+    await until(
+        () => !text() && find("article.card").getRootNode().activeElement === trigger,
+        "session info did not restore focus",
+    );
 }
 
 async function checkDeferral({ find, drag, child, title }, { calls, current }) {
@@ -588,7 +612,7 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     };
     const column = () => find("article.card")?.closest(".column")?.dataset.state;
     const sticky = () =>
-        find('article.card > .sticky-paper > [data-action="edit-defer-reason"]:enabled');
+        find('article.card .sticky-paper > [data-action="edit-defer-reason"]:enabled');
     drop("deferred");
     await until(() => sticky() || find("#editor[open]"), "drop did not settle");
     requireInBrowser(!find("#editor[open]") && column() === "deferred", "drop opened a form");
@@ -598,14 +622,14 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     );
     requireInBrowser(calls.length === 1, "drop must write once");
     assertSavedCard(calls[0], initial);
-    const placeholder = sticky().textContent;
     requireInBrowser(
-        placeholder.trim() &&
+        !sticky().textContent.trim() &&
+            sticky().closest(".card-actions") &&
             sticky().classList.contains("sticky-empty") &&
             !current().deferReason &&
             current().note === initial.note &&
             !find('article.card [data-action="adjust"]'),
-        "drop did not leave a blank sticky with a hint",
+        "drop did not keep a blank sticky in the action tray",
     );
     const before = current();
     sticky().click();
@@ -614,7 +638,8 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
         "MCP sticky did not open",
     );
     const dialog = find("#editor");
-    requireInBrowser(!field.value && field.placeholder === placeholder, "hint became input");
+    const placeholder = field.placeholder;
+    requireInBrowser(!field.value && placeholder.trim(), "hint became input");
     field.value = " 重新核对后回复 ";
     field.dispatchEvent(new child.Event("input", { bubbles: true }));
     dialog.querySelector("#save").click();
@@ -649,12 +674,19 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     drop("deferred");
     await until(() => calls.length === 4 && sticky(), "second drop did not settle");
     requireInBrowser(
-        sticky().textContent !== placeholder &&
+        !sticky().textContent.trim() &&
             !current().deferReason &&
             !find("#editor[open]") &&
             current().note === initial.note,
-        "new deferral reused an old reason or the previous prompt",
+        "new deferral reused an old reason",
     );
+    chooseCardCommand(find("article.card"), "edit-defer-reason");
+    const next = await until(() => find("#editor[open] #defer-reason"), "missing second editor");
+    requireInBrowser(
+        !next.value && next.placeholder.trim() && next.placeholder !== placeholder,
+        "new deferral reused the previous prompt",
+    );
+    find("#editor #cancel").click();
 }
 
 async function checkMissingDeferredSection({ find, drag, transfer, title }, { calls, current }) {
@@ -728,7 +760,7 @@ async function checkPlacement(controls, host) {
         requireInBrowser(current().state === from, "fixture unexpectedly confirmed the move");
         const hint = find(".sticky-empty")?.textContent;
         requireInBrowser(
-            !find("#editor[open]") && (to !== "deferred" || hint),
+            !find("#editor[open]") && (to !== "deferred" || hint === ""),
             "missing immediate sticky",
         );
         requireInBrowser(
@@ -898,13 +930,15 @@ function checkCardProperties(card, toggle) {
     const summary = project.querySelector("summary");
     const view = card.ownerDocument.defaultView;
     requireInBrowser(properties.contains(toggle), "side chat is outside the card properties");
-    for (const label of [summary, toggle]) {
-        const style = view.getComputedStyle(label);
-        requireInBrowser(
-            style.fontSize === "12px" && style.minHeight === "27px" && style.borderRadius === "7px",
-            "card property dimensions changed",
-        );
-    }
+    requireInBrowser(
+        view.getComputedStyle(summary).fontSize === "12px" &&
+            view.getComputedStyle(summary).backgroundColor === "rgba(0, 0, 0, 0)" &&
+            view.getComputedStyle(toggle).minHeight === "27px" &&
+            view.getComputedStyle(toggle).borderRadius === "7px" &&
+            view.getComputedStyle(toggle.querySelector(".side-chat-activity-icon"))
+                .animationName === "none",
+        "project identity or quiet side-chat action changed",
+    );
     summary.focus();
     summary.click();
     requireInBrowser(
@@ -1189,7 +1223,10 @@ function replySortControls(find) {
     const trigger = () => find("#column-review .column-sort");
     const first = () =>
         find('#column-review article.card button[data-action="preview"]').textContent.trim();
-    const date = () => find("#column-review article.card time").title;
+    const date = () => {
+        requireInBrowser(!find("#column-review article.card time"), "date leaked into card");
+        return trigger().title.split("按").at(-1);
+    };
     const refresh = async () => {
         const button = find("#refresh");
         button.click();
@@ -1365,6 +1402,7 @@ async function check(context, scope) {
         sleep,
         until,
         pageControls,
+        chooseCardCommand,
         checkMcpPreview,
         checkNavigation,
         assertSavedCard,
@@ -2285,7 +2323,11 @@ async function cardBindings(host) {
     const find = (selector) => document.querySelector(selector);
     const title = await until(() => find('[data-action="preview"]'), "session card missing");
     const card = title.closest(".card");
-    card.querySelector(".project-tag summary").click();
+    requireInBrowser(!card.querySelector(".project-tag"), "made up a project for daily work");
+    const trigger = chooseCardCommand(card, "session-info");
+    const dialog = await until(() => card.querySelector(".session-info[open]"), "info missing");
+    dialog.close();
+    await until(() => document.activeElement === trigger, "info lost card focus");
     await sleep(30);
     requireInBrowser(!host.previewReads.length, "a protected click read the session");
     title.focus();
@@ -2322,7 +2364,7 @@ async function webScenarioCheck(context, scenario, helpers, ...args) {
         readFile(new URL("sw.js", assets)),
     ]);
     const setup = `
-        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, choices, chooseOption, choiceValues, ...helpers, scenario].join("\n")}
+        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, chooseCardCommand, choices, chooseOption, choiceValues, ...helpers, scenario].join("\n")}
         const host = isolatedWebHost();
         addEventListener("DOMContentLoaded", () => ${scenario.name}(host, ...${JSON.stringify(args)}).then(
             () => document.querySelector("output").textContent = "passed",
@@ -3206,7 +3248,7 @@ async function pilotRestore(host) {
         () => find(`${selector} .card-title`)?.matches(":focus"),
         "restore card not focused",
     );
-    find(`${selector} .card-actions button:last-child`).click();
+    find(`${selector} [data-action="finish-restore"]`).click();
     primary.archiveRestorePending = false;
     writes[3].resolve({ restored: true });
     await until(
@@ -3518,7 +3560,8 @@ async function nativeCloudProjects(host) {
         "Work project missing",
     );
     requireInBrowser(
-        !find('[data-action="assign-project"]') && !host.cloud.projectRequests.length,
+        !find('[data-action="assign-project"], [data-command="assign-project"]') &&
+            !host.cloud.projectRequests.length,
         "obsolete capability exposed the unsupported move or prefetched projects",
     );
     requireInBrowser(
@@ -3551,7 +3594,7 @@ async function assignCodexProject(host) {
     Object.assign(card, { remote: true, hostId, cwd, projectId: null });
     projects.push({ id: projectId, hostId, label, paths: [cwd], origin: "targetServer" });
     const refresh = () => document.querySelector("#refresh").click();
-    const action = () => document.querySelector('[data-action="assign-project"]:enabled');
+    const action = () => document.querySelector('[data-command="assign-project"]:enabled');
     const displayed = () => document.querySelector(`article[data-id="${card.id}"]`);
     const writes = [];
     const fetchHost = window.fetch;
@@ -3567,7 +3610,8 @@ async function assignCodexProject(host) {
 
     async function submit(revision) {
         const previous = writes.length;
-        (await until(action, "missing confirmed project action")).click();
+        await until(action, "missing confirmed project action");
+        chooseCardCommand(displayed(), "assign-project");
         await until(() => document.querySelector("#project-assignment[open]"), "assignment dialog");
         document.querySelector("#assignment-save").click();
         const write = await until(() => writes[previous], "assignment was not dispatched");
@@ -3678,9 +3722,7 @@ async function confirmedCloudRename(host, receipt) {
     };
     find("#refresh").click();
     await until(() => find(".card .project-tag"), "cloud card did not render");
-    (
-        await until(() => find('.card [data-action="rename"]:enabled'), "editor could not open")
-    ).click();
+    chooseCardCommand(find(".card"), "rename");
     await until(field, "title field did not render");
     input(field(), desired);
     requireInBrowser(!find("#editor #note"), "rename editor included unrelated note");

@@ -88,6 +88,7 @@ export async function stickyEdits(mount) {
     try {
         requireInBrowser(
             paper() === view.card().firstElementChild &&
+                paper().classList.contains("sticky-strip") &&
                 !find('[data-action="adjust"]') &&
                 !/[⋯…]|调整/.test(view.card().textContent),
             "card retained generic controls",
@@ -116,10 +117,11 @@ export async function stickyEdits(mount) {
         );
         function showsReason(text) {
             const button = sticky();
-            if (text) return button.textContent.trim() === text;
+            if (text) return paper().matches(".sticky-strip") && button.textContent.trim() === text;
             return (
-                button.classList.contains("sticky-empty") &&
-                button.textContent.trim() &&
+                button.matches(".card-actions .sticky-note.sticky-empty:enabled") &&
+                !find(".card .sticky-strip") &&
+                !button.textContent.trim() &&
                 button.ariaLabel.includes("补写搁置原因")
             );
         }
@@ -127,7 +129,8 @@ export async function stickyEdits(mount) {
             const input = await lift();
             requireInBrowser(
                 input.value === (card.deferReason ?? "") &&
-                    (card.deferReason || input.placeholder === sticky().textContent),
+                    input.placeholder.trim() &&
+                    !view.card().textContent.includes(input.placeholder),
                 "editor lost current reason",
             );
             set(input, "  " + text + "  ");
@@ -257,13 +260,27 @@ export async function stickyWork(mount) {
     const badge = () => find('[data-action="resume-automatic"]');
     try {
         requireInBrowser(
-            !badge() && !find('[data-action="rename"]'),
+            !badge() && !find('[data-action="rename"],[data-command="rename"]'),
             "offered unverifiable Work actions",
         );
-        const add = find('[data-action="edit-note"]');
-        requireInBrowser(add.textContent === "＋ 添加备注", "missing note affordance");
-        add.focus();
-        requireInBrowser(getComputedStyle(add).opacity === "1", "keyboard did not reveal add note");
+        const more = find('.card [data-action="card-more"]:enabled');
+        requireInBrowser(
+            more &&
+                !find('[data-action="edit-note"],.note-add,.note-preview') &&
+                !view.card().textContent.includes("＋ 添加备注"),
+            "blank note occupied the card or lost its menu",
+        );
+        more.focus();
+        await until(
+            () => view.root.activeElement === more && more.checkVisibility({ checkOpacity: true }),
+            "keyboard did not reveal card actions",
+        );
+        more.click();
+        const add = await until(
+            () => find('.dropdown-panel:popover-open [data-command="edit-note"]:enabled'),
+            "missing add note command",
+        );
+        requireInBrowser(add.textContent === "添加备注", "blank note offered an edit command");
         add.click();
         const note = await until(() => find("#editor[open] #note"), "note field missing");
         set(note, "Work 备注");
