@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { startWindows, windowsRunningMessage } from "./windows.js";
+import { startWindows } from "./windows.js";
 import { windowsFamily } from "./windows-host.js";
 
 test("Windows uses the registered application ID and ignores user-writable alias executables", (t) => {
@@ -37,7 +37,7 @@ test("Windows uses the registered application ID and ignores user-writable alias
     assert.ok(!script.includes(installation.alias));
     assert.ok(!script.includes("Start-Process"));
     activation.mock.mockImplementation(() => JSON.stringify("unverified"));
-    assert.throws(() => startWindows(installation), /完全退出 Codex/);
+    assert.throws(() => startWindows(installation), { issue: "packageChanged" });
     activation.mock.mockImplementation(() => "null");
-    assert.throws(() => startWindows(installation), { message: windowsRunningMessage });
+    assert.throws(() => startWindows(installation), { issue: "running" });
 });

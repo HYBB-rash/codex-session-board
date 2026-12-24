@@ -13,6 +13,7 @@ import {
 import { userInfo } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { platformIssue, platformText } from "../../i18n/command/platform.js";
 import { logs, windowStateDir } from "../paths.js";
 import { atomicWrite, withFileDescriptor } from "../system-files.js";
 import {
@@ -40,7 +41,7 @@ import {
     type ReportRejection,
     safeFault,
 } from "./proof.js";
-import { locateWindows, startWindows, windowsHostOwner, windowsRunningMessage } from "./windows.js";
+import { locateWindows, startWindows, windowsHostOwner } from "./windows.js";
 import { windowsProfile } from "./windows-host.js";
 
 export interface OfficialLaunch {
@@ -69,11 +70,11 @@ function optionalRead<Value>(read: () => Value | null): Value | null {
 function controlFile(file: string, startedAt?: string) {
     const seen = lstatSync(file);
     if (!seen.isFile() || seen.nlink !== 1 || seen.size > 16_384)
-        throw new Error("控制文件类型异常");
+        throw platformIssue("controlType");
     if (process.platform !== "win32" && (seen.uid !== process.getuid?.() || seen.mode & 0o022))
-        throw new Error("控制文件权限异常");
+        throw platformIssue("controlRights");
     if (startedAt !== undefined && !(seen.mtimeMs >= Date.parse(startedAt)))
-        throw launcherFault("port-stale", "调试端口记录已过期");
+        throw launcherFault("port-stale", platformText("stale"));
     const flags =
         process.platform === "win32"
             ? constants.O_RDONLY
@@ -81,7 +82,7 @@ function controlFile(file: string, startedAt?: string) {
     return withFileDescriptor(file, flags, (fd) => {
         const opened = fstatSync(fd);
         if (opened.dev !== seen.dev || opened.ino !== seen.ino || opened.ctimeMs !== seen.ctimeMs)
-            throw new Error("控制文件已替换");
+            throw platformIssue("replaced");
         return readFileSync(fd, "utf8");
     });
 }
@@ -130,7 +131,7 @@ export async function pollOfficial<Value>(
 export function defaultDataDir(): string {
     if (process.platform === "win32") {
         const { APPDATA: appData } = process.env;
-        if (!appData) throw new Error("找不到当前 Windows 用户的 APPDATA 目录");
+        if (!appData) throw platformIssue("appData");
         return path.join(appData, windowsProfile);
     }
     return process.platform === "linux" ? linuxDataDir() : macDataDir();
@@ -281,7 +282,7 @@ interface LaunchOptions {
 
 export function validateWindowsOptions(options: LaunchOptions): void {
     if (options.appDir || options.dataDir || options.extraArgs?.length)
-        throw new Error("增强启动器只使用当前用户的官方 Codex 与默认配置目录");
+        throw platformIssue("defaults");
 }
 
 function eligible(launch: OfficialLaunch) {
@@ -395,7 +396,7 @@ async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     const installation = locateWindows();
     checkDebugProfile(installation.dataDir);
     const { appDir, binary, dataDir, build } = installation;
-    if (dataDir !== defaultDataDir()) throw new Error("当前用户的 Windows 配置目录与系统不一致。");
+    if (dataDir !== defaultDataDir()) throw platformIssue("windowsProfile");
     const previous = readLaunch();
     if (previous && (await ownedWindow(previous, officialPort(previous)))) return previous;
     const startedAt = new Date().toISOString();
@@ -407,15 +408,13 @@ async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
         if (await ownedWindow(launch, officialPort(launch))) return true;
         return undefined;
     });
-    if (!ready)
-        throw new Error(`未能确认本次启动的 Codex 独占回环调试端口。${windowsRunningMessage}`);
+    if (!ready) throw platformIssue("windowsPort");
     writeLaunch(launch);
     return launch;
 }
 
 function requireIdleMac() {
-    if (macHasDesktop())
-        throw new Error("Codex 已在运行但无法核实启动来源，请先完全退出 Codex 再启动。");
+    if (macHasDesktop()) throw platformIssue("unknownSource");
 }
 
 function startMac(binary: string) {
@@ -451,7 +450,7 @@ async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
         current.binary !== host.binary ||
         current.dataDir !== host.dataDir
     )
-        throw new Error("官方 Codex 在启动检查期间发生更新，请重新启动。");
+        throw platformIssue("changed");
     checkDebugProfile(current.dataDir);
     const startedAt = new Date().toISOString();
     const child = startMac(host.binary);
@@ -460,7 +459,7 @@ async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
         error = failure;
     });
     const { pid } = child;
-    if (!pid) throw new Error("无法启动 Codex");
+    if (!pid) throw platformIssue("unable");
     let created: string | null = null;
     const ready = await pollOfficial(options.timeoutMs ?? 25000, async () => {
         if (error) throw error;
@@ -471,7 +470,7 @@ async function macLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
         if (!(await ownedWindow(launch, officialPort(launch)))) return;
         return launch;
     });
-    if (!ready) throw new Error(`无法核实本次启动的官方 Codex 与调试端口，请查看日志：${logPath}`);
+    if (!ready) throw platformIssue("unverified", { path: logPath });
     writeLaunch(ready);
     return ready;
 }
@@ -481,13 +480,13 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
     if (process.platform === "linux") {
         const { launchLinux } = await import("./linux-launch.js");
         const launch = await launchLinux(true, readLaunch(), [], options.preferLocalDaemon);
-        if (!launch) throw new Error("Codex 增强版没有启动");
+        if (!launch) throw platformIssue("stopped");
         writeLaunch(launch);
         return launch;
     }
     if (process.platform === "win32") return windowsLaunch(options);
     if (process.platform === "darwin") return macLaunch(options);
-    throw new Error("当前系统不支持 Codex 增强版启动器。");
+    throw platformIssue("unsupported");
 }
 
 export async function probeOfficial(
@@ -505,7 +504,7 @@ export async function probeOfficial(
                 JSON.stringify(readLaunch(receiptDirectory)) !== receipt
             ) {
                 reject?.({ reason: "launch-receipt" });
-                throw new Error("看板服务对应的官方 Codex 启动实例已变更");
+                throw platformIssue("hostChanged");
             }
             return check(launch);
         });

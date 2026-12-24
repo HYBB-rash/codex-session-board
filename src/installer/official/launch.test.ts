@@ -586,7 +586,7 @@ test("an expected PID and a later receipt must refer to the very same launch", {
     const { fetch, setTargets } = fakeEndpoint(context);
     const { addresses } = fakeSocket(context);
     setTargets([appPage]);
-    await assert.rejects(app.attachOfficial(process.pid + 1), /已变更/);
+    await assert.rejects(app.attachOfficial(process.pid + 1), { issue: "hostChanged" });
     assert.equal(fetch.mock.callCount(), 0);
     await assert.rejects(
         app.attachOfficial(process.pid, appPage.id, undefined, {
@@ -908,7 +908,7 @@ for (const phase of ["before", "after"]) {
         const checks = owner.mock.callCount();
         app.writeReceipt(process.pid, "replaced");
         release();
-        await assert.rejects(attaching, /已变更/);
+        await assert.rejects(attaching, { issue: "hostChanged" });
         assert.deepEqual(await other, []);
         assert.equal(checks, phase === "before" ? 0 : 1);
         assert.equal(owner.mock.callCount(), checks);

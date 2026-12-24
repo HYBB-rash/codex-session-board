@@ -80,11 +80,11 @@ test("a reviewed profile accepts only its own RPM header, payload and version, n
     );
     sdk.fedoraProfiles = [profile, { ...next, rendererSha256: "7".repeat(64) }];
     assert.equal(rpmIdentity(record), undefined);
-    assert.throws(() => requireCompatibleBuild(profile.version), /冲突/);
-    assert.throws(() => requireCompatibleBuild(next.version), /冲突/);
+    assert.throws(() => requireCompatibleBuild(profile.version), { issue: "fedoraRenderer" });
+    assert.throws(() => requireCompatibleBuild(next.version), { issue: "fedoraRenderer" });
     sdk.fedoraProfiles = [profile, profile];
     assert.equal(rpmIdentity(record), undefined);
-    assert.throws(() => requireCompatibleBuild(profile.version), /冲突/);
+    assert.throws(() => requireCompatibleBuild(profile.version), { issue: "fedoraBuild" });
     sdk.fedoraProfiles = [{ ...profile, version: "26.1212.21740" }];
-    assert.throws(() => requireCompatibleBuild("26.1212.21740"), /冲突/);
+    assert.throws(() => requireCompatibleBuild("26.1212.21740"), { issue: "fedoraBuild" });
 });

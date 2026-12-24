@@ -41,7 +41,7 @@ test("macOS never probes a stale page after the newly launched PID has exited", 
     const signals = t.mock.method(process, "kill", () => {
         throw new Error("ESRCH");
     });
-    await assert.rejects(launchOfficial({}), /无法核实/);
+    await assert.rejects(launchOfficial({}), { issue: "unverified" });
     assert.equal(spawn.mock.callCount(), 1);
     assert.equal(fetch.mock.callCount(), 0);
     assert.ok(signals.mock.calls.every(({ arguments: args }) => args[1] === 0));
@@ -54,9 +54,9 @@ test("an unknown Mac build, preexisting process, alternate profile or extra swit
         { dataDir: "/tmp/other" },
         { extraArgs: ["--no-sandbox"] },
     ])
-        await assert.rejects(launchOfficial(options), /默认配置/);
+        await assert.rejects(launchOfficial(options), { issue: "defaults" });
     running.mock.mockImplementation(() => true);
-    await assert.rejects(launchOfficial({}), /已在运行/);
+    await assert.rejects(launchOfficial({}), { issue: "unknownSource" });
     locate.mock.mockImplementation(() => {
         throw new Error("unknown build");
     });
@@ -67,7 +67,7 @@ test("an unknown Mac build, preexisting process, alternate profile or extra swit
 test("a Mac desktop disappearing during discovery never lets a new launch skip preflight", async (t) => {
     const { spawn, running, preflight } = mockDarwin(t);
     running.mock.mockImplementationOnce(() => true);
-    await assert.rejects(launchOfficial({}), /已在运行/);
+    await assert.rejects(launchOfficial({}), { issue: "unknownSource" });
     assert.equal(preflight.mock.callCount(), 0);
     assert.equal(spawn.mock.callCount(), 0);
 });
@@ -81,13 +81,13 @@ test("Mac startup refuses a failed socket probe and rechecks the installation an
     preflight.mock.mockImplementationOnce(async () => {
         running.mock.mockImplementationOnce(() => true);
     });
-    await assert.rejects(launchOfficial({}), /已在运行/);
+    await assert.rejects(launchOfficial({}), { issue: "unknownSource" });
     preflight.mock.mockImplementationOnce(async () => {
         const host = locate.mock.calls[0]?.result;
         assert.ok(host);
         locate.mock.mockImplementationOnce(() => ({ ...host, build: "changed" }));
     });
-    await assert.rejects(launchOfficial({}), /更新/);
+    await assert.rejects(launchOfficial({}), { issue: "changed" });
     assert.equal(preflight.mock.callCount(), 3);
     assert.equal(spawn.mock.callCount(), 0);
 });

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { release } from "node:os";
 import * as path from "node:path";
+import { platformIssue } from "../../i18n/command/platform.js";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments, officialEnvironment } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
@@ -31,12 +32,9 @@ interface WindowsHostSnapshot extends WindowsOwner {
     peers: LoopbackPeer[];
 }
 
-export const windowsRunningMessage =
-    "请先完全退出当前 Windows 会话中的 Codex，再从看板快捷方式启动";
-
 export function powershellPath(): string {
     const { SystemRoot: root } = process.env;
-    if (!root) throw new Error("找不到 Windows 系统目录");
+    if (!root) throw platformIssue("windowsRoot");
     return path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
 
@@ -75,7 +73,7 @@ export function locateWindows() {
         process.arch !== "x64" ||
         !(Number(release().split(".")[2]) >= 22000)
     )
-        throw new Error("请使用 Windows 11 x64 正式版。");
+        throw platformIssue("windowsVersion");
     const registration = windowsPowerShell<WindowsRegistration | null>(`${registrationProbe}
 $os = Get-CimInstance Win32_OperatingSystem
 if (!$registration -or $os.ProductType -ne 1 -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { 'null'; exit }
@@ -95,7 +93,7 @@ function unreadableOwner(record: OwnerQuery): OwnerQuery {
         typeof hasCommand !== "boolean" ||
         !["not-found", "owner-denied", "exception"].includes(failure)
     )
-        throw new Error("进程身份探测结果不完整");
+        throw platformIssue("processDetails");
     return {
         source: "GetOwnerSid",
         probePid,
@@ -108,7 +106,7 @@ function unreadableOwner(record: OwnerQuery): OwnerQuery {
 
 function readWindowsSnapshot(port?: number) {
     if (port !== undefined && (!Number.isSafeInteger(port) || port <= 0 || port > 65535))
-        throw new Error("无效的 TCP 端口");
+        throw platformIssue("tcpPort");
     const sockets =
         port === undefined
             ? "$tcp = @()"
@@ -171,7 +169,7 @@ $peers = @($tcp | Where-Object {
 }
 export function windowsSnapshot(port?: number): WindowsHostSnapshot {
     const sample = readWindowsSnapshot(port);
-    if ("ownerError" in sample) throw new Error("无法确认 Windows 进程所有者");
+    if ("ownerError" in sample) throw platformIssue("owner");
     return sample;
 }
 
@@ -264,7 +262,7 @@ export function windowsDebugInstance(
     launch: { pid: number; binary: string; created?: string },
 ): WindowsInstance | null {
     const [instance] = snapshot.instances;
-    if (snapshot.instances.length > 1) throw new Error(windowsRunningMessage);
+    if (snapshot.instances.length > 1) throw platformIssue("running");
     if (!instance || instance.pid !== launch.pid || !sameExecutable(instance.binary, launch.binary))
         return null;
     if (!instance.created || (launch.created !== undefined && instance.created !== launch.created))
@@ -294,12 +292,9 @@ try {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }`);
-    if (child === "unverified")
-        throw new Error(
-            "启动后无法核实 Windows 安装包。请保存工作并完全退出 Codex，确认调试端口已关闭，再从官方入口启动。",
-        );
-    if (!child) throw new Error(windowsRunningMessage);
+    if (child === "unverified") throw platformIssue("packageChanged");
+    if (!child) throw platformIssue("running");
     if (!Number.isSafeInteger(child.pid) || child.pid <= 0 || !/^\d+$/.test(child.created))
-        throw new Error("无法确认官方 Codex 启动进程");
+        throw platformIssue("child");
     return child;
 }

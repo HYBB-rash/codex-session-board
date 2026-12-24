@@ -1,4 +1,5 @@
 import { win32 } from "node:path";
+import { platformText } from "../../i18n/command/platform.js";
 import { sha256File } from "../file-hash.js";
 import { buildVerifier } from "./host-integrity.js";
 import { launcherFault, rejectedBuild } from "./proof.js";
@@ -129,7 +130,7 @@ export function windowsBuild(registration: WindowsRegistration | null) {
         const label = /^[0-9.]{1,30}$/.test(version) ? version : "";
         throw rejectedBuild(
             label,
-            `Windows 官方 Codex ${label} 注册、签名或版本不匹配，请从官方图标启动。`,
+            platformText("registration", { version: label || platformText("unknownVersion") }),
         );
     }
     const { appDir, dataDir, alias } = registration;
@@ -138,7 +139,7 @@ export function windowsBuild(registration: WindowsRegistration | null) {
     const build = verify(files, () => {
         for (const [name, digest] of fingerprints) {
             if (sha256File(win32.join(appDir, name)) !== digest)
-                throw launcherFault("package", `Windows 官方文件指纹不匹配：${name}`);
+                throw launcherFault("package", platformText("fingerprint", { name }));
         }
         return registration.name;
     });

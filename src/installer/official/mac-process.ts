@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { statSync } from "node:fs";
 import { createServer } from "node:net";
+import { platformIssue } from "../../i18n/command/platform.js";
 import { type LoopbackPeer, ownsLoopbackConnection } from "./connection-owner.js";
 import { debugArguments } from "./host-integrity.js";
 import { sharedListenerRejection } from "./mac-listener.js";
@@ -52,7 +53,7 @@ export function macHasDesktop(exceptPid?: number) {
     const listing = query("/bin/ps", ["-axww", "-o", "pid=,comm="]);
     const rows = listing.split("\n");
     if (!rows.some((row) => row.trimStart().startsWith(`${process.pid} `)))
-        throw new Error("无法核实 macOS 进程列表。");
+        throw platformIssue("processes");
     return rows.some((row) => {
         const [, pid, command] = /^\s*(\d+)\s+(.+)$/.exec(row) ?? [];
         return (
@@ -221,5 +222,5 @@ export async function requireMacNetworkEvidence() {
         v6.close();
         v4.close();
     }
-    throw new Error("无法核实系统 TCP 监听表，未开启调试。请从官方图标启动。");
+    throw platformIssue("tcpTable");
 }

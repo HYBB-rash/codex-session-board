@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readlinkSync, readSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
+import { platformIssue, platformText } from "../../i18n/command/platform.js";
 import { locateApp } from "../detect.js";
 import { sha256File } from "../file-hash.js";
 import { bundlePlist, extractPlist } from "../mac/plist.js";
@@ -71,7 +72,7 @@ function macBuild(appDir: string, binary: string) {
         !process.getuid?.() ||
         !applicationDirs().includes(appDir)
     )
-        throw new Error("请在 Apple Silicon 上以普通用户运行官方 Codex。");
+        throw platformIssue("appleSilicon");
     const plist = bundlePlist(appDir);
     const seal = join(appDir, "Contents/_CodeSignature/CodeResources");
     const archive = join(appDir, "Contents/Resources/app.asar");
@@ -96,7 +97,7 @@ function macBuild(appDir: string, binary: string) {
             const label = /^[0-9.]{1,30}$/.test(version) ? version : "";
             throw rejectedBuild(
                 label,
-                `此 macOS 构建 ${label} 未通过完整性或兼容性检查，请从官方图标启动。`,
+                platformText("macIntegrity", { version: label || platformText("unknownVersion") }),
             );
         }
         return version;
@@ -111,8 +112,7 @@ export function locateMac() {
             extractPlist(plist, "CFBundleIdentifier").trim() === "com.openai.codex"
         );
     });
-    if (!appDir || others.length)
-        throw new Error("未找到唯一的官方 Codex 应用，请核对 Applications 目录。");
+    if (!appDir || others.length) throw platformIssue("macMissing");
     const { binary } = locateApp(appDir);
     return { appDir, binary, dataDir: macDataDir(), build: macBuild(appDir, binary) };
 }

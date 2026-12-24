@@ -24,7 +24,7 @@ const registration: WindowsRegistration = {
 
 test("Windows rejects unregistered, sideloaded, redirected and unknown MSIX builds before hashing", () => {
     assert.ok(supportedWindowsPackage(registration));
-    assert.throws(() => windowsBuild(null), /注册/);
+    assert.throws(() => windowsBuild(null), { reason: "package", version: "" });
     for (const mismatch of [
         { name: "other" },
         { dataDir: "C:\\Users\\sample\\AppData\\Roaming\\Codex\\web\\chatgpt-desktop" },
@@ -41,7 +41,7 @@ test("Windows rejects unregistered, sideloaded, redirected and unknown MSIX buil
     ]) {
         const other = { ...registration, ...mismatch };
         assert.ok(!supportedWindowsPackage(other));
-        assert.throws(() => windowsBuild(other), /签名或版本/);
+        assert.throws(() => windowsBuild(other), { reason: "package" });
     }
 });
 
@@ -66,6 +66,6 @@ test("a Store upgrade requires the complete matching registration and a pinned b
             appDir: updated.appDir.replace("2500", "2501"),
         },
     ]) {
-        assert.throws(() => windowsBuild({ ...updated, ...mismatch }), /签名或版本/);
+        assert.throws(() => windowsBuild({ ...updated, ...mismatch }), { reason: "package" });
     }
 });

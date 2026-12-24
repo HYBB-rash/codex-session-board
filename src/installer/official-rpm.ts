@@ -1,5 +1,6 @@
 import { fedoraProfiles } from "../extensions/desktop/fedora-profiles.js";
 import { consistentRenderer, fedoraBase } from "../extensions/desktop/fedora-renderers.js";
+import { platformIssue, platformText } from "../i18n/command/platform.js";
 import { rejectedBuild, rejectedVersion } from "./official/proof.js";
 
 export const officialApp = "/usr/lib/chatgpt";
@@ -85,10 +86,10 @@ export function isUnknownRpm(error: unknown, version: string) {
 export function requireCompatibleBuild(version: string) {
     const build = builds.find((candidate) => candidate.version === version);
     const profiles = fedoraProfiles.filter((entry) => entry.version === version);
-    if (profiles.length > 1 || (build && profiles.length)) throw new Error("Fedora 构建登记冲突");
+    if (profiles.length > 1 || (build && profiles.length)) throw platformIssue("fedoraBuild");
     const profile = profiles[0];
     if (profile) {
-        if (!consistentRenderer(profile, fedoraProfiles)) throw new Error("Fedora 渲染登记冲突");
+        if (!consistentRenderer(profile, fedoraProfiles)) throw platformIssue("fedoraRenderer");
         const { binarySha256, launcherSha256, backendSha256, archiveSha256, rendererSha256 } =
             profile;
         return {
@@ -101,13 +102,9 @@ export function requireCompatibleBuild(version: string) {
         };
     }
     if (!build)
-        throw Object.assign(
-            rejectedBuild(
-                version,
-                `官方 chatgpt RPM ${version} 尚未通过兼容性验证，请从原版入口打开。`,
-            ),
-            { [unknownRpm]: true },
-        );
+        throw Object.assign(rejectedBuild(version, platformText("fedoraUnknown", { version })), {
+            [unknownRpm]: true,
+        });
     return {
         ...build,
         launcherSha256: "8f983245c6c07070e2cdc480be50ec239e0f18ee36069126649d0692595c86ad",

@@ -6,7 +6,6 @@ import {
     powershellString,
     windowsDebugInstance,
     windowsProcessCreated,
-    windowsRunningMessage,
     windowsSnapshot,
 } from "./windows.js";
 
@@ -30,7 +29,7 @@ test("a Windows launch must identify the sole desktop process by executable, PID
     assert.throws(
         () => windowsDebugInstance({ ...snapshot, instances: [instance, second] }, launch),
         {
-            message: windowsRunningMessage,
+            issue: "running",
         },
     );
 });

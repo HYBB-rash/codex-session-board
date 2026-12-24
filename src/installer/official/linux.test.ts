@@ -269,11 +269,20 @@ test("official RPM identity and renderer hashes stay scoped to the exact build",
     assert.equal(next.binarySha256, installed.binarySha256);
     assert.notEqual(latest.binarySha256, next.binarySha256);
     assert.equal(latest.launcherSha256, next.launcherSha256);
-    assert.throws(() => requireCompatibleBuild("26.1212.21741"), /兼容性/);
+    assert.throws(() => requireCompatibleBuild("26.1212.21741"), {
+        reason: "package",
+        version: "26.1212.21741",
+    });
     for (const key of ["archiveSha256", "rendererSha256", "backendSha256"] as const)
         assert.equal(new Set([installed[key], current[key], next[key], latest[key]]).size, 4);
-    assert.throws(() => requireCompatibleBuild("26.1209.32028"), /兼容性/);
-    assert.throws(() => requireCompatibleBuild("26.1201.41126"), /兼容性/);
+    assert.throws(() => requireCompatibleBuild("26.1209.32028"), {
+        reason: "package",
+        version: "26.1209.32028",
+    });
+    assert.throws(() => requireCompatibleBuild("26.1201.41126"), {
+        reason: "package",
+        version: "26.1201.41126",
+    });
 });
 
 test("the original desktop entry accepts ChatGPT URL and file arguments without flags", () => {

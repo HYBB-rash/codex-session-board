@@ -23,7 +23,7 @@ test("Windows ownership requires the current user SID and interactive login sess
         assert.ok(!windowsOwnerMatches(owner, other));
     assert.ok(!windowsOwnerMatches({ ...owner, session: 0 }, { ...owner, session: 0 }));
     assert.equal(windowsProcessCreated(Number.NaN), null);
-    assert.throws(() => windowsSnapshot(65536), /TCP/);
+    assert.throws(() => windowsSnapshot(65536), { issue: "tcpPort" });
 });
 
 test("Windows resolves the client and server halves of a real loopback connection", {
@@ -156,5 +156,5 @@ test("owner lookup failure records the originating PowerShell process and refuse
     assert.equal(run.mock.callCount(), 1);
     assert.deepEqual(reasons, [["process-owner-query", { source: "GetOwnerSid", ...query }]]);
     response.ownerError.failure = "private";
-    assert.throws(() => windowsSnapshot(35001), /不完整/);
+    assert.throws(() => windowsSnapshot(35001), { issue: "processDetails" });
 });
