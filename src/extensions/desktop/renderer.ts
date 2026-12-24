@@ -1,3 +1,4 @@
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
 import { fedora51550, fedoraWindowApis } from "./fedora-modules.js";
 import { fedoraProfiles } from "./fedora-profiles.js";
 import { consistentRenderer, fedoraBase } from "./fedora-renderers.js";
@@ -81,7 +82,7 @@ function currentRenderer() {
 
 export function recognizedEntry() {
     const renderer = currentRenderer();
-    if (renderer?.state === "ambiguous") throw new Error("原生窗口入口有歧义");
+    if (renderer?.state === "ambiguous") throw new Error(desktopAdapterIssue.ambiguous);
     return renderer?.script;
 }
 

@@ -7,6 +7,7 @@ import { authorityDiagnostics } from "./issues/authority.js";
 import { bridgeDetail, bridgeDiagnostics } from "./issues/bridge.js";
 import { cloudDetail, cloudDiagnostics } from "./issues/cloud.js";
 import { compatDetail, compatDiagnostics } from "./issues/compat.js";
+import { desktopAdapterDiagnostics } from "./issues/desktopAdapter.js";
 import { desktopRequestDiagnostics } from "./issues/desktopRequest.js";
 import { desktopWorldDiagnostics } from "./issues/desktopWorld.js";
 import { historyDiagnostics } from "./issues/history.js";
@@ -24,6 +25,7 @@ import { sideChatDiagnostics } from "./issues/sideChat.js";
 import { storageDiagnostics } from "./issues/storage.js";
 
 const known = new Map([
+    ...desktopAdapterDiagnostics,
     ...desktopRequestDiagnostics,
     ...nativeConnectionDiagnostics,
     ...runtimeDiagnostics,

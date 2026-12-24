@@ -2047,6 +2047,7 @@ const modules = [
     "../i18n/core.js",
     "../i18n/common.js",
     "../i18n/shell.js",
+    "../i18n/wire/desktopAdapter.js",
     "../extensions/sidebar-item.js",
     "./host.js",
     "../extensions/desktop/product-mode.js",

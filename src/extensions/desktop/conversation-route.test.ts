@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { getLocale, readText, setLocale } from "../../i18n/core.js";
+import { diagnosticText } from "../../i18n/diagnostics.js";
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
 import {
     boardLocalDraft,
     boardNewConversation,
@@ -320,7 +323,7 @@ test("a board can dispatch its route once, then a native destination retires tha
     assert.equal(closed(), false);
     const delayed = Promise.resolve().then(() => navigateBesideBoard(id, "/", assert.fail));
     emit({ location: { pathname: "/automations", search: "" } });
-    await assert.rejects(delayed, /其他页面/);
+    await assert.rejects(delayed, { message: desktopAdapterIssue.leftBoard });
 });
 
 test("a delayed cloud navigation only dispatches from its own open card", async (context) => {
@@ -332,7 +335,21 @@ test("a delayed cloud navigation only dispatches from its own open card", async 
         navigateBesideBoard(id, "/c/work", assert.fail, previous),
     );
     setActiveOpen(current);
-    await assert.rejects(delayed, /请求已取消/);
+    await assert.rejects(delayed, (error: unknown) => {
+        assert.ok(error instanceof Error);
+        const message = diagnosticText(error);
+        const locale = getLocale();
+        context.after(() => setLocale(locale));
+        for (const [next, label] of [
+            ["en-US", "The request to open the session was canceled."],
+            ["zh-CN", "会话打开请求已取消"],
+        ] as const) {
+            setLocale(next);
+            assert.equal(error.message, desktopAdapterIssue.cancelled);
+            assert.equal(readText(message), label);
+        }
+        return true;
+    });
     assert.equal(await navigateBesideBoard(id, "/c/work", () => "opened", current), "opened");
     assert.equal(closed(), false);
 });

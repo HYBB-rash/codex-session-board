@@ -1,3 +1,4 @@
+import type { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
 import type { fedora51550 } from "./fedora-modules.js";
 
 export interface DesktopModules {
@@ -95,14 +96,19 @@ export function exported(
     });
     if (keys.length !== 1 || keys[0] === undefined) {
         if (!required) return {};
-        throw new Error("This desktop build does not expose the required sidebar operation");
+        throw new Error(
+            "This desktop build does not expose the required sidebar operation" satisfies typeof desktopAdapterIssue.operation,
+        );
     }
     return modules(keys[0]);
 }
 
 export function legacyExports(modules: DesktopModules, markers: string[], required = true) {
     if (!modules.ids) return exported(modules, markers, required);
-    if (required) throw new Error("官方窗口已加载的模块与所需操作不匹配");
+    if (required)
+        throw new Error(
+            "官方窗口已加载的模块与所需操作不匹配" satisfies typeof desktopAdapterIssue.modules,
+        );
     return {};
 }
 

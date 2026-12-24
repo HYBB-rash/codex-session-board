@@ -1,3 +1,4 @@
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
 import { sidebarBuild } from "./renderer.js";
 
 const commands = {
@@ -58,7 +59,7 @@ function unregisterAll(anchor: Element, callbacks: (() => void)[]) {
     }
     if (errors.length) {
         anchor.setAttribute(failedRelease, "");
-        throw new AggregateError(errors, "原生命令未能全部注销");
+        throw new AggregateError(errors, desktopAdapterIssue.release);
     }
 }
 
@@ -105,7 +106,7 @@ export function protectNativeModeCommands(anchor: Element, registry: NativeComma
                 },
                 { isActive },
             );
-            if (typeof unregister !== "function") throw new Error("原生命令无法注销");
+            if (typeof unregister !== "function") throw new Error(desktopAdapterIssue.unregister);
             releases.push(unregister);
         }
         anchor.setAttribute(registered, "");
@@ -116,7 +117,9 @@ export function protectNativeModeCommands(anchor: Element, registry: NativeComma
         try {
             release();
         } catch (rollback) {
-            throw new AggregateError([error, rollback], "原生命令注册和回退失败", { cause: error });
+            throw new AggregateError([error, rollback], desktopAdapterIssue.rollback, {
+                cause: error,
+            });
         }
         throw error;
     }

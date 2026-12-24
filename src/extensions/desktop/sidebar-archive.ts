@@ -1,3 +1,4 @@
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
 import { sidebarDetached } from "../../sidebar/contract.js";
 import type { SidebarArchiveWrite } from "./cloud-mutation.js";
 import { accountKey, type DesktopAccount } from "./identity.js";
@@ -25,7 +26,7 @@ export function requireSidebarArchive(request: Request) {
         detail: confirmation(request),
     });
     if (!container || other || container.dispatchEvent(challenge))
-        throw new Error("侧栏已关闭或归档资格已变更");
+        throw new Error(desktopAdapterIssue.archive);
 }
 
 export async function withSidebarArchive<T>(
@@ -43,7 +44,7 @@ export async function withSidebarArchive<T>(
         !container.closest("[inert],[aria-hidden=true]") &&
         container.checkVisibility({ visibilityProperty: true }) &&
         current();
-    if (!available()) throw new Error("侧栏已关闭或归档资格已变更");
+    if (!available()) throw new Error(desktopAdapterIssue.archive);
     container.addEventListener(sidebarDetached, () => events.abort(), options);
     container.addEventListener(
         eventType(request.sidebarArchive),

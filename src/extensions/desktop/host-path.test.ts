@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
+import { nativeConnectionIssue } from "../../i18n/wire/nativeConnection.js";
 import { createDesktopConnection, localHostId } from "./connection.js";
 import { hostPath, ledgerPath } from "./host-path.js";
 
@@ -55,7 +57,7 @@ test("home rejects relative, device, stream, ambiguous and traversal names", asy
         "C:\\x\0",
         "/tmp/../test",
     ])
-        await assert.rejects(dataHome(path), /数据目录无效/);
+        await assert.rejects(dataHome(path), { message: nativeConnectionIssue.home });
     for (const path of [".", "..", "a/b", "a\\b", "x:stream"])
-        assert.throws(() => ledgerPath("C:\\home", path), /文件名无效/);
+        assert.throws(() => ledgerPath("C:\\home", path), { message: desktopAdapterIssue.ledger });
 });

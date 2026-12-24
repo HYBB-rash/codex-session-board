@@ -1,3 +1,4 @@
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
 import type {
     ConversationRouteIdentity,
     ConversationTarget,
@@ -284,7 +285,7 @@ export async function navigateBesideBoard<T>(
 ): Promise<Awaited<T>> {
     const anchor = requireBoardRoute(boardRoute);
     if (openAttempt !== undefined && !conversationAnchor(openAttempt))
-        throw new Error("会话打开请求已取消");
+        throw new Error(desktopAdapterIssue.cancelled);
     anchor?.setAttribute(boardDestination, destination);
     try {
         return await navigate();
@@ -297,7 +298,7 @@ export async function navigateBesideBoard<T>(
 export function requireBoardRoute(boardRoute?: string) {
     if (boardRoute === undefined) return null;
     const anchor = findBoardRoute(boardRoute);
-    if (!anchor) throw new Error("原看板已关闭或 Codex 已转到其他页面");
+    if (!anchor) throw new Error(desktopAdapterIssue.leftBoard);
     return anchor;
 }
 

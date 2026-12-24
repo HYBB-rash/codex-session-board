@@ -1,3 +1,5 @@
+import { desktopAdapterIssue } from "../../i18n/wire/desktopAdapter.js";
+
 const driveRoot = /^[a-z]:[\\/]/i;
 const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 
@@ -33,6 +35,7 @@ export function dataHomePath(value: unknown): string | undefined {
 }
 
 export function ledgerPath(directory: string, name: string) {
-    if (!/^[\w.-]+$/.test(name) || name === "." || name === "..") throw new Error("账本文件名无效");
+    if (!/^[\w.-]+$/.test(name) || name === "." || name === "..")
+        throw new Error(desktopAdapterIssue.ledger);
     return directory + (directory.startsWith("/") ? "/" : "\\") + name;
 }
