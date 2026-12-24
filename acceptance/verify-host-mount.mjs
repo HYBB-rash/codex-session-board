@@ -1221,6 +1221,7 @@ const fixture = `<!doctype html>
         return watchWorkspaceRoute(router, id);
       },
       async watchConversation(target, id) {
+        if (target.threadId === "unverifiable") return false;
         return watchConversationRoute(router, target, id);
       },
       mountTasks({ container }, open) {
@@ -1403,6 +1404,86 @@ const fixture = `<!doctype html>
           !modeControl.dispatchEvent(pointer()) || !modeControl.dispatchEvent(key("Enter")))
         throw new Error(dismissal + " retained conversation resources or the mode lock");
     }
+    workspace.removeAttribute("data-app-shell-workspace-row");
+    await openWideConversation({openCard: async () => ({hostId: "local", threadId: "unverifiable"})}, origin);
+    await new Promise(resolve => setTimeout(resolve, 450));
+    const safeClose = covered.querySelector(scrim);
+    if (covered.inert || !safeClose || !isClickable(safeClose.firstElementChild) ||
+        document.querySelector("[data-codex-enhancer-conversation-actions]"))
+      throw new Error("an unverified destination gained a native return action or lost its close control");
+    safeClose.click();
+    workspace.setAttribute("data-app-shell-workspace-row", "");
+    const verifyReturn = async (fault, dismiss, initial = false) => {
+      const flash = document.createElement("style");
+      flash.textContent = "[data-app-shell-workspace-row][data-codex-enhancer-conversation-frame]{width:540px!important}";
+      const undo = initial && fault(flash);
+      origin.focus({preventScroll:true});
+      if (!await openWideConversation({openCard: async () => archiveTarget}, origin))
+        throw new Error("failed to open a conversation for recovery");
+      const originalScrim = covered.querySelector(scrim);
+      const back = () => document.querySelector('[data-codex-enhancer-conversation-close][aria-label="返回看板"]');
+      if (dismiss === "button") {
+        document.head.append(flash);
+        await settle();
+        flash.remove();
+        for (const width of [0, 340]) {
+          left.style.width = titlebar.style.left = width + "px";
+          await settle();
+          if (covered.inert || !fixedMargins(conversation.getBoundingClientRect(), covered.getBoundingClientRect()))
+            throw new Error("a transient reflow or sidebar toggle changed the floating frame");
+        }
+        await new Promise(resolve => setTimeout(resolve, 410));
+        if (covered.inert) throw new Error("a transient reflow triggered recovery");
+      }
+      const repair = initial ? undo : fault(flash);
+      for (let tries = 0; tries < 45 && !back(); tries++) await settle();
+      const button = back();
+      if (!button || !isClickable(button) || !covered.inert || covered.style.clipPath ||
+          document.querySelector("[data-codex-enhancer-conversation-frame], [data-codex-enhancer-conversation-toggle]") ||
+          toggleSideChat.closest("[inert]") || covered.querySelector(scrim) !== originalScrim ||
+          routeListeners.size !== 2 || !near(conversation.getBoundingClientRect().left, left.getBoundingClientRect().right) ||
+          modeControl.dispatchEvent(pointer()) || threadInput.value !== "unsent")
+        throw new Error("layout failure did not expose the same native session with one return path");
+      repair();
+      await settle();
+      if (back() !== button || !covered.inert) throw new Error("the broken frame automatically reopened");
+      const popup = document.createElement("div");
+      popup.setAttribute("data-composer-overlay-floating-ui", "true");
+      document.body.append(popup);
+      threadInput.focus();
+      if (!escapeFrom(threadInput) || back() !== button) throw new Error("the composer menu lost Escape");
+      popup.remove();
+      if (dismiss === "button") button.click();
+      else escapeFrom(threadInput);
+      if (back() || covered.inert || covered.style.visibility || covered.firstElementChild.inert ||
+          originalScrim.isConnected || routeListeners.size !== 1 || !workspace.inert ||
+          boardRoot.activeElement !== origin || list.scrollTop !== 135 || threadInput.value !== "unsent" ||
+          document.querySelectorAll("style").length !== styles)
+        throw new Error("returning from layout failure lost state or leaked the overlay");
+    };
+    await verifyReturn(style => {
+      document.head.append(style);
+      return () => style.remove();
+    }, "button");
+    await verifyReturn(() => {
+      workspace.removeAttribute("data-app-shell-workspace-row");
+      return () => workspace.setAttribute("data-app-shell-workspace-row", "");
+    }, "Escape", true);
+    await verifyReturn(() => {
+      const previous = content.style.width;
+      content.style.width = "1935px";
+      return () => { content.style.width = previous; };
+    }, "Escape");
+    await verifyReturn(style => {
+      style.textContent = "[data-codex-enhancer-conversation-frame] main{flex:0 0 744px!important;margin-left:auto}";
+      document.head.append(style);
+      return () => style.remove();
+    }, "Escape");
+    await verifyReturn(style => {
+      style.textContent = "[data-codex-enhancer-conversation-frame] [data-app-shell-titlebar]{display:none!important}";
+      document.head.append(style);
+      return () => style.remove();
+    }, "Escape", true);
     const canSwitch = () => document.documentElement.dispatchEvent(
       new Event("codex-enhancer:can-switch-mode", {cancelable:true}));
     const editorDialog = document.createElement("dialog");
@@ -1577,9 +1658,13 @@ const fixture = `<!doctype html>
     }
     content.append(draftEditor);
     rightHeader.append(headerGroup);
+    const outgoingPage = conversation.cloneNode(false);
+    outgoingPage.hidden = true;
+    conversation.before(outgoingPage);
     const openingDraft = openWideConversation(() => Promise.resolve(), undefined, {draft: "new"});
     archiveBoard.querySelector(loading).getAnimations()[0].finish();
     if (!await openingDraft) throw new Error("the wide board did not open its new-session popup");
+    outgoingPage.remove();
     const draftPopup = archiveBoard.querySelector(scrim);
     const draftFocus = document.querySelector("[data-codex-enhancer-conversation-toggle]");
     if (!draftFocus) throw new Error("the native draft did not receive its floating controls");
@@ -1603,9 +1688,12 @@ const fixture = `<!doctype html>
     draftFocus.click();
     if (archiveBoard.inert || !archiveBoard.style.clipPath || !draftPopup.isConnected)
       throw new Error("the promoted draft lost its original overlay when leaving focus mode");
+    titlebar.removeAttribute("data-app-shell-titlebar");
+    await new Promise(resolve => setTimeout(resolve, 210));
     publishRoute({historyAction: "PUSH", location: {pathname: "/automations", search: ""}});
-    await settle();
-    if (document.querySelector(page) || workspace.inert || document.activeElement === expand)
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (document.querySelector(page + ", [data-codex-enhancer-conversation-actions]") ||
+        workspace.inert || document.activeElement === expand)
       throw new Error("external navigation should take over without returning launcher focus");
     wideHost.stop();
 

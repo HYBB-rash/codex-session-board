@@ -5,6 +5,7 @@ export const conversationActionSpace = gap + width;
 
 const icons = {
     expand: "M 3 6 V 3 H 6 M 10 3 H 13 V 6 M 13 10 V 13 H 10 M 6 13 H 3 V 10",
+    back: "M 7 3 L 2 8 L 7 13 M 2 8 H 14",
     restore: "M 3 6 H 6 V 3 M 10 3 V 6 H 13 M 13 10 H 10 V 13 M 6 13 V 10 H 3",
     close: "M 4 4 L 12 12 M 12 4 L 4 12",
 };
@@ -106,6 +107,16 @@ export function conversationActions(toggleLayout: () => void, closeOverlay: () =
             );
             group.style.left = "";
             group.style.top = "";
+        },
+        returnToBoard() {
+            mount(document.body, true);
+            if (!toggle.button.isConnected) return;
+            group.style.left = "";
+            group.style.top = "";
+            toggle.button.remove();
+            labelShellButton(close.button, "返回看板");
+            close.icon.setAttribute("d", icons.back);
+            close.button.hidden = false;
         },
         contains: (target: Element) => group.contains(target),
         remove: () => group.remove(),

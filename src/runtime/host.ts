@@ -114,7 +114,7 @@ interface ConversationOverlay {
     background: HTMLElement | null;
     returnFocus: () => void;
     loading: HTMLElement | null;
-    expanded: boolean;
+    mode: "floating" | "focus" | "fallback";
     actions: ReturnType<typeof conversationActions> | null;
     opening?: AbortController;
     clampedReading?: ClampedReadingPosition;
@@ -354,10 +354,12 @@ function placeConversation(
         Object.assign(loading.style, rectangleStyle(viewport));
         return;
     }
+    const frameRules = frame.rules(viewport);
+    if (!frameRules || width <= 0 || height <= 0) return;
     actions?.float(viewport);
     const radius = Math.min(16, viewport.height / 2, viewport.width / 2);
     const rules = `
-        ${frame.rules(viewport) ?? ""}
+        ${frameRules}
         [${PAGE}] { will-change: opacity; pointer-events: none; }
         [${SCRIM}] > [data-edge] { position: absolute; pointer-events: auto; }
         [${SCRIM}] > [data-edge="left"] { inset: 0 auto 0 0; width: ${opening.left}px; }
@@ -378,6 +380,7 @@ function placeConversation(
     `;
     if (style.textContent !== rules) style.textContent = rules;
     panel.style.clipPath = conversationClip(box, opening, radius);
+    return viewport;
 }
 
 function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, radius: number) {
@@ -421,19 +424,27 @@ function placeOverlay(
     panel: HTMLElement,
     box: DOMRect | null,
 ) {
-    const { actions, scrim, expanded } = overlay;
+    const { actions, scrim, mode, frame } = overlay;
+    const floating = mode === "floating";
+    const viewport = box && floating ? placeConversation(box, panel, overlay) : undefined;
+    if (floating && !overlay.loading && actions) {
+        frame.check(panel, viewport, firstVisible(`${ACTIVE_MAIN} ${TIMELINE_SCROLL}`));
+    } else frame.cancel();
     const label = scrim.firstElementChild;
-    const mounted = !!actions && !!box;
+    const mounted = !!actions && !!viewport;
     if (isHtmlElement(label)) label.hidden = mounted;
     scrim.tabIndex = mounted ? -1 : 0;
-    if (box && !expanded) {
-        placeConversation(box, panel, overlay);
-        return;
-    }
+    if (viewport) return;
     if (overlay.style.textContent) overlay.style.textContent = "";
     panel.style.clipPath = "";
-    if (expanded) actions?.restoreIn(host.tasks?.container);
+    if (mode === "focus") actions?.restoreIn(host.tasks?.container);
+    else if (mode === "fallback") actions?.returnToBoard();
     else actions?.remove();
+}
+
+function activeConversationSurface() {
+    const surfaces = [...document.querySelectorAll<HTMLElement>(ACTIVE_MAIN)].filter(displayed);
+    return surfaces.length === 1 ? (surfaces[0] ?? null) : null;
 }
 
 function place(host: HostState): void {
@@ -442,14 +453,14 @@ function place(host: HostState): void {
     const { panel: element, drawer, conversation } = page;
     const natural = () => contentBox(!!drawer);
     const surface =
-        conversation && !conversation.loading && !conversation.expanded
-            ? document.querySelector<HTMLElement>(ACTIVE_MAIN)
-            : null;
+        conversation && !conversation.loading && conversation.mode === "floating"
+            ? activeConversationSurface
+            : undefined;
     const box = conversation ? conversation.frame.box(surface, natural) : natural();
     const workspace = document.querySelector(WORKSPACE);
     blockBoardBackground(
         page,
-        conversation || !box ? null : drawer ? workspace : document.querySelector(ACTIVE_MAIN),
+        conversation || !box ? null : drawer ? workspace : activeConversationSurface(),
     );
     positionBoard(element, workspace, box);
     if (conversation) placeOverlay(host, conversation, element, box);
@@ -464,7 +475,7 @@ function preserveReadingPosition(conversation: ConversationOverlay, relayout: ()
     const atEnd = timeline && timeline.scrollHeight - timeline.clientHeight - top <= 1;
     relayout();
     if (!timeline) return;
-    if (conversation.expanded) {
+    if (conversation.mode !== "floating") {
         const expandedTop = timeline.scrollTop;
         const expandedEnd = timeline.scrollHeight - timeline.clientHeight;
         if (!atEnd && expandedTop < top - 1 && expandedEnd - expandedTop <= 1) {
@@ -475,24 +486,52 @@ function preserveReadingPosition(conversation: ConversationOverlay, relayout: ()
     }
 }
 
+function presentConversation(
+    host: HostState,
+    conversation: ConversationOverlay,
+    panel: HTMLElement,
+    mode: ConversationOverlay["mode"],
+) {
+    conversation.mode = mode;
+    panel.inert = mode !== "floating";
+    panel.style.visibility = panel.inert ? "hidden" : "";
+    place(host);
+}
+
+function showNativeConversation(
+    host: HostState,
+    conversation: ConversationOverlay,
+    reason: string,
+) {
+    const page = host.page;
+    if (
+        page?.conversation !== conversation ||
+        conversation.mode !== "floating" ||
+        !conversation.actions ||
+        conversation.scrim.getAttribute(routeStatus) !== "current" ||
+        page.panel.hasAttribute(workspaceRouteChanged)
+    )
+        return;
+    presentConversation(host, conversation, page.panel, "fallback");
+    host.options.proof("conversation-layout-fallback", { reason });
+}
+
 function setConversationExpanded(
     host: HostState,
     conversation: ConversationOverlay,
-    expanded = !conversation.expanded,
+    expanded = conversation.mode !== "focus",
 ): boolean {
     const panel = host.page?.panel;
-    if (host.page?.conversation !== conversation || !panel) return false;
+    if (host.page?.conversation !== conversation || !panel || conversation.mode === "fallback")
+        return false;
     if (conversation.scrim.getAttribute(routeStatus) !== "current") {
         syncCardRoute(host, conversation);
         return false;
     }
-    if (conversation.expanded === expanded) return true;
+    if ((conversation.mode === "focus") === expanded) return true;
     if (!allowed(host, "toggle-focus")) return false;
     preserveReadingPosition(conversation, () => {
-        conversation.expanded = expanded;
-        panel.inert = conversation.expanded;
-        panel.style.visibility = conversation.expanded ? "hidden" : "";
-        place(host);
+        presentConversation(host, conversation, panel, expanded ? "focus" : "floating");
     });
     conversation.actions?.focus();
     return true;
@@ -501,14 +540,16 @@ function setConversationExpanded(
 function syncCardRoute(host: HostState, conversation: ConversationOverlay): void {
     if (host.page?.conversation !== conversation) return;
     const route = conversation.scrim.getAttribute(routeStatus);
-    if (route === "changed" || (conversation.expanded && route !== "current")) {
+    if (route === "changed" || (conversation.mode !== "floating" && route !== "current")) {
         closePage(host, "target-changed");
         return;
     }
     if (route === "current") {
         conversation.actions ??= conversationActions(
             () => setConversationExpanded(host, conversation),
-            () => dismissConversation(host),
+            () => {
+                if (host.page?.conversation === conversation) dismissConversation(host);
+            },
         );
     } else {
         conversation.actions?.remove();
@@ -526,7 +567,7 @@ function watchNewConversation(
         if ("end" in event || page.conversation !== conversation) return;
         const draft = event.page.kind === "draft";
         const submitted = event.reason === "draft-submitted" && event.page.kind === "conversation";
-        if (event.reason === "native-navigation") return;
+        if (event.reason === "native-navigation") return closePage(host, "target-changed");
         if (draft || submitted) {
             conversation.scrim.setAttribute(routeStatus, "current");
             syncCardRoute(host, conversation);
@@ -586,7 +627,7 @@ function closeConversation(
     clearConversationLoading(conversation);
     conversation.scrim.remove();
     if (conversation.background) conversation.background.inert = false;
-    if (conversation.expanded) {
+    if (conversation.mode !== "floating") {
         panel.inert = false;
         panel.style.visibility = "";
     }
@@ -630,12 +671,15 @@ function mountConversation(
     const conversation: ConversationOverlay = {
         style,
         scrim,
-        frame: conversationFrame(() => render(host)),
+        frame: conversationFrame(
+            () => render(host),
+            (reason) => showNativeConversation(host, conversation, reason),
+        ),
         end: "closed",
         background,
         returnFocus,
         loading,
-        expanded: false,
+        mode: "floating",
         actions: null,
         ...(closed ? { closed } : {}),
     };
@@ -690,7 +734,7 @@ async function waitForConversation(
     while (host.page?.conversation === conversation) {
         const scope = cloudThreadId
             ? renderedCloudPage(cloudThreadId, host.tasks?.container)
-            : document.querySelector(ACTIVE_MAIN);
+            : activeConversationSurface();
         const content = scope && firstVisible(selector, scope);
         const surface = content?.closest(ACTIVE_MAIN);
         if (isHtmlElement(surface) && isHtmlElement(content)) return draft ? content : surface;
@@ -794,7 +838,7 @@ async function openConversation(
 function currentInteraction(host: HostState, event?: KeyboardEvent) {
     const { page } = host;
     const surface = page?.conversation
-        ? page.conversation.expanded
+        ? page.conversation.mode === "focus"
             ? "focus"
             : "conversation"
         : page?.drawer
@@ -1146,7 +1190,7 @@ function reconcileSidebar(host: HostState) {
     const drawer = !!host.page?.drawer;
     const selector = nativeModeControl(drawer);
     host.tasks?.reconcile(
-        drawer && !host.page?.conversation?.expanded,
+        drawer && !host.page?.panel.inert,
         drawer || selector?.ariaExpanded === "true",
     );
     return host.modes?.reconcile(host.tasks?.container, selector);
@@ -1248,7 +1292,7 @@ function shellChanged(mutation: MutationRecord): boolean {
     if (CONVERSATION_MARKERS.includes(name)) return true;
     return (
         element.matches(
-            `${NAVIGATION}, ${WORKSPACE}, ${MAIN_SURFACE}, [data-app-shell-titlebar], [data-app-shell-frame]`,
+            `${NAVIGATION}, ${WORKSPACE}, ${MAIN_SURFACE}, ${TIMELINE_SCROLL}, [data-app-shell-titlebar], [data-app-shell-workspace-row], [data-app-shell-frame]`,
         ) ||
         element.matches(
             name === "hidden" ? `${sidebarScroll}, ${sidebarScroll} > *` : sidebarScroll,
@@ -1317,7 +1361,9 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
         );
     }
     const observer = new MutationObserver((mutations) => {
-        if (mutations.some(shellChanged)) render(host);
+        const style = host.page?.conversation?.style;
+        if (mutations.some((change) => change.target !== style && shellChanged(change)))
+            render(host);
     });
     const stopWatching = (): void => {
         if (signal.aborted) return;
