@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "operation_registry_sha256": "5024b270896c8c38105961a93e21703eb9e5784ca28133129305b432d9437ce9",
+    "operation_registry_sha256": "893492c1cf849a5cb821621f03f4a7e8be389f377ea00883a70c954fb4529c95",
     "evidence": {
         "native-move": {
             "file": "acceptance/session-board-native-checkpoint.md",
@@ -399,9 +399,9 @@
             "file": "src/extensions/discovery.test.ts",
             "test": "persistent exec sessions require matching directory and history while internal rows stay out"
         },
-        "independent-priority": {
+        "independent-sessions": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "ordinary session priorities and lifecycle survive removal of the entire retired service"
+            "test": "ordinary session lifecycle survives removal of the retired todo service"
         },
         "archive-latest": {
             "file": "src/extensions/discovery.test.ts",
@@ -443,13 +443,21 @@
             "file": "src/migration/retirement-archive.test.ts",
             "test": "online backup is recoverable, stays pending and can never authorize a cutover"
         },
-        "priority-receipt": {
-            "file": "src/migration/retirement-commit.test.ts",
-            "test": "loss of the readback resumes by migration operation without a second version"
+        "detached-preview": {
+            "file": "src/migration/retirement-cli.test.ts",
+            "test": "standalone CLI checks dispatch evidence without transferring data to host journals"
         },
-        "priority-conflict": {
-            "file": "src/migration/retirement-commit.test.ts",
-            "test": "a competing target is preserved, blocked independently and cannot be replaced by replay"
+        "legacy-restore": {
+            "file": "src/migration/retirement-archive.test.ts",
+            "test": "legacy revisions and migration markers survive isolated restoration without source writes"
+        },
+        "legacy-cache": {
+            "file": "src/installer/official/cloud-board.test.ts",
+            "test": "legacy task cache fields stay off the board without rewriting other accounts"
+        },
+        "legacy-work-record": {
+            "file": "src/runtime/board/authority/cloud-ledger.test.ts",
+            "test": "cloud record reads exclude misplaced keys without rewriting legacy data"
         },
         "dispatch-proof": {
             "file": "src/migration/retirement-evidence.test.ts",
@@ -695,7 +703,7 @@
     ],
     "operations": {
         "Snapshot": "逐端对照活动、恢复和归档范围，异机同 ID 隔离，撤权清除正文并拒绝旧协议。",
-        "Update": "从已授权入口提交备注、搁置或恢复自动管理意图，拒绝旧状态字段与过期回执，独立读回主机记录。",
+        "Update": "从已授权入口提交备注、修改搁置原因、搁置或恢复自动管理意图，拒绝旧状态字段与过期回执，独立读回主机记录。",
         "Sort": "验回四列偏好、版本竞争与重启持久化。旧列键须拒绝。",
         "ReplySortScope": "HTTP 夹具验证按当前范围读取回复、回执随完成更新及回退保留偏好。待隔离桌面复验筛选范围和账号切换。",
         "Archive": "按来源核实摘要、执行、等待与恢复区的原生资格。确认停止和定时任务影响，取消及无交互入口不得绕过确认。核对原生结果、撤销、重复和迟到提交。",
@@ -837,7 +845,7 @@
                 "archive-without-turn",
                 "archive-recovery-target"
             ],
-            "remaining": "在正式安装件复验主会话执行、批准、问答、停止和失败。两处拖放只开放合格的搁置或取消。编辑重发、回退、重启、归档撤销后核实唯一可打开的会话、备注和优先级。"
+            "remaining": "在正式安装件复验主会话执行、批准、问答、停止和失败。两处拖放只开放合格的搁置或取消。编辑重发、回退、重启、归档撤销后核实唯一可打开的会话、备注和搁置原因。"
         },
         "execution-observation": {
             "status": "partial",
@@ -879,18 +887,20 @@
             "evidence": [
                 "backup-recovery",
                 "online-preservation",
-                "priority-receipt",
-                "priority-conflict",
+                "detached-preview",
+                "legacy-restore",
+                "legacy-cache",
+                "legacy-work-record",
                 "dispatch-proof",
                 "scope-dispatch",
                 "scope-archive",
                 "scope-store",
-                "independent-priority",
+                "independent-sessions",
                 "obsolete-preferences",
                 "session-only-api",
                 "session-only-assets"
             ],
-            "remaining": "逐范围验证封存、附件恢复、真实会话优先级回执与冲突清单。旧端拒写，首发未决保留，核对无活动后台及工作树变化。"
+            "remaining": "逐范围验证封存、附件和原始记录恢复、旧字段隔离与首发核对。旧端拒写，首发未决保留，核对无活动后台及工作树变化。"
         },
         "native-composer": {
             "status": "partial",

@@ -295,7 +295,8 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertTrue({"session-lifecycle", "execution-observation", "client-withdrawal",
                          "retired-data", "native-composer", "work"} <= set(goals))
         self.assertTrue({"weak-observer", "terminal-failure", "session-publication", "event-lifetime",
-                         "priority-receipt", "withdraw-preview", "session-only-assets", "session-only-api",
+                         "detached-preview", "legacy-restore", "legacy-cache", "legacy-work-record",
+                         "withdraw-preview", "session-only-assets", "session-only-api",
                          "historical-v2", "historical-v7", "historical-v8", "published-0", "published-3"} <= tests.keys())
 
     def test_archive_platform_options_cannot_repeat(self):
