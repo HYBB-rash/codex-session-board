@@ -6,6 +6,7 @@ import { bridgeDetail, bridgeDiagnostics } from "./issues/bridge.js";
 import { cloudDetail, cloudDiagnostics } from "./issues/cloud.js";
 import { compatDetail, compatDiagnostics } from "./issues/compat.js";
 import { migrationDetail, migrationDiagnostics } from "./issues/migration.js";
+import { nativeWindowDiagnostics } from "./issues/nativeWindow.js";
 import { projectDiagnostics } from "./issues/project.js";
 import { serviceArchiveDiagnostics } from "./issues/serviceArchive.js";
 import { serviceDetail } from "./issues/serviceDetail.js";
@@ -15,6 +16,7 @@ import { serviceHostDiagnostics } from "./issues/serviceHost.js";
 import { sideChatDiagnostics } from "./issues/sideChat.js";
 
 const known = new Map([
+    ...nativeWindowDiagnostics,
     ...projectDiagnostics,
     ...authorityDiagnostics,
     ...migrationDiagnostics,

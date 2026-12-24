@@ -4,6 +4,7 @@ import type { ArchiveOperation } from "../extensions/desktop/archive-operation.j
 import type { WindowRequest } from "../extensions/desktop/connection.js";
 import type { FedoraWindowApi } from "../extensions/desktop/fedora-modules.js";
 import { fedoraEntries, fedoraWindowBindings } from "../extensions/desktop/renderer.js";
+import type { WindowDiagnostic } from "../i18n/wire/nativeWindow.js";
 import type { WindowStopRead } from "./board/window-stop.js";
 import type { UndoReceipts, windowArchive } from "./window-archive.js";
 import {
@@ -120,9 +121,9 @@ export async function windowRpc(
             window !== window.top ||
             location.origin !== "app://-"
         )
-            throw new Error("无法确认 Codex 原生窗口");
+            throw new Error("无法确认 Codex 原生窗口" satisfies WindowDiagnostic);
         const { pathname: path, search, hash } = new URL(entry.src);
-        if (search || hash) throw new Error("无法确认 Codex 原生窗口");
+        if (search || hash) throw new Error("无法确认 Codex 原生窗口" satisfies WindowDiagnostic);
         const platform = new Map([
             ["/assets/348410.05d7693a3f.js", "win32"],
             ["/assets/348410.db75a7f5a0.js", "linux"],
@@ -137,8 +138,9 @@ export async function windowRpc(
                 "/assets/348410.676ed1a9f4.js",
             ].includes(path)
         )
-            throw new Error("无法确认 Linux 渲染入口");
-        if (platform && official !== platform) throw new Error("无法确认官方窗口平台");
+            throw new Error("无法确认 Linux 渲染入口" satisfies WindowDiagnostic);
+        if (platform && official !== platform)
+            throw new Error("无法确认官方窗口平台" satisfies WindowDiagnostic);
         const api = platform === "linux" && reviewed.includes(path) ? profiles[path] : undefined;
         return { entry, platform, api };
     }
@@ -151,18 +153,20 @@ export async function windowRpc(
         function cached(key: string) {
             const id = ids[key] ?? key;
             const loaded = cache && Object.hasOwn(cache, id) ? cache[id] : undefined;
-            if (loaded?.id !== id || !loaded.exports) throw new Error("原生窗口模块尚未就绪");
+            if (loaded?.id !== id || !loaded.exports)
+                throw new Error("原生窗口模块尚未就绪" satisfies WindowDiagnostic);
             return loaded.exports;
         }
         const modules = api ? (cached as NativeModules) : loader;
         const currentBinding = () => (updated ? modules("iDH4").l() : modules("iDH4").lv());
         const binding = currentBinding();
         if (!binding || binding.abortController.signal.aborted)
-            throw new Error("Codex 窗口尚未连接");
+            throw new Error("Codex 窗口尚未连接" satisfies WindowDiagnostic);
         const hostAtom = updated ? modules("l00C").M : modules("l00C").VN;
-        if (!hostAtom) throw new Error("原生主机连接不可用");
+        if (!hostAtom) throw new Error("原生主机连接不可用" satisfies WindowDiagnostic);
         const connection = platform === "linux" ? modules("l00C").V : undefined;
-        if (platform === "linux" && !connection) throw new Error("原生主机状态不可用");
+        if (platform === "linux" && !connection)
+            throw new Error("原生主机状态不可用" satisfies WindowDiagnostic);
         return { modules, cache, platform, binding, hostAtom, currentBinding, connection, api };
     }
     const { modules, cache, platform, binding, hostAtom, currentBinding, connection, api } =
@@ -180,7 +184,7 @@ export async function windowRpc(
     }
     function readyHosts() {
         const hosts = scope.get(modules("PhR6").D);
-        if (!Array.isArray(hosts)) throw new Error("原生主机目录不可用");
+        if (!Array.isArray(hosts)) throw new Error("原生主机目录不可用" satisfies WindowDiagnostic);
         return hosts.filter((id): id is string => {
             if (typeof id !== "string") return false;
             if (platform === "win32" && id !== "local") return false;
@@ -219,15 +223,15 @@ export async function windowRpc(
         });
     }
     function connectedHost(id: string, client: string | undefined) {
-        if (!ready.includes(id)) throw new Error("原生主机未连接");
+        if (!ready.includes(id)) throw new Error("原生主机未连接" satisfies WindowDiagnostic);
         const host = state(id);
-        if (!readyHost(id, host)) throw new Error("原生主机未连接");
+        if (!readyHost(id, host)) throw new Error("原生主机未连接" satisfies WindowDiagnostic);
         if (client !== undefined && clients.get(host.client) !== client)
-            throw new Error("原生连接已更换");
+            throw new Error("原生连接已更换" satisfies WindowDiagnostic);
         return host;
     }
     const { hostId } = request;
-    if (!request.client) throw new Error("原生连接尚未核对");
+    if (!request.client) throw new Error("原生连接尚未核对" satisfies WindowDiagnostic);
     const host = connectedHost(hostId, request.client);
     if ("kind" in request)
         return request.kind === "archive" ? dispatchArchive(request) : observeStop(request);
@@ -237,8 +241,12 @@ export async function windowRpc(
     }
     function dispatchArchive(request: Extract<WindowRead, { kind: "archive" }>) {
         if (platform === "win32" || !archive || /^remote-control[-:]/.test(hostId))
-            return { status: "rejected", message: "请在官方会话菜单中归档" };
-        if (!request.client || !binding) throw new Error("客户端未提供原生归档能力");
+            return {
+                status: "rejected",
+                message: "请在官方会话菜单中归档" satisfies WindowDiagnostic,
+            };
+        if (!request.client || !binding)
+            throw new Error("客户端未提供原生归档能力" satisfies WindowDiagnostic);
         window.__codexEnhancerArchiveUndos ??= new Map();
         return archive(
             modules as NativeModules & Parameters<typeof archive>[0],
@@ -276,7 +284,7 @@ export async function windowRpc(
         return readyHost(hostId, current) && current.client === host.client;
     }
     function assertBound() {
-        if (!stillBound()) throw new Error("原生连接已更换");
+        if (!stillBound()) throw new Error("原生连接已更换" satisfies WindowDiagnostic);
     }
     const route = modules("Dgwo").V(scope, hostId);
     assertBound();

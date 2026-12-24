@@ -4,6 +4,9 @@ import { runInNewContext } from "node:vm";
 import { fedoraWindowApis } from "../extensions/desktop/fedora-modules.js";
 import { fedoraProfiles } from "../extensions/desktop/fedora-profiles.js";
 import { hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
+import { getLocale, readText, setLocale } from "../i18n/core.js";
+import { diagnosticText } from "../i18n/diagnostics.js";
+import { nativeWindowIssue } from "../i18n/wire/nativeWindow.js";
 import { nativeModeControl, usesWindowRpc } from "./sidebar-tasks.js";
 import { type WindowRead, windowRpc, windowRpcArguments, windowRpcSource } from "./window-rpc.js";
 
@@ -228,9 +231,9 @@ for (const [version, api] of fedoraWindowApis) {
         const row = cached[route];
         assert(row);
         row.id = "other";
-        await assert.rejects(read(), /原生窗口模块/);
+        await assert.rejects(read(), { message: nativeWindowIssue.modules });
         delete cached[route];
-        await assert.rejects(read(), /原生窗口模块/);
+        await assert.rejects(read(), { message: nativeWindowIssue.modules });
         assert.equal(state.sends, 1);
     });
 }
@@ -240,31 +243,35 @@ for (const asset of [updated, fedora, previous]) {
         const { discover, read, state, controller } = fixture(asset);
         const [local] = await discover();
         assert.ok(local && local.hostId === "local");
-        await assert.rejects(read(crypto.randomUUID()), /原生连接已更换/);
+        await assert.rejects(read(crypto.randomUUID()), { message: nativeWindowIssue.replaced });
         assert.equal(state.sends, 0);
         assert.equal(await read(local.client), "served");
         state.ready = false;
-        await assert.rejects(read(local.client), /原生主机未连接/);
+        await assert.rejects(read(local.client), { message: nativeWindowIssue.offline });
         state.ready = true;
         state.host = "remote-ssh:other";
-        await assert.rejects(read(local.client), /原生主机未连接/);
+        await assert.rejects(read(local.client), { message: nativeWindowIssue.offline });
         state.host = "local";
         controller.abort();
-        await assert.rejects(read(local.client), /窗口尚未连接/);
+        await assert.rejects(read(local.client), { message: nativeWindowIssue.disconnected });
         assert.equal(state.sends, 1);
     });
 }
 
 test("window RPC rejects platform mismatches, discards stale readback and refuses an ambiguous document", async () => {
-    await assert.rejects(fixture(fedora, "win32").discover(), /无法确认/);
-    await assert.rejects(fixture(updated, "darwin").discover(), /无法确认/);
+    await assert.rejects(fixture(fedora, "win32").discover(), {
+        message: nativeWindowIssue.platform,
+    });
+    await assert.rejects(fixture(updated, "darwin").discover(), {
+        message: nativeWindowIssue.platform,
+    });
     const { discover, read, state, scripts } = fixture();
     const [local] = await discover();
     assert.ok(local);
     state.replace = true;
-    await assert.rejects(read(local.client), /原生连接已更换/);
+    await assert.rejects(read(local.client), { message: nativeWindowIssue.replaced });
     scripts.push({ src: `app://-${previous}` });
-    await assert.rejects(discover(), /无法确认/);
+    await assert.rejects(discover(), { message: nativeWindowIssue.window });
     assert.equal(state.sends, 1);
 });
 
@@ -287,7 +294,7 @@ for (const asset of [updated, fedora]) {
                 params: { limit: 1 },
                 timeoutMs: 1200,
             }),
-            /原生主机未连接/,
+            { message: nativeWindowIssue.offline },
         );
         assert.equal(
             await request({ ...extra, kind: "read-user-stop", clickedAt: 50, turnId: "turn" }),
@@ -303,10 +310,10 @@ for (const asset of [updated, fedora]) {
                     userId: "u",
                 }),
             ),
-            JSON.stringify({ status: "rejected", message: "请在官方会话菜单中归档" }),
+            JSON.stringify({ status: "rejected", message: nativeWindowIssue.archive }),
         );
         state.wrongLevel = true;
-        await assert.rejects(read(local.client), /原生主机未连接/);
+        await assert.rejects(read(local.client), { message: nativeWindowIssue.offline });
         assert.equal(state.sends, 0);
     });
 
@@ -315,7 +322,7 @@ for (const asset of [updated, fedora]) {
         const [host] = await discover();
         assert.ok(host);
         state.swapOnLookup = true;
-        await assert.rejects(read(host.client), /原生连接已更换/);
+        await assert.rejects(read(host.client), { message: nativeWindowIssue.replaced });
         assert.equal(state.sends, 0);
     });
 }
@@ -377,20 +384,20 @@ test("Fedora pairs the native connection view with the bound client on each elig
     assert.ok(local && ssh && rc);
     assert.equal(new Set(hosts.map((row) => row.client)).size, 3);
     for (const row of hosts) assert.equal(await read(row.hostId, row.client), row.hostId);
-    await assert.rejects(read(remote, local.client), /连接已更换/);
-    await assert.rejects(read(remote, ""), /尚未核对/);
+    await assert.rejects(read(remote, local.client), { message: nativeWindowIssue.replaced });
+    await assert.rejects(read(remote, ""), { message: nativeWindowIssue.unverified });
     state.disconnected = remote;
     assert.equal((await discover()).length, 2);
-    await assert.rejects(read(remote, ssh.client), /未连接/);
+    await assert.rejects(read(remote, ssh.client), { message: nativeWindowIssue.offline });
     state.disconnected = "";
     state.stale = remote;
-    await assert.rejects(read(remote, ssh.client), /未连接/);
+    await assert.rejects(read(remote, ssh.client), { message: nativeWindowIssue.offline });
     state.stale = "";
     registry.set(remote, { hostId: control });
-    await assert.rejects(read(remote, ssh.client), /未连接/);
+    await assert.rejects(read(remote, ssh.client), { message: nativeWindowIssue.offline });
     assert.deepEqual(state.sends, ["local", remote, control]);
     state.swap = true;
-    await assert.rejects(read(control, rc.client), /连接已更换/);
+    await assert.rejects(read(control, rc.client), { message: nativeWindowIssue.replaced });
     assert.notEqual((await discover()).find((h) => h.hostId === control)?.client, rc.client);
 });
 
@@ -480,11 +487,29 @@ test("a new renderer requires an exact compiled path, live Fedora platform and a
             undefined,
             approved,
         );
-    await assert.rejects(discover("linux", []), /无法确认/);
-    await assert.rejects(discover("win32", [asset]), /无法确认/);
-    await assert.rejects(discover("linux", [`${asset}.js`]), /无法确认/);
+    await assert.rejects(discover("linux", []), { message: nativeWindowIssue.window });
+    await assert.rejects(discover("win32", [asset]), { message: nativeWindowIssue.platform });
+    await assert.rejects(discover("linux", [`${asset}.js`]), { message: nativeWindowIssue.window });
     assert.ok(Array.isArray(await discover("linux", [asset])));
     scripts.push({ src: `app://-${fedora}` });
-    await assert.rejects(discover("linux", [asset]), /无法确认/);
-    await assert.rejects(fixture("/assets/348410.unknown.js", "linux").discover(), /无法确认/);
+    await assert.rejects(discover("linux", [asset]), { message: nativeWindowIssue.window });
+    await assert.rejects(fixture("/assets/348410.unknown.js", "linux").discover(), {
+        message: nativeWindowIssue.renderer,
+    });
+});
+
+test("a serialized RPC keeps the same native failure wire value while the interface switches", async (t) => {
+    const before = getLocale();
+    t.after(() => setLocale(before));
+    const { read, state } = fixture();
+    setLocale("en-US");
+    const failure = await read("").catch((error: unknown) => error);
+    assert.ok(failure && typeof failure === "object" && "message" in failure);
+    assert.equal(failure.message, nativeWindowIssue.unverified);
+    const feedback = diagnosticText(failure.message);
+    assert.equal(readText(feedback), "The native connection hasn’t been verified yet.");
+    setLocale("zh-CN");
+    assert.equal(readText(feedback), "原生连接尚未核对");
+    assert.equal(failure.message, nativeWindowIssue.unverified);
+    assert.equal(state.sends, 0);
 });
