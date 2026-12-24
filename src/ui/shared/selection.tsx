@@ -7,6 +7,7 @@ import {
     type Ref,
     ref,
     type SetupContext,
+    type Slot,
     useId,
     watch,
 } from "vue";
@@ -25,6 +26,8 @@ export interface Choice<Value extends string = string> {
     name: string;
     description?: string;
     group?: { id: string; name: string };
+    section?: { id: string; name: string };
+    annotation?: string;
     disabled?: boolean;
 }
 
@@ -40,12 +43,17 @@ type SelectionProps<Value extends string> = Pick<
     disabled?: boolean;
     required?: boolean;
     onChoose: (id: Value) => void;
+    reselect?: boolean;
+    align?: "start" | "end";
+    onExpand?: (open: boolean) => void;
+    footer?: { id: string; name: string; controls: string; activate(): void };
 };
 
 export const Selection = defineComponent(
-    <Value extends string>(props: SelectionProps<Value>, { attrs }: SetupContext) => {
+    <Value extends string>(props: SelectionProps<Value>, { attrs, slots }: SetupContext) => {
         const trigger = ref<HTMLButtonElement>();
-        const panel = usePositionedMenu(trigger);
+        const panel = usePositionedMenu(trigger, props.align);
+        const footer = ref<HTMLButtonElement>();
         const id = useId();
         const listId = `${id}-choices`;
         const query = ref("");
@@ -70,6 +78,7 @@ export const Selection = defineComponent(
         watch(
             panel.expanded,
             (open) => {
+                props.onExpand?.(open);
                 if (open) return;
                 query.value = "";
                 highlighted.value = undefined;
@@ -90,16 +99,29 @@ export const Selection = defineComponent(
             )
                 return;
             panel.close();
-            if (value !== props.selected) props.onChoose(value);
+            if (value !== props.selected || props.reselect) props.onChoose(value);
+        }
+        function tabWithinPanel(event: KeyboardEvent) {
+            if (!footer.value || event.key !== "Tab") return false;
+            const fromFooter = event.target === footer.value;
+            if (event.shiftKey !== fromFooter) return false;
+            event.preventDefault();
+            if (fromFooter) panel.menu.value?.querySelector("input")?.focus();
+            else footer.value.focus();
+            return true;
         }
         function searchKey(event: KeyboardEvent) {
-            if (isComposing(event) || panel.dismiss(event)) return;
+            if (isComposing(event) || tabWithinPanel(event)) return;
+            if (panel.dismiss(event) || event.target === footer.value) return;
             if (event.key === "Enter") {
                 event.preventDefault();
                 if (highlighted.value !== undefined) choose(highlighted.value);
                 return;
             }
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            moveHighlight(event);
+        }
+        function moveHighlight(event: KeyboardEvent) {
             const options = enabled.value;
             const next = nextOption(
                 options,
@@ -130,6 +152,7 @@ export const Selection = defineComponent(
         );
 
         return () => {
+            const { option, value: renderValue, footer: renderFooter } = slots;
             const search = props.search;
             const value = label.value;
             const surface = popup.value;
@@ -137,6 +160,7 @@ export const Selection = defineComponent(
                 <ChoiceList
                     id={listId}
                     optionPrefix={id}
+                    content={option}
                     label={props.label}
                     options={visible.value}
                     selected={props.selected}
@@ -159,7 +183,7 @@ export const Selection = defineComponent(
                         title={title.value}
                         aria-invalid={invalid.value || undefined}
                         aria-describedby={invalid.value ? `${id}-error` : undefined}>
-                        <span class="dropdown-value">{value}</span>
+                        <span class="dropdown-value">{renderValue?.(selected.value) ?? value}</span>
                         <DropdownArrow />
                     </button>
                     <SelectionValidity
@@ -199,6 +223,23 @@ export const Selection = defineComponent(
                                 {query.value.trim() ? "没有匹配的选项" : "没有可选项"}
                             </p>
                         )}
+                        {props.footer && (
+                            <button
+                                ref={footer}
+                                type="button"
+                                id={props.footer.id}
+                                class="dropdown-footer"
+                                aria-haspopup="dialog"
+                                aria-controls={props.footer.controls}
+                                onClick={() => {
+                                    if (props.disabled || !panel.expanded.value) return;
+                                    panel.close();
+                                    props.footer?.activate();
+                                }}>
+                                {renderFooter?.()}
+                                {props.footer.name}
+                            </button>
+                        )}
                     </DropdownPanel>
                 </>
             );
@@ -215,6 +256,10 @@ export const Selection = defineComponent(
             "disabled",
             "required",
             "onChoose",
+            "reselect",
+            "align",
+            "onExpand",
+            "footer",
         ],
     },
 );
@@ -255,6 +300,7 @@ function useChoiceFocus<Value extends string>(
 function ChoiceList<Value extends string>({
     id,
     optionPrefix,
+    content,
     label,
     options,
     selected,
@@ -264,6 +310,7 @@ function ChoiceList<Value extends string>({
 }: {
     id: string;
     optionPrefix: string;
+    content: Slot | undefined;
     label: string;
     options: readonly Choice<Value>[];
     selected: Value | null;
@@ -273,7 +320,7 @@ function ChoiceList<Value extends string>({
 }) {
     const groups = new Map<string | undefined, Choice<Value>[]>();
     for (const option of options) {
-        const key = option.group?.id;
+        const key = (option.section ?? option.group)?.id;
         const group = groups.get(key) ?? [];
         group.push(option);
         groups.set(key, group);
@@ -284,7 +331,7 @@ function ChoiceList<Value extends string>({
             id={searched ? id : undefined}
             {...(searched ? { role: "listbox", "aria-label": label } : { role: "presentation" })}>
             {[...groups.values()].map((items) => {
-                const group = items[0]?.group;
+                const group = items[0]?.section ?? items[0]?.group;
                 return (
                     <div
                         class="dropdown-group"
@@ -301,6 +348,7 @@ function ChoiceList<Value extends string>({
                             <ChoiceOption
                                 key={item.id}
                                 item={item}
+                                content={content}
                                 prefix={optionPrefix}
                                 selected={selected === item.id}
                                 highlighted={highlighted === item.id}
@@ -317,6 +365,7 @@ function ChoiceList<Value extends string>({
 
 function ChoiceOption<Value extends string>({
     item,
+    content,
     prefix,
     selected,
     highlighted,
@@ -324,6 +373,7 @@ function ChoiceOption<Value extends string>({
     choose,
 }: {
     item: Choice<Value>;
+    content: Slot | undefined;
     prefix: string;
     selected: boolean;
     highlighted: boolean;
@@ -337,10 +387,12 @@ function ChoiceOption<Value extends string>({
         "data-option-id": item.id,
         "data-highlighted": highlighted || undefined,
         "aria-selected": selected,
-        "aria-label": [item.name, item.group?.name, item.description].filter(Boolean).join("，"),
+        "aria-label": [item.name, item.group?.name, item.description, item.annotation]
+            .filter(Boolean)
+            .join("，"),
         onClick: () => choose(item.id),
     };
-    const name = (
+    const name = content?.(item) ?? (
         <span>
             {item.name}
             {item.description && <span class="dropdown-description">{item.description}</span>}

@@ -1,5 +1,5 @@
 import { defineComponent, ref, type SetupContext, useId, watch } from "vue";
-import { DropdownPanel, usePositionedMenu } from "./positioned-menu";
+import { DropdownPanel, RadioOptions, usePositionedMenu } from "./positioned-menu";
 
 export interface Command {
     id: string;
@@ -66,4 +66,83 @@ export const CommandMenu = defineComponent(
         );
     },
     { inheritAttrs: false, props: ["label", "commands", "disabled", "onExecute"] },
+);
+
+export interface MenuGroup {
+    id: string;
+    label: string;
+    options: readonly { id: string; name: string }[];
+    selected: string;
+    choose(value: string): void;
+}
+
+interface OptionsMenuProps {
+    label: string;
+    groups: MenuGroup[];
+    disabled: boolean;
+    action?: { id: string; name: string; execute(): void } | undefined;
+}
+
+export const OptionsMenu = defineComponent(
+    (props: OptionsMenuProps, { attrs, slots: { default: content } }: SetupContext) => {
+        const id = useId();
+        const trigger = ref<HTMLButtonElement>();
+        const panel = usePositionedMenu(trigger);
+        watch(
+            () => props.disabled,
+            (disabled) => {
+                if (disabled && panel.expanded.value) panel.close(false);
+            },
+        );
+        function run(action: () => void) {
+            if (!panel.expanded.value || props.disabled) return;
+            panel.close();
+            action();
+        }
+        return () => (
+            <>
+                <button
+                    {...attrs}
+                    {...panel.triggerBindings(id, () => panel.show())}
+                    type="button"
+                    class={["quiet", attrs.class]}
+                    disabled={props.disabled}
+                    title={props.label}
+                    aria-label={props.label}
+                    ref={trigger}>
+                    {content?.()}
+                </button>
+                <DropdownPanel
+                    bindings={panel.menuBindings}
+                    id={id}
+                    kind="menu"
+                    label={props.label}
+                    extraClass="options-menu">
+                    {props.groups.map((group) => (
+                        <RadioOptions
+                            key={group.id}
+                            groupId={group.id}
+                            title={group.label}
+                            options={group.options}
+                            selected={group.selected}
+                            choose={(value) => run(() => group.choose(value))}
+                        />
+                    ))}
+                    {props.action && (
+                        <button
+                            id={props.action.id}
+                            role="menuitem"
+                            data-choice=""
+                            tabindex={-1}
+                            type="button"
+                            class="dropdown-option"
+                            onClick={() => run(() => props.action?.execute())}>
+                            {props.action.name}
+                        </button>
+                    )}
+                </DropdownPanel>
+            </>
+        );
+    },
+    { inheritAttrs: false, props: ["label", "groups", "disabled", "action"] },
 );

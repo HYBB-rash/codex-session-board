@@ -59,13 +59,16 @@ export function DropdownPanel(
 }
 
 export function RadioOptions<Value extends string>({
+    groupId,
     title,
     options,
     selected,
     choose,
-}: Pick<RadioMenuProps<Value>, "title" | "options" | "selected" | "choose">) {
+}: Pick<RadioMenuProps<Value>, "title" | "options" | "selected" | "choose"> & {
+    groupId?: string;
+}) {
     return (
-        <fieldset class="dropdown-group">
+        <fieldset class="dropdown-group" id={groupId} data-value={groupId ? selected : undefined}>
             {title && <legend class="dropdown-group-label">{title}</legend>}
             {options.map(({ id, name, direction }) => (
                 <button
@@ -75,6 +78,7 @@ export function RadioOptions<Value extends string>({
                     type="button"
                     tabindex={-1}
                     role="menuitemradio"
+                    data-option-id={id}
                     data-direction={direction}
                     aria-checked={selected === id}
                     aria-label={name}
@@ -90,13 +94,13 @@ export function DropdownArrow() {
     return <span class="dropdown-arrow" aria-hidden="true" />;
 }
 
-export function usePositionedMenu(trigger: MenuElement) {
+export function usePositionedMenu(trigger: MenuElement, align: "start" | "end" = "end") {
     const menu = ref<HTMLDivElement>();
     const expanded = ref(false);
     const active = () => (menu.value?.getRootNode() as Document | ShadowRoot)?.activeElement;
 
     function place() {
-        if (trigger.value && menu.value) positionMenu(trigger.value, menu.value);
+        if (trigger.value && menu.value) positionMenu(trigger.value, menu.value, align);
     }
     function stopPositioning() {
         window.removeEventListener("resize", place);
@@ -221,8 +225,8 @@ export function nextOption<T>(options: readonly T[], index: number, key: string)
     return undefined;
 }
 
-function positionMenu(trigger: HTMLElement, menu: HTMLElement) {
-    const { top, right, bottom, width } = trigger.getBoundingClientRect();
+function positionMenu(trigger: HTMLElement, menu: HTMLElement, align: "start" | "end") {
+    const { top, left, right, bottom, width } = trigger.getBoundingClientRect();
     const below = innerHeight - bottom - 14;
     const above = top - 14;
     const list = menu.querySelector(".dropdown-list");
@@ -232,6 +236,7 @@ function positionMenu(trigger: HTMLElement, menu: HTMLElement) {
     menu.style.minWidth = `${Math.min(width, innerWidth - 16)}px`;
     menu.style.maxHeight = `${Math.max(0, flip ? above : below)}px`;
     const size = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(right - size.width, innerWidth - size.width - 8))}px`;
+    const start = align === "start" ? left : right - size.width;
+    menu.style.left = `${Math.max(8, Math.min(start, innerWidth - size.width - 8))}px`;
     menu.style.top = `${Math.max(8, flip ? top - size.height - 6 : bottom + 6)}px`;
 }
