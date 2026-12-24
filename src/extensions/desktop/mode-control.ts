@@ -1,10 +1,10 @@
-import { nativeModeCaption, nativeModeTitles } from "./native-copy.js";
+import { nativeCaptionTitle, nativeModeCaption, nativeModeTitles } from "./native-copy.js";
 import type { ProductMode } from "./product-mode.js";
 import { sidebarBuild } from "./renderer.js";
 
 const inactive = '[hidden], [aria-hidden="true"], [data-app-shell-active-page="false"]';
 
-export function modeTitle(button: HTMLButtonElement) {
+function modeTitle(button: HTMLButtonElement) {
     const text = button.textContent?.trim();
     return [...nativeModeTitles.keys()].find((name) => text === name || text === name + name);
 }
@@ -14,7 +14,7 @@ function triggerMode(button: HTMLButtonElement) {
     const mode = title && nativeModeTitles.get(title);
     if (!mode || !button.id || !["true", "false"].includes(button.ariaExpanded ?? "")) return;
     const label = button.ariaLabel;
-    if (nativeModeCaption(label, title)) return mode;
+    if (nativeCaptionTitle(label, mode)) return mode;
     if (
         button.getAttribute("data-codex-enhancer-mode") === mode &&
         nativeModeCaption(label, "Enhancer")

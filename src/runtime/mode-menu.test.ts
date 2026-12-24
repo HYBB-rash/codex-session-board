@@ -90,3 +90,28 @@ test("an unavailable surface or blocked switch defers the enhanced default", () 
     assert.deepEqual(changes, [true, false]);
     assert.equal(button.ariaLabel, "Current: Codex");
 });
+
+for (const [initial, current, prefix] of [
+    ["ChatGPT Work", "ChatGPT 工作", "切换模式，当前模式："],
+    ["ChatGPT 工作", "ChatGPT Work", "Switch mode, current mode: "],
+] as const) {
+    test(`an updated ${current} caption can coexist with the retained ${initial} wordmark`, () => {
+        const changes: boolean[] = [];
+        const menu = createModeMenu(
+            () => true,
+            (active) => changes.push(active),
+            {},
+        );
+        const owner = surface("work");
+        const button = trigger(initial);
+        assert(menu.reconcile(owner, button));
+        button.ariaLabel = prefix + current;
+        assert(menu.reconcile(owner, button));
+        assert.equal(button.textContent, initial);
+        assert.equal(button.ariaLabel, `${prefix}Enhancer`);
+        assert.deepEqual(changes, [true]);
+        menu.stop();
+        assert.equal(button.ariaLabel, prefix + current);
+        assert.equal(button.getAttribute("data-codex-enhancer-mode"), null);
+    });
+}

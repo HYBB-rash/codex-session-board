@@ -5,9 +5,9 @@ import {
     currentModeBinding,
     type ModePopup,
     modeBinding,
-    modeTitle,
     rowLabels,
 } from "../extensions/desktop/mode-control.js";
+import { nativeCaptionTitle } from "../extensions/desktop/native-copy.js";
 import {
     observeProductMode,
     productModeAttribute,
@@ -19,8 +19,8 @@ import {
 
 function selectionLabel(button: HTMLButtonElement, mode: WindowMode, reselect: () => void) {
     const label = button.ariaLabel;
-    const name = modeTitle(button);
-    if (!label || !name || !label.includes(name)) return;
+    const name = nativeCaptionTitle(label, mode.native);
+    if (!label || !name) return;
     const enhanced = label.replace(name, "Enhancer");
     button.ariaLabel = enhanced;
     button.setAttribute("data-codex-enhancer-mode", mode.native);

@@ -19,6 +19,12 @@ export function nativeModeCaption(label: string | null, title: string) {
     return modePrefixes.some((pattern) => pattern.test(prefix));
 }
 
+export function nativeCaptionTitle(label: string | null, expected: ProductMode) {
+    for (const [title, mode] of nativeModeTitles)
+        if (mode === expected && nativeModeCaption(label, title)) return title;
+    return undefined;
+}
+
 export const nativeSessionHeadings = ["Projects", "Recents", "项目", "最近"] as const;
 
 const stopLabels = {

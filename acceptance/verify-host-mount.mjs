@@ -294,6 +294,16 @@ function verifyPopupOwnership({ nativeModeControl }, { createModeMenu }, lifetim
     verify(false);
     button.ariaLabel = originalLabel;
     verify(true);
+    const retained = choice();
+    retained.focus();
+    button.ariaLabel = "Switch mode, current mode: ChatGPT Work";
+    work.querySelector("b").textContent = "ChatGPT Work";
+    verify(true);
+    button.ariaLabel = originalLabel;
+    work.querySelector("b").textContent = "ChatGPT 工作";
+    verify(true);
+    if (document.activeElement !== retained || choice() !== retained || toggles.length)
+        throw Error("a native locale change displaced the focused menu item or changed modes");
     const key = (value) =>
         document.activeElement.dispatchEvent(
             new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }),
