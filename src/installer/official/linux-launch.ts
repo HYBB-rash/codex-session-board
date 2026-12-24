@@ -15,6 +15,7 @@ import {
     officialEnvironment,
 } from "./host-integrity.js";
 import { findCodexPage, type OfficialLaunch, officialPort, pollOfficial } from "./launch.js";
+import { daemonEnvironment } from "./linux-daemon.js";
 import {
     instanceLock,
     linuxBuild,
@@ -39,7 +40,7 @@ function waylandSession() {
     return sessionType === "wayland" || Boolean(display);
 }
 
-function startLinux(args: readonly string[], enhanced: boolean) {
+function startLinux(args: readonly string[], enhanced: boolean, preferLocalDaemon = false) {
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const log = openSync(join(logs, "official.log"), "a", 0o600);
     const desktop = `${enhanced ? linuxEnhancedId : linuxStockId}.desktop`;
@@ -49,6 +50,7 @@ function startLinux(args: readonly string[], enhanced: boolean) {
             cwd: homedir(),
             env: {
                 ...officialEnvironment(),
+                ...(enhanced && preferLocalDaemon && daemonEnvironment()),
                 PATH: ["/usr/bin", "/bin", systemPath].filter(Boolean).join(":"),
                 CHROME_DESKTOP: desktop,
             },
@@ -66,6 +68,7 @@ export async function launchLinux(
     enhanced: boolean,
     previous: OfficialLaunch | null,
     urls: readonly string[] = [],
+    preferLocalDaemon = false,
 ) {
     const [running, ...others] = linuxDesktopProcesses(binary);
     const dataDir = linuxDataDir();
@@ -77,7 +80,7 @@ export async function launchLinux(
         }
         const startedAt = new Date().toISOString();
         return waitForInstance(
-            startLinux(launchArgs(enhanced, urls), enhanced),
+            startLinux(launchArgs(enhanced, urls), enhanced, preferLocalDaemon),
             dataDir,
             startedAt,
             build,

@@ -5,6 +5,7 @@ GenericName=会话看板（内部试用）
 Comment=使用已验证的官方客户端，在本机启用会话管理
 Exec=/usr/libexec/codex-enhancer-trial/launcher start
 Icon=codex-enhancer-trial
+X-Codex-PreferLocalDaemon=true
 Terminal=false
 StartupWMClass=codex-enhancer-trial
 Categories=Development;

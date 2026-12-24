@@ -27,9 +27,14 @@ import {
 } from "./window-controller.js";
 
 const [entry, action, ...rest] = process.argv.slice(2);
+const preferLocalDaemon =
+    process.platform === "linux" &&
+    action === "start" &&
+    rest.length === 1 &&
+    rest[0] === "--prefer-local-daemon";
 const gui =
     entry === "desktop" &&
-    !rest.length &&
+    (!rest.length || preferLocalDaemon) &&
     (action === "start" || action === "status" || action === "disable");
 
 function requireUnmodifiedInstallation() {
@@ -79,7 +84,7 @@ async function main() {
             detect,
             trusted: hasLocalDebugConsent,
             consent: acknowledgeLocalDebug,
-            start: startOfficialWindow,
+            start: () => startOfficialWindow(preferLocalDaemon),
             stop: async () => (await officialBoard()).stopOfficialBoard(),
             dialog: desktopDialog,
         },

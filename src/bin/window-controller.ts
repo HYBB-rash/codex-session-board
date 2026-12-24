@@ -27,7 +27,7 @@ export async function officialHost() {
 }
 
 export const officialBoard = () => import("../installer/official/board.js");
-export async function startOfficialWindow() {
+export async function startOfficialWindow(preferLocalDaemon = false) {
     const trace = boardTrace("launcher");
     let phase = "launch-preflight";
     trace.event(phase);
@@ -38,7 +38,7 @@ export async function startOfficialWindow() {
             const previous = readLaunch();
             phase = "host-launch";
             trace.event(phase);
-            const launch = await launchOfficial({});
+            const launch = await launchOfficial({ preferLocalDaemon });
             phase = "controller-start";
             const { startOfficialBoard } = await officialBoard();
             const service = await startOfficialBoard(launch.pid, trace);

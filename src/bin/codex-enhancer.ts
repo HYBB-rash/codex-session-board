@@ -76,7 +76,7 @@ async function officialCloudProbe(args: readonly string[]): Promise<object> {
 }
 
 const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
-    start: startOfficialWindow,
+    start: () => startOfficialWindow(),
     "trust-local": () => acknowledgeLocalDebug(true),
     "untrust-local": () => acknowledgeLocalDebug(false),
     async "install-launcher"() {

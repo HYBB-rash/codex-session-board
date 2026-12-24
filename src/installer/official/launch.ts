@@ -271,6 +271,7 @@ export async function findCodexPage(port: number | null) {
 }
 
 interface LaunchOptions {
+    preferLocalDaemon?: boolean;
     appDir?: string;
     dataDir?: string;
     extraArgs?: readonly string[];
@@ -479,7 +480,7 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
     validateWindowsOptions(options);
     if (process.platform === "linux") {
         const { launchLinux } = await import("./linux-launch.js");
-        const launch = await launchLinux(true, readLaunch());
+        const launch = await launchLinux(true, readLaunch(), [], options.preferLocalDaemon);
         if (!launch) throw new Error("Codex 增强版没有启动");
         writeLaunch(launch);
         return launch;

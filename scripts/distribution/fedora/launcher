@@ -1,11 +1,14 @@
 #!/usr/bin/bash -p
 set -euo pipefail
-[[ $UID -gt 0 && $UID == "$EUID" && $# == 1 ]] || exit 1
+[[ $UID -gt 0 && $UID == "$EUID" && $# -ge 1 ]] || exit 1
 case "$1" in start|disable|status) ;; *) exit 1 ;; esac
+if [[ $# != 1 ]]; then
+    [[ $# == 2 && $1 == start && $2 == --prefer-local-daemon ]] || exit 1
+fi
 export PATH=/usr/bin:/bin
 unset ENV BASH_ENV OPENSSL_CONF
 for name in ${!NODE_@} ${!LD_@} ${!ELECTRON_@} ${!CODEX_@}; do
     unset "$name"
 done
 base=/usr/libexec/codex-enhancer-trial
-exec "$base/runtime/node" --no-global-search-paths "$base/dist/bin/codex-enhancer.js" desktop "$1"
+exec "$base/runtime/node" --no-global-search-paths "$base/dist/bin/codex-enhancer.js" desktop "$@"
