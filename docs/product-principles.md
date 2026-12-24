@@ -62,8 +62,8 @@ The sidebar and board classify each Codex session once using current native fact
 - Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes and available tags. Moving a card preserves execution and its evidence.
 - Automatic placement follows known facts in the table. Missing detail, eviction and restart preserve placement. Only a new turn or a subsequent phase of the same turn proven later than the decision can supersede it. Distinguish occurrence, observation and decision times. Rereads, syncs, catalog timestamps and read markers cannot establish progression. Preserve decisions when ordering is unclear.
 - Verify native access separately for opening, sending, renaming, archiving and restoring. A verified historical summary can initiate archive without another send, history backfill or management change. Questions, approvals and handoffs inform placement and concurrency checks.
-- Only the user’s Sync history action initiates enumeration of the current directory scope. Support stopping, resuming and repeating it. Report actual scope, counts and incomplete coverage. Merge batches without inferring deletion or archive from gaps. Retire old access on identity change.
-- Browse, filter, search and sort the ledger. Normal observation consumes client data and checks locally. Only explicit sync and native user operations may add cloud requests. Sync never fetches individual transcripts, trees or turns.
+- Only user-initiated Sync history enumerates accessible sessions. Users can stop, resume and repeat it. Report actual scope, counts and incomplete coverage. Merge batches without inferring deletion or archive from gaps. Retire old access on identity change.
+- Browse, filter, search and sort the ledger. Observe client data passively. Only explicit sync and native user actions permit cloud requests, including bounded archive/restore readback by receipt without replay. Sync excludes individual transcripts, trees and turns.
 
 <a id="visual-projection"></a>
 
