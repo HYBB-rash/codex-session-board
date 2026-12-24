@@ -10,7 +10,7 @@
 
 [控制器](controller.ts)按未筛选的活动与归档快照核对会话身份和本次访问。撤权或同 ID 换代时，撤下编辑器、预览、归档正文、复制链接与[近期结果](archive/recent-results.ts)，废弃旧读取和提示。保留按身份隔离的草稿。排序预览使用本地副本，新快照取代预览后，旧回执不能回写。
 
-正常空列留白。读取异常时，看板提示、连接摘要和已打开的详情共用一份[连接状态](health/banner.tsx)。
+单列空着就留白。[整板提示](browse/empty.tsx)与连接详情共用[读取状态](health/banner.tsx)，避免把读取失败当作没有会话。目录重读保留项目范围，后台更新让操作消失时只接回原有焦点。
 
 看板与侧栏的主题变量无法跨根节点继承。局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记。
 
@@ -26,7 +26,7 @@
 
 [桌面听写](../extensions/desktop/sticky-dictation.ts)仅在[已核实的版本](../extensions/desktop/fedora-modules.ts)借用当前窗口空闲的录音器，不操作会话输入框。一次[麦克风按下](edit/board-voice.ts)只对当时的搁置和账号授权有效。刷新和恢复草稿都不能延续这次意图。识别结果可能反复修订，中间文本不写入可恢复草稿。只有用户主动在[卡片](shared/card/StickyRecorder.tsx)上停止听写才直接保存最终结果。编辑器内听写仍需确认。
 
-看板和侧栏的[搁置决定](edit/edits.ts)与[便签](edit/StickyEditor.vue)分开保存。本机保留[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)，刷新后保持一致，提示不写入会话。
+看板和侧栏的[搁置决定](edit/edits.ts)与[便签](edit/StickyEditor.vue)分开保存。空便签方便日后补写。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)只在本机记忆，刷新保留，提示不写入会话。
 
 桌面[编辑器](edit/SessionEditor.vue)与各端便利贴编辑器等待保存回执，网页和 MCP 的其他表单提交后关窗。断线撤下表单，旧回执不能结束后续编辑。
 

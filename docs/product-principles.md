@@ -8,7 +8,7 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 **Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
 
-Show only titles during execution, with progress on demand. Keep notes and context through long deferrals. Help users clear reviews and blockers individually. Show only verified native excerpts and reasons. Quietly show nonzero, verified counts for reviews and blockers outside the current project or Daily sessions, regardless of filters. Preserve reading position and targets as data or controls appear.
+Show only titles during execution, with progress on demand. Deferred cards keep context and a colored sticky, even when blank. Reasons are optional. Support sequential review and blocker resolution. Use only verified native excerpts and reasons. Quietly show verified nonzero review and blocker counts outside the current project or Daily sessions, regardless of filters. Keep reading positions and targets stable.
 
 New windows show **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** groups confirmed projectless work across hosts and sources.
 

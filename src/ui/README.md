@@ -10,7 +10,7 @@ Account changes, service loss and browser history restoration [remount](mount.ts
 
 The [controller](controller.ts) uses unfiltered active and archived visits. Revocation or same-ID reconnection clears editors, previews, transcripts, links, [results](archive/recent-results.ts), pending reads and notices. Draft ownership survives. Sorting copies published preferences and ignores superseded receipts.
 
-Leave empty columns blank. One [health reading](health/banner.tsx) drives error hints, summary and open details.
+Leave empty columns blank. [Board hints](browse/empty.tsx) share [connection status](health/banner.tsx) to distinguish failed reads from empty results. Preserve scope during directory reloads. Restore only displaced focus.
 
 Theme variables cannot cross between board and sidebar roots. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx).
 
@@ -18,7 +18,7 @@ Theme variables cannot cross between board and sidebar roots. Register scoped st
 
 [Attention](browse/attention.ts) uses unfiltered, confirmed snapshots. Optimistic project removal cannot establish projectless status. The open [switcher](browse/project-switcher.tsx) preserves targets as pages arrive. [Scoped searches](browse/filters.ts) can reuse keywords across projects. Query history cache and archives separately.
 
-The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Searching [host and directory facts](browse/project-choices.ts) supplied by callers never grants eligibility. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
+[Dropdowns](../../scripts/check-dropdown-boundary.mjs) share presentation and focus. Searching caller-supplied [directory facts](browse/project-choices.ts) never grants eligibility. Drafts can select existing projects. Use native menus for moves. Forms and actions own confirmation and recovery.
 
 [Target selection](connection/new/target.ts) opens native Composer. Users send there. Recovery reuses the operation or request ID. Remote connection opens Codex settings. Closing the [project panel](projects/ProjectManager.vue) discards pending reads. Returning restores list focus.
 
@@ -26,7 +26,7 @@ The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presen
 
 [Dictation](../extensions/desktop/sticky-dictation.ts) borrows an idle recorder on [verified builds](../extensions/desktop/fedora-modules.ts), leaving Composer untouched. Each [press](edit/board-voice.ts) binds one deferral and account grant. Never replay it or retain partials. Only explicit [card stops](shared/card/StickyRecorder.tsx) save final speech. Editors require confirmation.
 
-[Deferral](edit/edits.ts) and [reasons](edit/StickyEditor.vue) save separately. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
+[Deferral](edit/edits.ts) and [reasons](edit/StickyEditor.vue) save separately. Blank stickies invite later edits. Local [prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) survive refresh without session writes.
 
 Desktop [editors](edit/SessionEditor.vue) and sticky editors await receipts. Other Web and MCP forms close on submission. Disconnect closes forms. Late receipts cannot end newer edits.
 
