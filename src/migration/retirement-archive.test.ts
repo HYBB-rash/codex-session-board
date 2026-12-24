@@ -78,7 +78,7 @@ test("a malformed revision is preserved with a warning and cannot become a succe
     writeFileSync(join(sample.todos, file), "bad-json");
     const { result, directory } = seal(sample);
     assert.equal(summary(result, "verified").status, "needs-review");
-    assert.throws(() => reconcile(result, evidence(sample, result.digest)), /损坏/);
+    assert.throws(() => reconcile(result, evidence(sample, result.digest)), { issue: "damaged" });
     assert.equal(
         readFileSync(join(directory, "contents/snapshot", basename(sample.todos), file), "utf8"),
         "bad-json",
@@ -168,7 +168,7 @@ test("online backup is recoverable, stays pending and can never authorize a cuto
                 writersStopped: true,
                 draftsExported: true,
             }),
-        /停写/,
+        { issue: "evidence" },
     );
     assert.notEqual(seal(sample).directory, directory);
 });

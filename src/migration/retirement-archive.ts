@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { retirementIssue } from "../i18n/command/retirement.js";
 import {
     syncPath,
     withTemporaryDirectorySync,
@@ -27,7 +28,7 @@ const payload = "contents";
 const snapshot = "snapshot";
 
 function same(actual: unknown, expected: unknown) {
-    if (!isDeepStrictEqual(actual, expected)) throw new Error("源文件或保全清单已变化");
+    if (!isDeepStrictEqual(actual, expected)) throw retirementIssue("changed");
 }
 
 function redirected(plan: Plan, path: string) {
@@ -210,8 +211,7 @@ function publish(plan: Plan, from = plan) {
 
 export function seal(raw: unknown) {
     const plan = parsePlan(raw);
-    if (!plan.draftsExported || !plan.writersStopped)
-        throw new Error("旧端退出、未存输入导出后才能封存");
+    if (!plan.draftsExported || !plan.writersStopped) throw retirementIssue("seal");
     return preserve(plan);
 }
 
@@ -246,13 +246,13 @@ function preserve(plan: Plan) {
 }
 
 export function checkDetachedOutput(directory: string, plan: Plan, destination: string) {
-    if (resolve(destination) !== destination) throw new Error("输出路径无效");
+    if (resolve(destination) !== destination) throw retirementIssue("invalid");
     safeDirectory(dirname(destination));
     for (const path of [directory, plan.home, plan.board]) {
         if (!path) continue;
         const offset = relative(path, destination);
         if (!isAbsolute(offset) && offset !== ".." && !offset.startsWith(`..${sep}`))
-            throw new Error("输出必须与原件和封存目录分离");
+            throw retirementIssue("separate");
     }
     assertAbsent(destination);
 }

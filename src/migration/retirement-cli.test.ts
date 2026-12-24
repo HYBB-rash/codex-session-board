@@ -19,6 +19,38 @@ function run(expected: number, ...args: string[]) {
     return result.stdout ? JSON.parse(result.stdout) : null;
 }
 
+test("both CLI languages redact failure details and preserve the machine-readable inspection", (t) => {
+    const sample = oldInstallation(t);
+    const file = join(sample.root, "plan.json");
+    save(file, sample);
+    const reports = [];
+    for (const [language, usage, failed] of [
+        ["en-US", "Usage", "Verification failed"],
+        ["zh-CN", "用法", "核对失败"],
+    ] as const) {
+        const cli = (...args: string[]) =>
+            spawnSync(process.execPath, [join(__dirname, "retirement.js"), ...args], {
+                env: { ...process.env, CODEX_ENHANCER_LANGUAGE: language },
+                encoding: "utf8",
+            });
+        const help = cli("--help");
+        assert.equal(help.status, 0);
+        assert.ok(help.stdout.startsWith(usage));
+        assert.match(help.stdout, /inspect PLAN/);
+        const invalid = cli("apply");
+        assert.equal(invalid.status, 1);
+        assert.equal(invalid.stderr, help.stdout);
+        const refused = cli("verify", file);
+        assert.equal(refused.status, 1);
+        assert.ok(refused.stderr.startsWith(failed));
+        assert.ok(!refused.stderr.includes(sample.root));
+        const inspected = cli("inspect", file);
+        assert.equal(inspected.status, 0);
+        reports.push(inspected.stdout);
+    }
+    assert.equal(reports[0], reports[1]);
+});
+
 test("standalone CLI checks dispatch evidence without transferring data to host journals", (t) => {
     const sample = oldInstallation(t);
     const original = inventory(sample);
@@ -55,10 +87,12 @@ test("standalone CLI checks dispatch evidence without transferring data to host 
     run(1, "preview", directory, proof, details);
     for (const folder of [sample.priorities, sample.board, join(directory, "contents")]) {
         const output = join(folder, "preview.json");
-        assert.throws(() => retirement(["preview", directory, proof, output]), /分离/);
+        assert.throws(() => retirement(["preview", directory, proof, output]), {
+            issue: "separate",
+        });
         assert.equal(existsSync(output), false);
     }
-    assert.throws(() => retirement(["apply", directory, proof, "old-token"]), /inspect PLAN/);
+    assert.throws(() => retirement(["apply", directory, proof, "old-token"]), { issue: "usage" });
     assert.equal(
         run(2, "restore", directory, join(sample.root, "restored")).files,
         run(2, "verify", directory).files,

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { hostId, isUuid } from "../extensions/desktop/identity.js";
+import { retirementIssue } from "../i18n/command/retirement.js";
 import { object } from "../object.js";
 import {
     boardHints,
@@ -56,7 +57,7 @@ export interface ScopeIndex {
 }
 
 function check(valid: unknown): asserts valid {
-    if (!valid) throw new Error("旧记录损坏");
+    if (!valid) throw retirementIssue("corrupt");
 }
 
 function attachmentName(value: unknown, members: Map<string, Member>, prefix: string) {

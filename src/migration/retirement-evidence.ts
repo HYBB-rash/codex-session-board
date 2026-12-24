@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { encodeCardId, isUuid } from "../extensions/desktop/identity.js";
+import { retirementIssue } from "../i18n/command/retirement.js";
 import { object } from "../object.js";
 import type { Archive } from "./retirement-archive.js";
 import { type CacheHint, hash } from "./retirement-files.js";
@@ -114,9 +115,9 @@ function verifiedScope(archive: Archive, raw: unknown) {
         !archive.plan.writersStopped ||
         !archive.plan.draftsExported
     )
-        throw new Error("当前回执与封存范围不符，无法核实旧端停写或原生身份");
+        throw retirementIssue("evidence");
     if (account.problems.length || archive.index.board.problems.length)
-        throw new Error("请先核对损坏的记录或缺失的附件");
+        throw retirementIssue("damaged");
     return { account, threads: evidence.threads, epoch: evidence.epoch };
 }
 

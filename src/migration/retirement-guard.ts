@@ -1,4 +1,5 @@
 import { isUuid } from "../extensions/desktop/identity.js";
+import { retirementIssue } from "../i18n/command/retirement.js";
 import { object } from "../object.js";
 
 export function checkArchivedMarker(data: unknown, scope: string, storeId: string) {
@@ -12,5 +13,5 @@ export function checkArchivedMarker(data: unknown, scope: string, storeId: strin
         !Array.isArray(record.blocked) ||
         !record.blocked.every(isUuid)
     )
-        throw new Error("旧迁移回执无效，请核对主机与账号");
+        throw retirementIssue("marker");
 }

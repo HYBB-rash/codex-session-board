@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { hostId, isSshHost, localHostId } from "../extensions/desktop/identity.js";
+import { retirementIssue } from "../i18n/command/retirement.js";
 import { writePrivateFile } from "../installer/system-files.js";
 import { object } from "../object.js";
 import { inspect, readRegular } from "./files.js";
@@ -25,18 +26,18 @@ const preferences = ["config.json", "ledger.json", "task-cache.json", "todo-cach
 export const hash = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 
 export function safeDirectory(path: string, create = false) {
-    if (!isAbsolute(path) || resolve(path) !== path) throw new Error("需要规范绝对路径");
+    if (!isAbsolute(path) || resolve(path) !== path) throw retirementIssue("absolute");
     const parent = dirname(path);
     if (parent !== path) safeDirectory(parent);
     if (create && !inspect(path)) mkdirSync(path, { mode: 0o700 });
-    if (!inspect(path)?.isDirectory()) throw new Error("目录不存在或未连接");
+    if (!inspect(path)?.isDirectory()) throw retirementIssue("directory");
 }
 
 export function readOwned(path: string) {
     safeDirectory(dirname(path));
     const entry = inspect(path);
     if (entry?.nlink !== 1 || (process.getuid && entry.uid !== process.getuid()))
-        throw new Error("迁移文件缺失或归属不明");
+        throw retirementIssue("missing");
     return readRegular(path);
 }
 
@@ -44,7 +45,7 @@ export function privateDirectory(path: string, create = false) {
     safeDirectory(path, create);
     const stat = inspect(path);
     if (!stat || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
-        throw new Error("需要当前用户的私有目录");
+        throw retirementIssue("privateDirectory");
 }
 
 export function readJson(path: string): unknown {
@@ -58,11 +59,11 @@ function knownHost(host: unknown) {
 function separateArchive(home: string, archive: string, board?: string) {
     for (const path of [home, archive, ...(board === undefined ? [] : [board])]) {
         if (!isAbsolute(path) || resolve(path) !== path || path === dirname(path))
-            throw new Error("请提供完整目录");
+            throw retirementIssue("complete");
     }
     for (const path of [home, ...(board === undefined ? [] : [board])]) {
         if (archive === path || archive.startsWith(path + sep) || path.startsWith(archive + sep))
-            throw new Error("封存目录必须独立于源目录");
+            throw retirementIssue("detached");
     }
 }
 
@@ -70,7 +71,7 @@ export function parsePlan(data: unknown): Plan {
     const value = object<keyof Plan>(data);
     const owner = knownHost(value?.hostId);
     if (!value || !owner || (owner !== localHostId && !isSshHost(owner)))
-        throw new Error("请在已核实的目标主机执行");
+        throw retirementIssue("target");
     const { home, board, archive, writersStopped, draftsExported } = value;
     const disconnected = value.disconnected ?? [];
     if (
@@ -81,7 +82,7 @@ export function parsePlan(data: unknown): Plan {
         !disconnected.every(knownHost) ||
         disconnected.includes(owner)
     )
-        throw new Error("保全范围无效");
+        throw retirementIssue("scope");
     separateArchive(home, archive, board);
     return {
         home,
@@ -100,7 +101,7 @@ function sourceJournals(home: string) {
         /^enhancer-(?:todos|priorities|tasks)-v1-/.test(name),
     );
     for (const name of names) {
-        if (!journalName.test(name)) throw new Error("检测到无法归属的旧存储目录");
+        if (!journalName.test(name)) throw retirementIssue("unknown");
         safeDirectory(join(home, name));
     }
     return names.sort();
@@ -111,7 +112,7 @@ export function inventory(plan: Plan, copyTo?: string, temporary = false) {
     const journals = sourceJournals(plan.home);
     const include = (root: string, folder: string, name: string) => {
         const path = `${folder}/${name}`;
-        if (name.includes("\\") || name.includes("\ufffd")) throw new Error("文件名无法安全保全");
+        if (name.includes("\\") || name.includes("\ufffd")) throw retirementIssue("name");
         const contents = readOwned(join(root, name));
         members.push({ path, bytes: contents.byteLength, sha256: hash(contents) });
         if (!copyTo) return;

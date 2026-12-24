@@ -1,5 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { initializeCommandLocale } from "../i18n/command/locale.js";
+import { retirementIssue, retirementText } from "../i18n/command/retirement.js";
 import {
     atomicWrite,
     syncPath,
@@ -20,7 +22,7 @@ import {
 import { reconcile } from "./retirement-evidence.js";
 import { hash, readJson, readOwned, safeDirectory } from "./retirement-files.js";
 
-const usage = `node dist/migration/retirement.js
+const commands = `node dist/migration/retirement.js
     inspect PLAN
     backup PLAN
     seal PLAN
@@ -31,10 +33,10 @@ const usage = `node dist/migration/retirement.js
 
 function retiredColumns(data: unknown) {
     const rows = object(data);
-    if (!rows) throw new Error("无法读取列偏好");
+    if (!rows) throw retirementIssue("columns");
     for (const entry of Object.values(rows)) {
         const ledger = object<"columnSorts" | "recentReplyColumns">(entry);
-        if (!ledger) throw new Error("无法读取账号账本");
+        if (!ledger) throw retirementIssue("account");
         for (const preferences of [ledger.columnSorts, ledger.recentReplyColumns]) {
             const values = object<"todo">(preferences);
             if (values && Object.hasOwn(values, "todo")) Reflect.deleteProperty(values, "todo");
@@ -56,18 +58,18 @@ function retireColumns(directory: string, digest: string) {
         index.board.problems.length ||
         directory !== join(plan.archive, digest)
     )
-        throw new Error("请重新核对账本与旧端状态");
+        throw retirementIssue("ledger");
     const next = retiredColumns(readJson(join(directory, "contents/snapshot", path)));
     const ledger = join(plan.board, "ledger.json");
     safeDirectory(plan.board);
     inspect(`${ledger}.lock.sqlite`);
     return withRecordLock(ledger, () => {
         if (!isDeepStrictEqual(readJson(ledger), next)) {
-            if (hash(readOwned(ledger)) !== original.sha256) throw new Error("旧账本已经更新");
+            if (hash(readOwned(ledger)) !== original.sha256) throw retirementIssue("legacy");
             atomicWrite(ledger, next);
             syncPath(dirname(ledger));
         }
-        if (!isDeepStrictEqual(readJson(ledger), next)) throw new Error("列偏好读回与预期不符");
+        if (!isDeepStrictEqual(readJson(ledger), next)) throw retirementIssue("mismatch");
         return {
             digest,
             retired: index.board.retiredPreferences.length,
@@ -91,7 +93,7 @@ function preview(directory: string, evidence: string, output?: string) {
 
 export function retirement(args: string[]) {
     const [command, path, second, third] = args;
-    if (!path || args.length > 4) throw new Error(usage);
+    if (!path || args.length > 4) throw retirementIssue("usage", { commands });
     const source = resolve(path);
     if (command === "preview" && second)
         return preview(source, resolve(second), third ? resolve(third) : undefined);
@@ -99,7 +101,7 @@ export function retirement(args: string[]) {
         return retireColumns(source, second);
     if (command === "restore" && second && args.length === 3)
         return restore(source, resolve(second));
-    if (args.length !== 2) throw new Error(usage);
+    if (args.length !== 2) throw retirementIssue("usage", { commands });
     return single(command, source);
 }
 
@@ -108,11 +110,12 @@ function single(command: string | undefined, source: string) {
     if (command === "backup") return summary(backup(readJson(source)).result, "inspected");
     if (command === "seal") return summary(seal(readJson(source)).result, "verified");
     if (command === "verify") return summary(verifyArchive(source), "verified");
-    throw new Error(usage);
+    throw retirementIssue("usage", { commands });
 }
 
 function run(args: string[]) {
-    if (args[0] === "--help") return console.log(usage);
+    initializeCommandLocale();
+    if (args[0] === "--help") return console.log(retirementText("usage", { commands }));
     try {
         const result = retirement(args);
         console.log(JSON.stringify(result, null, 2));
@@ -121,9 +124,9 @@ function run(args: string[]) {
         if ("clients" in result && (result.clients.length || result.problems)) process.exitCode = 2;
     } catch (error) {
         const message =
-            error instanceof Error && error.message === usage
-                ? usage
-                : "核对失败，请保留原始记录并检查范围、权限、摘要、目录与来源版本。";
+            error instanceof Error && "issue" in error && error.issue === "usage"
+                ? retirementText("usage", { commands })
+                : retirementText("failed");
         console.error(message);
         process.exitCode = 1;
     }
