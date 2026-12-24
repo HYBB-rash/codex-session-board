@@ -45,6 +45,7 @@ export interface HealthReport {
     status: string;
     ready?: boolean | undefined;
     attention: boolean;
+    unread?: boolean;
     effects: string[];
     diagnostics: Diagnostic[];
     lastRead?: number | null | undefined;
@@ -276,6 +277,15 @@ function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
         status: catalog?.cached ? `${status} · 缓存时间：${date(catalog.capturedAt)}` : status,
         ready: isReady(reading, diagnostic, cachedProjects),
         attention: diagnostic.attention,
+        unread:
+            !reading.idle &&
+            Boolean(
+                reading.listError ||
+                    reading.projectError ||
+                    current.connected === false ||
+                    current.scanComplete === false ||
+                    catalog?.complete === false,
+            ),
         effects: hostEffects(reading, diagnostic, cachedProjects, date),
         diagnostics: diagnostic.diagnostics,
         lastRead: catalog?.capturedAt || current.lastSuccessAt,

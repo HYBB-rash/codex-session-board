@@ -145,7 +145,7 @@ export function ActiveFilters({
             )}
             <span
                 id="count"
-                hidden={!filters.searching()}
+                hidden={!filters.searching() || !count}
                 title={`${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}
                 class="count">{`${partial ? "已读取的会话中" : ""}找到 ${count} 条`}</span>
             {hiddenMatches > 0 && (

@@ -203,6 +203,41 @@
 .filter-chip:hover {
     border-color: var(--hover);
 }
+.board-viewport,
+.board-empty {
+    grid-area: 1 / 1;
+}
+.board-empty {
+    place-self: center;
+    text-align: center;
+    margin: 56px 28px 28px;
+    color: var(--muted);
+    pointer-events: none;
+    z-index: 1;
+}
+.board-empty > svg {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 8px;
+    stroke-width: 1.45;
+}
+.board-empty svg + div {
+    font-weight: 500;
+    color: var(--ink);
+    font-size: 15px;
+}
+.board-empty p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 13px;
+}
+.board-empty button {
+    pointer-events: auto;
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--ink);
+}
 @container (min-width: 1060px) {
     .active-filters[hidden] + .jump:not(:has(.state-count)) + .feedback {
         margin: -12px 0 -4px;

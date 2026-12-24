@@ -9,6 +9,7 @@ const paths = {
     archive: "M3 4h18v5H3z M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9 M10 13h4",
     refresh: "M20 10a8 8 0 1 0-1 6M20 4v6h-6",
     connection: "M8 15a5 5 0 1 1-.7-10A6.5 6.5 0 0 1 19 8a4 4 0 0 1 .5 7.8 M9 18l3 3 5-6",
+    disconnected: "M3 3l18 18 M6.5 6.5a5.5 5.5 0 0 0 1 11H17 M10 4a7 7 0 0 1 9 5 4.5 4.5 0 0 1 2 7",
     recent: "M3 5v5h5 M3.5 10a9 9 0 1 1 1.5 7 M12 7v5l3 2",
     close: "M6 6l12 12 M18 6L6 18",
     more: "M5 12h.01 M12 12h.01 M19 12h.01",

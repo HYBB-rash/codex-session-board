@@ -88,7 +88,7 @@
             <div id="work-cards" class="cards"></div>
         </details>
         <div id="board-workspace">
-            <p v-if="emptyMessage" class="board-empty muted-caption" role="status">{{ emptyMessage }}</p>
+            <EmptyBoard v-if="board" :board="board" />
             <section
                 class="board-viewport"
                 id="board-viewport"
@@ -279,6 +279,7 @@ import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import type { RecentResult } from "./archive/recent-results";
 import { ActiveFilters, BoardControls } from "./browse/board-controls";
+import { EmptyBoard } from "./browse/empty";
 import { BoardIcon } from "./browse/icon";
 import { projectSearch } from "./browse/project-choices";
 import { GlobalAttention, ProjectSwitcher } from "./browse/project-switcher";
@@ -326,16 +327,6 @@ function manageProjects() {
 }
 const recent = computed(() => board.value?.recent());
 const summaries = computed(() => board.value?.filters.view.summaries ?? []);
-const emptyMessage = computed(() => {
-    const current = board.value;
-    if (!current || current.filters.view.matching.length || summaries.value.length) return "";
-    if (current.health.view.unread) return "部分会话尚未读取，可查看连接详情";
-    const { state, searching } = current.filters;
-    if (searching() || current.cloudLoading()) return "";
-    if (state.history === "cached") return "当前范围内没有历史缓存";
-    if (state.host !== "all" || state.source !== "all") return "没有符合筛选条件的会话";
-    return "";
-});
 
 async function openResult(result: RecentResult) {
     if (!recent.value?.entries.value.includes(result)) return;
@@ -394,15 +385,6 @@ h1 {
 }
 .jump {
     flex: none;
-}
-#board-workspace {
-    position: relative;
-}
-.board-empty {
-    pointer-events: none;
-    position: absolute;
-    inset: 28% 12px auto;
-    text-align: center;
 }
 @container (min-width: 1060px) {
     .jump:not(:has(.state-count)) {

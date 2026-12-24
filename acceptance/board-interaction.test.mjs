@@ -20,7 +20,12 @@ import {
     reviewRollback,
     rollbackHelpers,
 } from "./board-continuity.mjs";
-import { guidanceHelpers, summarySearch } from "./board-guidance.mjs";
+import {
+    emptyDestinations,
+    guidanceHelpers,
+    summarySearch,
+    unavailableBoard,
+} from "./board-guidance.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
@@ -2399,6 +2404,12 @@ async function webScenarioCheck(context, scenario, helpers, ...args) {
 
 test("board searches count visible session summaries once within the active scope", (context) =>
     desktopBoardCheck(context, summarySearch, guidanceHelpers));
+
+test("empty board actions preserve other filters, focus and hidden running intent", (context) =>
+    desktopBoardCheck(context, emptyDestinations, guidanceHelpers));
+
+test("empty board distinguishes pending reads and failures within the selected source", (context) =>
+    desktopBoardCheck(context, unavailableBoard, guidanceHelpers));
 
 async function desktopBoardCheck(context, fixture, helpers, budget) {
     const browser = browserFixture(context);

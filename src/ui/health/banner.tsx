@@ -35,7 +35,14 @@ export function createBoardHealth(
     list: HTMLElement,
     ports: HealthPorts,
 ) {
-    const view = shallowReactive({ message: "", tone: "", notice: "", unread: false });
+    const view = shallowReactive({
+        message: "",
+        tone: "",
+        notice: "",
+        reading: true,
+        unavailable: "",
+        incomplete: false,
+    });
     const connecting = new Set<string>();
 
     async function recheck(
@@ -141,6 +148,19 @@ export function createBoardHealth(
         return affected.length ? `${affected.length} 台主机需检查` : "";
     }
 
+    function updateReadStatus({ readState, reports, selectedHost }: ReturnType<typeof read>) {
+        view.reading = !readState.loaded && !readState.error;
+        view.unavailable = "";
+        if (ports.snapshot().offline) view.unavailable = "看板暂时离线";
+        else if (readState.error)
+            view.unavailable = readState.loaded ? "会话列表暂时无法更新" : "暂时无法读取会话";
+        view.incomplete = reports.some((host) => {
+            if (host.key === selectedHost && host.canConnect) return true;
+            if (selectedHost !== "all" && host.key !== selectedHost) return false;
+            return host.unread || (host.attention && !host.lastRead);
+        });
+    }
+
     function render() {
         const reading = read();
         const { selectedHost, reports, readState } = reading;
@@ -162,16 +182,7 @@ export function createBoardHealth(
         const managementNotices = unsupportedNotices(reports);
         view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
         view.notice = headerNotice(reading, summary);
-        view.unread = Boolean(
-            readState.error ||
-                ports.snapshot().offline ||
-                reports.some(
-                    (host) =>
-                        host.attention &&
-                        !host.lastRead &&
-                        (selectedHost === "all" || host.key === selectedHost),
-                ),
-        );
+        updateReadStatus(reading);
         view.tone = attention ? "error" : ready ? "ready" : "";
         if (detail.open) renderDetails(reading);
     }

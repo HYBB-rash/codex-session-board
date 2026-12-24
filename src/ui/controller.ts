@@ -595,7 +595,7 @@ export function startBoardPage(
     );
     const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
         ...page,
-        selectedHost: () => browse.filters.state.host,
+        selectedHost: browse.filters.selectedHost,
         selectedHostLabel: () => browse.filters.view.hostLabel,
         catalog: browse.catalog,
         date,

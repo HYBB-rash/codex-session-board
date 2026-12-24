@@ -177,12 +177,12 @@ export function createBoardFilters(
     const includesCloud = () =>
         state.host === "all" && state.history === "active" && state.source !== "codex";
     const searching = () => state.search && Boolean(state.query.trim());
-    const cloudSearch = () =>
-        searching() &&
+    const includesWork = () =>
         includesCloud() &&
         (state.project === "all" ||
             state.project === dailyProject ||
             isCloudProjectFilter(state.project));
+    const cloudSearch = () => searching() && includesWork();
 
     function updateProjects(snapshot: BoardSnapshot, confirmed: BoardSnapshot) {
         if (snapshot.cloudEnabled === false && isCloudProjectFilter(state.project))
@@ -381,6 +381,16 @@ export function createBoardFilters(
         root.querySelector<HTMLElement>("#project-filter")?.focus({ preventScroll: true });
     }
 
+    function clearRestriction(kind: "search" | "filters" | "history") {
+        if (ports.locked()) return;
+        if (kind === "search") state.query = "";
+        if (kind === "filters") Object.assign(state, { host: "all", source: "all" });
+        if (kind === "history") state.history = "active";
+        ports.changed();
+        const target = { search: "search", filters: "filters-open", history: "view-open" };
+        root.getElementById(target[kind])?.focus({ preventScroll: true });
+    }
+
     return {
         selectProject,
         selectedHost() {
@@ -410,6 +420,9 @@ export function createBoardFilters(
         loadingCloud,
         loadOlderCloudPage,
         cloudSearch,
+        includesWork,
+        includesCodex: () => state.source !== "work" && !isCloudProjectFilter(state.project),
+        clearRestriction,
         state,
         view,
         searching,
