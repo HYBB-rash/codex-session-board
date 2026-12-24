@@ -5450,3 +5450,12 @@ for (const view of ["board", "sidebar"]) {
             "acceptance/board-interaction-attention.mjs",
         ));
 }
+
+test("sidebar reveals independent copy and archive actions and withdraws stale links", (context) =>
+    publicationCheck(
+        context,
+        "exerciseSidebarLink",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));

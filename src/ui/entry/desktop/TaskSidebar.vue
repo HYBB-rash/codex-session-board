@@ -54,7 +54,16 @@
                         <SideChatFailure v-if="card.hasSideChatError" />
                     </button>
                     <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
-                    <button v-else-if="!blocked" class="task-action task-archive" type="button"
+                    <button v-if="!progress && !dragged && !deferring && taskLinkUrl(card)"
+                            :key="taskLinkUrl(card)" class="task-action task-quick task-link" type="button"
+                            title="复制会话链接" :aria-label="`复制会话链接，${sessionName(card)}，${sessionOrigin(card)}`"
+                            @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+                            <path v-if="links.copied(card)" d="m3 8 3 3 7-7"/>
+                            <path v-else d="M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4"/>
+                        </svg>
+                    </button>
+                    <button v-if="!progress && !blocked" class="task-action task-quick task-archive" type="button" title="归档会话"
                             :aria-label="`归档会话，${sessionName(card)}，${sessionOrigin(card)}`"
                             @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
                             @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
@@ -76,6 +85,13 @@
             </li>
         </ul>
     </component>
+    <div id="session-link-status" role="status" aria-live="polite"></div>
+    <dialog id="session-link-copy" aria-labelledby="session-link-title" aria-describedby="session-link-help">
+        <h2 id="session-link-title">无法写入剪贴板</h2>
+        <p id="session-link-help">链接已选中，可按 Ctrl+C 或 ⌘+C 手动复制。</p>
+        <textarea aria-label="会话链接" readonly rows="2"></textarea>
+        <form method="dialog" class="dialog-actions"><button type="submit">关闭</button></form>
+    </dialog>
     <div id="task-details" ref="tip" popover="manual" role="tooltip"><Info /></div>
 </div>
 <div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" confirm-before-close /></div>
@@ -107,6 +123,7 @@ import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
 import { useTaskArchive } from "./task-archive";
 import { sessionName, sessionOrigin, useTaskInfo } from "./task-info";
+import { taskLinkUrl, useTaskLinks } from "./task-link";
 import { useTaskMotion } from "./task-motion";
 
 const { board, changes, active, mainConversation, setEnhancerVisible, expand } = defineProps<{
@@ -152,6 +169,7 @@ const archive = useTaskArchive({
     active: () => showEnhancer.value, dragging: () => !!dragged.value, editing: () => deferring.value,
 });
 const archiveMessage = archive.message;
+const links = useTaskLinks(taskList, () => showEnhancer.value ? projected.value?.sessions : undefined, board.accountScope);
 const summaries = computed(() => projected.value
     ? sessionSummaries(projected.value).filter((row) => matchesSidebarScope(row, scope.value, currentSession.value))
     : []);

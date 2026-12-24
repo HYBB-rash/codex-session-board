@@ -290,7 +290,7 @@ details[open] > .task-disclosure::after {
     color: var(--blue);
     white-space: nowrap;
 }
-.task-archive {
+.task-quick {
     position: absolute;
     inset-inline-end: calc(var(--task-inset) + 26px);
     visibility: hidden;
@@ -300,31 +300,37 @@ details[open] > .task-disclosure::after {
         opacity 130ms ease-out,
         visibility 0s 130ms;
 }
-.task-archive svg {
+.task-quick:has(+ .task-quick) {
+    inset-inline-end: calc(var(--task-inset) + 52px);
+}
+.task-quick svg {
     transform: translateX(5px);
     transition: transform 130ms ease-out;
 }
-.task-row:is(:hover, :has(> :focus-visible)):has(> .task-archive) .task-title {
+.task-row:is(:hover, :has(> :focus-visible)):has(> .task-quick) .task-title {
     margin-inline-end: 26px;
 }
-.task-row:is(:hover, :has(> :focus-visible)) .task-archive {
+.task-row:is(:hover, :has(> :focus-visible)):has(> .task-quick + .task-quick) .task-title {
+    margin-inline-end: 52px;
+}
+.task-row:is(:hover, :has(> :focus-visible)) .task-quick {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
     transition-delay: 0s, 32ms;
 }
-.task-row:is(:hover, :has(> :focus-visible)) .task-archive svg {
+.task-row:is(:hover, :has(> :focus-visible)) .task-quick svg {
     transform: none;
 }
-.task-row:has(> :focus-visible) .task-archive {
+.task-row:has(> :focus-visible) .task-quick {
     transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
-    .task-row .task-archive {
+    .task-row .task-quick {
         transition: visibility 0s 1ms;
     }
-    .task-row:is(:hover, :has(> :focus-visible)) .task-archive,
-    .task-row .task-archive svg {
+    .task-row:is(:hover, :has(> :focus-visible)) .task-quick,
+    .task-row .task-quick svg {
         transition: none;
     }
 }

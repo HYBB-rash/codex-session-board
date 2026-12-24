@@ -593,3 +593,55 @@ export async function exerciseSidebar() {
         dispose();
     }
 }
+
+export async function exerciseSidebarLink() {
+    const { q, dispose, update, calls } = nativeFixture();
+    const url = "codex://threads/00000000-0000-4000-8000-000000000001";
+    const writes = [];
+    Object.defineProperty(navigator, "clipboard", {
+        value: {
+            async writeText(text) {
+                writes.push(text);
+                if (writes.length > 1) throw new Error("permission denied");
+            },
+        },
+    });
+    try {
+        const title = await until(() => q(".task-title"), "missing sidebar title");
+        const count = calls.length;
+        update({ sessionLink: { url } });
+        const copy = await until(() => q(".task-link"), "missing sidebar copy action");
+        check(getComputedStyle(copy).visibility === "hidden", "quick action always visible");
+        title.focus();
+        await wait(180);
+        const box = (element) => element.getBoundingClientRect();
+        check(
+            getComputedStyle(copy).visibility === "visible" &&
+                box(title).right <= box(copy).left &&
+                box(copy).right <= box(q(".task-archive")).left,
+            "sidebar quick actions hidden or overlapping",
+        );
+        copy.focus();
+        copy.click();
+        await until(() => q("#session-link-status").textContent, "missing copy feedback");
+        check(writes[0] === url && calls.length === count, "copy navigated or wrote wrong link");
+        update({ canArchive: false, accessId: "new" });
+        await wait(20);
+        check(!q("#session-link-status").textContent, "copy feedback survived access change");
+        copy.click();
+        check(writes.length === 1, "withdrawn button copied a link");
+        q(".task-title").focus();
+        await wait(180);
+        q(".task-link").click();
+        const field = await until(() => q("dialog[open] textarea"), "missing clipboard fallback");
+        check(
+            field.value === url && field.selectionEnd === url.length,
+            "fallback link not selected",
+        );
+        update({ sessionLink: { unavailable: "disconnected" } });
+        await wait(20);
+        check(!q(".task-link") && !field.value && !q("dialog[open]"), "stale link retained");
+    } finally {
+        dispose();
+    }
+}
