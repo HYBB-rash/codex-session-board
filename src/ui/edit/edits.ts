@@ -47,7 +47,7 @@ export function stateEdit(
     note?: string,
     deferReason?: string,
 ) {
-    return { ...sessionRevision(session), state, note, deferReason };
+    return { ...sessionRevision(session), state, ...(note !== undefined && { note }), deferReason };
 }
 
 interface EditsPorts extends BoardWritePorts {
@@ -115,7 +115,9 @@ function editWasSaved(
         current &&
         current.version > initial.version &&
         current.note === note &&
-        (state === undefined || current.state === state) &&
+        (state === null
+            ? current.cloudManaged && current.manual === false && current.state !== null
+            : state === undefined || current.state === state) &&
         (state !== "deferred" || (current.deferReason ?? null) === deferReason)
     );
 }
@@ -174,6 +176,12 @@ function editedState(
     return edit.state;
 }
 
+function pendingEdit(state: string | null | undefined, note: string, deferReason: string | null) {
+    if (state === undefined) return { note };
+    if (state === null) return {};
+    return { state, note, deferReason };
+}
+
 export async function saveSessionEdit(
     ports: Pick<EditsPorts, "changes" | "request" | "invalidateSnapshot" | "load"> & {
         snapshot(): Pick<BoardSnapshot, "accountScope" | "sessions" | "states">;
@@ -187,8 +195,7 @@ export async function saveSessionEdit(
     const state = editedState(session, edit, request.intent, sessions);
     const note = edit.note?.trim() ?? session.note;
     const deferReason = state === "deferred" ? (edit.deferReason ?? null) : null;
-    const patch =
-        state === undefined ? { note } : { state: state ?? session.state, note, deferReason };
+    const patch = pendingEdit(state, note, deferReason);
     const confirmedPlacement = retainCloudPlacement(session, state, edit.deferReason);
     const done = ports.changes.patch(accountScope, session, patch);
     ports.invalidateSnapshot();

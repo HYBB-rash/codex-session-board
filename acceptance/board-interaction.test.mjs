@@ -8,6 +8,7 @@ import { build } from "vite";
 
 import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
+import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
 const projectTools = Object.fromEntries(
@@ -2538,6 +2539,13 @@ test("Codex and ChatGPT Work session priority controls support focus, failure an
         checkPriorityRetry,
         checkRevokedPriority,
     ]));
+
+for (const [name, fixture] of [
+    ["sticky edits preserve note drafts, focus and tone", stickyEdits],
+    ["sticky failures reconcile receipts and block stale saves", stickyRecovery],
+    ["sticky Work metadata stays separate from automatic placement", stickyWork],
+])
+    test(name, (context) => desktopBoardCheck(context, fixture, [stickyBoard], 14000));
 
 async function pendingEditFixture(mount) {
     const card = { ...initialCard(), accountScope: "d".repeat(64) };
