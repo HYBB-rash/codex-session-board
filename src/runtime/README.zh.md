@@ -4,7 +4,7 @@
 
 ## 按请求路径查找
 
-原生摘要和标签页都能使用右栏。[窗口宿主](host.ts)将[操作按钮](conversation-actions.ts)固定在[浮窗](../../docs/subsystems/session-board.zh.md#native-overlay-focus)外侧。看板单独合成，避免首次裁剪时点击已命中会话，旧画面仍遮住正文。
+原生摘要和标签页都能使用右栏。[操作按钮](conversation-actions.ts)固定在[浮窗](../../docs/subsystems/session-board.zh.md#native-overlay-focus)外侧。[看板单独合成](host.ts)可避免首次裁剪时旧画面遮住正文。即使能点到正文，覆盖整个看板的遮罩仍可能拦截[滚轮输入](../../acceptance/verify-host-mount.mjs)。
 
 [控制器](../installer/official/board.ts)按文档转发。[预加载](preload.ts)持有管理服务并读回挂载。[请求](../../docs/subsystems/desktop-requests.zh.md) · [恢复](../../docs/subsystems/recovery.zh.md)
 

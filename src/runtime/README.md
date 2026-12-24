@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Follow a request
 
-Native summaries and tabs share the right pane. The [host](host.ts) anchors [controls](conversation-actions.ts) to the [frame](../../docs/subsystems/session-board.md#native-overlay-focus). Separate board compositing prevents stale pixels despite correct hit testing.
+Summaries and tabs share the right pane. [Controls](conversation-actions.ts) stay outside the [frame](../../docs/subsystems/session-board.md#native-overlay-focus). Separate [board compositing](host.ts) prevents stale pixels. Full-panel scrims can intercept [wheel input](../../acceptance/verify-host-mount.mjs) through cutouts.
 
 [Controller](../installer/official/board.ts) relays per document. [Preload](preload.ts) owns services and mounting reports. [Requests](../../docs/subsystems/desktop-requests.md) · [Recovery](../../docs/subsystems/recovery.md)
 
