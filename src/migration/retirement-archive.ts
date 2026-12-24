@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
     syncPath,
@@ -245,16 +245,22 @@ function preserve(plan: Plan) {
     }
 }
 
-export function restore(directory: string, destination: string) {
-    const result = verifyArchive(directory);
-    const parent = dirname(destination);
-    safeDirectory(parent);
-    if (resolve(destination) !== destination) throw new Error("恢复目标无效");
-    for (const path of [directory, result.plan.home, result.plan.board]) {
-        if (path && (destination === path || destination.startsWith(path + sep)))
-            throw new Error("仅可恢复到独立新目录");
+export function checkDetachedOutput(directory: string, plan: Plan, destination: string) {
+    if (resolve(destination) !== destination) throw new Error("输出路径无效");
+    safeDirectory(dirname(destination));
+    for (const path of [directory, plan.home, plan.board]) {
+        if (!path) continue;
+        const offset = relative(path, destination);
+        if (!isAbsolute(offset) && offset !== ".." && !offset.startsWith(`..${sep}`))
+            throw new Error("输出必须与原件和封存目录分离");
     }
     assertAbsent(destination);
+}
+
+export function restore(directory: string, destination: string) {
+    const result = verifyArchive(directory);
+    checkDetachedOutput(directory, result.plan, destination);
+    const parent = dirname(destination);
     withTemporaryDirectorySync(join(parent, ".restore-"), (stage) => {
         const path = join(stage, snapshot);
         copyChecked(result, redirected(result.plan, join(directory, payload, snapshot)), path);

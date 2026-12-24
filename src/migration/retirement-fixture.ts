@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { Priority } from "../extensions/priority-types.js";
 
 const account = JSON.stringify(["test-account", "test-user"]);
 export const scope = createHash("sha256").update(account).digest("hex");
@@ -105,11 +104,6 @@ export function oldInstallation(t: TestContext) {
         save(join(todos, `${todo}.${sequence}.json`), row);
         return row;
     }
-    function priority(kind: "todo" | "session", key: string, version: number, value: Priority) {
-        const row = { operation: randomUUID(), version, value };
-        save(join(priorities, `${kind}.${key}.${version}.json`), row);
-        return row;
-    }
     for (const [i, phase] of phases.entries()) record(id, i + 1, phase);
     const preparing = randomUUID();
     const deleted = randomUUID();
@@ -119,7 +113,11 @@ export function oldInstallation(t: TestContext) {
     }
     record(deleted, 3, { kind: "retry", message: "rejected" });
     record(deleted, 4, { kind: "complete", deleted: true, threadId: "" }, 2);
-    priority("todo", id, 1, "high");
+    save(join(priorities, `todo.${id}.1.json`), {
+        operation: randomUUID(),
+        version: 1,
+        value: "high",
+    });
     save(join(tasks, `${thread}.1.json`), {
         confirmedAt: 121,
         operation: randomUUID(),
@@ -167,7 +165,6 @@ export function oldInstallation(t: TestContext) {
         preparing,
         handoff,
         record,
-        priority,
     };
 }
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import {
     existsSync,
     mkdirSync,
@@ -18,9 +19,9 @@ import {
     summary,
     verifyArchive,
 } from "./retirement-archive.js";
+import { reconcile } from "./retirement-evidence.js";
 import { inventory } from "./retirement-files.js";
-import { attachment, oldInstallation } from "./retirement-fixture.js";
-import { priorityPlan } from "./retirement-plan.js";
+import { attachment, evidence, oldInstallation, save } from "./retirement-fixture.js";
 
 function stopped(t: TestContext) {
     return {
@@ -77,10 +78,39 @@ test("a malformed revision is preserved with a warning and cannot become a succe
     writeFileSync(join(sample.todos, file), "bad-json");
     const { result, directory } = seal(sample);
     assert.equal(summary(result, "verified").status, "needs-review");
+    assert.throws(() => reconcile(result, evidence(sample, result.digest)), /损坏/);
     assert.equal(
         readFileSync(join(directory, "contents/snapshot", basename(sample.todos), file), "utf8"),
         "bad-json",
     );
+});
+
+test("legacy revisions and migration markers survive isolated restoration without source writes", (t) => {
+    const sample = stopped(t);
+    save(join(sample.priorities, `todo.${sample.id}.2.json`), {
+        operation: randomUUID(),
+        version: 2,
+        value: null,
+    });
+    save(join(sample.priorities, `session.${sample.thread}.1.json`), {
+        operation: randomUUID(),
+        version: 1,
+        value: "medium",
+    });
+    save(join(sample.priorities, "migration-v1.json"), {
+        schema: 1,
+        scope: sample.scope,
+        storeId: sample.priorityStore,
+        digest: "a".repeat(64),
+        blocked: [sample.thread],
+    });
+    const before = inventory(sample);
+    const { directory } = seal(sample);
+    const target = join(sample.root, "isolated");
+    assert.equal(restore(directory, target).status, "verified");
+    const home = join(target, "snapshot");
+    assert.deepEqual(inventory({ ...sample, home, board: join(home, "session-board") }), before);
+    assert.deepEqual(inventory(sample), before);
 });
 
 test("verification and repeated publication reject damaged or occupied private archives", (t) => {
@@ -128,7 +158,7 @@ test("online backup is recoverable, stays pending and can never authorize a cuto
     assert(account);
     assert.throws(
         () =>
-            priorityPlan(result, {
+            reconcile(result, {
                 digest: result.digest,
                 scope: account.scope,
                 hostId: result.plan.hostId,
