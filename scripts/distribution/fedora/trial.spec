@@ -24,9 +24,7 @@ cp -R "$PAYLOAD"/. "$dst/"
 chmod -R u+rwX,go+rX,go-w "$dst"
 install -m755 "$INPUT/launcher" "$dst/launcher"
 install -Dm644 "$INPUT/%{name}.desktop" "%{buildroot}%{_datadir}/applications/%{name}.desktop"
-install -Dm644 "$dst/dist/board-assets/board.svg" "%{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg"
 
 %files
 %{_libexecdir}/%{name}
 %{_datadir}/applications/%{name}.desktop
-%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg

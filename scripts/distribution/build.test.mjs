@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { linuxDesktopEntry } from "../../dist/installer/official/linux-entry.js";
 import { targetPlan } from "./build.mjs";
 import { requireBuilder } from "./macos/package.mjs";
+
+test("Fedora RPM and development launchers use the host icon with distinct launcher identities", () => {
+    const rpm = readFileSync(
+        new URL("./fedora/codex-enhancer-trial.desktop", import.meta.url),
+        "utf8",
+    );
+    const development = linuxDesktopEntry("/opt/example/cli.js");
+    for (const entry of [rpm, development]) {
+        assert.deepEqual(entry.match(/^Icon=.*$/gm), ["Icon=chatgpt"]);
+    }
+    assert.match(rpm, /^StartupWMClass=codex-enhancer-trial$/m);
+    assert.match(development, /^StartupWMClass=codex-enhancer$/m);
+});
 
 test("local compilation and deferred Mac builds never contact an implicit SSH host", () => {
     assert.deepEqual(targetPlan("core", "linux-x86_64"), []);

@@ -1,4 +1,5 @@
 export const linuxEnhancedId = "codex-enhancer";
+export const linuxHostIcon = "chatgpt";
 const marker = "X-CodexEnhancer-Managed=true";
 
 function desktopArgument(value: string): string {
@@ -14,7 +15,7 @@ function linuxDesktopEntryWithIcon(cli: string, icon: string) {
 }
 
 export function linuxDesktopEntry(cli: string) {
-    return linuxDesktopEntryWithIcon(cli, "chatgpt");
+    return linuxDesktopEntryWithIcon(cli, linuxHostIcon);
 }
 
 export function previousLinuxDesktopEntry(cli: string) {

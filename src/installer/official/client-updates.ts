@@ -3,6 +3,7 @@ import { fedoraUpdateModules } from "../../extensions/client-updates.js";
 import { fedoraVersions, officialLauncher } from "../official-rpm.js";
 import { bundledDesktop } from "../paths.js";
 import { officialEnvironment } from "./host-integrity.js";
+import { linuxHostIcon } from "./linux-entry.js";
 
 function installedPackage() {
     return execFileSync("/usr/bin/rpm", ["-qf", "--qf", "%{NEVRA}", officialLauncher], {
@@ -18,7 +19,7 @@ function announce(message: string) {
         "/usr/bin/notify-send",
         [
             "--app-name=Codex 增强版",
-            "--icon=codex-enhancer-trial",
+            `--icon=${linuxHostIcon}`,
             "--expire-time=30000",
             "官方客户端更新与看板兼容性",
             message,
