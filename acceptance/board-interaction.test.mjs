@@ -515,12 +515,12 @@ function assertSavedCard({ name, args }, original) {
             args.id === original.id &&
             args.intent === "defer" &&
             !Object.hasOwn(args, "state") &&
-            args.note === original.note &&
-            args.deferReason === "等回复" &&
+            !Object.hasOwn(args, "note") &&
+            !Object.hasOwn(args, "deferReason") &&
             args.version === original.version &&
             args.inputVersion === original.inputVersion &&
             args.sectionVersion === original.sectionVersion,
-        "explicit save did not carry the edited card and revisions",
+        "drop must send only the deferral and original revisions",
     );
 }
 
@@ -528,15 +528,18 @@ async function checkCloudPlacement({ find, drag, title }, { calls, current }) {
     for (const state of ["blocked", "in_progress", "deferred", "review"]) {
         if (calls.length) drag(title(), "dragstart");
         drag(find(`#column-${state}`), "drop");
-        if (state === "deferred") {
-            const editor = await until(() => find("#editor[open]"), "missing editor");
-            editor.querySelector("#save").click();
-        }
         await until(
             () => current().state === state && find(`#column-${state} article.card`),
             `failed to move to ${state}`,
         );
-        requireInBrowser(calls.at(-1).args.cloudState === state, "missing cloud intent");
+        const { args } = calls.at(-1);
+        requireInBrowser(
+            !find("#editor[open]") &&
+                args.cloudState === state &&
+                !Object.hasOwn(args, "note") &&
+                !Object.hasOwn(args, "deferReason"),
+            "cloud move opened a form or included note fields",
+        );
         requireInBrowser(
             !find('article.card button[data-action="archive"]:enabled'),
             "placement authorized archive",
@@ -582,53 +585,36 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
         drag(destination, "dragover");
         drag(destination, "drop");
     };
-    const open = async () => {
-        drop("deferred");
-        return until(() => find("#editor[open]"), "deferred drop did not open the editor");
-    };
-    let dialog = await open();
     const column = () => find("article.card")?.closest(".column")?.dataset.state;
-    const setReason = (value) => {
-        const field = dialog.querySelector("#defer-reason");
-        field.value = value;
-        field.dispatchEvent(new child.Event("input", { bubbles: true }));
-    };
-    requireInBrowser(
-        !dialog.querySelector("#state") &&
-            dialog.querySelector("#editor-heading").textContent === "移入待处理",
-        "drop opened a second state selector",
-    );
-    requireInBrowser(dialog.querySelector("#note").value === initial.note, "lost the saved note");
-    requireInBrowser(dialog.querySelector("form").checkValidity(), "empty reason is rejected");
-    requireInBrowser(column() === initial.state, "unsaved card moved");
-    dialog.querySelector("#cancel").click();
-    await until(() => !find("#editor[open]"), "cancel did not close the form");
-    requireInBrowser(calls.length === 0 && column() === initial.state, "cancel saved the card");
+    const sticky = () => find('article.card > [data-action="edit-defer-reason"]:enabled');
+    drop("deferred");
+    await until(() => sticky() || find("#editor[open]"), "drop did not settle");
+    requireInBrowser(!find("#editor[open]") && column() === "deferred", "drop opened a form");
     requireInBrowser(
         !find("#feedback").textContent.includes("松开鼠标"),
         "drag instruction survived drop",
     );
-    drag(title(), "dragstart");
-    dialog = await open();
-    setReason(" 等回复 ");
-    dialog.querySelector("#save").click();
-    await until(
-        () => calls.length === 1 && !find("#editor[open]"),
-        "explicit save did not complete",
-    );
+    requireInBrowser(calls.length === 1, "drop must write once");
     assertSavedCard(calls[0], initial);
-    await until(() => column() === "deferred", "saved card did not move");
+    const placeholder = sticky().textContent;
     requireInBrowser(
-        find('article.card > [data-action="edit-defer-reason"]')?.textContent.trim() === "等回复" &&
-            !find('article.card [data-action="adjust"]') &&
-            !find("article.card").textContent.includes("搁置原因："),
-        "reason absent",
+        placeholder.trim() &&
+            sticky().classList.contains("sticky-empty") &&
+            !current().deferReason &&
+            current().note === initial.note &&
+            !find('article.card [data-action="adjust"]'),
+        "drop did not leave a blank sticky with a hint",
     );
     const before = current();
-    const sticky = () => find('[data-action="edit-defer-reason"]:enabled');
-    (await until(sticky, "deferred card did not settle")).click();
-    await until(() => find("#editor[open] .sticky-sheet"), "MCP sticky did not open");
-    setReason("重新核对后回复");
+    sticky().click();
+    const field = await until(
+        () => find("#editor[open] .sticky-sheet textarea"),
+        "MCP sticky did not open",
+    );
+    const dialog = find("#editor");
+    requireInBrowser(!field.value && field.placeholder === placeholder, "hint became input");
+    field.value = " 重新核对后回复 ";
+    field.dispatchEvent(new child.Event("input", { bubbles: true }));
     dialog.querySelector("#save").click();
     await until(() => {
         for (const animation of dialog.getAnimations()) animation.finish();
@@ -656,6 +642,17 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
         "automatic placement did not resume",
     );
     requireInBrowser(current().note === initial.note, "resuming lost the saved note");
+    await until(() => find('article.card[draggable="true"]'), "resumed card unavailable");
+    drag(title(), "dragstart");
+    drop("deferred");
+    await until(() => calls.length === 4 && sticky(), "second drop did not settle");
+    requireInBrowser(
+        sticky().textContent !== placeholder &&
+            !current().deferReason &&
+            !find("#editor[open]") &&
+            current().note === initial.note,
+        "new deferral reused an old reason or the previous prompt",
+    );
 }
 
 async function checkMissingDeferredSection({ find, drag, transfer, title }, { calls, current }) {
@@ -722,15 +719,16 @@ async function checkPlacement(controls, host) {
     async function verifyMove(from, to, response, count) {
         const release = holdUpdate();
         drag(find(`#column-${to}`), "drop");
-        if (to === "deferred") {
-            const editor = await until(() => find("#editor[open]"), "deferral editor did not open");
-            editor.querySelector("#save").click();
-        }
         await until(
             () => calls.length === count && column() === to,
             "card did not move immediately",
         );
         requireInBrowser(current().state === from, "fixture unexpectedly confirmed the move");
+        const hint = find(".sticky-empty")?.textContent;
+        requireInBrowser(
+            !find("#editor[open]") && (to !== "deferred" || hint),
+            "missing immediate sticky",
+        );
         requireInBrowser(
             find(`#column-${from} .column-count`).textContent.trim() === "0" &&
                 find(`#column-${to} .column-count`).textContent.trim() === "1",
@@ -745,6 +743,7 @@ async function checkPlacement(controls, host) {
                 find('article.card [data-action="edit-note"]:enabled'),
             "confirmed move did not settle",
         );
+        requireInBrowser(find(".sticky-empty")?.textContent === hint, "receipt changed the prompt");
         requireQuietPlacement(find);
     }
     await verifyMove("review", "deferred", "saved", 1);
@@ -1933,7 +1932,7 @@ test("dragging the card title suppresses preview and navigation without disablin
     check(context, "navigation"));
 test("cloud placement supports all four columns without execution authority", (context) =>
     check(context, "cloud-placement"));
-test("deferral accepts an optional reason and blocked drag cannot assign state", (context) =>
+test("deferral moves without a form and opens the empty sticky only on demand", (context) =>
     check(context, "deferral"));
 test("session placement updates immediately and reconciles without internal status feedback", (context) =>
     check(context, "placement"));

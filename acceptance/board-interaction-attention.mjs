@@ -207,8 +207,10 @@ function surface(ui, name) {
 }
 
 async function checkOpening(view, fixture) {
-    const { idle, revoked, review, waiting } = fixture.cards;
+    const { idle, revoked, review, waiting, previous } = fixture.cards;
     await until(() => view.row(idle) && view.row(review), "missing initial cards");
+    const reminder = () => view.row(previous)?.querySelector(".sticky-empty:enabled")?.textContent;
+    const original = reminder();
     const row = view.row(review);
     const unread = row.querySelector(".session-unread[aria-label][title]");
     check(
@@ -224,7 +226,10 @@ async function checkOpening(view, fixture) {
         "duplicate input notice",
     );
     const input = view.row(waiting).querySelector(".follow");
-    if (view.find(".column")) check(input?.textContent === "有新输入", "input caption lost");
+    if (view.find(".column")) {
+        check(input?.textContent === "有新输入", "input caption lost");
+        check(original?.trim(), "historical deferral without a reason lost its reminder");
+    }
     view.open(revoked);
     view.open(idle);
     await until(() => fixture.opened.length, "plain session cannot open");
@@ -237,6 +242,7 @@ async function checkOpening(view, fixture) {
     );
     fixture.publish(Object.values(fixture.cards));
     await until(() => view.row(review), "columns missing after refresh");
+    check(reminder() === original, "refresh changed the reminder");
 }
 
 async function checkDrag(view, { cards, writes }) {
@@ -266,7 +272,9 @@ async function checkDrag(view, { cards, writes }) {
     check(!writes.length && !view.find("#editor[open]"), "invalid drop forged a state");
 }
 
-function checkEditorSurface(view) {
+async function checkEditorSurface(view, card) {
+    view.row(card).querySelector('[data-action="edit-note"]').click();
+    await until(() => view.find("#editor[open] #note"), "note editor did not open");
     const dialog = view.find("#editor[open]");
     const surface = getComputedStyle(dialog).backgroundColor;
     const ink = getComputedStyle(dialog).color;
@@ -274,7 +282,8 @@ function checkEditorSurface(view) {
         /^rgb\(/.test(surface) && surface !== ink,
         "editor must fully cover the underlying conversation",
     );
-    for (const field of ["#defer-reason", "#note", "#save"]) {
+    check(!dialog.querySelector("#defer-reason"), "note editor offers deferral");
+    for (const field of ["#note", "#save"]) {
         const style = getComputedStyle(dialog.querySelector(field));
         check(
             style.backgroundColor !== surface &&
@@ -284,6 +293,8 @@ function checkEditorSurface(view) {
             `editor control lost its visible background or border: ${field}`,
         );
     }
+    dialog.querySelector("#cancel").click();
+    await until(() => !view.find("#editor[open]"), "note editor did not close");
 }
 
 async function staleMove(view, fixture) {
@@ -298,69 +309,101 @@ async function staleMove(view, fixture) {
     review.canDefer = true;
     fixture.publish();
     await until(() => view.row(review).draggable, "deferral permission did not return");
-    view.begin(review).drop("deferred");
-    await until(
-        () => view.find("#editor[open] #save"),
-        "eligible deferral did not open the editor",
-    );
-    checkEditorSurface(view);
-    review.canDefer = false;
+    const stale = view.begin(review);
+    review.version++;
     fixture.publish();
     await tick();
-    view.find("#editor[open] #save").click();
+    stale.drop("deferred");
     await tick();
-    check(!fixture.writes.length && view.inColumn(review, "review"), "stale deferral submitted");
-    view.find("#editor[open] #cancel")?.click();
-    await tick();
+    check(
+        !fixture.writes.length && !view.find("#editor[open]") && view.inColumn(review, "review"),
+        "stale drop applied to a newer revision",
+    );
 }
 
-async function rollback(view, fixture, both) {
-    const { deferred } = fixture.cards;
-    const placed = (state) => both.every((source) => source.inColumn(deferred, state));
-    view.begin(deferred).drop("blocked");
-    await until(
-        () => fixture.writes.length && placed("blocked"),
-        "automatic destination not projected in both views",
-    );
-    const [write] = fixture.writes;
+function checkMove(write, card, target, intent) {
     check(
-        write.id === deferred.id &&
-            write.intent === "resume-automatic" &&
-            !("state" in write) &&
-            !("cloudState" in write),
-        "manual placement sent",
+        write.id === card.id &&
+            write.sectionVersion === card.sectionVersion &&
+            write.version === card.version &&
+            write.inputVersion === card.inputVersion &&
+            write.intent === intent &&
+            (card.cloudManaged ? write.cloudState === target : !("cloudState" in write)),
+        `${intent} lost the original target or revision`,
     );
+    check(
+        !("state" in write) && !("note" in write) && !("deferReason" in write),
+        `${intent} sent extra fields: ${Object.keys(write).join(", ")}`,
+    );
+}
+
+function checkReminder(row, note) {
+    const reminder = row.querySelector(".sticky-empty:disabled");
+    check(reminder?.textContent.trim(), "missing pending reminder");
+    check(row.textContent.includes(note), "drop erased the note");
+}
+
+async function rollback(view, fixture, both, key, target, intent) {
+    const card = fixture.cards[key];
+    const placed = (state) => both.every((source) => source.inColumn(card, state));
+    const locked = () => both.every((source) => !source.row(card).draggable);
+    await until(() => placed(card.state), "missing initial placement");
+    view.begin(card).drop(target);
+    await until(
+        () => fixture.writes.length && placed(target),
+        `${key} -> ${target} not projected directly in both views`,
+    );
+    checkMove(fixture.writes[0], card, target, intent);
+    check(
+        locked() && both.every((source) => !source.find("dialog[open]")),
+        "drop opened a dialog or allowed a second move",
+    );
+    if (target === "deferred") checkReminder(both[0].row(card), card.note);
     fixture.pending.reject(new Error("写入失败"));
     await tick();
     check(
-        placed("deferred") && both.every((source) => !source.row(deferred).draggable),
+        (card.cloudManaged || placed(card.state)) && locked(),
         "failed move must revert while waiting for readback and still prevent another write",
     );
     fixture.readback.resolve();
     await until(
-        () => placed("deferred") && view.find("#feedback.error,.task-error"),
+        () =>
+            placed(card.state) &&
+            view.find("#feedback.error,.task-error")?.textContent.includes("写入失败"),
         "failed move not restored",
     );
-    const text = both[0].row(deferred).textContent;
+    const row = both[0].row(card);
+    const sticky = row.querySelector('[data-action="edit-defer-reason"]');
     check(
-        text.includes(deferred.note) &&
-            text.includes(deferred.deferReason) &&
+        row.textContent.includes(card.note) &&
+            (card.deferReason ? sticky?.textContent === card.deferReason : !sticky) &&
+            both.every((source) => source.row(card).draggable) &&
             fixture.writes.length === 1,
-        "rollback lost data or repeated a write",
+        "rollback lost data, retained a false reminder or repeated a write",
     );
 }
 
 export async function exerciseAttention(name) {
-    const fixture = host();
-    const ui = mount(fixture);
-    const view = surface(ui, name);
-    try {
-        await checkOpening(view, fixture);
-        await checkDrag(view, fixture);
-        await staleMove(view, fixture);
-        await rollback(view, fixture, [surface(ui, "board"), surface(ui, "sidebar")]);
-    } finally {
-        fixture.readback.resolve();
-        ui.dispose();
+    for (const [key, target, intent] of [
+        ["review", "deferred", "defer"],
+        ["work", "deferred", "set-cloud-state"],
+        ["deferred", "blocked", "resume-automatic"],
+    ]) {
+        const fixture = host();
+        const ui = mount(fixture);
+        const view = surface(ui, name);
+        try {
+            if (key === "review") {
+                await checkOpening(view, fixture);
+                if (name === "board") await checkEditorSurface(view, fixture.cards.review);
+                await checkDrag(view, fixture);
+                await staleMove(view, fixture);
+            }
+            const both = [surface(ui, "board"), surface(ui, "sidebar")];
+            await rollback(view, fixture, both, key, target, intent);
+        } finally {
+            fixture.readback.resolve();
+            ui.dispose();
+        }
     }
 }
