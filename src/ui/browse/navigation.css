@@ -179,6 +179,9 @@
     margin: -4px 0 8px;
     font-size: 12px;
 }
+.shell:has(#board-collapse) .active-filters {
+    padding-inline-end: 30px;
+}
 .session-search {
     flex: 0 1 320px;
 }

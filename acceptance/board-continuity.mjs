@@ -104,7 +104,14 @@ function placementBoard(mount, width = "1240px") {
             projectCatalog: { loaded: true, items: [] },
         };
     };
-    const stop = mount(panel, request, () => {}, { open: (id) => opened.push(id), close() {} });
+    const stop = mount(
+        panel,
+        request,
+        () => {},
+        { open: (id) => opened.push(id), close() {} },
+        undefined,
+        () => {},
+    );
     const root = panel.firstElementChild.shadowRoot;
     const row = (card) => root.querySelector(`article[data-id="${card.id}"]`);
     return { ...data, row, writes, opened, stop, root };
@@ -138,6 +145,7 @@ async function checkMenuRevision({ next, row, root, writes }) {
 export const queueHelpers = [placementSessions, placementBoard];
 
 export async function hiddenSearch(mount) {
+    document.body.style.margin = "0";
     const { root, fixed, stop, row } = placementBoard(mount, "360px");
     const find = (selector) => root.querySelector(selector);
     const running = fixed[1];
@@ -153,6 +161,11 @@ export async function hiddenSearch(mount) {
         search.dispatchEvent(new Event("input", { bubbles: true }));
         const reveal = await until(() => find("#reveal-running"), "missing hidden result hint");
         requireInBrowser(!row(running), "search overrode hidden preference");
+        requireInBrowser(
+            reveal.getBoundingClientRect().right <
+                find("#board-collapse").getBoundingClientRect().left,
+            "the drawer handle can cover the reveal button",
+        );
         reveal.focus();
         reveal.click();
         await until(() => row(running), "running match stayed hidden");
