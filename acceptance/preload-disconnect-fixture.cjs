@@ -15,10 +15,10 @@ const panel = () => document.querySelector("[data-codex-enhancer-wide-board]");
 const root = () => panel()?.firstElementChild?.shadowRoot;
 const overlay = () => document.querySelector("[data-codex-enhancer-conversation-scrim]");
 const toggle = () => document.querySelector("[data-codex-enhancer-conversation-toggle]");
-const card = (hostId) =>
-    [...(root()?.querySelectorAll(".card-title") ?? [])].find(
-        (button) => button.textContent.trim() === hostId,
-    );
+function card(hostId) {
+    const id = hostId === "local" ? threadId : JSON.stringify([hostId, threadId]);
+    return root()?.querySelector(`[data-id="${CSS.escape(id)}"] .card-title`);
+}
 
 function check(name, actual, expected) {
     const pass = JSON.stringify(actual) === JSON.stringify(expected);
@@ -232,6 +232,47 @@ function clickCard(hostId) {
     title.click();
 }
 
+async function checkOverlayLanguage({ input, label, button, scrim, drawer, focused }) {
+    const before = [
+        nativeWrites.length,
+        opens,
+        ipcRenderer.listenerCount("codex-enhancer:board-relay"),
+    ];
+    const language = () => button.closest("[lang]")?.lang;
+    for (const [locale, text] of [
+        ["zh-CN", focused ? "还原到浮窗" : "展开会话"],
+        ["en-US", focused ? "Restore window" : "Expand session"],
+    ]) {
+        document.documentElement.lang = locale;
+        await until(
+            () => language() === locale && root()?.querySelector(".board-page").lang === locale,
+            "overlay locale",
+        );
+        const name = `${label} ${locale}`;
+        check(
+            name + " context",
+            [scrim === overlay(), drawer === panel(), button === toggle(), drawer.inert],
+            [true, true, true, focused],
+        );
+        check(
+            name + " native input",
+            [
+                document.activeElement === input,
+                input.value,
+                input.selectionStart,
+                input.selectionEnd,
+            ],
+            [true, `unsent ${label}`, 1, 4],
+        );
+        check(
+            name + " actions",
+            [nativeWrites.length, opens, ipcRenderer.listenerCount("codex-enhancer:board-relay")],
+            before,
+        );
+        check(name + " labels", [button.ariaLabel, button.title], [text, text]);
+    }
+}
+
 async function disconnect(hostId, focused) {
     const label = `${hostId} ${focused ? "focused" : "floating"}`;
     const drawer = panel();
@@ -246,6 +287,8 @@ async function disconnect(hostId, focused) {
     input.focus();
     input.value = `unsent ${label}`;
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.setSelectionRange(1, 4);
+    await checkOverlayLanguage({ input, label, button, scrim, drawer, focused });
     await verifyRevocation(label, remoteId);
     check(`${label} draft`, [input.isConnected, input.value], [true, `unsent ${label}`]);
     check(`${label} same board`, panel() === drawer, true);
@@ -463,7 +506,9 @@ function fixtureMenu() {
         );
         choice.click();
         await until(
-            () => control.ariaLabel === "Mode Enhancer" && control.ariaExpanded === "false",
+            () =>
+                control.hasAttribute("data-codex-enhancer-mode") &&
+                control.ariaExpanded === "false",
             "selected mode",
         );
     };
@@ -473,7 +518,7 @@ function selectNativeMode(tasks, mode) {
     const button = document.getElementById("mode");
     const title = mode === "work" ? "ChatGPT Work" : "Codex";
     button.firstElementChild.textContent = title;
-    button.ariaLabel = `Mode ${title}`;
+    button.ariaLabel = `Switch mode, current mode: ${title}`;
     const choices = document.getElementById("choices");
     choices.children[mode === "work" ? 0 : 1].append(choices.querySelector("svg"));
     tasks.setAttribute("data-codex-enhancer-product-mode", mode);
@@ -487,13 +532,14 @@ async function repeatDrawer(opener, enter, intervals) {
     const services = ipcRenderer.listenerCount("codex-enhancer:board-relay");
     const visits = new Set();
     for (let i = 0; i < 20; i++) {
-        visits.add(panel().getAttribute("data-codex-enhancer-workspace-watch"));
+        const current = panel();
+        visits.add(current.getAttribute("data-codex-enhancer-workspace-watch"));
         const field = root().getElementById("refresh");
         field.focus();
         if (root().activeElement !== field) throw Error(`could not focus refresh ${i}`);
         root().getElementById("board-collapse").click();
         await until(
-            () => !panel() && tasks.shadowRoot.activeElement === opener,
+            () => !panel() && current.hidden && tasks.shadowRoot.activeElement === opener,
             "collapsed to handle",
         );
         if (
@@ -527,9 +573,10 @@ async function repeatDrawer(opener, enter, intervals) {
 }
 
 async function run(entry) {
+    document.documentElement.lang = "en-US";
     const intervals = observeIntervals();
     document.body.innerHTML = `<script type="module" src="/assets/348410.72fffc68ce.js"></script>
-        <div data-sidebar-navigation-root="true"><nav><button id="mode" aria-label="Mode ChatGPT Work" aria-expanded="false" aria-haspopup="menu" data-size="lg" data-optically-align="start" aria-controls="choices"><span class="sr-only">ChatGPT Work</span></button></nav></div>
+        <div data-sidebar-navigation-root="true"><nav><button id="mode" aria-label="Switch mode, current mode: ChatGPT Work" aria-expanded="false" aria-haspopup="menu" data-size="lg" data-optically-align="start" aria-controls="choices"><span class="sr-only">ChatGPT Work</span></button></nav></div>
         <div role="menu" id="choices" aria-labelledby="mode"><div role="menuitem"><div><span><span>ChatGPT Work</span><span>Work description</span></span><svg></svg></div></div><div role="menuitem">Codex</div></div>
         <nav><button data-sidebar-destination>Chats</button></nav>
         <div data-app-shell-frame style="height:760px">
