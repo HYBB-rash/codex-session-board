@@ -2,7 +2,7 @@ import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
 import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
-import { nativeUndo } from "./cloud-archive.js";
+import { type ArchiveFactCommand, nativeUndo, pendingArchiveFact } from "./cloud-archive.js";
 import type { ClientCatalog } from "./cloud-client-catalog.js";
 import {
     type ClientDirectory,
@@ -47,7 +47,11 @@ export type CloudRequest =
     | CloudDraftRequest
     | (CloudWrite & ClientSelection);
 
-export type CloudCommand = DesktopAccount & { kind: "cloud" } & (CloudRequest | HistoryCommand);
+export type CloudCommand = DesktopAccount & { kind: "cloud" } & (
+        | CloudRequest
+        | HistoryCommand
+        | ArchiveFactCommand
+    );
 
 export interface CloudReplies {
     "client-probe": CloudClientProbe;
@@ -227,6 +231,12 @@ export async function cloudWorld(
     branches?: ReturnType<typeof loadedBranchSignals>,
     targetWindow: EventTarget | undefined = globalThis.window,
 ) {
+    if (command.action === "archive-fact") {
+        return pendingArchiveFact(command, scope, resolve, resolve(nativeCloudMarkers), () => {
+            current();
+            if (!online()) throw Error(waitingForClient);
+        });
+    }
     if (command.action === "observed-blocker") {
         current();
         if (!targetWindow) return null;

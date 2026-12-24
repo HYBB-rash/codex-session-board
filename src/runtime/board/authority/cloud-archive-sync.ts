@@ -21,7 +21,7 @@ function knownRows(catalogue: Catalogue, scope: string) {
     );
 }
 
-function previousClient(write: JournalWrite, startedAt: number | undefined) {
+export function previousClient(write: JournalWrite, startedAt: number | undefined) {
     if (!startedAt || !Number.isSafeInteger(startedAt)) return false;
     if (write.archive?.clientStartedAt !== undefined)
         return write.archive.clientStartedAt > 0 && startedAt > write.archive.clientStartedAt;

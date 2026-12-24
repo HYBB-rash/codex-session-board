@@ -35,7 +35,14 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
 });
 
 test("untrusted callers cannot dispatch sync pages or supply directory checkpoints", () => {
-    for (const action of ["sync-page", "stop-sync", "history", "directory", "projects"]) {
+    for (const action of [
+        "archive-fact",
+        "sync-page",
+        "stop-sync",
+        "history",
+        "directory",
+        "projects",
+    ]) {
         assert.throws(
             () =>
                 boardDesktopRequest(async () => assert.fail(), {

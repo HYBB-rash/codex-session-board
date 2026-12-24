@@ -201,3 +201,101 @@ test("an archive intent with a missing origin cannot use a Work receipt for the 
     );
     assert.deepEqual(pending(), [unverified]);
 });
+
+function localMiss(t, archived, start = current) {
+    const scene = fixture(t, archived);
+    const { cloud } = createBoardAuthority(scene.directory, "official", undefined, start);
+    const document = {};
+    const request = {
+        ...owner,
+        kind: "cloud",
+        action: "read",
+        id: scene.row.id,
+        archiveVisit: crypto.randomUUID(),
+    };
+    const queries = [];
+    async function read(response, input = request) {
+        const execute = async (script) => {
+            const command = JSON.parse(
+                script.split("\nreturn enhancerDesktopWorld.desktopWorld(").at(-1).slice(0, -6),
+            );
+            if (command.action === "read") throw Error("local row unavailable");
+            queries.push(command);
+            return response;
+        };
+        await assert.rejects(cloud.desktop(input, execute, document), /local row unavailable/);
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+    return { ...scene, read, queries, request };
+}
+
+for (const archived of [true, false]) {
+    test(`missing local entry triggers a targeted archived=${archived} read without another write`, async (t) => {
+        const { read, queries, write, row, pending, saved } = localMiss(t, archived);
+        await read({ row: { ...row, archived }, receipt: write.receipt });
+        assert.deepEqual(
+            queries.map((q) => [q.action, q.id, q.receipt]),
+            [["archive-fact", row.id, write.receipt]],
+        );
+        assert.deepEqual(pending(), []);
+        assert.equal(saved().archived, archived);
+    });
+}
+
+test("contrary detail needs completion before the read or a later client launch", async (t) => {
+    const { read, row, write, pending, queries } = localMiss(t, true, issued - 1);
+    const result = { row, receipt: write.receipt };
+    await read(result);
+    await read(result);
+    assert.equal(queries.length, 1);
+    assert.deepEqual(pending(), [write]);
+    t.mock.timers.tick(60_000);
+    await read({ ...result, finished: true });
+    assert.deepEqual(pending(), []);
+});
+
+test("a verified restart permits a contrary archive result without a directory hit", async (t) => {
+    const { read, row, write, pending, saved } = localMiss(t, false);
+    await read({ row, receipt: write.receipt });
+    assert.deepEqual(pending(), []);
+    assert.equal(saved().archiveConfirmedAt, undefined);
+});
+
+test("targeted readbacks exclude ordinary reads and stop after bounded retries", async (t) => {
+    const { read, request, queries, write, pending, row } = localMiss(t);
+    const { archiveVisit: _, ...ordinary } = request;
+    await read(null, ordinary);
+    assert.equal(queries.length, 0);
+    for (const reply of [
+        { row, receipt: crypto.randomUUID() },
+        { row: { ...row, id: crypto.randomUUID() }, receipt: write.receipt },
+        { row: { ...row, nativeReadOnly: true }, receipt: write.receipt },
+        { row, receipt: write.receipt },
+    ]) {
+        t.mock.timers.tick(600_000);
+        await read(reply);
+    }
+    assert.equal(queries.length, 3);
+    assert.deepEqual(pending(), [write]);
+});
+
+for (const replace of [true, false]) {
+    test(`late detail cannot overwrite a newer ${replace ? "attempt" : "catalogue row"}`, async (t) => {
+        const { read, row, write, pending, saved, storage, catalogue } = localMiss(t);
+        const delayed = Promise.withResolvers();
+        await read(delayed.promise);
+        const newer = replace ? { ...write, receipt: crypto.randomUUID() } : write;
+        if (replace) assert(storage.replace(accountScope, row.id, write, newer));
+        else
+            catalogue.merge(accountScope, {
+                checkedAt: Date.now(),
+                conversations: [{ ...row, title: "newer", updatedAt: 21 }],
+                projects: [],
+            });
+        delayed.resolve({ row: { ...row, archived: true }, receipt: write.receipt });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(pending(), [newer]);
+        assert.equal(saved().archived, false);
+        assert.equal(saved().title, replace ? row.title : "newer");
+    });
+}

@@ -120,7 +120,7 @@ const unavailable = "客户端归档入口不可用，请打开此会话并使�
 export async function readArchiveFact(
     resolve: (markers: string[]) => ArchiveModule,
     { accountId, userId }: DesktopAccount,
-    before: CloudConversation,
+    before: Pick<CloudConversation, "id" | "origin">,
     current: () => void,
 ) {
     const { Request } = resolve(historyRequestMarkers);
@@ -153,6 +153,41 @@ export async function readArchiveFact(
         throw new Error("客户端尚未确认会话身份或访问权限，请在官方会话中核对");
     const row = cloudConversation({ ...raw, id: before.id });
     return { row, raw };
+}
+
+export type ArchiveFactCommand = {
+    action: "archive-fact";
+    id: ThreadId;
+    origin: "tpp";
+    receipt: string;
+};
+
+export async function pendingArchiveFact(
+    command: DesktopAccount & ArchiveFactCommand,
+    scope: DesktopScope,
+    resolve: (markers: string[]) => ArchiveModule,
+    actions: ArchiveModule,
+    current: () => void,
+) {
+    const { id, receipt } = command;
+    const attempt = currentAttempts()?.get(id);
+    const status = attempt?.status;
+    const finished =
+        attempt?.receipt === receipt &&
+        attempt.owner === accountKey(command) &&
+        attempt.origin === command.origin &&
+        status !== "pending";
+    function idle() {
+        current();
+        if (
+            actions.Ad?.(scope, id) !== true ||
+            currentAttempts()?.get(id) !== attempt ||
+            attempt?.status !== status
+        )
+            throw Error(unavailable);
+    }
+    const { row } = await readArchiveFact(resolve, command, command, idle);
+    return { row, receipt, finished };
 }
 
 type ArchiveFact = Awaited<ReturnType<typeof readArchiveFact>>;

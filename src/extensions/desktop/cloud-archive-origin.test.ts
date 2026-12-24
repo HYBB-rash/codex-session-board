@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cloudConversation } from "../cloud-directory.js";
+import { cloudWorld } from "./cloud.js";
 import { type ArchiveModule, clientArchive, readArchiveFact } from "./cloud-archive.js";
 
 const owner = { accountId: "workspace", userId: "user", generation: crypto.randomUUID() };
@@ -66,4 +67,41 @@ test("verified Work rows can archive with and without a matching cached candidat
         );
         assert.equal(await send(), "archived");
     }
+});
+
+test("archive readback checks native idle across the exact read and discards the body", async () => {
+    const command = {
+        ...owner,
+        kind: "cloud",
+        action: "archive-fact",
+        id: row.id,
+        origin: "tpp",
+        receipt: crypto.randomUUID(),
+    } as const;
+    let idle = true;
+    const actions = native({ ...detail, conversation_origin: "tpp", mapping: { secret: "body" } });
+    actions.Ad = () => idle;
+    const read = () =>
+        cloudWorld(
+            command,
+            scope,
+            () => ({ ...actions }),
+            () => {},
+            async () => {},
+            undefined,
+            () => true,
+        );
+    const result = await read();
+    assert.deepEqual(result, {
+        receipt: command.receipt,
+        finished: false,
+        row: cloudConversation({ ...detail, id: row.id, conversation_origin: "tpp" }),
+    });
+    actions.Request = {
+        safeGet: async () => {
+            idle = false;
+            return { ...detail, conversation_origin: "tpp" };
+        },
+    };
+    await assert.rejects(read(), /归档入口/);
 });

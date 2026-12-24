@@ -23,6 +23,7 @@ import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
 import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
+import { createArchiveReadbacks } from "./cloud-archive-readback.js";
 import { reconcileArchiveHistory } from "./cloud-archive-sync.js";
 import { blockerReads, checkedBlocker } from "./cloud-blockers.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
@@ -46,6 +47,13 @@ export function createCloudHost(
     const journal = cloudWriteJournal(directory, Date.now, clientStartedAt);
     const catalogue = cloudCatalogueStore(directory);
     const refresh = createCloudCatalogRefresh();
+    const readback = createArchiveReadbacks(
+        journal,
+        catalogue,
+        refresh,
+        confirmed,
+        clientStartedAt,
+    );
     const observations = createCloudRecordEvidence();
     const sync = createHistorySync(directory, catalogue);
     const allowed = (account: string, scope: string) =>
@@ -212,25 +220,37 @@ export function createCloudHost(
 
     async function readConversation(
         scope: string,
-        cloud: Extract<CloudRequest, { action: "read" }>,
+        cloud: Extract<CloudCommand, { action: "read" }>,
         read: () => Promise<CloudConversation>,
         current: () => void,
         verify: () => Promise<unknown>,
+        execute: Execute,
         sender?: object,
     ) {
         const proof = sender && observations.begin(scope, cloud.id, sender);
         const visit = sender && observations.visit(scope, sender);
         const apply = readProjection(scope, cloud);
         const shared = cloud.observe && !cloud.archiveVisit && sender;
-        const reply: CloudConversation & { undoReceipt?: string } = await (shared
-            ? refresh.observeDetail(scope, cloud.id, shared, read, current, verify)
-            : refresh.detail(scope, read, current));
-        const { undoReceipt, ...result } = reply;
-        if (sender && visit && !observations.currentVisit(scope, sender, visit))
-            throw Error("工作区访问已变更");
-        projectRead(cloud, result, apply, undoReceipt);
-        const row = catalogue.includeArchiveConfirmation(scope)(result);
-        return proof ? proof.detail(row, cloud.evidence) : row;
+        const write =
+            cloud.archiveVisit && !cloud.observe ? pendingWrite(scope, cloud.id) : undefined;
+        function checkVisit() {
+            current();
+            if (sender && visit && !observations.currentVisit(scope, sender, visit))
+                throw Error("工作区访问已变更");
+        }
+        try {
+            const reply: CloudConversation & { undoReceipt?: string } = await (shared
+                ? refresh.observeDetail(scope, cloud.id, shared, read, current, verify)
+                : refresh.detail(scope, read, current));
+            const { undoReceipt, ...result } = reply;
+            checkVisit();
+            projectRead(cloud, result, apply, undoReceipt);
+            const row = catalogue.includeArchiveConfirmation(scope)(result);
+            return proof ? proof.detail(row, cloud.evidence) : row;
+        } finally {
+            if (write?.change.kind === "archive" && visit)
+                void readback(scope, cloud, write.receipt, execute, checkVisit).catch(() => {});
+        }
     }
 
     function storedIdentity(scope: string, id: ThreadId) {
@@ -454,6 +474,7 @@ export function createCloudHost(
                             () => send() as Promise<CloudConversation>,
                             current,
                             verify,
+                            execute,
                             sender,
                         );
                     case "loaded-activity":

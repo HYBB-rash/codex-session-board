@@ -34,7 +34,13 @@ type CatalogueState = CloudCatalogueSnapshot & {
 
 type CatalogueWrite =
     | { kind: "merge"; input: CloudCatalogueSnapshot; explicit: boolean }
-    | { kind: "confirm"; id: ThreadId; value: unknown; change: CloudChange }
+    | {
+          kind: "confirm";
+          id: ThreadId;
+          value: unknown;
+          change: CloudChange;
+          expected?: CloudConversation;
+      }
     | { kind: "confirm-history"; row: CloudConversation }
     | {
           kind: "observe";
@@ -245,12 +251,12 @@ function saveRow(file: string, cached: CatalogueState, row: CloudConversation, v
 function saveConfirmation(
     file: string,
     catalogue: CatalogueState | null,
-    { id, value, change }: Extract<CatalogueWrite, { kind: "confirm" }>,
+    { id, value, change, expected }: Extract<CatalogueWrite, { kind: "confirm" }>,
 ) {
     if (catalogue?.withdrawn?.includes(id) || catalogue?.conflicts?.includes(id)) return null;
     const row = cachedConversation(value);
     if (row.id !== id || !matchesCloudChange(change, row)) return null;
-    const archivedByBoard = change.kind === "archive" && change.archived;
+    const archivedByBoard = change.kind === "archive" && change.archived && !expected?.archived;
     const cached =
         catalogue ??
         (archivedByBoard
@@ -356,6 +362,14 @@ function catalogueStorage(directory: string) {
                         mergeDirectory(file, cached, update.input, update.explicit);
                         break;
                     case "confirm":
+                        if (
+                            update.expected &&
+                            !isDeepStrictEqual(
+                                cached?.conversations.find((row) => row.id === update.id),
+                                update.expected,
+                            )
+                        )
+                            return null;
                         return saveConfirmation(file, cached, update);
                     case "confirm-history":
                         return confirmHistory(file, cached, update.row);
@@ -401,8 +415,22 @@ export function cloudCatalogueStore(directory: string) {
         merge(scope: string, input: CloudCatalogueSnapshot, explicit = false) {
             write(scope, { kind: "merge", input, explicit });
         },
-        confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
-            return write(scope, { kind: "confirm", id, value, change }) ?? undefined;
+        confirm(
+            scope: string,
+            id: ThreadId,
+            value: unknown,
+            change: CloudChange,
+            expected?: CloudConversation,
+        ) {
+            return (
+                write(scope, {
+                    kind: "confirm",
+                    id,
+                    value,
+                    change,
+                    ...(expected && { expected }),
+                }) ?? undefined
+            );
         },
         confirmHistory(scope: string, row: CloudConversation) {
             return write(scope, { kind: "confirm-history", row }) ?? undefined;
