@@ -61,6 +61,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorText } from "../../error-text";
 import type { BoardSession } from "../session";
+import type { DictationShortcut } from "./board-voice";
 import { readDraft, titleDraft, writeDraft } from "./drafts";
 import type { CardField, EditorPorts } from "./edits";
 import StickyEditor from "./StickyEditor.vue";
@@ -72,6 +73,7 @@ type Edit = {
     card: BoardSession;
     ports: EditorPorts;
     field: CardField;
+    fromMic: boolean;
 };
 const active = shallowRef<Edit>();
 const paper = ref<InstanceType<typeof StickyEditor>>();
@@ -92,10 +94,10 @@ const busy = ref(false);
 const failed = ref(false);
 let retained: string | null = null;
 
-async function open(card: BoardSession, ports: EditorPorts, field: CardField) {
+async function open(card: BoardSession, ports: EditorPorts, field: CardField, shortcut?: DictationShortcut) {
     if (active.value || !dialog.value || !ports.present(card)) return;
     const visit = Symbol();
-    active.value = { card, ports, field, visit };
+    active.value = { card, ports, field, visit, fromMic: !!shortcut };
     if (renaming.value) {
         title.value = titleDraft(card) ?? card.title;
         if (title.value !== card.title) notice.value = "已恢复未保存的标题，请核对。";
@@ -103,7 +105,7 @@ async function open(card: BoardSession, ports: EditorPorts, field: CardField) {
     await nextTick();
     if (active.value?.visit !== visit || !dialog.value) return;
     dialog.value.showModal();
-    if (paper.value) return paper.value.reveal();
+    if (paper.value) return paper.value.reveal(shortcut);
     const selector = renaming.value ? "#cloud-title" : "#note";
     dialog.value.querySelector<HTMLElement>(selector)?.focus();
 }
@@ -169,7 +171,7 @@ function closed() {
     notice.value = "";
     editedNote.value = undefined;
     retained = null;
-    if (edit) edit.ports.closed(edit.card, edit.field);
+    if (edit) edit.ports.closed(edit.card, edit.field, edit.fromMic);
 }
 
 function applyLatest(edit: Edit, latest: BoardSession) {

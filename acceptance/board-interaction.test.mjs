@@ -587,7 +587,8 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
         drag(destination, "drop");
     };
     const column = () => find("article.card")?.closest(".column")?.dataset.state;
-    const sticky = () => find('article.card > [data-action="edit-defer-reason"]:enabled');
+    const sticky = () =>
+        find('article.card > .sticky-paper > [data-action="edit-defer-reason"]:enabled');
     drop("deferred");
     await until(() => sticky() || find("#editor[open]"), "drop did not settle");
     requireInBrowser(!find("#editor[open]") && column() === "deferred", "drop opened a form");

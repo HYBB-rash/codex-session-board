@@ -15,6 +15,19 @@ function failure(error: unknown) {
     }
 }
 
+function speechTarget(original: string, field: HTMLTextAreaElement, append: boolean) {
+    const begin = append ? original.length : field.selectionStart;
+    const end = append ? original.length : field.selectionEnd;
+    const before = original.slice(0, begin);
+    const after = original.slice(end);
+    const insert = (part: string) => {
+        const separate =
+            append && before.trim() && !before.endsWith("\n") && !part.startsWith("\n");
+        return before + (separate ? "\n" : "") + part + after;
+    };
+    return { begin, end, insert, after };
+}
+
 export function useStickyVoice(
     input: Ref<HTMLTextAreaElement | undefined>,
     text: Ref<string>,
@@ -96,19 +109,19 @@ export function useStickyVoice(
         field.setSelectionRange(begin, end);
     }
 
-    function start(event: MouseEvent) {
+    function start(event: MouseEvent, shortcut?: Dictate) {
         const field = input.value;
-        if (!event.isTrusted || !field || !dictate.value || active || disabled.value || retired)
+        const run = dictate.value;
+        if (!event.isTrusted || !run || active || disabled.value || retired) return;
+        if (!field?.closest("dialog")?.open || document.hidden || (shortcut && shortcut !== run))
             return;
-        return listen(field, dictate.value);
+        return listen(field, run, !!shortcut);
     }
 
-    async function listen(field: HTMLTextAreaElement, run: Dictate) {
+    async function listen(field: HTMLTextAreaElement, run: Dictate, append: boolean) {
         const original = text.value;
-        const begin = field.selectionStart;
-        const end = field.selectionEnd;
+        const { begin, end, insert, after } = speechTarget(original, field, append);
         selection = [begin, end];
-        const insert = (part: string) => original.slice(0, begin) + part + original.slice(end);
         const controller = new AbortController();
         active = controller;
         phase.value = "启动中";
@@ -129,7 +142,7 @@ export function useStickyVoice(
                 return;
             }
             text.value = insert(transcript);
-            caret = begin + transcript.length;
+            caret = text.value.length - after.length;
             notice.value = "";
         } catch (error) {
             if (current()) notice.value = failure(error);

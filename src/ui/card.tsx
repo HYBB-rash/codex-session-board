@@ -3,6 +3,7 @@ import type { BoardControls, BoardModel } from "./columns";
 import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
+import { StickyMic } from "./shared/card/StickyMic";
 import { stickyColor } from "./shared/card/sticky-color";
 import { stickyPrompt } from "./shared/card/sticky-prompts";
 import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
@@ -55,19 +56,44 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
     const editable = session.lifecycleManaged && (!actions.readOnly || session.canVerifyCloudEdit);
     const label = session.deferReason ? "编辑搁置原因" : "补写搁置原因";
     const text = session.deferReason || (editable ? stickyPrompt(session) : "暂未填写搁置原因");
+    const run =
+        editable &&
+        !actions.readOnly &&
+        !session.canVerifyCloudEdit &&
+        dependencies.dictate(session);
+    function dictate(event: MouseEvent) {
+        event.stopPropagation();
+        if (event.isTrusted && run && !dependencies.drag.source)
+            dependencies.edit(session, "edit-defer-reason", { event, run });
+    }
     return withDirectives(
-        <button
-            class={["sticky-paper", "sticky-note", { "sticky-empty": !session.deferReason }]}
-            type="button"
-            data-action="edit-defer-reason"
-            aria-label={`${editable ? label : "搁置原因"}：${session.deferReason || session.title}`}
-            aria-haspopup="dialog"
-            title={editable ? label : (session.deferReason ?? undefined)}
-            disabled={!editable || !actions.canOpenEditor}
-            onClick={() => dependencies.edit(session, "edit-defer-reason")}>
-            <span>{text}</span>
-            {editable && <Pencil />}
-        </button>,
+        <div class="sticky-paper sticky-strip">
+            <button
+                class={["sticky-note", { "sticky-empty": !session.deferReason }]}
+                type="button"
+                data-action="edit-defer-reason"
+                aria-label={`${editable ? label : "搁置原因"}：${session.deferReason || session.title}`}
+                aria-haspopup="dialog"
+                title={editable ? label : (session.deferReason ?? undefined)}
+                disabled={!editable || !actions.canOpenEditor}
+                onClick={() => dependencies.edit(session, "edit-defer-reason")}>
+                <span>{text}</span>
+                {editable && <Pencil />}
+            </button>
+            {run && (
+                <button
+                    type="button"
+                    class="sticky-mic"
+                    data-action="dictate-defer-reason"
+                    aria-label={`听写搁置原因：${session.title}`}
+                    aria-haspopup="dialog"
+                    title="听写搁置原因，录音将交由 Codex 官方服务转录"
+                    disabled={!actions.canOpenEditor}
+                    onClick={dictate}>
+                    <StickyMic />
+                </button>
+            )}
+        </div>,
         [[stickyColor, session]],
     );
 }

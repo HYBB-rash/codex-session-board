@@ -19,10 +19,7 @@
     <div v-else class="sticky-actions">
         <button v-if="dictate" type="button" class="voice-start" aria-label="开始听写"
                 title="使用 Codex 听写，录音将交由官方服务转录" :disabled="busy || changed" @mousedown.prevent @click="start">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                <rect x="9" y="2.5" width="6" height="12" rx="3"/>
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/>
-            </svg>
+            <StickyMic />
         </button>
         <button id="cancel" type="button" :disabled="busy" @click="finish">取消</button>
         <button id="save" type="submit" :disabled="busy || changed || tooLong">确认</button>
@@ -35,8 +32,10 @@ import { errorText } from "../../error-text";
 import type { BoardSession } from "../session";
 import { matchesSessionMove } from "../session-changes";
 import { motionEnabled } from "../session-motion";
+import { StickyMic } from "../shared/card/StickyMic";
 import { stickyTone } from "../shared/card/sticky-color";
 import { stickyPrompt } from "../shared/card/sticky-prompts";
+import type { DictationShortcut } from "./board-voice";
 import { reasonDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
 import { useStickyVoice } from "./sticky-voice";
@@ -52,14 +51,20 @@ const text = ref(draft ?? original);
 const busy = ref(false);
 const notice = ref(draft === undefined ? "" : "已恢复未保存的便签，请核对。");
 const changed = computed(() => !busy.value && !matchesSessionMove(card, ports.current(card)));
-const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(input, text, notice, computed(() => ports.dictate(card)), computed(() => busy.value || changed.value));
+const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(
+    input,
+    text,
+    notice,
+    computed(() => ports.dictate(card)),
+    computed(() => busy.value || changed.value),
+);
 const tooLong = computed(() => text.value.length > 2000);
 const message = computed(() => {
     if (changed.value) return "原搁置已变化。可复制文字，关闭后重新核对。";
     if (phase.value) return "";
     return tooLong.value ? "内容超过 2000 字，请精简后确认。" : notice.value;
 });
-const source = ports.button(card);
+const source = ports.paper(card);
 const tone = source ? stickyTone(source) : 0;
 let animation: Animation | undefined;
 let retired = false;
@@ -67,7 +72,7 @@ let closing = false;
 
 function animate(back: boolean) {
     animation?.cancel();
-    const anchor = ports.button(card);
+    const anchor = ports.paper(card);
     const dialog = input.value?.closest("dialog");
     if (!dialog || !motionEnabled()) return;
     const box = dialog.getBoundingClientRect();
@@ -89,10 +94,11 @@ function animate(back: boolean) {
     return animation.finished.catch(() => undefined);
 }
 
-function reveal() {
+function reveal(voice?: DictationShortcut) {
     source?.setAttribute("data-lifted", "");
     input.value?.focus({ preventScroll: true });
     animate(false);
+    if (voice) void start(voice.event, voice.run);
 }
 
 function lock(value: boolean) {

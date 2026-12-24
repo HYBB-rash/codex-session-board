@@ -84,20 +84,21 @@ export async function stickyEdits(mount) {
     sessionStorage.setItem(key, "未提交备注");
     const view = await stickyBoard(mount, card);
     const { find, sticky, lift, dialog, confirm, close, cancel, writes, set } = view;
+    const paper = () => sticky().closest(".sticky-paper");
     try {
         requireInBrowser(
-            sticky() === view.card().firstElementChild &&
+            paper() === view.card().firstElementChild &&
                 !find('[data-action="adjust"]') &&
                 !/[⋯…]|调整/.test(view.card().textContent),
             "card retained generic controls",
         );
-        const tone = sticky().dataset.tone;
+        const tone = paper().dataset.tone;
         const initial = await lift();
         requireInBrowser(
             view.root.activeElement === initial &&
                 initial.value === card.deferReason &&
                 dialog().querySelector(".sticky-sheet").dataset.tone === tone &&
-                sticky().hasAttribute("data-lifted") &&
+                paper().hasAttribute("data-lifted") &&
                 !dialog().querySelector("#state,#note,#cloud-title"),
             "sticky included unrelated fields or lost the source tone",
         );
@@ -148,8 +149,8 @@ export async function stickyEdits(mount) {
             await close();
             writes.shift();
             requireInBrowser(
-                sticky().dataset.tone === tone &&
-                    !sticky().hasAttribute("data-lifted") &&
+                paper().dataset.tone === tone &&
+                    !paper().hasAttribute("data-lifted") &&
                     showsReason(text) &&
                     view.root.activeElement === sticky() &&
                     sessionStorage.getItem(key) === "未提交备注",

@@ -1,6 +1,7 @@
 import { render } from "vue";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
+import type { BoardDictation, DictationShortcut } from "./edit/board-voice";
 import type { CardField } from "./edit/edits";
 import { type BoardElements, createBoardLayout } from "./layout";
 import BoardColumns from "./SessionColumns.vue";
@@ -35,7 +36,8 @@ export interface BoardDependencies {
     copySessionLink?: (id: string) => void;
     sessionLinkCopied?: (id: string, url: string) => boolean;
     openCard: (session: BoardSession, focus?: boolean, origin?: HTMLElement) => void;
-    edit: (session: BoardSession, field: CardField) => void;
+    dictate: BoardDictation;
+    edit: (session: BoardSession, field: CardField, shortcut?: DictationShortcut) => void;
     assign: (session: BoardSession) => void;
     archive: ReturnType<typeof createBoardArchive>["click"];
     pressArchive: ReturnType<typeof createBoardArchive>["press"];

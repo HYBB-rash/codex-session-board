@@ -88,7 +88,7 @@ function controls(client, { board, ui, id, refresh }) {
     const info = () =>
         evaluate(`({
         state:${card}?.closest(".column")?.dataset.state,
-        sticky:${sticky}?.textContent,tone:${sticky}?.dataset.tone,
+        sticky:${sticky}?.textContent,tone:${sticky}?.closest(".sticky-paper")?.dataset.tone,
         note:${note}?.textContent,dialog:${editor}?.open
     })`);
     async function screenshot(name) {

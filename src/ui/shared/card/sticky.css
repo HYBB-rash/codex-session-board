@@ -39,13 +39,15 @@
     --paper-fold: #de95b3;
     --paper-ink: #57253d;
 }
-.sticky-paper::before,
+.sticky-sheet::before,
+.sticky-note::before,
 .sticky-paper::after {
     content: "";
     position: absolute;
     pointer-events: none;
 }
-.sticky-paper::before {
+.sticky-sheet::before,
+.sticky-note::before {
     top: -7px;
     width: 58px;
     height: 16px;
@@ -85,14 +87,24 @@
 #column-deferred .card:has(.sticky-note) {
     margin-top: 13px;
 }
-#board .sticky-note {
+#board .sticky-strip {
     --fold: 15px;
+    width: calc(100% + 10px);
+    margin: -18px -5px 12px;
+    transform: rotate(-0.65deg);
+}
+#board .sticky-strip button {
     background: none;
     color: var(--paper-ink);
     border: 0;
     border-radius: 3px;
-    width: calc(100% + 10px);
-    margin: -18px -5px 12px;
+    scale: 1;
+    touch-action: pan-y;
+    user-select: none;
+    opacity: 1;
+}
+#board .sticky-note {
+    width: 100%;
     padding: 16px 12px 13px;
     text-align: start;
     white-space: pre-wrap;
@@ -102,21 +114,28 @@
     line-height: 1.55;
     justify-content: space-between;
     align-items: flex-start;
-    transform: rotate(-0.65deg);
-    touch-action: pan-y;
-    user-select: none;
-    opacity: 1;
 }
-#board .card:nth-child(even) .sticky-note {
+#board .sticky-note:has(+ .sticky-mic) {
+    padding-right: 40px;
+}
+#board .sticky-mic {
+    position: absolute;
+    top: 12px;
+    right: 4px;
+    width: 31px;
+    height: 31px;
+    padding: 0;
+}
+#board .card:nth-child(even) .sticky-strip {
     transform: rotate(0.5deg);
 }
-#board .sticky-empty {
+#board .sticky-empty span {
     font-size: 14px;
     font-weight: 400;
     color: color-mix(in srgb, var(--paper-ink) 78%, transparent);
 }
 @media (prefers-color-scheme: dark) {
-    #board .sticky-note {
+    #board .sticky-strip {
         filter: brightness(0.92) drop-shadow(0 3px 3px #0003);
     }
 }
@@ -131,19 +150,24 @@
     -webkit-line-clamp: 3;
     text-wrap: pretty;
 }
-.sticky-note svg {
+.sticky-strip svg {
     flex: none;
     opacity: 0.74;
+}
+.sticky-note svg {
     margin-top: 4px;
 }
-.sticky-note[data-lifted] {
+.sticky-strip button:enabled:is(:hover, :focus-visible) svg {
+    opacity: 1;
+}
+.sticky-strip[data-lifted] {
     visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
-    .sticky-note {
+    .sticky-strip {
         transition: translate 140ms ease-out;
     }
-    .sticky-note:enabled:hover {
+    .sticky-strip:has(button:enabled:hover) {
         translate: 0 -2px;
     }
 }
@@ -227,6 +251,8 @@ dialog.sticky-dialog::backdrop {
 }
 .sticky-actions .voice-start svg {
     display: block;
+    width: 19px;
+    height: 19px;
 }
 .sticky-actions .voice-state {
     display: flex;

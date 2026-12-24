@@ -17,7 +17,7 @@ import {
     type SessionChanges,
 } from "../session-changes";
 import { chooseStickyPrompt } from "../shared/card/sticky-prompts";
-import type { BoardDictation } from "./board-voice";
+import type { BoardDictation, DictationShortcut } from "./board-voice";
 import { retainCloudReason } from "./drafts";
 import type SessionEditor from "./SessionEditor.vue";
 
@@ -28,7 +28,7 @@ export interface EditorPorts {
     reason: {
         dictate: BoardDictation;
         save(session: BoardSession, reason: string): Promise<void>;
-        button(session: BoardSession): HTMLButtonElement | undefined;
+        paper(session: BoardSession): HTMLElement | undefined;
         current(session: BoardSession): BoardSession | undefined;
     };
     save(session: BoardSession, note: string): Promise<void>;
@@ -38,7 +38,7 @@ export interface EditorPorts {
         confirmedTitle(session: BoardSession): string | undefined;
         canRetry(session: BoardSession): boolean;
     };
-    closed(session: BoardSession, field: CardField): void;
+    closed(session: BoardSession, field: CardField, fromMic: boolean): void;
     failed(message: string, session: BoardSession): void;
 }
 
@@ -265,6 +265,20 @@ export function createBoardEdits(
     const currentSession = (session: BoardSession) =>
         ports.snapshot().sessions.find((row) => matchesSessionEdit(session, row));
 
+    function editorTarget(card: BoardSession, field: CardField, shortcut?: DictationShortcut) {
+        const selected = currentSession(card);
+        if (!shortcut || !selected) return selected;
+        if (
+            shortcut.event.isTrusted &&
+            field === "edit-defer-reason" &&
+            !selected.canVerifyCloudEdit &&
+            matchesSessionMove(card, selected) &&
+            ports.dictate(selected) === shortcut.run
+        )
+            return selected;
+        return;
+    }
+
     async function verifyEditorTarget(session: BoardSession) {
         verifyingEdit = true;
         try {
@@ -321,12 +335,11 @@ export function createBoardEdits(
             save: (session, reason) => saveReason(ports, session, reason),
             current: (session) =>
                 ports.snapshot().sessions.find((row) => matchesSession(session, row)),
-            button(session) {
+            paper(session) {
                 if (!editor.present(session)) return;
                 return (
-                    root.querySelector<HTMLButtonElement>(
-                        `${cardSelector(session.id)} [data-action="edit-defer-reason"]`,
-                    ) ?? undefined
+                    root.querySelector<HTMLElement>(`${cardSelector(session.id)} .sticky-paper`) ??
+                    undefined
                 );
             },
         },
@@ -366,7 +379,7 @@ export function createBoardEdits(
         failed(message) {
             ports.announce(message, true);
         },
-        async closed(session, field) {
+        async closed(session, field, fromMic) {
             ports.render();
             await nextTick();
             if (!root.isConnected) return;
@@ -374,15 +387,16 @@ export function createBoardEdits(
                 ? root.querySelector(cardSelector(session.id))
                 : null;
             const button =
+                (fromMic ? card?.querySelector<HTMLButtonElement>(".sticky-mic:enabled") : null) ??
                 card?.querySelector<HTMLButtonElement>(`[data-action="${field}"]:enabled`) ??
                 card?.querySelector<HTMLButtonElement>(".card-title:enabled");
             (button || fallback()).focus({ preventScroll: true });
         },
     };
     return {
-        async open(card: BoardSession, field: CardField) {
+        async open(card: BoardSession, field: CardField, shortcut?: DictationShortcut) {
             if (ports.busy() || verifyingEdit) return;
-            const selected = currentSession(card);
+            const selected = editorTarget(card, field, shortcut);
             if (!selected) return;
             const session = selected.canVerifyCloudEdit
                 ? await verifyEditorTarget(selected)
@@ -392,7 +406,7 @@ export function createBoardEdits(
                 ports.announce("当前会话仅供查看，不能修改状态或备注。", true);
                 return;
             }
-            await openEditor(session, editor, field);
+            await openEditor(session, editor, field, shortcut);
         },
         async move(session: BoardSession, state: string | null) {
             const latest = currentSession(session);

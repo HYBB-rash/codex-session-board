@@ -2,6 +2,11 @@ import { computed, ref, shallowRef, watch } from "vue";
 import type { Dictate, desktopDictation } from "../../extensions/desktop/sticky-dictation";
 import type { BoardSession } from "../session";
 
+export interface DictationShortcut {
+    readonly event: MouseEvent;
+    readonly run: Dictate;
+}
+
 export type OpenDictation = typeof desktopDictation;
 export type BoardDictation = (card: BoardSession) => Dictate | undefined;
 

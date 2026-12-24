@@ -2,7 +2,8 @@ import { ref, shallowRef } from "vue";
 import type { BoardDependencies } from "./columns";
 import { type BoardSession, canChooseSessionState } from "./session";
 
-const stickySelector = 'button[data-action="edit-defer-reason"]';
+const stickySelector =
+    'button[data-action="edit-defer-reason"], button[data-action="dictate-defer-reason"]';
 
 function leftSticky(button: HTMLElement, start: PointerEvent, event: PointerEvent) {
     const { clientX: x, clientY: y } = event;
