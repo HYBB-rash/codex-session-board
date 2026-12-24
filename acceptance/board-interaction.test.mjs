@@ -4175,6 +4175,25 @@ async function searchableProjectIntent(host) {
             field().dataset.value === "all",
         "highlight changed selection",
     );
+    const search = filter();
+    for (const [locale, prompt] of [
+        ["zh-CN", "搜索项目、主机或路径"],
+        ["en-US", "Search projects, hosts, or paths"],
+    ]) {
+        Object.defineProperty(navigator, "language", { value: locale, configurable: true });
+        window.dispatchEvent(new Event("languagechange"));
+        await until(
+            () => search.placeholder === prompt,
+            "project placeholder did not follow language",
+        );
+        requireInBrowser(
+            search === document.activeElement &&
+                search.value === "MacBook Air /work/remote 同名" &&
+                search.getAttribute("aria-activedescendant") === row.id &&
+                choices(field())[0] === row,
+            "language update moved project focus, lost input or changed the active option",
+        );
+    }
     press("Enter", { isComposing: true });
     requireInBrowser(filter() && field().dataset.value === "all", "IME Enter selected a project");
     host.projects.reverse();

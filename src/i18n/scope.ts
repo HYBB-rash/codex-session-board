@@ -38,3 +38,23 @@ export const scopeText = messages({
     cached: { "en-US": "{name} · Cached", "zh-CN": "{name} · 缓存" },
     search: { "en-US": "Search projects, hosts, or paths", "zh-CN": "搜索项目、主机或路径" },
 });
+
+export const projectText = messages({
+    recent: { "en-US": "Recent", "zh-CN": "最近使用" },
+    all: { "en-US": "All projects", "zh-CN": "所有项目" },
+    review: {
+        "en-US": { one: "{count} session to review", other: "{count} sessions to review" },
+        "zh-CN": "待审阅 {count} 条",
+    },
+    blocked: {
+        "en-US": { one: "{count} blocked session", other: "{count} blocked sessions" },
+        "zh-CN": "已阻塞 {count} 条",
+    },
+    outside: {
+        "en-US": "Outside this selection: {counts}. Show all sessions.",
+        "zh-CN": "当前范围外有{counts}，点击查看全部会话",
+    },
+    unavailable: { "en-US": "Project unavailable", "zh-CN": "项目暂不可用" },
+    switch: { "en-US": "Switch project", "zh-CN": "切换项目" },
+    manage: { "en-US": "Manage projects", "zh-CN": "管理项目" },
+});

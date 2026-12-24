@@ -88,6 +88,12 @@ function cached<T>(make: (locale: Locale) => T) {
     };
 }
 const numbers = cached((locale) => new Intl.NumberFormat(locale));
+const lists = cached(
+    (locale) => new Intl.ListFormat(locale, { type: "conjunction", style: "short" }),
+);
+export function formatList(values: string[]) {
+    return lists(getLocale()).format(values);
+}
 const plurals = cached((locale) => new Intl.PluralRules(locale));
 const dateTimes = cached(
     (locale) =>

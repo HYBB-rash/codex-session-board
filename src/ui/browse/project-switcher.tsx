@@ -1,21 +1,34 @@
 import { computed, defineComponent, shallowRef, watch } from "vue";
+import { common } from "../../i18n/common";
+import { formatList, formatNumber } from "../../i18n/core";
+import { projectText } from "../../i18n/scope";
 import { type Choice, Selection } from "../shared/selection";
 import { type Attention, dailyProject } from "./attention";
 import type { BoardFilters } from "./filters";
 import { BoardIcon } from "./icon";
 import { projectSearch } from "./project-choices";
 
-const recent = { id: "recent", name: "最近使用" };
-const projects = { id: "projects", name: "所有项目" };
+const recent = {
+    id: "recent",
+    get name() {
+        return projectText("recent");
+    },
+};
+const projects = {
+    id: "projects",
+    get name() {
+        return projectText("all");
+    },
+};
 const order = new Intl.Collator("zh-CN", { numeric: true });
 
 function attentionLabel(counts?: Attention) {
-    return [
-        counts?.review && `待审阅 ${counts.review} 条`,
-        counts?.blocked && `已阻塞 ${counts.blocked} 条`,
-    ]
-        .filter(Boolean)
-        .join("，");
+    return formatList(
+        [
+            counts?.review && projectText("review", { count: counts.review }),
+            counts?.blocked && projectText("blocked", { count: counts.blocked }),
+        ].filter((text): text is string => typeof text === "string"),
+    );
 }
 
 function Counts({ counts }: { counts: Attention | undefined }) {
@@ -23,13 +36,13 @@ function Counts({ counts }: { counts: Attention | undefined }) {
     return (
         <span class="attention-counts" aria-hidden="true">
             {counts.review > 0 && (
-                <span class="review" title={`待审阅 ${counts.review} 条`}>
-                    {counts.review}
+                <span class="review" title={projectText("review", { count: counts.review })}>
+                    {formatNumber(counts.review)}
                 </span>
             )}
             {counts.blocked > 0 && (
-                <span class="blocked" title={`已阻塞 ${counts.blocked} 条`}>
-                    {counts.blocked}
+                <span class="blocked" title={projectText("blocked", { count: counts.blocked })}>
+                    {formatNumber(counts.blocked)}
                 </span>
             )}
         </span>
@@ -41,8 +54,8 @@ export const GlobalAttention = defineComponent(
         const { view, state } = filters;
         const button = shallowRef<HTMLButtonElement>();
         const counts = computed(() => view.attention?.outside(state.project));
-        const label = computed(() => attentionLabel(counts.value));
-        watch(label, (value) => {
+        const present = computed(() => Boolean(counts.value?.review || counts.value?.blocked));
+        watch(present, (value) => {
             if (!value && button.value?.matches(":focus")) {
                 const header = button.value.closest("#board-filters");
                 header
@@ -51,8 +64,8 @@ export const GlobalAttention = defineComponent(
             }
         });
         return () => {
-            if (!label.value) return null;
-            const hint = `当前范围外有${label.value}，点击查看全部会话`;
+            if (!present.value) return null;
+            const hint = projectText("outside", { counts: attentionLabel(counts.value) });
             return (
                 <button
                     id="other-attention"
@@ -81,7 +94,7 @@ function sortedProjects(items: Choice[], visits: readonly string[]): Choice[] {
     const remaining = others.filter((item) => !visits.includes(item.id));
     remaining.sort(
         (a, b) =>
-            order.compare(a.group?.name ?? "", b.group?.name ?? "") ||
+            order.compare(a.group?.id ?? "", b.group?.id ?? "") ||
             order.compare(a.name, b.name) ||
             order.compare(a.id, b.id),
     );
@@ -148,7 +161,7 @@ export const ProjectSwitcher = defineComponent(
                 order?.map(({ id, section }, index) => ({
                     ...(live.get(id) ?? {
                         id: `removed:${index}`,
-                        name: "项目暂不可用",
+                        name: projectText("unavailable"),
                         disabled: true,
                     }),
                     ...(section && { section }),
@@ -182,7 +195,7 @@ export const ProjectSwitcher = defineComponent(
         return () => (
             <Selection
                 id="project-filter"
-                label="切换项目"
+                label={projectText("switch")}
                 options={choices.value}
                 selected={state.project}
                 search={projectSearch()}
@@ -190,7 +203,7 @@ export const ProjectSwitcher = defineComponent(
                 disabled={view.locked}
                 footer={{
                     id: "manage-projects",
-                    name: "管理项目",
+                    name: projectText("manage"),
                     controls: "project-manager",
                     activate: manage,
                 }}
@@ -198,7 +211,7 @@ export const ProjectSwitcher = defineComponent(
                 onChoose={filters.selectProject}
                 onExpand={expand}
                 v-slots={{
-                    value: (item?: Choice) => item?.name ?? "全部会话",
+                    value: (item?: Choice) => item?.name ?? common("allSessions"),
                     option: (item: Choice) => <ProjectOption item={item} />,
                     footer: () => <BoardIcon name="manage" />,
                 }}
