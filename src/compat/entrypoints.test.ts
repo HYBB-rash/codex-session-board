@@ -478,18 +478,24 @@ test("CLI reuses the authorized instance and stop only closes its compatibility 
     let value: object = example;
     const { directory, url } = await fixture(test, async () => value);
     const binary = join(assetsDirectory, "..", "bin", "codex-session-board.js");
-    const run = (action: string) =>
-        exec(process.execPath, [binary, "--state-dir", directory, action]);
+    const run = (action: string, language = "auto") =>
+        exec(process.execPath, [binary, "--state-dir", directory, action], {
+            env: { ...process.env, CODEX_ENHANCER_LANGUAGE: language },
+        });
     assert.deepEqual(JSON.parse((await run("serve")).stdout), {
         url,
         running: true,
         started: false,
         config: null,
     });
-    assert.deepEqual(JSON.parse((await run("scan")).stdout), example);
-    const checked = JSON.parse((await run("check-sections")).stdout);
-    assert.equal(checked.nativeCatalogVerified, true);
-    assert.deepEqual(checked.bindings, [reviewBinding]);
+    const before = readReceipt(directory);
+    for (const locale of ["en-US", "zh-CN"]) {
+        assert.deepEqual(JSON.parse((await run("scan", locale)).stdout), example);
+        const checked = JSON.parse((await run("check-sections", locale)).stdout);
+        assert.equal(checked.nativeCatalogVerified, true);
+        assert.deepEqual(checked.bindings, [reviewBinding]);
+        assert.deepEqual(readReceipt(directory), before);
+    }
     value = {
         ...example,
         states: { ...example.states, deferred: "待处理" },
@@ -498,8 +504,16 @@ test("CLI reuses the authorized instance and stop only closes its compatibility 
     const upgrade = JSON.parse((await run("check-sections")).stdout);
     assert.deepEqual(upgrade.bindings, [reviewBinding]);
     assert.equal(upgrade.deferredSectionError, "待处理分区待创建");
-    value = { ...example, health: { nativeVerified: true, sectionBindings: [] } };
-    await assert.rejects(run("check-sections"), /本机原生分区绑定无效/);
+    for (const binding of [
+        [],
+        [{ ...reviewBinding, state: "blocked" }],
+        [{ ...reviewBinding, label: "Unrelated section" }],
+        [{ ...reviewBinding, sectionId: "" }],
+    ]) {
+        value = { ...example, health: { nativeVerified: true, sectionBindings: binding } };
+        await assert.rejects(run("check-sections"), { code: 1, stdout: "" });
+        assert.deepEqual(readReceipt(directory), before);
+    }
     const running = readReceipt(directory);
     assert.ok(running);
     const wrongInstance = await post(
@@ -518,7 +532,7 @@ test("CLI reuses the authorized instance and stop only closes its compatibility 
     assert.equal(wrongProcess.status, 409);
     assert.equal(JSON.parse((await run("stop")).stdout).stopped, true);
     assert.equal(readReceipt(directory), null);
-    await assert.rejects(run("scan"), /请打开装有 Enhancer/);
+    await assert.rejects(run("scan"), { code: 1, stdout: "" });
 });
 
 test("CLI stop waits for the verified service to drain before reporting success", async (test) => {
@@ -745,11 +759,14 @@ test("CLI migrate imports a live SQLite WAL and refuses an existing destination"
     const migrated = JSON.parse((await run()).stdout);
     assert.equal(migrated.receipt.mainDatabase, true);
     assert.equal(migrated.directory, join(output, "snapshot"));
-    const copy = new DatabaseSync(join(migrated.directory, "status.sqlite3"), { readOnly: true });
+    const snapshot = join(migrated.directory, "status.sqlite3");
+    const copy = new DatabaseSync(snapshot, { readOnly: true });
     test.after(() => copy.close());
     const { note: copiedNote } = copy.prepare("SELECT note FROM fixture").get() ?? {};
     assert.equal(copiedNote, "saved");
-    await assert.rejects(run(), /已经存在/);
+    const bytes = readFileSync(snapshot);
+    await assert.rejects(run(), { code: 1, stdout: "" });
+    assert.deepEqual(readFileSync(snapshot), bytes);
     const { note: originalNote } = database.prepare("SELECT note FROM fixture").get() ?? {};
     assert.equal(originalNote, "saved");
 });
