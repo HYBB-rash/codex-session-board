@@ -17,6 +17,7 @@ export interface BoardModel {
     columns: ReturnType<typeof groupSessionColumns>["columns"];
     recovering: ReadonlySet<string>;
     hiddenColumn: string | undefined;
+    runningFold: { remaining: number; expanded: boolean; toggle(): void } | undefined;
     unplaced: BoardSession[];
     searching: boolean;
     busy: boolean;

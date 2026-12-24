@@ -379,6 +379,163 @@ export const runningHelpers = [
     checkRunningRefresh,
 ];
 
+async function checkRunningToggle({ root, count, rows, runs, fold, calls }) {
+    await until(() => count() === "15", "running column did not count all sessions");
+    const first = rows();
+    requireInBrowser(
+        first.length === 5 &&
+            first.every((node, i) => node.dataset.id === runs[i].id) &&
+            root.querySelectorAll(".running-ring").length === 5 &&
+            fold()?.textContent.trim() === "展开其余 10 个" &&
+            fold().ariaExpanded === "false",
+        "default running stack did not retain the first five sorted cards",
+    );
+    const button = fold();
+    button.focus();
+    const top = button.getBoundingClientRect().top;
+    const reads = calls.length;
+    button.click();
+    await until(() => rows().length === 15, "could not expand all running sessions");
+    requireInBrowser(
+        rows().every((node, i) => node.dataset.id === runs[i].id) &&
+            button.ariaExpanded === "true" &&
+            button.textContent.trim() === "收起" &&
+            root.activeElement === button &&
+            Math.abs(button.getBoundingClientRect().top - top) < 1,
+        "expansion moved the control or changed order",
+    );
+    button.click();
+    await until(() => rows().length === 5, "could not collapse running sessions");
+    requireInBrowser(
+        first.every((node, i) => node === rows()[i]) &&
+            root.activeElement === button &&
+            calls.length === reads,
+        "toggling replaced a visible card, lost focus or fetched data",
+    );
+}
+
+async function checkRunningSearch({ find, rows, fold }) {
+    find("#filter-toggle").click();
+    const input = await until(() => find("#search:focus"), "missing search field");
+    const search = (value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    search("批量任务");
+    await until(() => rows().length === 15 && !fold(), "search hid running matches");
+    search("  ");
+    await until(() => rows().length === 5 && fold(), "clearing search lost the fold");
+    fold().click();
+    search("批量任务 15");
+    await until(() => rows().length === 1 && !fold(), "individual result was hidden");
+    search("");
+    await until(() => rows().length === 15 && fold()?.ariaExpanded === "true", "lost expansion");
+    fold().click();
+}
+
+async function checkRunningTransitions({ root, find, count, rows, runs, sessions, fold, refresh }) {
+    const review = find("#column-review .card-title");
+    review.focus();
+    Object.assign(runs[14], { state: "blocked", automaticState: "blocked" });
+    Object.assign(runs[11], { state: "review", automaticState: "review" });
+    refresh();
+    await until(() => count() === "13", "hidden sessions did not leave the stack");
+    requireInBrowser(
+        find(`#column-review [data-id="${runs[11].id}"]`) &&
+            find(`#column-blocked [data-id="${runs[14].id}"]`) &&
+            fold().textContent.trim() === "展开其余 8 个" &&
+            root.activeElement === review,
+        "a hidden completion or blocker went missing or stole focus",
+    );
+    sessions.splice(1, 9);
+    refresh();
+    await until(() => count() === "6", "six sessions missing");
+    requireInBrowser(fold()?.textContent.trim() === "展开其余 1 个", "sixth card not folded");
+    fold().focus();
+    sessions.splice(1, 1);
+    refresh();
+    await until(() => count() === "5", "five sessions missing");
+    requireInBrowser(
+        !fold() &&
+            rows().length === 5 &&
+            root.activeElement === rows()[4].querySelector(".card-title"),
+        "empty stack kept a placeholder or dropped keyboard focus",
+    );
+}
+
+async function checkRunningArrival({ find, root, rows, count, sessions, refresh, make }) {
+    const list = find("#column-in_progress .cards");
+    list.style.maxHeight = "190px";
+    const fifth = rows()[4].querySelector(".card-title");
+    fifth.focus();
+    list.scrollTop = list.scrollHeight;
+    const top = fifth.getBoundingClientRect().top;
+    const newest = make("刚开始", "in_progress", { createdAt: 1798103800 });
+    sessions.push(newest);
+    refresh();
+    await until(() => count() === "16", "new arrival not counted");
+    requireInBrowser(
+        list.scrollTop > 0 &&
+            rows()[4].contains(fifth) &&
+            root.activeElement === fifth &&
+            Math.abs(fifth.getBoundingClientRect().top - top) < 1,
+        "a new arrival displaced the focused card into the stack",
+    );
+    find("#column-review .card-title").focus();
+    await until(() => rows()[0].dataset.id === newest.id, "sort was not restored after reading");
+    list.style.maxHeight = "";
+    sessions.pop();
+    refresh();
+    await until(() => count() === "15", "arrival not removed");
+}
+
+export const stackHelpers = [
+    nativeCards,
+    cardReads,
+    checkRunningToggle,
+    checkRunningSearch,
+    checkRunningArrival,
+    checkRunningTransitions,
+];
+
+export async function runningStack(mount) {
+    const panel = document.querySelector("main");
+    panel.style.cssText = "width:1260px;height:840px";
+    const cards = nativeCards();
+    const runs = Array.from({ length: 15 }, (_, i) =>
+        cards.make(`批量任务 ${i + 1}`, "in_progress", { createdAt: 1798102800 - i }),
+    );
+    const sessions = [cards.review, ...runs.toReversed()];
+    const { request, calls } = cardReads({ ...cards, sessions });
+    const stop = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const fold = () => find(".running-fold");
+    const rows = () => [...root.querySelectorAll("#column-in_progress .card")];
+    const count = () => find("#column-in_progress .column-count")?.textContent.trim();
+    const refresh = () => find("#refresh").click();
+    const board = {
+        root,
+        find,
+        fold,
+        rows,
+        count,
+        refresh,
+        sessions,
+        runs,
+        calls,
+        make: cards.make,
+    };
+    try {
+        await checkRunningToggle(board);
+        await checkRunningSearch(board);
+        await checkRunningArrival(board);
+        await checkRunningTransitions(board);
+    } finally {
+        stop();
+    }
+}
+
 export async function runningIndicator(mount) {
     const panel = document.querySelector("main");
     panel.style.cssText = "width:1260px;height:900px";
@@ -391,6 +548,7 @@ export async function runningIndicator(mount) {
     const count = () => root.querySelectorAll(".running-ring").length;
     const refresh = () => root.querySelector("#refresh").click();
     try {
+        (await until(() => root.querySelector(".running-fold"), "missing running stack")).click();
         await checkRunningRefresh({ root, ring, count, refresh }, cards);
         Object.assign(running, { state: "review", automaticState: "review" });
         manual.state = "deferred";

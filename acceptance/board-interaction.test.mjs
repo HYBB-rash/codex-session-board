@@ -14,6 +14,8 @@ import {
     reviewHelpers,
     runningHelpers,
     runningIndicator,
+    runningStack,
+    stackHelpers,
     stateCards,
 } from "./board-cards.mjs";
 import {
@@ -26,6 +28,7 @@ import {
     quietArrival,
     reviewRollback,
     rollbackHelpers,
+    stackPlacement,
 } from "./board-continuity.mjs";
 import {
     boardHelp,
@@ -3161,7 +3164,7 @@ async function olderCloudSearchFixture(mount) {
 test("active cloud search can load older results and reveal unplaced matches", (context) =>
     desktopBoardCheck(context, olderCloudSearchFixture, []));
 
-function recentFixture(mount, connect) {
+function recentFixture(mount, connect, states = { review: "待审阅" }) {
     const scope = { value: "first" };
     const receipts = [];
     const writes = [];
@@ -3183,7 +3186,7 @@ function recentFixture(mount, connect) {
             return {
                 accountScope: scope.value,
                 recentResults: enabled,
-                states: { review: "待审阅" },
+                states,
                 sessions,
                 archivedSessions: sessions.filter(
                     ({ id, archived }) => archived && !missingArchives.has(id),
@@ -3439,6 +3442,43 @@ async function pilotHistoryLimit(host) {
     account("first", false);
     await until(() => !find("#recent-results-open"), "rollback did not remove recent results");
 }
+
+async function locateStackedResult(mount, connect) {
+    const host = recentFixture(mount, connect, { in_progress: "进行中", review: "待审阅" });
+    const { primary, find, sessions, writes } = host;
+    const close = host.open();
+    const card = `[data-id="${primary.id}"]`;
+    try {
+        (
+            await until(() => find(`${card} [data-action="archive"]:enabled`), "missing archive")
+        ).click();
+        const write = await until(() => writes[0], "missing archive request");
+        Object.assign(primary, {
+            state: "in_progress",
+            automaticState: "in_progress",
+            canArchive: false,
+        });
+        for (let i = 0; i < 5; i++) {
+            const id = crypto.randomUUID();
+            sessions.push({ ...primary, id, threadId: id, createdAt: 1798102800 + i });
+        }
+        write.resolve({ item: { id: primary.id, status: "rejected", message: "出现更新的输入" } });
+        find("#refresh").click();
+        await until(() => find(".running-fold") && !find(card), "resumed session not folded");
+        find("#recent-results-open").click();
+        (await until(() => find(".recent-row button"), "rejection not recorded")).click();
+        await until(
+            () => find(`${card} .card-title:focus`),
+            "locator did not reveal folded target",
+        );
+        requireInBrowser(find(".running-fold").ariaExpanded === "true", "locator lost expansion");
+    } finally {
+        close();
+    }
+}
+
+test("a recent archive rejection can locate a resumed session inside the running stack", (context) =>
+    desktopBoardCheck(context, locateStackedResult, [recentFixture]));
 
 async function desktopRecentFixture(mount, connect) {
     const host = recentFixture(mount, connect);
@@ -4185,6 +4225,9 @@ test("state cards keep work quiet and show only confirmed results or blockers", 
 test("running indicators require current execution and preserve title actions and motion across refresh", (context) =>
     desktopBoardCheck(context, runningIndicator, runningHelpers));
 
+test("running stack limits only the visible cards and reveals all search matches", (context) =>
+    desktopBoardCheck(context, runningStack, stackHelpers));
+
 test("explicit archive keeps the next review reachable without repeating on held Enter", (context) =>
     desktopBoardCheck(context, continuousReview, reviewHelpers));
 
@@ -4196,6 +4239,9 @@ test("hidden running matches can be revealed for one search without changing the
 
 test("card menus recheck placement, keep focus in the queue and never open the session", (context) =>
     desktopBoardCheck(context, menuPlacement, [...placementHelpers, chooseCardCommand]));
+
+test("moving the fifth card passes focus to the next card in the running stack", (context) =>
+    desktopBoardCheck(context, stackPlacement, [...queueHelpers, chooseCardCommand]));
 
 test("a live arrival keeps the current menu stable while permissions and counts change", (context) =>
     desktopBoardCheck(context, quietArrival, arrivalHelpers));

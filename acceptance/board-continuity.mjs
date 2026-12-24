@@ -292,6 +292,36 @@ export const placementHelpers = [
     checkEligibility,
 ];
 
+export async function stackPlacement(mount) {
+    const { work, sessions, row, root, stop, writes } = placementBoard(mount);
+    try {
+        await until(() => row(work), "missing Work session");
+        function add(createdAt) {
+            const id = crypto.randomUUID();
+            const card = { ...work, id, threadId: id, createdAt };
+            sessions.push(card);
+            return card;
+        }
+        for (const time of [201, 202, 203]) add(time);
+        const next = add(100);
+        root.querySelector("#refresh").click();
+        await until(() => root.querySelector(".running-fold"), "sixth card not folded");
+        requireInBrowser(!row(next), "last card visible before moving the fifth");
+        chooseCardCommand(row(work), "move-review");
+        await until(() => row(next), "no replacement for the fifth card");
+        requireInBrowser(
+            root.activeElement === row(next).querySelector(".card-more") && writes.length === 1,
+            "focus missed the promoted card at the fold",
+        );
+        writes[0].resolve({
+            ok: true,
+            session: { ...work, version: work.version + 1, state: "review" },
+        });
+    } finally {
+        stop();
+    }
+}
+
 export async function menuPlacement(mount) {
     const board = placementBoard(mount);
     const { first, next, work, row, writes, opened, stop, root } = board;

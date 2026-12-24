@@ -98,10 +98,12 @@ function isDisabled(element: HTMLElement | undefined) {
 }
 
 function reviewNeighbor(card: Element, action: string) {
-    const following = card.nextElementSibling;
-    const previous = card.previousElementSibling;
+    const after = card.nextElementSibling;
+    const before = card.previousElementSibling;
+    const previous = before?.matches(".running-fold") ? before.previousElementSibling : before;
     return () => {
-        if (following?.isConnected)
+        const following = after?.matches(".running-fold") ? before?.nextElementSibling : after;
+        if (following?.isConnected && following.matches(".card"))
             return (
                 following.querySelector<HTMLElement>(`[data-action="${action}"]:enabled`) ??
                 following.querySelector<HTMLElement>(".card-title:enabled")
@@ -235,10 +237,20 @@ export function createBoardLayout(
         unplacedSummary.textContent = `未归列会话 ${work}`;
         revealUnplacedSearch(model.searching);
         const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
+        const focusedFold = viewport.querySelector(".running-fold:focus");
         render();
         horizontal.update(model.hiddenColumn);
         if (focusedSort?.isConnected && document.activeElement === document.body)
             focusedSort.focus({ preventScroll: true });
+        if (focusedFold && !focusedFold.isConnected && document.activeElement === document.body) {
+            const last = viewport.querySelector<HTMLElement>(
+                "#column-in_progress .card:last-child .card-title:enabled",
+            );
+            const sort = viewport.querySelector<HTMLElement>(
+                "#column-in_progress .column-sort:enabled",
+            );
+            (last ?? sort ?? fallback()).focus({ preventScroll: true });
+        }
         restoreUnplacedScroll(unplacedCards);
         const nextColumns = columns();
         const nextCards = cards();

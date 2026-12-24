@@ -313,6 +313,35 @@ export function startBoardPage(
     const replyColumns: ReplyColumnCache = new Map();
     const reportReplyScope = createReplySortScope(request);
     let replyAccount: string | undefined;
+    let expandedRunningScope: string | undefined;
+
+    function runningScope() {
+        const { host, project, history, source } = browse.filters.state;
+        return JSON.stringify([snapshot().accountScope, host, project, history, source]);
+    }
+
+    function runningFold(
+        columns: BoardModel["columns"],
+        searching: boolean,
+    ): BoardModel["runningFold"] {
+        const count = columns.find(({ state }) => state === "in_progress")?.sessions.length ?? 0;
+        const remaining = count - 5;
+        if (
+            expandedRunningScope &&
+            (expandedRunningScope !== runningScope() || (!searching && remaining <= 0))
+        )
+            expandedRunningScope = undefined;
+        if (searching || remaining <= 0) return;
+        return {
+            remaining,
+            expanded: expandedRunningScope !== undefined,
+            toggle() {
+                if (filtersLocked()) return;
+                expandedRunningScope = expandedRunningScope ? undefined : runningScope();
+                render();
+            },
+        };
+    }
 
     function boardModel(): BoardModel {
         const data = displaySnapshot();
@@ -321,13 +350,15 @@ export function startBoardPage(
         replyAccount = data.accountScope;
         const { columns, unplaced } = groupSessionColumns(data, matching, replyColumns);
         reportReplyScope(data.accountScope, columns);
+        const searching = browse.filters.searching();
         return {
             columns,
+            runningFold: runningFold(columns, searching),
             archiveChanges: changes.archives.pending,
             recovering: new Set(data.recoveringSessions?.map(({ id }) => id)),
             hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,
             unplaced,
-            searching: browse.filters.searching(),
+            searching,
             busy: busy(),
             get selectedId() {
                 return preview()?.selectedId;
@@ -792,15 +823,25 @@ export function startBoardPage(
     if (initial) applySnapshot(initial);
     else void load();
 
+    function revealResult(session: BoardSession) {
+        const running = session.state === "in_progress";
+        if (!running || !browse.filters.view.matching.some((row) => row.id === session.id))
+            browse.filters.showActiveSession();
+        if (!running) return;
+        if (inProgressHidden.enabled()) inProgressHidden.toggle(false);
+        if (!root.querySelector(cardSelector(session.id))) {
+            expandedRunningScope = runningScope();
+            render();
+        }
+    }
+
     async function locateResult(id: string) {
         const session = sessionById(id);
         if (!session || session.archived) return false;
         const find = () => root.querySelector<HTMLElement>(`${cardSelector(id)} .card-title`);
-        const needsRunning = () => session.state === "in_progress" && inProgressHidden.enabled();
-        if (!find() || needsRunning()) {
+        if (!find() || (session.state === "in_progress" && inProgressHidden.enabled())) {
             if (filtersLocked()) return false;
-            browse.filters.showActiveSession();
-            if (needsRunning()) inProgressHidden.toggle(false);
+            revealResult(session);
         }
         await nextTick();
         return focusResultCard(find());

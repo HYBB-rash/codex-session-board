@@ -55,13 +55,22 @@
                 :save="dependencies.saveSort"/>
         </div>
         <div class="cards">
-            <SessionCard
-                v-for="session in column.sessions"
-                :key="sessionVisitKey(session)"
-                :session="session"
-                :time-field="column.effectiveField"
-                :model="model"
-                :dependencies="dependencies"/>
+            <template v-for="row in rows(column)" :key="'id' in row ? sessionVisitKey(row) : 'fold'">
+                <SessionCard
+                    v-if="'id' in row"
+                    :session="row"
+                    :time-field="column.effectiveField"
+                    :model="model"
+                    :dependencies="dependencies"/>
+                <button v-else type="button" class="quiet running-fold"
+                        :class="{ single: row.remaining === 1 }"
+                        :aria-expanded="row.expanded" aria-description="进行中"
+                        @keydown.enter="$event.repeat && $event.preventDefault()"
+                        @click="row.toggle">
+                    {{ row.expanded ? "收起" : `展开其余 ${row.remaining} 个` }}
+                    <span class="dropdown-arrow" aria-hidden="true"></span>
+                </button>
+            </template>
         </div>
     </section>
 </section>
@@ -89,8 +98,16 @@ const independent = computed(() => [
 const onlyPlain = computed(() => props.model.unplaced.length > 0 &&
     props.model.unplaced.every((row) => !row.cloudSource) &&
     props.model.columns.every((column) => !column.sessions.length));
-const hidden = (column: BoardModel["columns"][number]) => column.state === props.model.hiddenColumn;
+type Column = BoardModel["columns"][number];
+const hidden = (column: Column) => column.state === props.model.hiddenColumn;
 const visibleColumns = computed(() => onlyPlain.value ? [] : props.model.columns.filter((column) => !hidden(column)));
+
+function rows({ state, sessions }: Column) {
+    const fold = props.model.runningFold;
+    if (state !== "in_progress" || !fold) return sessions;
+    const first = sessions.slice(0, -fold.remaining);
+    return fold.expanded ? [...first, fold, ...sessions.slice(first.length)] : [...first, fold];
+}
 
 function columnDrag(state: string) {
     const { drag } = props.dependencies;

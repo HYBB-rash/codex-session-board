@@ -30,7 +30,8 @@ export function focusedCard(list: Element) {
 }
 
 function reading(list: Element) {
-    return list.isConnected && (focusedCard(list) || list.matches(":hover"));
+    const root = list.getRootNode() as ShadowRoot | Document;
+    return list.isConnected && (list.contains(root.activeElement) || list.matches(":hover"));
 }
 
 function retainVisible(column: BoardModel["columns"][number], list: Element, frame: BoardFrame) {
@@ -72,7 +73,8 @@ export function createReadingOrder(viewport: HTMLElement, { signal, refresh }: B
         const columns = model.columns.map((column) => {
             if (column.state === resetState || column.state === model.hiddenColumn) return column;
             const list = viewport.querySelector(`#column-${CSS.escape(column.state)} .cards`);
-            if (!list || list.scrollTop > 0 || !reading(list)) return column;
+            const stack = column.state === "in_progress" && model.runningFold;
+            if (!list || (list.scrollTop > 0 && !stack) || !reading(list)) return column;
             const visible = retainVisible(column, list, frame);
             if (visible !== column) held.add(list);
             return visible;

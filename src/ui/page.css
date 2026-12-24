@@ -73,7 +73,12 @@ button.primary:enabled:active {
 }
 @media (prefers-reduced-motion: no-preference) {
     :is(.board-page, .tasks)
-        button:not(.board-handle, .side-chat-activity-toggle, .card-title):enabled:active {
+        button:not(
+            .board-handle,
+            .side-chat-activity-toggle,
+            .card-title,
+            .running-fold
+        ):enabled:active {
         scale: 0.96;
         transition: scale 65ms ease-out;
     }
@@ -870,7 +875,7 @@ dialog h2 {
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(45deg);
 }
-.dropdown-trigger[aria-expanded="true"] .dropdown-arrow {
+:is(.dropdown-trigger, .running-fold)[aria-expanded="true"] .dropdown-arrow {
     margin-top: 3px;
     transform: rotate(225deg);
 }
@@ -973,14 +978,50 @@ dialog {
     content: "✓" / "";
 }
 .cards {
+    --card-gap: 16px;
     overflow-anchor: none;
     flex: 1;
     min-height: 0;
-    gap: 16px;
+    gap: var(--card-gap);
     overflow-y: auto;
     overscroll-behavior-y: contain;
     padding: 15px 4px 4px;
     scrollbar-width: thin;
+}
+.running-fold {
+    position: relative;
+    flex: none;
+    min-height: 44px;
+    border: 0;
+    font-variant-numeric: tabular-nums;
+}
+.running-fold::before,
+.running-fold::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--line);
+}
+.running-fold[aria-expanded="false"]::before,
+.running-fold[aria-expanded="false"]::after {
+    position: absolute;
+    inset: calc(-1 * var(--card-gap)) 9px auto;
+    box-sizing: border-box;
+    height: 6px;
+    border: 1px solid var(--line);
+    border-top: 0;
+    border-radius: 0 0 9px 9px;
+    background: linear-gradient(
+        color-mix(in srgb, var(--muted) 11%, var(--bg)),
+        color-mix(in srgb, var(--line) 20%, var(--bg))
+    );
+}
+.running-fold[aria-expanded="false"]::after {
+    inset: calc(6px - var(--card-gap)) 19px auto;
+    opacity: 0.72;
+}
+.running-fold.single[aria-expanded="false"]::after {
+    content: none;
 }
 .card {
     flex: none;
