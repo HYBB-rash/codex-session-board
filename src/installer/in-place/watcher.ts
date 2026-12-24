@@ -1,6 +1,8 @@
 import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { commandCause } from "../../i18n/command/issues.js";
 import { sha256 } from "../file-hash.js";
+import { rejectedVersion, safeFault } from "../official/proof.js";
 import { atomicWrite } from "../system-files.js";
 
 const systemUserUnits = "/etc/systemd/user";
@@ -90,10 +92,19 @@ export type InPlaceWatchStatus =
     | { kind: "not-installed" }
     | InPlaceUpgradeNotice;
 
-export function incompatibleBuild(version: string, reason: string): InPlaceUpgradeNotice {
+export function watchCause(error: unknown) {
+    const command = commandCause(error);
+    if (command) return JSON.stringify(command);
+    const version = rejectedVersion(error);
+    if (safeFault(error) === "package") return JSON.stringify(["rejected", version]);
+    return error instanceof Error ? error.message : String(error);
+}
+
+export function incompatibleBuild(version: string, error: unknown): InPlaceUpgradeNotice {
+    const reason = error instanceof Error ? error.message : String(error);
     return {
         kind: "incompatible",
-        fingerprint: sha256(`${version}\n${reason}`),
+        fingerprint: sha256(`${version}\n${watchCause(error)}`),
         message: `Codex ${version} 的会话看板已停用。${reason}。请安装兼容版看板或卸载原地安装。`,
     };
 }

@@ -127,4 +127,4 @@ export const platformText = messages({
     unknownVersion: { "en-US": "unknown version", "zh-CN": "版本未知" },
 });
 
-export const platformIssue = commandIssues(platformText);
+export const platformIssue = commandIssues(platformText, "platform");

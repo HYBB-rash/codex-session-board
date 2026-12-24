@@ -98,4 +98,4 @@ export const releaseText = messages({
     candidate: { "en-US": "The update is for {platform}.", "zh-CN": "候选更新适用于 {platform}。" },
 });
 
-export const releaseIssue = commandIssues(releaseText);
+export const releaseIssue = commandIssues(releaseText, "release");

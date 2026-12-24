@@ -21,7 +21,7 @@ interface RpmFile {
 
 export type InstalledArchive =
     | { kind: "missing" }
-    | { kind: "unknown"; detail: string }
+    | { kind: "unknown"; error: unknown }
     | {
           kind: "stock";
           package: string;
@@ -176,7 +176,7 @@ export function inspectStockArchive(app = IN_PLACE_APP): InstalledArchive {
             sha256,
         };
     } catch (error) {
-        return { kind: "unknown", detail: error instanceof Error ? error.message : String(error) };
+        return { kind: "unknown", error };
     }
 }
 

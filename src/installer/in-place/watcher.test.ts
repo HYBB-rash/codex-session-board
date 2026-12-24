@@ -3,9 +3,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { releaseIssue } from "../../i18n/command/release.js";
+import { getLocale, setLocale } from "../../i18n/core.js";
+import { requireCompatibleBuild } from "../official-rpm.js";
 import {
     checkInPlaceUpgrade,
     type InPlaceWatchStatus,
+    incompatibleBuild,
     systemWatcherFiles,
     systemWatcherLinks,
 } from "./watcher.js";
@@ -56,6 +60,49 @@ test("unit generation rejects relative paths and line continuations", () => {
         /single-line/,
     );
     assert.throws(() => systemWatcherFiles({ ...commands, watch: "/opt/codex\\" }), /continuation/);
+});
+
+test("language changes do not produce a new upgrade notice or overwrite a receipt", async (context) => {
+    const previous = getLocale();
+    const root = mkdtempSync(join(tmpdir(), "enhancer-watch-language-"));
+    context.after(() => {
+        setLocale(previous);
+        rmSync(root, { recursive: true, force: true });
+    });
+    const version = "9.9.9";
+    const reject = (file: string) =>
+        incompatibleBuild(version, releaseIssue("missing", { entry: file }));
+    const unlisted = (version: string) => () => {
+        try {
+            requireCompatibleBuild(version);
+        } catch (error) {
+            return incompatibleBuild(version, error);
+        }
+        throw new Error("fixture must reject this version");
+    };
+    for (const failure of [
+        () => reject("user/file"),
+        unlisted(version),
+        unlisted("unknown_build"),
+    ]) {
+        setLocale("zh-CN");
+        const first = failure();
+        const receipt = join(root, "upgrade-watch.json");
+        assert.equal((await checkInPlaceUpgrade(root, failure, () => {})).notified, true);
+        const before = readFileSync(receipt);
+        const inode = statSync(receipt).ino;
+        setLocale("en-US");
+        const second = failure();
+        assert.notEqual(first.message, second.message);
+        assert.equal(first.fingerprint, second.fingerprint);
+        assert.equal(
+            (await checkInPlaceUpgrade(root, failure, () => assert.fail("duplicate"))).notified,
+            false,
+        );
+        assert.deepEqual(readFileSync(receipt), before);
+        assert.equal(statSync(receipt).ino, inode);
+    }
+    assert.notEqual(reject("a").fingerprint, reject("b").fingerprint);
 });
 
 test("a new login reports an existing upgrade once until the observed problem changes", async (context) => {

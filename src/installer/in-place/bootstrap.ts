@@ -43,7 +43,7 @@ export function notifyInPlace(message: string): void {
 function showDisabled(version: string, error: unknown): void {
     const reason = error instanceof Error ? error.message : String(error);
     console.error("Codex Enhancer disabled", version, reason);
-    const notice = incompatibleBuild(version, reason);
+    const notice = incompatibleBuild(version, error);
     const electron = require("electron") as { app: App };
     void electron.app
         .whenReady()

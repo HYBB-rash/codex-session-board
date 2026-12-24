@@ -45,7 +45,12 @@ import {
     readInPlaceBuildVersion,
     requireCompatibleRpm,
 } from "./target.js";
-import { checkInPlaceUpgrade, type InPlaceWatchStatus, incompatibleBuild } from "./watcher.js";
+import {
+    checkInPlaceUpgrade,
+    type InPlaceWatchStatus,
+    incompatibleBuild,
+    watchCause,
+} from "./watcher.js";
 
 const rpmLock = "/usr/lib/sysimage/rpm/.rpm.lock";
 const receiptStage = /^\.receipt-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -345,7 +350,7 @@ function patchedStatus(installation: InPlaceInstallation): InPlaceWatchStatus {
         readRuntimeFile();
         return { kind: "ready" };
     } catch (error) {
-        return incompatibleBuild(version, error instanceof Error ? error.message : String(error));
+        return incompatibleBuild(version, error);
     }
 }
 
@@ -382,13 +387,13 @@ export function inPlaceStatus(): InPlaceWatchStatus {
                 message: `Codex ${observed.version} 的 RPM 已替换会话看板入口。请安装兼容版看板或清理旧登记。`,
             };
         }
-        const detail = observed.kind === "unknown" ? observed.detail : "Codex RPM 文件不存在";
-        throw new Error(detail);
+        if (observed.kind === "unknown") throw observed.error;
+        throw new Error("Codex RPM 文件不存在");
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         return {
             kind: "unverifiable",
-            fingerprint: sha256(detail),
+            fingerprint: sha256(watchCause(error)),
             message: `无法核对 Codex 会话看板原地安装。${detail}。请保留恢复材料并检查安装状态。`,
         };
     }
