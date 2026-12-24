@@ -315,15 +315,13 @@ function registeredBoardItems() {
         ui: { registerSidebarItem: registry.register.bind(null, extension.id) },
     });
     const items = registry.list().map(({ extensionId: _owner, ...item }) => item);
-    assert.deepEqual(items, [
-        {
-            id: "session-board",
-            title: "会话看板",
-            icon: "layout-dashboard",
-            route: "/session-board",
-            page: { title: "会话看板", body: "当前窗口无法挂载会话看板。" },
-        },
-    ]);
+    assert.deepEqual(
+        items.map(({ id, icon, route }) => ({ id, icon, route })),
+        [{ id: "session-board", icon: "layout-dashboard", route: "/session-board" }],
+    );
+    const [board] = items;
+    assert.ok(board?.title && board.page.body);
+    assert.equal(board.title, board.page.title);
     return items;
 }
 

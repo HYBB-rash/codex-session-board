@@ -14,6 +14,7 @@ import {
     productModeAttribute,
     type WindowModeSelection,
 } from "../extensions/desktop/product-mode.js";
+import { boardSidebarItem, isBoardSidebarItem } from "../extensions/sidebar-item.js";
 import { getLocale, onLocale } from "../i18n/core.js";
 import { shell } from "../i18n/shell.js";
 import type {
@@ -250,6 +251,14 @@ function dashboardIcon(): SVGElement {
     return svg;
 }
 
+function refreshItem(button: HTMLButtonElement, item: SidebarItemRegistration) {
+    const builtin = isBoardSidebarItem(item);
+    if (builtin) button.lang = getLocale();
+    const title = builtin ? shell("board") : item.title;
+    labelShellButton(button, title);
+    if (button.lastElementChild) button.lastElementChild.textContent = title;
+}
+
 function itemButton(
     host: HostState,
     item: SidebarItemRegistration,
@@ -259,15 +268,14 @@ function itemButton(
     button.type = "button";
     button.className = mount.sample?.className ?? "";
     button.setAttribute(ITEM, item.id);
-    labelShellButton(button, item.title);
     const glyph = document.createElement("span");
     glyph.setAttribute("aria-hidden", "true");
     glyph.style.display = "inline-flex";
     glyph.append(dashboardIcon());
     const label = document.createElement("span");
-    label.textContent = item.title;
     if (mount.kind === "rail") label.className = "sr-only";
     button.append(glyph, label);
+    refreshItem(button, item);
     button.addEventListener(
         "click",
         (event) => {
@@ -910,24 +918,37 @@ function nativeButtonClass(): string {
     return "";
 }
 
-function pageContent(host: HostState, item: SidebarItemRegistration): HTMLElement {
+function pageContent(host: HostState, item: SidebarItemRegistration, signal: AbortSignal) {
     const heading = document.createElement("h1");
-    heading.textContent = item.page.title;
     heading.style.margin = "0 0 12px";
     heading.style.fontSize = "28px";
     const body = document.createElement("p");
-    body.textContent = item.page.body;
     body.style.margin = "0";
     body.style.fontSize = "16px";
     const back = document.createElement("button");
     back.type = "button";
-    back.textContent = "Back";
     back.className = nativeButtonClass();
     back.style.marginTop = "20px";
     back.addEventListener("click", () => closePage(host));
     const inner = document.createElement("div");
     inner.style.padding = "32px";
     inner.append(heading, body, back);
+    const builtin = isBoardSidebarItem(item);
+    if (!builtin) {
+        heading.textContent = item.page.title;
+        body.textContent = item.page.body;
+    }
+    const refresh = () => {
+        back.lang = getLocale();
+        back.textContent = shell("back");
+        if (!builtin) return;
+        inner.lang = getLocale();
+        const { page } = boardSidebarItem();
+        heading.textContent = page.title;
+        body.textContent = page.body;
+    };
+    refresh();
+    onLocale(refresh, signal);
     return inner;
 }
 
@@ -1121,11 +1142,10 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
     page.workspace.resume();
     watchWorkspace(host, page);
     if (!retained) {
-        mountExtensionPage(host, page);
+        mountExtensionPage(host, page, item);
         rememberDrawerFocus(page);
     }
     if (host.page !== page) return;
-    if (!page.unmount) panel.append(pageContent(host, item));
     place(host);
     if (drawer) revealDrawer(panel, drawer);
     reportPage(host, page, item);
@@ -1146,7 +1166,7 @@ function reportPage(host: HostState, page: HostedPage, item: SidebarItemRegistra
     });
 }
 
-function mountExtensionPage(host: HostState, page: HostedPage) {
+function mountExtensionPage(host: HostState, page: HostedPage, item: SidebarItemRegistration) {
     const { id, panel, workspace, drawer } = page;
     const owns = () => host.page === page;
     const active = () => owns() && !panel.hasAttribute(workspaceRouteChanged);
@@ -1182,8 +1202,10 @@ function mountExtensionPage(host: HostState, page: HostedPage) {
             },
             drawer ? workspace : undefined,
         );
-        if (owns()) page.unmount = unmount;
-        else unmount?.();
+        if (owns()) {
+            page.unmount = unmount;
+            if (!unmount) panel.append(pageContent(host, item, workspace.signal));
+        } else unmount?.();
     } catch (error) {
         if (active()) closePage(host);
         throw error;
@@ -1471,6 +1493,13 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
         });
         window.addEventListener("resize", () => render(host), { signal });
         onLocale(() => {
+            const item = host.items.find(isBoardSidebarItem);
+            if (item) {
+                const button = document.querySelector<HTMLButtonElement>(
+                    `button[${ITEM}="${item.id}"]`,
+                );
+                if (button) refreshItem(button, item);
+            }
             if (host.page?.conversation) refreshOverlay(host.page.conversation);
         }, signal);
         document.addEventListener("visibilitychange", () => render(host), { signal });

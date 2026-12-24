@@ -2,6 +2,12 @@ import { messages } from "./core.js";
 
 export const shell = messages({
     menu: { "en-US": "Organize sessions by status", "zh-CN": "按状态浏览会话，打开看板" },
+    board: { "en-US": "Session board", "zh-CN": "会话看板" },
+    unavailable: {
+        "en-US": "The session board can’t open in this window.",
+        "zh-CN": "当前窗口无法挂载会话看板。",
+    },
+    back: { "en-US": "Back", "zh-CN": "返回" },
     session: { "en-US": "Session window", "zh-CN": "会话窗口" },
     close: { "en-US": "Close session", "zh-CN": "关闭会话" },
     expand: { "en-US": "Expand session", "zh-CN": "展开会话" },

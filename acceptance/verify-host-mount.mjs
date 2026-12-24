@@ -563,6 +563,34 @@ const fixture = `<!doctype html>
     const runtime = {};
     new Function("exports", "require", sources["./host.js"])(runtime, requireFrom("./host.js"));
     row.hidden = true;
+    const { boardSidebarItem } = requireFrom("./host.js")("../extensions/sidebar-item.js");
+    const registration = boardSidebarItem();
+    const fallback = runtime.startUiHost({
+      async fetchState() { return {items:[registration], autoOpen:false}; },
+      subscribe() {},
+      proof() {},
+    });
+    setLocale("zh-CN");
+    await check(rail, "missing offline board registration");
+    const launcher = document.querySelector(item);
+    if (launcher.textContent !== "会话看板" || launcher.title !== "会话看板")
+      throw Error("the launcher's language was frozen at registration");
+    launcher.click();
+    const fallbackPage = document.querySelector(page);
+    const back = fallbackPage.querySelector("button");
+    back.focus();
+    if (back.textContent !== "返回" || fallbackPage.querySelector("p").textContent !== "当前窗口无法挂载会话看板。")
+      throw Error("inconsistent Chinese fallback page");
+    checkLabels([launcher, "Session board", "会话看板"]);
+    if (document.activeElement !== back || back.textContent !== "Back" ||
+        fallbackPage.querySelector("h1").textContent !== "Session board" ||
+        fallbackPage.querySelector("p").textContent !== "The session board can’t open in this window.")
+      throw Error("translating the fallback lost focus or left stale content");
+    back.click();
+    fallback.stop();
+    setLocale("zh-CN");
+    if (back.lang !== "en-US" || launcher.lang !== "en-US")
+      throw Error("the closed fallback page retained a language listener");
     let closeConversation;
     let openConversation;
     let watchedCloudPage;
@@ -593,6 +621,9 @@ const fixture = `<!doctype html>
       },
     });
     await check(rail, "initial hidden row did not fall back to the visible rail");
+    if (document.querySelector(item).title !== "Session Board")
+      throw Error("the host replaced another extension's custom title");
+    setLocale("en-US");
     document.querySelector(item).click();
     const openPage = document.querySelector(page);
     if (!openPage) throw new Error("rail launcher did not open the page");
@@ -2016,6 +2047,7 @@ const modules = [
     "../i18n/core.js",
     "../i18n/common.js",
     "../i18n/shell.js",
+    "../extensions/sidebar-item.js",
     "./host.js",
     "../extensions/desktop/product-mode.js",
     "../extensions/desktop/fedora-modules.js",

@@ -1,12 +1,12 @@
+import { shell } from "../i18n/shell.js";
+
+const board = { id: "session-board", route: "/session-board", icon: "layout-dashboard" };
+
+export function isBoardSidebarItem(item: { id: string; route: string; icon: string | null }) {
+    return item.id === board.id && item.route === board.route && item.icon === board.icon;
+}
+
 export function boardSidebarItem() {
-    return {
-        id: "session-board",
-        title: "会话看板",
-        route: "/session-board",
-        icon: "layout-dashboard",
-        page: {
-            title: "会话看板",
-            body: "当前窗口无法挂载会话看板。",
-        },
-    };
+    const title = shell("board");
+    return { ...board, title, page: { title, body: shell("unavailable") } };
 }
