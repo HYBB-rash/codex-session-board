@@ -6,15 +6,17 @@
 
 [试装服务](../compat/service/identity.ts)核对[桌面清单](release/desktop.ts)。保留[用户数据](desktop-layout.ts)。[更新提醒](official/client-updates.ts)不能授权接入。
 
-[CLI](../bin/codex-enhancer.ts)把 `install`、`start`、`status` 和 `stop` 交给官方窗口路径。启动前核实[用户互斥与风险确认](official/control.ts)、默认资料和[原装构建](official/launch.ts)。不指定替代资料，不接管普通实例。退出仅请求匹配的控制器退役。
+[CLI](../bin/codex-enhancer.ts)启动前核实[用户互斥与风险确认](official/control.ts)、默认资料和[原装构建](official/launch.ts)。不指定替代资料，不接管普通实例。退出仅请求匹配的控制器退役。
 
 [Mac](official/mac-host.ts)按签名、架构、封印和用户检查。[Windows](official/windows-host.ts)核对 Store 包注册与摘要，并以登记的[应用 ID](official/windows-activation.ts)激活。启动前锁定完整包名与该版本的文件摘要。若 Store 在激活时更换了软件包，停止接入。新窗口可能已带调试参数启动，请保存工作并完全退出官方客户端，确认监听消失后再从官方图标重开。[Fedora](official/linux-host.ts)保留旧模块中只读的 [RPM 校验](in-place/target.ts)。[桌面入口](official/linux-install.ts)只管理增强图标。自定义入口冲突时保留原件。
+
+Fedora 的 `start --prefer-local-daemon` 仅在冷启动时请求[共享本机服务](official/linux-daemon.ts)。私有控制目录的 `local-daemon.sha256` 保存已核验的服务程序摘要，不接受外部地址。共享时账号切换可能不可用。
 
 ## 连接官方窗口
 
 [启动回执](official/launch.ts)只有结合当前进程、实际监听与[已连接端点](official/attach.ts)才可使用。回环不验证调试客户端。[主文档](official/document.ts)限定执行和消息来源。[控制器](official/board.ts)核对账号、实际挂载和心跳。切换窗口不会转让旧权限。无法核实则停止并保留官方入口。
 
-Fedora 子进程可能短暂沿用父进程的映像和参数。[首次启动](official/linux-launch.ts)可等待直接子进程完成初始化，拒绝其他实例，仅在原主进程单独可辨时继续。Wayland 会话下，[增强启动](official/linux-launch.ts)会加上三个 Wayland IME 参数；X11 会话不变。
+Fedora 子进程可能短暂沿用父进程的映像和参数。[首次启动](official/linux-launch.ts)可等待直接子进程完成初始化，拒绝其他实例，仅在原主进程单独可辨时继续。仅 Wayland 使用输入法参数。
 
 Fedora 的窗口发现短连接和子进程继承的描述符可能在[采样](official/linux-process.ts)期间消失。只复查原有连接，须完整核实同一监听或同一页面连接的两端。新发现请求不扩大范围。主归属丢失、存活的外来持有者或权限错误均拒接。
 

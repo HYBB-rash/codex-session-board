@@ -6,15 +6,17 @@ English | [中文](README.zh.md)
 
 [Trial services](../compat/service/identity.ts) check the [desktop manifest](release/desktop.ts). Preserve [user data](desktop-layout.ts). [Notifications](official/client-updates.ts) never authorize builds.
 
-The [CLI](../bin/codex-enhancer.ts) routes `install`, `start`, `status` and `stop` through official windows. Startup checks [per-user exclusion and risk acceptance](official/control.ts), the default profile and the [stock build](official/launch.ts). Alternate profiles and ordinary running instances are excluded. Stop requests retire only the matching controller.
+The [CLI](../bin/codex-enhancer.ts) requires [exclusion and consent](official/control.ts), the default profile and [stock build](official/launch.ts). Ordinary instances are excluded. Stop retires only the matching controller.
 
 [Mac](official/mac-host.ts) checks signature, architecture, sealed resources and user. [Windows](official/windows-host.ts) checks Store registration and digests, then activates the registered [application ID](official/windows-activation.ts). The launcher pins the full package name and file digests before activation. A Store update during activation blocks attachment. The new window may already have debugging enabled. Save your work, quit the official client completely, check that the listener is gone and reopen it from the official icon. [Fedora](official/linux-host.ts) retains shared read-only [RPM checks](in-place/target.ts). The [desktop installer](official/linux-install.ts) manages only the enhanced icon and preserves custom entries on conflict.
+
+Fedora `start --prefer-local-daemon` requests [local sharing](official/linux-daemon.ts) on cold launch only. Pin the reviewed server executable digest in the private control directory’s `local-daemon.sha256`. No external URL is accepted. Account switching may be unavailable.
 
 ## Attaching to the official window
 
 A [launch receipt](official/launch.ts) requires a live process, listener checks and [connected endpoints](official/attach.ts). Loopback leaves debugging clients unauthenticated. The [main document](official/document.ts) scopes execution and messages. The [controller](official/board.ts) checks the account, actual mount and heartbeats. Switching windows grants no authority from a previous window. Unverifiable conditions leave the original application available.
 
-Fedora forks briefly share their parent’s image and arguments. [Startup](official/linux-launch.ts) waits for direct children to initialize, rejects unrelated instances and proceeds only with the original process alone. On Wayland the [enhanced launch](official/linux-launch.ts) adds three Wayland IME flags; X11 unchanged.
+Fedora [startup](official/linux-launch.ts) tolerates transient fork duplicates until the original process stands alone. IME flags apply only on Wayland.
 
 On Fedora, discovery sockets and inherited descriptors may disappear [mid-sample](official/linux-process.ts). Recheck only original connections, requiring identical listener or paired page identities. New discovery cannot extend the check. Missing primary ownership, live foreign holders or access denial block attachment.
 
