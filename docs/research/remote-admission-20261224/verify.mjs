@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 const receipts = join(import.meta.dirname, "receipts");
 function rows(path) {
     return readFileSync(path, "utf8")
@@ -78,10 +79,7 @@ function checkRun(version, kind, scenario) {
     assert.equal(run.at(-1).op, "end");
     assert(Number.isInteger(pid.ssh));
     assert.equal(pid.ssh, pid.shared);
-    if (scenario === "mixed") {
-        for (const role of ["peer", "late", "returned"]) assert.equal(pid[role], pid.shared);
-        assert.notEqual(pid.independent, pid.ssh);
-        const [first] = board("single", "blocked");
+    function checkObservers() {
         for (const who of ["ssh", "late"]) {
             const result = one("compare", undefined, who);
             const errors = ["thread/metadata/list", "thread/realtime/list"].map((method) => [
@@ -101,15 +99,8 @@ function checkRun(version, kind, scenario) {
                 }
             }
         }
-        active(one("read", "before", "ssh"));
-        active(one("read", "single", "ssh"), flag);
-        const initial = one("board", "single").calls;
-        assert(initial["fs/writeFile"] > 0 && initial["fs/watch"] > 0);
-        board("parallel-active", "blocked", "in_progress");
-        const pair = board("parallel-waiting", "blocked", "blocked");
-        active(one("read", "parallel-waiting", "ssh", pair[0].thread), flag);
-        active(one("read", "parallel-waiting", "ssh", pair[1].thread), other);
-        assert(one("signal").calls["thread/read"] > 0);
+    }
+    function checkSharedReads() {
         for (const phase of ["mixed", "waiting", "late", "resumed"]) {
             const observer = phase === "late" ? "late" : "ssh";
             const [shared, independent] = board(
@@ -129,15 +120,8 @@ function checkRun(version, kind, scenario) {
             assert.equal(events.requests, 0);
             assert.equal(one("events", undefined, observer, shared.thread).requests, 0);
         }
-        board("done", "review", "review");
-        for (const c of board("failure", "blocked", "blocked")) assert(c.canDefer);
-        for (const c of board("interrupt", "blocked", "blocked")) assert(!c.canDefer);
-        assert.equal(one("deferral").thread, first.thread);
-        assert.equal(one("deferral").state, "deferred");
-        const turns = ["waiting", "reopened", "returned"].map(
-            (phase) => one("read", phase, "ssh", first.thread).turn,
-        );
-        assert.equal(new Set(turns).size, 3);
+    }
+    function checkTerminalEvents() {
         for (const phase of ["done", "failure", "interrupt"]) {
             for (const card of one("board", phase).cards) {
                 const row = one("read", phase, "ssh", card.thread);
@@ -156,6 +140,32 @@ function checkRun(version, kind, scenario) {
                 );
             }
         }
+    }
+    if (scenario === "mixed") {
+        for (const role of ["peer", "late", "returned"]) assert.equal(pid[role], pid.shared);
+        assert.notEqual(pid.independent, pid.ssh);
+        const [first] = board("single", "blocked");
+        checkObservers();
+        active(one("read", "before", "ssh"));
+        active(one("read", "single", "ssh"), flag);
+        const initial = one("board", "single").calls;
+        assert(initial["fs/writeFile"] > 0 && initial["fs/watch"] > 0);
+        board("parallel-active", "blocked", "in_progress");
+        const pair = board("parallel-waiting", "blocked", "blocked");
+        active(one("read", "parallel-waiting", "ssh", pair[0].thread), flag);
+        active(one("read", "parallel-waiting", "ssh", pair[1].thread), other);
+        assert(one("signal").calls["thread/read"] > 0);
+        checkSharedReads();
+        board("done", "review", "review");
+        for (const c of board("failure", "blocked", "blocked")) assert(c.canDefer);
+        for (const c of board("interrupt", "blocked", "blocked")) assert(!c.canDefer);
+        assert.equal(one("deferral").thread, first.thread);
+        assert.equal(one("deferral").state, "deferred");
+        const turns = ["waiting", "reopened", "returned"].map(
+            (phase) => one("read", phase, "ssh", first.thread).turn,
+        );
+        assert.equal(new Set(turns).size, 3);
+        checkTerminalEvents();
         const ticks = run.filter((r) => r.op === "tick");
         assert.equal(ticks.length, 9);
         assert(ticks.at(-1).elapsed >= 35900 && ticks.some((t) => t.reads > 0));
@@ -173,7 +183,8 @@ function checkRun(version, kind, scenario) {
         active(one("read", "returned", "ssh", first.thread), flag);
         assert.equal(board("returned", "blocked")[0].thread, first.thread);
         board("returned-done", "review");
-    } else {
+    } else checkDisconnect();
+    function checkDisconnect() {
         assert.equal(pid.ssh, pid.reconnected);
         assert.equal(pid.restarted, pid.testOwner);
         assert.equal(new Set([pid.ssh, pid.restarted, pid.recovered]).size, 3);

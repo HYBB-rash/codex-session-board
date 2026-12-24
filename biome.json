@@ -40,6 +40,10 @@
     "plugins": ["./scripts/prefer-functions.grit"],
     "overrides": [
         {
+            "includes": ["docs/research/remote-admission-20261224/receipts/desktop.json"],
+            "formatter": { "indentWidth": 2 }
+        },
+        {
             "includes": ["**/*.vue"],
             "html": {
                 "formatter": {

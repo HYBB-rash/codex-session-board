@@ -17,7 +17,7 @@ import {
     wait,
 } from "./client.mjs";
 import { model, scriptModelResponse } from "./native-composer-cdp.mjs";
-import { makeBoard, counts } from "./service.mjs";
+import { counts, makeBoard } from "./service.mjs";
 
 const mounts = readFileSync("/proc/self/mountinfo", "utf8").split("\n");
 for (const folder of [process.env.HOME, "/tmp"]) {
