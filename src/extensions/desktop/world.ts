@@ -160,7 +160,36 @@ interface ObservedDraft {
     id: string;
     scope: DesktopScope;
     result: Promise<string | null>;
+    binding(): string | null;
     cancel(): void;
+}
+
+const localDraft = Symbol.for("codex-enhancer.local-project-draft");
+
+function observedDraft() {
+    return Reflect.get(window, localDraft) as ObservedDraft | undefined;
+}
+
+function releaseDraft(draft: ObservedDraft) {
+    if (observedDraft() === draft) Reflect.deleteProperty(window, localDraft);
+}
+
+export async function afterLocalDraftBinding(
+    id: string,
+    signal: AbortSignal,
+    read: () => Promise<unknown>,
+) {
+    const draft = observedDraft();
+    if (draft?.id !== id) return null;
+    signal.addEventListener("abort", draft.cancel, { once: true });
+    try {
+        if (signal.aborted) draft.cancel();
+        if (!(await draft.result) || signal.aborted || observedDraft() !== draft) return null;
+        return await read();
+    } finally {
+        signal.removeEventListener("abort", draft.cancel);
+        releaseDraft(draft);
+    }
 }
 
 interface ComposerModule {
@@ -507,58 +536,54 @@ function registerRemoteProject(command: ComposerOpen, modules: DesktopModules) {
     return "registration";
 }
 
-async function observeDraft(
+export async function observeLocalDraft(
     scope: DesktopScope,
+    router: ConversationRouter,
     drafts: DraftModule,
-    selection: WorkspaceModule["Gt"],
-    projectId: string,
-    previous: string | undefined,
+    target: {
+        selection: WorkspaceModule["Gt"];
+        projectId: string;
+        previous: string | undefined;
+        current(reader: Pick<DesktopScope, "get">): boolean;
+    },
 ) {
     const { RH, Tl } = drafts;
+    const { selection, projectId, previous } = target;
     if (!scope.watch || !RH || !Tl || !selection) return;
+    const selected = (reader: Pick<DesktopScope, "get">) => {
+        const active = reader.get(selection);
+        return active?.type === "local" && active.projectId === projectId;
+    };
     let id: string;
     for (let attempt = 0; ; attempt++) {
         id = scope.get(RH, "new-conversation");
-        const selected = scope.get(selection);
-        if (
-            id.startsWith("client-new-thread:") &&
-            id !== previous &&
-            selected?.type === "local" &&
-            selected.projectId === projectId
-        )
-            break;
+        if (id.startsWith("client-new-thread:") && id !== previous && selected(scope)) break;
         if (attempt === 10) return;
         await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
     }
 
-    const router = desktopRouter();
-    const key = Symbol.for("codex-enhancer.local-project-draft");
-    (Reflect.get(window, key) as ObservedDraft | undefined)?.cancel();
-    let stop: (() => void) | undefined;
-    let complete: (threadId: string | null) => void = () => {};
+    observedDraft()?.cancel();
+    let finish!: (threadId: string | null) => void;
     const result = new Promise<string | null>((resolve) => {
-        complete = resolve;
+        finish = resolve;
     });
-    const finish = (threadId: string | null) => {
-        complete(threadId);
-        queueMicrotask(() => {
-            stop?.();
-            leave?.();
-        });
-    };
     const cancel = () => finish(null);
     const leave = router.subscribe?.(({ location }) => {
         if (location?.pathname !== "/" && !submittedLocalDraft(location, id)) cancel();
     });
-    const draft: ObservedDraft = { id, scope, result, cancel };
-    Reflect.set(window, key, draft);
-    stop = scope.watch(({ get }) => {
-        const active = get(selection);
-        if (active?.type !== "local" || active.projectId !== projectId) return cancel();
+    const draft: ObservedDraft = { id, scope, result, cancel, binding: () => scope.get(Tl, id) };
+    Reflect.set(window, localDraft, draft);
+    const stop = scope.watch((reader) => {
+        if (!target.current(reader) || !selected(reader)) return cancel();
+        const { get } = reader;
         const threadId = get(Tl, id);
         if (threadId) return finish(threadId);
         if (get(RH, "new-conversation") !== id && !submittedLocalDraft(router.state?.location, id))
             cancel();
+    });
+    void result.then(() => {
+        stop();
+        leave?.();
     });
     return { draftId: id };
 }
@@ -583,13 +608,17 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
     const previous = drafts.RH && scope.get(drafts.RH, "new-conversation");
     await navigateBesideBoard(command.boardRoute, "/", () => start(scope, options));
     if (activeProject?.projectKind === "local") {
-        const draft = await observeDraft(
-            scope,
-            drafts,
-            workspace.Gt,
-            activeProject.projectId,
+        const account = desktopAccountAtoms(modules);
+        const draft = await observeLocalDraft(scope, desktopRouter(), drafts, {
+            selection: workspace.Gt,
+            projectId: activeProject.projectId,
             previous,
-        );
+            current(reader) {
+                readDesktopAccount(reader, account);
+                const current = readDesktopAccount(scope, account);
+                return !!current && accountKey(current) === accountKey(command);
+            },
+        });
         if (draft) anchor?.setAttribute(boardLocalDraft, draft.draftId);
         return draft ?? "composer";
     }
@@ -792,14 +821,14 @@ async function executionDataHome(modules: DesktopModules, hostId: string) {
     return home;
 }
 
-async function boundDraft(scope: DesktopScope, draftId: string) {
-    const key = Symbol.for("codex-enhancer.local-project-draft");
-    const draft = Reflect.get(window, key) as ObservedDraft | undefined;
+export async function boundDraft(scope: DesktopScope, draftId: string) {
+    const draft = observedDraft();
     if (draft?.id !== draftId || draft.scope !== scope) return null;
     try {
-        return await draft.result;
+        const id = await draft.result;
+        return id && observedDraft() === draft && draft.binding() === id ? id : null;
     } finally {
-        if (Reflect.get(window, key) === draft) Reflect.deleteProperty(window, key);
+        releaseDraft(draft);
     }
 }
 

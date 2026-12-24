@@ -29,7 +29,7 @@ import {
     stopMainWatch,
     type WatchMainConversation,
 } from "../extensions/desktop/main-conversation.js";
-import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
+import { afterLocalDraftBinding, isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
@@ -383,7 +383,12 @@ function startSessionServices(
             recordWatch: (host, id, action) =>
                 whileActive(signal, () => ipcRenderer.invoke(fileWatchChannel, host, id, action)),
             send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
-            sidebar: (command) => ipcRenderer.invoke("codex-enhancer:board-desktop", command),
+            sidebar(command) {
+                const invoke = () => ipcRenderer.invoke("codex-enhancer:board-desktop", command);
+                return command.kind === "draft"
+                    ? afterLocalDraftBinding(command.draftId, signal, invoke)
+                    : invoke();
+            },
         },
         signal,
     );
