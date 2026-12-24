@@ -114,6 +114,8 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 在独立受控机器上从官方入口和增强入口分别验回原生输入、编辑、附件、首发、审批、停止和工作树。必须保留原装宿主及完整沙箱。历史 Composer 和侧栏脚本只用于追溯，不能执行其中复制宿主或关闭沙箱的步骤。
 
+在装有已登记官方 RPM 的 Fedora 上执行 `npm run build:core`，再用普通用户运行[项目归属回归](live/run-project-draft.mjs)。`node acceptance/live/run-project-draft.mjs 63480` 从看板选项目并等待 63.48 秒再发送。`node acceptance/live/run-project-draft.mjs --native` 直接从原生输入页发送，核对宿主项目为空时的标签和筛选。两种方式使用隔离资料、模拟账号和本地模型，日志和截图保存在命令输出的临时目录。
+
 [原生窗口验收回执](composer-native-20261208.zh.md)记录两套官方构建的行为复验、独立接入实验和提交索引。
 
 [构建静态分析回执](composer-build-analysis-20261208.zh.md)记录两套官方 DEB 和对应 Fedora RPM 的索引、差异和原文定位。
