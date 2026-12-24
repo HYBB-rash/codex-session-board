@@ -87,7 +87,7 @@
             <summary id="unplaced-summary">未归列会话</summary>
             <div id="work-cards" class="cards"></div>
         </details>
-        <div id="board-workspace">
+        <div id="board-workspace" @focusin="revealBoardControl">
             <EmptyBoard v-if="board" :board="board" />
             <section
                 class="board-viewport"
@@ -97,12 +97,28 @@
         <div id="reply-preview">
             <ReplyPreview v-if="board" ref="preview" v-bind="board.preview" />
         </div>
-        <details class="board-help">
-            <summary>使用说明与连接帮助</summary>
-            <p class="foot" id="foot">
-                Codex 和 Work 会话按执行情况归列，可在允许时搁置或恢复自动管理。在卡片的操作栏中可复制链接、归档或查看更多操作。新建只打开输入页。
-            </p>
-            <button id="connection-help" class="quiet" type="button" @click="recovery?.showModal()">
+        <details ref="help" class="board-help">
+            <summary><BoardIcon name="help" />看板帮助</summary>
+            <dl id="foot">
+                <div class="in_progress">
+                    <dt>进行中</dt>
+                    <dd>Agent 正在工作。<template v-if="entry !== 'mcp'">可在「视图」里隐藏这一列。</template></dd>
+                </div>
+                <div class="review">
+                    <dt>待审阅</dt>
+                    <dd v-if="conversation">检查结果。需要修改就回复，验收后再归档。</dd>
+                    <dd v-else>点开卡片查看结果。需要修改可回到客户端回复，验收后再归档。</dd>
+                </div>
+                <div class="deferred">
+                    <dt>待处理</dt>
+                    <dd>想晚点再看，拖到这里就好。便签可以留空。</dd>
+                </div>
+                <div class="blocked">
+                    <dt>已阻塞</dt>
+                    <dd>打开会话，补充信息、确认操作或查看出错原因。</dd>
+                </div>
+            </dl>
+            <button id="connection-help" class="quiet" type="button" aria-haspopup="dialog" @click="recovery?.showModal()">
                 连接帮助
             </button>
         </details>
@@ -316,6 +332,14 @@ const editor = useTemplateRef("editor");
 const preview = useTemplateRef("preview");
 const projectManager = useTemplateRef("projectManager");
 const recovery = useTemplateRef<HTMLDialogElement>("recovery");
+const help = useTemplateRef<HTMLDetailsElement>("help");
+
+function revealBoardControl() {
+    if (!help.value?.open) return;
+    const guide = help.value.querySelector("dl");
+    if (guide && getComputedStyle(guide).position === "absolute") help.value.open = false;
+}
+
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 const archiveHistory = useTemplateRef("archiveHistory");
 const notice = computed(() => {

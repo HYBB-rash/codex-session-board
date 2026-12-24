@@ -29,7 +29,7 @@ body {
     margin: 0;
 }
 .board-page {
-    container-type: inline-size;
+    container-type: size;
     display: flow-root;
     height: var(--board-height, 100dvh);
     background: var(--bg);
@@ -187,6 +187,7 @@ button.primary:hover {
 }
 :is(.column-heading, .dropdown-option, .reply-label, .task-disclosure, .task-row),
 .column h2,
+#foot dt,
 .project-manager-bar label {
     display: flex;
     align-items: center;
@@ -215,7 +216,7 @@ dialog label {
     color: var(--muted);
     font-size: 12px;
 }
-:is(.dropdown-group-label, .foot),
+.dropdown-group-label,
 .health-host .diagnostics {
     color: var(--muted);
     font-size: 11px;
@@ -706,7 +707,7 @@ dialog textarea,
 #cloud-sync-status {
     margin-block: 5px;
 }
-#health-body summary {
+:where(#health-body) summary {
     cursor: pointer;
 }
 .work-issues summary {
@@ -801,7 +802,6 @@ input[type="search"] {
     display: flex;
     gap: 12px;
     height: 100%;
-    min-height: 280px;
     min-width: 0;
     contain: size;
 }
@@ -814,13 +814,13 @@ input[type="search"] {
     border-radius: 10px;
     overflow: hidden;
 }
-.column.in_progress {
+:is(.column, :where(#foot > div)).in_progress {
     --accent: var(--blue);
 }
-.column.review {
+:is(.column, :where(#foot > div)).review {
     --accent: var(--warning);
 }
-.column.blocked {
+:is(.column, :where(#foot > div)).blocked {
     --accent: var(--danger);
 }
 .column.drop-target {
@@ -835,19 +835,21 @@ dialog h2 {
     font-size: 15px;
     font-weight: 600;
 }
-.column h2 {
+.column h2,
+#foot dt {
     gap: 7px;
     margin: 0;
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
 }
-.column h2::before {
+.column h2::before,
+#foot dt::before {
     content: "";
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--accent, var(--muted));
     flex: none;
 }
 .column-count {
@@ -1170,8 +1172,9 @@ button.quiet:hover,
     color: var(--ink);
 }
 #board-workspace {
-    flex: 1 0 auto;
-    min-height: 0;
+    flex: 1 1 auto;
+    min-height: 128px;
+    container-type: size;
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
@@ -1307,16 +1310,81 @@ button.quiet:hover,
     }
 }
 .board-help {
-    margin-top: 8px;
+    margin-top: 4px;
+    padding-bottom: 28px;
+    flex: none;
+    position: relative;
 }
 .board-help > summary,
 .unplaced > summary {
     width: fit-content;
     cursor: pointer;
 }
-.board-help[open] {
-    max-height: 25dvh;
+.board-help > summary,
+#connection-help {
+    position: absolute;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding-block: 3px;
+}
+.board-help > summary {
+    left: 0;
+    list-style: none;
+}
+.board-help > summary:is(:hover, :focus-visible),
+.board-help[open] > summary,
+#foot dt {
+    color: var(--ink);
+}
+#connection-help {
+    right: 0;
+}
+#foot {
+    margin: 0 0 8px;
+    padding: 12px 8px 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    border-top: 1px solid var(--line);
+    max-height: min(29cqh, 190px);
     overflow: auto;
+}
+#foot dd {
+    margin: 4px 12px 0 14px;
+    line-height: 1.65;
+    text-wrap: pretty;
+}
+@container (max-width: 985px) {
+    #foot {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+@container (max-width: 540px) {
+    #foot {
+        grid-template-columns: 1fr;
+    }
+    #foot > div {
+        display: flex;
+        align-items: baseline;
+    }
+    #foot dd {
+        margin: 0 0 0 10px;
+    }
+}
+@container (max-height: 500px) {
+    #foot {
+        position: absolute;
+        inset: auto 0 100%;
+        background: var(--bg);
+        max-height: 50cqh;
+        box-shadow: 0 -8px 15px #00000008;
+        margin-bottom: 0;
+        padding-bottom: 10px;
+        z-index: 2;
+    }
 }
 .unplaced {
     flex: none;
@@ -1379,9 +1447,6 @@ button.quiet:hover,
 }
 .card.offline .card-title {
     color: var(--muted);
-}
-.foot {
-    margin: 8px 0 0;
 }
 dialog {
     width: min(520px, calc(100vw - 32px));

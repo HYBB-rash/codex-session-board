@@ -392,6 +392,46 @@ export async function connectionChecks(mount) {
     }
 }
 
+export async function boardHelp(mount) {
+    const { root, find, calls, search, hint, unmount } = guidanceActions(mount);
+    try {
+        await until(() => hint()?.includes("新建会话"), "not ready");
+        await search("小记");
+        const guide = find(".board-help");
+        const button = guide.querySelector("summary");
+        const connection = find("#connection-help");
+        const count = calls.length;
+        requireInBrowser(!guide.open && !connection.checkVisibility(), "help distracted on entry");
+        button.focus();
+        const top = button.getBoundingClientRect().top;
+        button.click();
+        const titles = Array.from(guide.querySelectorAll("dt"), (item) => item.textContent);
+        requireInBrowser(
+            titles.join() === "进行中,待审阅,待处理,已阻塞" &&
+                guide.textContent.includes("归档") &&
+                guide.textContent.includes("便签") &&
+                top === button.getBoundingClientRect().top,
+            "missing state guidance or help trigger shifted",
+        );
+        connection.focus();
+        connection.click();
+        requireInBrowser(find("#connection-recovery").open, "help did not open");
+        find("#connection-close").click();
+        requireInBrowser(guide.open && root.activeElement === connection, "lost guide position");
+        button.click();
+        requireInBrowser(
+            !guide.open && find("#search").value === "小记" && calls.length === count,
+            "reading help changed the search or requested data",
+        );
+        document.querySelector("main").style.height = "390px";
+        button.click();
+        find(".board-empty button").focus();
+        requireInBrowser(!guide.open, "help covered the focused button on a short board");
+    } finally {
+        unmount();
+    }
+}
+
 export async function summarySearch(mount) {
     const { data, local, find, refresh, search, unmount } = guidanceBoard(mount);
     try {

@@ -238,6 +238,18 @@
     font-size: 13px;
     color: var(--ink);
 }
+@container (max-height: 210px) {
+    .board-empty {
+        margin-block: 40px 0;
+    }
+    .board-empty > svg,
+    .board-empty p {
+        display: none;
+    }
+    .board-empty button {
+        margin-top: 8px;
+    }
+}
 @container (min-width: 1060px) {
     .active-filters[hidden] + .jump:not(:has(.state-count)) + .feedback {
         margin: -12px 0 -4px;
