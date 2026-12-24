@@ -1,5 +1,6 @@
 import { offlineSnapshot } from "../../../compat/board-availability.js";
 import { jsonRequest } from "../../../compat/http-request";
+import { localizedError } from "../../../i18n/diagnostics";
 import { standalone } from "../../../i18n/standalone";
 import { compatIssue } from "../../../i18n/wire/compat.js";
 import type { BoardRequest } from "../../controller";
@@ -12,7 +13,7 @@ async function requestToken(signal?: AbortSignal): Promise<string> {
     const response = await fetch("/api/info", { ...browserRequest, ...(signal && { signal }) });
     if (!response.ok) throw new Error(compatIssue.disconnected);
     const result = await response.json();
-    if (typeof result.requestToken !== "string") throw new Error(standalone("token"));
+    if (typeof result.requestToken !== "string") throw localizedError(() => standalone("token"));
     return result.requestToken;
 }
 
@@ -32,7 +33,8 @@ const transport: BoardRequest = async (path, body, _origin, signal) => {
     if (snapshot && (response.status === 401 || response.status === 403))
         return offlineSnapshot(compatIssue.expired);
     const value = await response.json();
-    if (!response.ok) throw new Error(value.error || standalone("local"));
+    if (!response.ok)
+        throw value.error ? new Error(value.error) : localizedError(() => standalone("local"));
     return value;
 };
 

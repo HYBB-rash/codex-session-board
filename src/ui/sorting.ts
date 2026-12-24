@@ -1,8 +1,8 @@
-import { errorText } from "../error-text.js";
 import { type SortPreference, sessionColumnSort } from "../extensions/column-sort.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import { columnText } from "../i18n/columns";
 import { stateName } from "../i18n/common";
+import { diagnosticText, localizedError } from "../i18n/diagnostics.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import { type BoardSession, sessionVisitKey } from "./session";
 
@@ -136,7 +136,7 @@ function confirmedSort(result: SortResult | null, state: string, preference: Sor
         !Number.isSafeInteger(saved.version) ||
         saved.version < preference.version
     )
-        throw new Error(columnText("invalid"));
+        throw localizedError(() => columnText("invalid"));
     return saved;
 }
 
@@ -168,7 +168,7 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
         } catch (error) {
             if (ports.snapshot().columnSorts !== staged) return;
             ports.showSorts(previous);
-            ports.announce(errorText(error), true);
+            ports.announce(diagnosticText(error), true);
         } finally {
             ports.invalidateSnapshot();
             ports.setSaving();

@@ -309,6 +309,9 @@ function boardHost(frame, result, scope) {
         board_reply_sort_scope: () => ({ content: [], structuredContent: { ok: true } }),
         async board_sort({ state, field, direction, version }) {
             const rejected = await nextSort;
+            if (rejected === "unconfirmed")
+                return { content: [], structuredContent: { ok: false } };
+            if (rejected === "silent") return { isError: true, content: [] };
             if (rejected)
                 return { isError: true, content: [{ type: "text", text: "排序保存失败" }] };
             const preference = { field, direction, version: version + 1 };
@@ -1308,23 +1311,24 @@ function checkScopedBoardStyles({ child, find }) {
     }
 }
 
-async function checkColumnSort({ child, find }, { calls, holdSort }) {
+async function checkColumnSort({ child, find }, { calls, holdSort, current }) {
     checkScopedBoardStyles({ child, find });
     const trigger = find("#column-review .column-sort");
     const menu = find("#sort-review");
     const option = (direction) => menu.querySelector(`[data-direction="${direction}"]`);
-    const firstTitle = () =>
-        find('#column-review article.card button[data-action="preview"]')?.textContent.trim();
+    const newer = current().id;
+    const older = "00000000-0000-4000-8000-000000000002";
+    const firstId = () => find("#column-review article.card")?.dataset.id;
     const expectOrder = (direction, first) => {
         requireInBrowser(trigger.value === direction, "sort trigger shows the wrong direction");
         requireInBrowser(
             menu.querySelector('[aria-checked="true"]') === option(direction),
             "sort menu checked the wrong direction",
         );
-        requireInBrowser(firstTitle() === first, "first card is in the wrong order");
+        requireInBrowser(firstId() === first, "first card is in the wrong order");
     };
 
-    expectOrder("desc", "验收会话");
+    expectOrder("desc", newer);
     const acceptSort = holdSort();
     trigger.click();
     const press = (key) =>
@@ -1340,30 +1344,75 @@ async function checkColumnSort({ child, find }, { calls, holdSort }) {
         focused() === option("asc") && calls.length === 0,
         "arrows committed a sort or moved in the wrong direction",
     );
-    expectOrder("desc", "验收会话");
+    expectOrder("desc", newer);
     option("desc").focus();
     await checkSortMenuFocus(child, menu, option("desc"), option("asc"));
     option("asc").click();
     await until(() => calls.length === 1, "ascending sort was not sent");
-    expectOrder("asc", "较早更新");
+    expectOrder("asc", older);
     requireInBrowser(trigger.disabled, "another sort is allowed while saving");
     acceptSort(false);
     await until(() => !trigger.disabled, "ascending sort did not settle");
-    expectOrder("asc", "较早更新");
+    expectOrder("asc", older);
 
     const rejectSort = holdSort();
     trigger.click();
     option("desc").click();
     await until(() => calls.length === 2, "descending sort was not sent");
     requireInBrowser(calls[1].args.version === 1, "sort lost the confirmed version");
-    expectOrder("desc", "验收会话");
+    expectOrder("desc", newer);
     rejectSort(true);
     await until(() => !trigger.disabled, "rejected sort did not settle");
-    expectOrder("asc", "较早更新");
+    expectOrder("asc", older);
     requireInBrowser(
         find(".recent-bubble:popover-open")?.textContent.includes("排序保存失败"),
         "sort failure was not shown",
     );
+
+    async function change(locale, expected) {
+        const original = find(".recent-bubble:popover-open");
+        const requests = calls.length;
+        child.postMessage(
+            {
+                jsonrpc: "2.0",
+                method: "ui/notifications/host-context-changed",
+                params: { locale },
+            },
+            location.origin,
+        );
+        await until(() => find(".board-page").lang === locale, "MCP language did not change");
+        requireInBrowser(
+            find(".recent-bubble:popover-open") === original && calls.length === requests,
+            "sorting was repeated",
+        );
+        expectOrder("asc", older);
+        requireInBrowser(
+            original.querySelector(".recent-reason").textContent === expected,
+            "stale sort error after switching to " + locale + ": " + original.textContent,
+        );
+    }
+    await change("en-US", "排序保存失败");
+    for (const [outcome, translated, original] of [
+        ["silent", "看板操作失败", "Board operation failed."],
+        [
+            "unconfirmed",
+            "排序回执无法确认，请刷新核对。",
+            "Couldn’t confirm the sort order. Refresh to check.",
+        ],
+    ]) {
+        const requests = calls.length;
+        const reject = holdSort();
+        trigger.click();
+        option("desc").click();
+        await until(() => calls.length === requests + 1, "sort retry not sent");
+        reject(outcome);
+        await until(
+            () => !trigger.disabled && find(".recent-bubble:popover-open"),
+            "sort retry not settled",
+        );
+        await change("zh-CN", translated);
+        await change("en-US", original);
+    }
 }
 
 function replySortControls(find) {

@@ -1,9 +1,8 @@
 import { computed, nextTick, ref, shallowRef, watch, watchEffect } from "vue";
-import { errorText } from "../error-text.js";
 import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { RecoveringSession, ScanningSession } from "../extensions/service.js";
-import type { LiveText } from "../i18n/core.js";
+import { type LiveText, readText } from "../i18n/core.js";
 import { diagnosticText, displayDiagnostic } from "../i18n/diagnostics.js";
 import { feedbackText } from "../i18n/feedback.js";
 import type { ConversationTools } from "../navigation/contract";
@@ -139,8 +138,8 @@ export function startBoardPage(
     const refreshing = ref(false);
     const cloudSettingPending = ref(false);
     const syncPending = ref(false);
-    const cloudSettingError = ref("");
-    const readError = ref<string | null>(null);
+    const cloudSettingError = shallowRef<LiveText>("");
+    const readError = shallowRef<LiveText | null>(null);
     let observedAt = 0;
     let reading: { promise: Promise<void>; controller: AbortController } | undefined;
     let openingSession = false;
@@ -411,7 +410,7 @@ export function startBoardPage(
 
     function reportReadError(cause: unknown) {
         if (lifetime.signal.aborted) return;
-        readError.value = errorText(cause);
+        readError.value = diagnosticText(cause);
         sessionLinks?.update();
         render();
     }
@@ -507,7 +506,7 @@ export function startBoardPage(
             await reload();
         } catch (error) {
             if (!lifetime.signal.aborted && snapshot().accountScope === accountScope) {
-                cloudSettingError.value = errorText(error);
+                cloudSettingError.value = diagnosticText(error);
                 announce(cloudSettingError.value, true);
             }
         } finally {
@@ -528,7 +527,7 @@ export function startBoardPage(
             await request("/api/cloud-workspace", { accountScope, enabled: input.checked });
             await reload();
         } catch (error) {
-            if (!lifetime.signal.aborted) cloudSettingError.value = errorText(error);
+            if (!lifetime.signal.aborted) cloudSettingError.value = diagnosticText(error);
         } finally {
             cloudSettingPending.value = false;
             input.checked = snapshot().cloudEnabled === true;
@@ -658,7 +657,10 @@ export function startBoardPage(
         selectedHostLabel: browse.filters.selectedHostLabel,
         catalog: browse.catalog,
         date,
-        readState: () => ({ error: readError.value, loaded: accepted.value !== undefined }),
+        readState: () => ({
+            error: readError.value && readText(readError.value),
+            loaded: accepted.value !== undefined,
+        }),
     });
     const nativeConnections = () => snapshot().health.nativeConnections === true;
     let openingConnectionSettings = false;
@@ -923,7 +925,7 @@ export function startBoardPage(
         cloudWorkspace: {
             enabled: () => snapshot().cloudEnabled,
             pending: () => cloudSettingPending.value,
-            error: () => displayDiagnostic(cloudSettingError.value),
+            error: () => readText(cloudSettingError.value),
             toggle: toggleCloudWorkspace,
             syncHistory,
             syncPending: () => syncPending.value,
