@@ -1,3 +1,4 @@
+import { connectionIssue, connectionText } from "../../i18n/command/connection.js";
 import type { CdpConnection } from "./attach.js";
 import { launcherFault } from "./proof.js";
 import type { PageTrace } from "./trace.js";
@@ -25,7 +26,7 @@ async function mainFrame(connection: CdpConnection, pageId: string) {
     const info = (target.result as { targetInfo?: { targetId: string; type: string; url: string } })
         ?.targetInfo;
     if (target.error || info?.targetId !== pageId || info.type !== "page" || !documentUrl(info.url))
-        throw launcherFault("document", "官方窗口调试目标已更换");
+        throw launcherFault("document", connectionText("target"));
     const tree = await connection.call("Page.getFrameTree");
     const frame = (tree.result as { frameTree?: { frame?: Frame } })?.frameTree?.frame;
     if (
@@ -35,7 +36,7 @@ async function mainFrame(connection: CdpConnection, pageId: string) {
         frame.parentId !== undefined ||
         !documentUrl(frame.url)
     )
-        throw launcherFault("document", "无法验证官方窗口主文档");
+        throw launcherFault("document", connectionText("document"));
     return { ...frame, id: frame.id, loaderId: frame.loaderId };
 }
 
@@ -94,7 +95,7 @@ export async function bindDocument(
     pageId: string,
     trace?: PageTrace,
 ): Promise<CdpConnection> {
-    if ((await socket.call("Page.enable")).error) throw new Error("无法监听窗口导航");
+    if ((await socket.call("Page.enable")).error) throw connectionIssue("navigation");
     const frame = await mainFrame(socket, pageId);
     const listeners = new Set<Parameters<CdpConnection["onEvent"]>[0]>();
     let context: Context | undefined;
@@ -108,7 +109,7 @@ export async function bindDocument(
         listeners.clear();
     }
     function check() {
-        if (closed) throw launcherFault("document", "官方窗口主文档已失效");
+        if (closed) throw launcherFault("document", connectionText("stale"));
     }
     function acceptContext(method: string | null, next?: Context) {
         if (method !== "Runtime.executionContextCreated" || !next || !mainContext(next, frame))
@@ -131,7 +132,7 @@ export async function bindDocument(
     const current = await mainFrame(socket, pageId);
     check();
     if (enabled.error || !context || current.id !== frame.id || current.loaderId !== frame.loaderId)
-        throw launcherFault("document", "无法确认官方窗口主执行上下文");
+        throw launcherFault("document", connectionText("execution"));
     const { id, uniqueId } = context;
     trace?.bound(frame.id, frame.loaderId, uniqueId);
     return {

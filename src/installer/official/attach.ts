@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
 import type { ContextStage } from "../../extensions/desktop/world.js";
 import { desktopContextSource, desktopWorldSource } from "../../extensions/desktop/world-source.js";
+import { connectionIssue, connectionText } from "../../i18n/command/connection.js";
 import { pendingRequests, withTimeout } from "../../runtime/requests.js";
 import { bindDocument } from "./document.js";
 import {
@@ -30,7 +31,10 @@ export interface CdpConnection {
 }
 
 function replyError(reply: CdpReply): string | null {
-    if (reply.error) return reply.error.message ?? `调试命令失败 (${reply.error.code})`;
+    if (reply.error)
+        return (
+            reply.error.message ?? connectionText("cdp", { code: String(reply.error.code ?? "—") })
+        );
     return null;
 }
 
@@ -108,18 +112,18 @@ async function openSocket(
         socket.addEventListener("open", () => resolve(socket), options);
         socket.addEventListener(
             "error",
-            () => reject(launcherFault("handshake", "连接 Codex 调试入口失败")),
+            () => reject(launcherFault("handshake", connectionText("handshake"))),
             options,
         );
     });
     try {
         await withTimeout(opened, timeoutMs, () =>
-            launcherFault("timeout", "连接 Codex 调试入口超时"),
+            launcherFault("timeout", connectionText("timeout")),
         );
         if (verify) {
             const local = clientPort;
             if (!local || !(await afterTargetReads(() => verify(local))))
-                throw launcherFault("ownership", "官方 Codex 调试端口的进程归属已变更");
+                throw launcherFault("ownership", connectionText("ownership"));
         }
         return { socket, closeSocket: () => closePageSocket(socket, transport, trace) };
     } catch (error) {
@@ -147,7 +151,7 @@ export async function connect(
         endpoint.hash ||
         endpoint.search
     )
-        throw new Error("Codex 调试入口不是本机回环地址");
+        throw connectionIssue("loopback");
     const { socket, closeSocket } = await openSocket(endpoint, timeoutMs, verify, trace);
     const pending = pendingRequests<number, CdpReply>();
     const events = new Set<Parameters<CdpConnection["onEvent"]>[0]>();
@@ -168,7 +172,7 @@ export async function connect(
         if (typeof reply.method !== "string") return;
         for (const listener of events) listener(reply.method, reply.params);
     });
-    const closed = () => launcherFault("disconnected", "Codex 调试入口已断开");
+    const closed = () => launcherFault("disconnected", connectionText("disconnected"));
     function close(): void {
         if (disconnected) return;
         disconnected = true;
@@ -184,7 +188,7 @@ export async function connect(
             id,
             undefined,
             callTimeoutMs,
-            () => launcherFault("timeout", `Codex 调试命令超时：${method}`),
+            () => launcherFault("timeout", connectionText("commandTimeout", { method })),
             () => socket.send(JSON.stringify({ id, method, params })),
         );
     }
@@ -217,7 +221,7 @@ export async function evaluate<T>(
         throw new Error(
             outcome.exceptionDetails.exception?.description ??
                 outcome.exceptionDetails.text ??
-                "Codex 窗口拒绝执行看板操作",
+                connectionText("refused"),
         );
     return outcome?.result?.value as T;
 }
@@ -241,21 +245,20 @@ export async function attachOfficial(
     );
     if (!launch) {
         trace?.end("launch-receipt");
-        throw new Error("官方 Codex 尚未通过看板启动器启动");
+        throw connectionIssue("noLaunch");
     }
-    if (!running) throw new Error("官方 Codex 进程已退出");
-    if (port === null) throw new Error("官方 Codex 没有可用的调试端口");
-    if (pageId === undefined && pages.length > 1)
-        throw new Error("存在多个官方窗口，无法确定请求所属窗口");
+    if (!running) throw connectionIssue("exited");
+    if (port === null) throw connectionIssue("noPort");
+    if (pageId === undefined && pages.length > 1) throw connectionIssue("ambiguous");
     const page = pageId === undefined ? pages[0] : pages.find(({ id }) => id === pageId);
     if (!page) {
         trace?.end("target-missing");
-        throw new Error("官方 Codex 窗口尚未准备好");
+        throw connectionIssue("notReady");
     }
     const receipt = JSON.stringify(launch);
     if (expected && JSON.stringify(expected) !== receipt) {
         trace?.end("launch-receipt");
-        throw new Error("官方启动实例已更换");
+        throw connectionIssue("replaced");
     }
     let local = 0;
     const current = () => {
@@ -280,7 +283,7 @@ export async function attachOfficial(
         trace?.stage("bind-document");
         const connection = await bindDocument(socket, page.id, trace);
         if (!(await afterTargetReads(current)))
-            throw launcherFault("ownership", "官方 Codex 调试端口的进程归属已变更");
+            throw launcherFault("ownership", connectionText("ownership"));
         return { connection, port, page, current };
     } catch (error) {
         trace?.end("document-bind-failed", { error: safeFault(error) });
@@ -340,7 +343,7 @@ async function sampledContext(
     const sample = await evaluate<unknown>(connection, desktopContextSource());
     const check = contextEvidence(sample);
     report(check);
-    if (check.stage !== "ready") throw new Error(`官方窗口上下文不可用 (${check.stage})`);
+    if (check.stage !== "ready") throw connectionIssue("context", { stage: check.stage });
     return (sample as { value?: unknown }).value;
 }
 
@@ -358,6 +361,6 @@ export async function sidebarContext(
         typeof (value as SidebarContext).userId !== "string" ||
         !Array.isArray((value as SidebarContext).sections)
     )
-        throw new Error("官方 Codex 返回的侧栏上下文无效");
+        throw connectionIssue("sidebar");
     return value as SidebarContext;
 }

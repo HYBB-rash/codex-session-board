@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { connectionIssue } from "../../i18n/command/connection.js";
 import { readEntry, sha256File, withArchive } from "../asar.js";
 import { type CdpConnection, evaluate } from "./attach.js";
 import { pollOfficial } from "./launch.js";
@@ -14,7 +15,7 @@ function modules(source: string): Record<string, () => unknown> {
     const body = /export const __webpack_modules__=([\s\S]+);\n\/\/# sourceMappingURL=/.exec(
         source,
     )?.[1];
-    if (!body) throw new Error("Session notice renderer module table changed");
+    if (!body) throw connectionIssue("noticeTable");
     return runInNewContext(`(${body})`, undefined, { timeout: 1000 }) as ReturnType<typeof modules>;
 }
 
@@ -28,16 +29,16 @@ function addNoticeChunk(
     for (const [id, factory] of Object.entries(modules(updated))) {
         const before = original[id]?.toString();
         const after = factory.toString();
-        if (!before) throw new Error("Invalid session notice factory");
+        if (!before) throw connectionIssue("noticeFactory");
         if (before === after) continue;
         const variants = patches.get(id) ?? new Map<string, string>();
         if (variants.has(before) && variants.get(before) !== after)
-            throw new Error("Conflicting session notice factories");
+            throw connectionIssue("conflict");
         variants.set(before, after);
         patches.set(id, variants);
         changed = true;
     }
-    if (!changed) throw new Error("Unexpected unchanged session notice factory");
+    if (!changed) throw connectionIssue("unchanged");
 }
 
 export function noticeFactories(entries: readonly (readonly [string, string])[]) {
@@ -45,8 +46,7 @@ export function noticeFactories(entries: readonly (readonly [string, string])[])
     for (const [source, updated] of entries) {
         addNoticeChunk(patches, source, updated);
     }
-    if (!patches.size || patches.size !== entries.length)
-        throw new Error("Invalid session notice module count");
+    if (!patches.size || patches.size !== entries.length) throw connectionIssue("count");
     return patches;
 }
 
@@ -128,7 +128,7 @@ export async function installSessionNotices(
             const result = await evaluate(connection, receiptField, 2000).catch(() => undefined);
             return result === receipt ? true : undefined;
         });
-        if (!installed) throw new Error("官方窗口没有加载会话提示");
+        if (!installed) throw connectionIssue("notice");
     } finally {
         await checked(connection, "Debugger.disable");
     }

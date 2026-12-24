@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { connectionText } from "../../i18n/command/connection.js";
 import { sha256 } from "../file-hash.js";
 import { logs } from "../paths.js";
 import { processLog } from "../system-files.js";
@@ -47,7 +48,7 @@ export function boardTrace(
         } catch {
             if (warned) return;
             warned = true;
-            process.emitWarning("无法记录官方窗口诊断。");
+            process.emitWarning(connectionText("diagnostic"));
         }
     }
     function stop(reason: ExitReason, fields: object = {}) {

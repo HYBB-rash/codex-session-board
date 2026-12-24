@@ -479,15 +479,15 @@ test("status and attach keep each unavailable endpoint distinct", {
         port: null,
         target: false,
     });
-    await assert.rejects(app.attachOfficial, { message: "官方 Codex 尚未通过看板启动器启动" });
+    await assert.rejects(app.attachOfficial, { issue: "noLaunch" });
 
     app.writeReceipt(unsupportedPid);
     assert.equal((await app.officialStatus()).running, false);
-    await assert.rejects(app.attachOfficial, { message: "官方 Codex 进程已退出" });
+    await assert.rejects(app.attachOfficial, { issue: "exited" });
 
     app.writeReceipt(process.pid);
     assert.equal((await app.officialStatus()).port, null);
-    await assert.rejects(app.attachOfficial, { message: "官方 Codex 没有可用的调试端口" });
+    await assert.rejects(app.attachOfficial, { issue: "noPort" });
     assert.equal(fetch.mock.callCount(), 0);
 
     fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
@@ -497,7 +497,7 @@ test("status and attach keep each unavailable endpoint distinct", {
         port,
         target: false,
     });
-    await assert.rejects(app.attachOfficial, { message: "官方 Codex 窗口尚未准备好" });
+    await assert.rejects(app.attachOfficial, { issue: "notReady" });
     assert.equal(fetch.mock.callCount(), 2);
 });
 
@@ -516,9 +516,9 @@ test("launch reuses the ready profile and attach requires its exact loopback soc
     ]);
 
     assert.equal((await app.officialStatus()).target, false);
-    await assert.rejects(app.attachOfficial, { message: "官方 Codex 窗口尚未准备好" });
+    await assert.rejects(app.attachOfficial, { issue: "notReady" });
     await assert.rejects(app.connect("ws://localhost/"), {
-        message: "Codex 调试入口不是本机回环地址",
+        issue: "loopback",
     });
     assert.equal(fetch.mock.callCount(), 2);
 
@@ -593,7 +593,7 @@ test("an expected PID and a later receipt must refer to the very same launch", {
             ...app.stored,
             created: "another",
         }),
-        /已更换/,
+        { issue: "replaced" },
     );
     assert.deepEqual(addresses, []);
 });
@@ -611,7 +611,7 @@ test("a running legacy window cannot be adopted or force-closed by the new servi
         startedAt: "fixture",
     });
     fs.writeFileSync(board, receipt);
-    await assert.rejects(app.startOfficialBoard(process.pid), /退出旧版/);
+    await assert.rejects(app.startOfficialBoard(process.pid), { issue: "previous" });
     assert.equal(fs.readFileSync(board, "utf8"), receipt);
 });
 
@@ -693,7 +693,7 @@ test("an unscoped check cannot choose a window by its position in discovery", {
     };
     fakeEndpoint(t).setTargets([appPage, second]);
     const socket = fakeSocket(t);
-    await assert.rejects(app.attachOfficial(), /多个官方窗口/);
+    await assert.rejects(app.attachOfficial(), { issue: "ambiguous" });
     assert.deepEqual(socket.addresses, []);
     const attached = await app.attachOfficial(process.pid, second.id);
     assert.deepEqual(socket.addresses, [second.webSocketDebuggerUrl]);

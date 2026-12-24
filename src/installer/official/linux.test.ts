@@ -518,9 +518,9 @@ test("a stopped controller can change only the runtime of its single verified Fe
     running.mock.mockImplementation(() => [host, { ...host, pid: 23 }]);
     await assert.rejects(update(), { issue: "stop" });
     running.mock.mockImplementation(() => [host]);
-    await assert.rejects(update(), /旧版编辑器/);
+    await assert.rejects(update(), { issue: "editor" });
     probe.mock.mockImplementationOnce(async () => true);
-    await assert.rejects(update(), /原生桥接/);
+    await assert.rejects(update(), { issue: "notVacant" });
     probe.mock.mockImplementationOnce(async () => true);
     probe.mock.mockImplementationOnce(async () => true, probe.mock.callCount() + 1);
     await assert.rejects(update(), { issue: "active" });

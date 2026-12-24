@@ -7,6 +7,7 @@ import { processStartIdentity } from "../../compat/service/process.js";
 import { errorText } from "../../error-text.js";
 import { clientUpdateChannel } from "../../extensions/client-updates.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
+import { controllerIssue, controllerText } from "../../i18n/command/controller.js";
 import { createBoardAuthority } from "../../runtime/board/authority/ports/host.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
@@ -274,7 +275,7 @@ async function inject(
     const { connection, binding } = page;
     trace.stage("add-binding");
     const added = await connection.call("Runtime.addBinding", { name: binding });
-    if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
+    if (added.error) throw new Error(added.error.message ?? controllerText("noBridge"));
     connection.onEvent((method, params) => {
         if (!signal.aborted && method === "Runtime.bindingCalled")
             receive(page, channels, relay, params);
@@ -290,13 +291,13 @@ async function inject(
         connection,
         "window.__officialBridgeInstalled === true",
     );
-    if (!installed) throw new Error("官方窗口没有接受看板桥接");
+    if (!installed) throw controllerIssue("refused");
     trace.stage("sidebar-bootstrap");
     await evaluate(
         connection,
         `(async () => {
             const bootstrap = await window.electronBridge.getInitialSidebarBootstrap?.();
-            if (!(${ownsBridge(binding)})) throw new Error("看板桥接已更换");
+            if (!(${ownsBridge(binding)})) throw new Error(${JSON.stringify(controllerText("replaced"))});
             window.__officialBootstrap = bootstrap;
             return true;
         })()`,
@@ -308,7 +309,7 @@ async function inject(
     await evaluate(
         connection,
         `(() => {
-            if (!(${ownsBridge(binding)})) throw new Error("看板桥接已更换");
+            if (!(${ownsBridge(binding)})) throw new Error(${JSON.stringify(controllerText("replaced"))});
             const module = { exports: {} };
             (function (require, module, exports) {\n${preload}\n})(window.__officialRequire, module, module.exports);
             window.__officialBridgeHost = window.__codexEnhancerHost;
@@ -321,7 +322,7 @@ async function inject(
         signal.throwIfAborted();
         return (await readMountedSidebar(connection, binding)) === true || undefined;
     });
-    if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
+    if (!ready) throw controllerIssue("notMounted");
 }
 
 function readPageContext(
@@ -398,13 +399,13 @@ export async function requireVacantWindow(connection: CdpConnection, trace?: Pag
         connection,
         '!Object.hasOwn(window,"__codexEnhancerTodoNative")',
     );
-    if (!fresh) throw new Error("旧版编辑器仍在运行，请先保存输入并退出旧窗口。");
+    if (!fresh) throw controllerIssue("editor");
     trace?.stage("native-bridge");
     const available = await evaluate<boolean>(
         connection,
         'window.top === window && typeof window.electronBridge?.sendMessageFromView === "function" && !window.__officialBridgeInstalled && !window.__codexEnhancerHost',
     );
-    if (!available) throw new Error("当前窗口已有增强能力或原生桥接尚未就绪。");
+    if (!available) throw controllerIssue("notVacant");
 }
 
 async function attachOnce(
@@ -433,7 +434,7 @@ async function attachOnce(
         await requireVacantWindow(attached.connection, trace);
         trace.stage("before-inject");
         const owner = await readPageContext(attached.connection, trace, "before-inject");
-        if (!owner.accountId || !owner.userId) throw new Error("请先在官方窗口中完成登录");
+        if (!owner.accountId || !owner.userId) throw controllerIssue("login");
         signal.throwIfAborted();
         const lease = monitorBridge(page, signal, attached.current, owner, trace);
         try {
@@ -442,10 +443,10 @@ async function attachOnce(
             const actual = await readPageContext(attached.connection, trace, "after-inject");
             if (owner.accountId !== actual.accountId || owner.userId !== actual.userId) {
                 trace.end("account-changed");
-                throw new Error("官方账号已更换");
+                throw controllerIssue("account");
             }
             lease.ended.throwIfAborted();
-            if (!(await afterTargetReads(attached.current))) throw new Error("官方窗口连接已变更");
+            if (!(await afterTargetReads(attached.current))) throw controllerIssue("connection");
             lease.ended.throwIfAborted();
             channels.pages.add(page);
             trace.stage("publish-receipt");
@@ -561,7 +562,7 @@ async function superviseOfficialWindows(
             reconcile(pages);
             if (expired(Date.now(), mounted())) {
                 trace.stop("mount-timeout");
-                throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
+                throw controllerIssue("timeout");
             }
             await delay(1000, undefined, { signal }).catch(() => undefined);
         }
@@ -601,14 +602,14 @@ async function runOfficialBoard(expected: string | undefined, trace: BoardTrace)
     const launch = readLaunch();
     if (!launch || (expected && expected !== JSON.stringify(launch))) {
         trace.stop("launch-receipt", { phase: "startup" });
-        throw new Error("请先通过看板启动器启动官方 Codex");
+        throw controllerIssue("noLauncher");
     }
     const samplePort = controllerPort(trace, () => inspectPort(launch));
-    if (!samplePort("startup")) throw new Error("请先通过看板启动器启动官方 Codex");
+    if (!samplePort("startup")) throw controllerIssue("noLauncher");
     const created = controllerBirth(process.pid);
     if (!created) {
         trace.stop("process-birth", { phase: "controller" });
-        throw new Error("无法确认看板控制器进程");
+        throw controllerIssue("unverified");
     }
     trace.identity(launch, created);
     const instance = randomUUID();
@@ -723,7 +724,7 @@ function currentService(appPid: number) {
         service.appPid !== appPid ||
         service.hostStartedAt !== readLaunch()?.startedAt
     )
-        throw new Error("请先保存输入并退出旧版增强窗口，再启动当前版本。");
+        throw controllerIssue("previous");
     return service;
 }
 
@@ -733,8 +734,7 @@ export async function startOfficialBoard(
 ): Promise<BoardService> {
     const active = currentService(appPid);
     if (active) {
-        if (!(await boardStatus()).injected)
-            throw new Error("当前控制器没有可核实的增强窗口，请稍后重试。");
+        if (!(await boardStatus()).injected) throw controllerIssue("noWindow");
         trace.event("controller-reused", { childPid: active.pid });
         return active;
     }
@@ -747,7 +747,7 @@ async function startController(appPid: number, trace: BoardTrace) {
     const ownership = launch?.pid === appPid ? inspectPort(launch) : null;
     if (!launch || !ownership?.port) {
         trace.event("launch-rejected", ownership?.fault ?? { reason: "launch-receipt" });
-        throw new Error("官方启动实例已失效");
+        throw controllerIssue("invalid");
     }
     trace.identity(launch);
     const child = spawn(
@@ -777,7 +777,7 @@ async function startController(appPid: number, trace: BoardTrace) {
                       ? "controller-receipt"
                       : "launcher-timeout",
             });
-            throw boardUnavailable(`看板服务没有启动，请查看 ${boardLogPath}`);
+            throw boardUnavailable(controllerText("notStarted", { path: boardLogPath }));
         }
         trace.event("handoff-accepted", { childPid: service.pid });
         return service;
@@ -811,6 +811,6 @@ export async function stopOfficialBoard(): Promise<boolean> {
     const stopped = await pollOfficial(10000, () =>
         readBoard()?.instance !== service.instance ? true : undefined,
     );
-    if (!stopped) throw new Error("控制器没有确认退出。请从官方窗口完全退出 Codex。");
+    if (!stopped) throw controllerIssue("stop");
     return true;
 }

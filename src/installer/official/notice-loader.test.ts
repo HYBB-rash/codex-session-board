@@ -58,9 +58,12 @@ test("unknown renderer, duplicate factory or ambiguous anchor cannot install a n
                 [before, after],
                 [before, after],
             ]),
-        /Invalid/,
+        { issue: "count" },
     );
-    assert.throws(() => noticeFactories([[before, before]]), /Unexpected/);
+    assert.throws(() => noticeFactories([[before, before]]), { issue: "unchanged" });
+    assert.throws(() => noticeFactories([[before, chunk("other(){}")]]), {
+        issue: "noticeFactory",
+    });
     assert.throws(() => patchAnchors("x+x", ["x", "y"]), /anchor/);
     for (const [, transform] of macNoticeRenderers.flatMap(({ entries }) => entries))
         assert.throws(() => transform(Buffer.from("other")), /anchor/);
@@ -189,7 +192,7 @@ test("an overlapping Mac notice module can have distinct exact variants in the t
                 [before, after],
                 [before, chunk("notice(){return 3}")],
             ]),
-        /Conflicting/,
+        { issue: "conflict" },
     );
 });
 
