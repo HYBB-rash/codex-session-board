@@ -17,7 +17,7 @@
         <button v-if="phase === '录音中'" type="button" class="voice-stop" @click="stop">停止</button>
     </div>
     <div v-else class="sticky-actions">
-        <button v-if="dictate" type="button" class="voice-start" aria-label="开始听写"
+        <button v-if="dictate" :key="grant?.number" type="button" class="voice-start" aria-label="开始听写"
                 title="使用 Codex 听写，录音将交由官方服务转录" :disabled="busy || changed" @mousedown.prevent @click="start">
             <StickyMic />
         </button>
@@ -51,11 +51,12 @@ const text = ref(draft ?? original);
 const busy = ref(false);
 const notice = ref(draft === undefined ? "" : "已恢复未保存的便签，请核对。");
 const changed = computed(() => !busy.value && !matchesSessionMove(card, ports.current(card)));
+const grant = computed(() => ports.dictate(card));
 const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(
     input,
     text,
     notice,
-    computed(() => ports.dictate(card)),
+    computed(() => grant.value?.run),
     computed(() => busy.value || changed.value),
 );
 const tooLong = computed(() => text.value.length > 2000);

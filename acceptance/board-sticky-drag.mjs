@@ -186,6 +186,18 @@ function input(socket) {
             ...(points.at(-1) ?? from),
         });
     }
+    async function hold(point, during) {
+        await send("Mouse", { type: "mouseMoved", ...point });
+        await send("Mouse", {
+            type: "mousePressed",
+            ...point,
+            buttons: 1,
+            button: "left",
+            clickCount: 1,
+        });
+        await during();
+        await send("Mouse", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
+    }
     async function key(key, windowsVirtualKeyCode) {
         for (const type of ["keyDown", "keyUp"])
             await send("Key", {
@@ -196,7 +208,7 @@ function input(socket) {
                 text: type === "keyDown" && key === "Enter" ? "\r" : "",
             });
     }
-    return { mouse, key };
+    return { mouse, key, hold };
 }
 
 async function checkStickyDrag({ mouse, points, report }) {
@@ -257,7 +269,7 @@ const blank = `.card:not([draggable=true]) ${microphone}`;
 
 async function voicePage(context) {
     const socket = await start(context, true);
-    const { mouse, key } = input(socket);
+    const { mouse, key, hold } = input(socket);
     const run = (expression) => evaluate(socket, expression);
     const wait = (expression) =>
         pollOfficial(2000, async () => (await run(expression)) || undefined);
@@ -276,7 +288,7 @@ async function voicePage(context) {
         return point;
     };
     const tap = async (selector) => mouse(await center(selector));
-    return { run, tap, key, wait, mouse, points, center };
+    return { run, tap, key, wait, mouse, points, center, hold };
 }
 
 async function openVoice(context) {
@@ -558,4 +570,34 @@ test("direct speech only appears on currently editable cards in this account", a
     );
     assert.ok(await wait(mics + "===0"));
     assert.deepEqual(await run("[inputs.length, board.actions]"), [0, []]);
+});
+
+test("a press held across replacement of the deferral cannot dictate into the new one", async (context) => {
+    const { run, center, hold, tap, wait } = await voicePage(context);
+    for (const key of ["version", "inputVersion", "sectionVersion", "hostId"]) {
+        const reason = "更新" + key;
+        await hold(await center(shortcut), async () => {
+            const value = key === "version" || key === "inputVersion" ? 2 : "changed";
+            await run(
+                `Object.assign(board.sessions[0],${JSON.stringify({ [key]: value, deferReason: reason })});find("#refresh").click();true`,
+            );
+            assert.ok(await wait(`find(".sticky-note").textContent===${JSON.stringify(reason)}`));
+        });
+        assert.deepEqual(await run("[inputs.length,!!field,board.actions]"), [0, false, []], key);
+    }
+    await tap(shortcut);
+    assert.ok(await wait("inputs.length===1 && !!find('.voice-stop')"));
+});
+
+test("renewing eligibility invalidates an in-flight press on either microphone", async (context) => {
+    const { run, center, hold, tap, wait, points, mouse } = await voicePage(context);
+    const renew = () => run("probes[0].revoke();probes[0].allow();true");
+    await hold(await center(shortcut), renew);
+    assert.deepEqual(await run("[inputs.length,!!field,board.actions]"), [0, false, []]);
+    await mouse(points.note);
+    assert.ok(await wait("!!find('.voice-start')"));
+    await hold(await center(".voice-start"), renew);
+    assert.deepEqual(await run("[inputs.length,field.value,board.actions]"), [0, "等回复", []]);
+    await tap(".voice-start");
+    assert.ok(await wait("inputs.length===1 && !!find('.voice-stop')"));
 });

@@ -1,5 +1,6 @@
 import { withDirectives } from "vue";
 import type { BoardControls, BoardModel } from "./columns";
+import { microphoneKey } from "./edit/board-voice";
 import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
@@ -56,15 +57,15 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
     const editable = session.lifecycleManaged && (!actions.readOnly || session.canVerifyCloudEdit);
     const label = session.deferReason ? "编辑搁置原因" : "补写搁置原因";
     const text = session.deferReason || (editable ? stickyPrompt(session) : "暂未填写搁置原因");
-    const run =
+    const grant =
         editable &&
         !actions.readOnly &&
         !session.canVerifyCloudEdit &&
         dependencies.dictate(session);
     function dictate(event: MouseEvent) {
         event.stopPropagation();
-        if (event.isTrusted && run && !dependencies.drag.source)
-            dependencies.edit(session, "edit-defer-reason", { event, run });
+        if (event.isTrusted && grant && !dependencies.drag.source)
+            dependencies.edit(session, "edit-defer-reason", { event, run: grant.run });
     }
     return withDirectives(
         <div class="sticky-paper sticky-strip">
@@ -80,8 +81,9 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
                 <span>{text}</span>
                 {editable && <Pencil />}
             </button>
-            {run && (
+            {grant && (
                 <button
+                    key={microphoneKey(session, grant)}
                     type="button"
                     class="sticky-mic"
                     data-action="dictate-defer-reason"

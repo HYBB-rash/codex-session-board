@@ -273,7 +273,7 @@ export function createBoardEdits(
             field === "edit-defer-reason" &&
             !selected.canVerifyCloudEdit &&
             matchesSessionMove(card, selected) &&
-            ports.dictate(selected) === shortcut.run
+            ports.dictate(selected)?.run === shortcut.run
         )
             return selected;
         return;

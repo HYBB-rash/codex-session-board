@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import type { Dictate, desktopDictation } from "../../extensions/desktop/sticky-dictation";
-import type { BoardSession } from "../session";
+import { type BoardSession, sessionRevision } from "../session";
+import { stickyIdentity } from "../shared/card/sticky-preferences";
 
 export interface DictationShortcut {
     readonly event: MouseEvent;
@@ -8,7 +9,23 @@ export interface DictationShortcut {
 }
 
 export type OpenDictation = typeof desktopDictation;
-export type BoardDictation = (card: BoardSession) => Dictate | undefined;
+interface Grant {
+    readonly number: number;
+    readonly run: Dictate;
+}
+export type BoardDictation = (card: BoardSession) => Grant | undefined;
+
+export function microphoneKey(card: BoardSession, grant: Grant) {
+    return JSON.stringify([
+        grant.number,
+        stickyIdentity(card),
+        card.accessId,
+        sessionRevision(card),
+        card.automaticState,
+        card.canDefer,
+        card.cloudManaged,
+    ]);
+}
 
 export function createBoardDictation(
     open: OpenDictation | undefined,
@@ -28,7 +45,8 @@ export function createBoardDictation(
     window.addEventListener("pagehide", hide, { signal });
     window.addEventListener("beforeunload", hide, { signal });
     const scope = computed(() => (visible.value ? owner() : undefined));
-    const run = shallowRef<Dictate>();
+    const grant = shallowRef<Grant>();
+    let generation = 0;
     const stop = watch(
         scope,
         (accountScope, _, cleanup) => {
@@ -36,10 +54,11 @@ export function createBoardDictation(
             const probe = new AbortController();
             cleanup(() => {
                 probe.abort();
-                run.value = undefined;
+                grant.value = undefined;
             });
             const update = (next?: Dictate) => {
-                if (!probe.signal.aborted) run.value = next;
+                if (probe.signal.aborted || grant.value?.run === next) return;
+                grant.value = next ? { number: ++generation, run: next } : undefined;
             };
             void open({ accountScope, signal: probe.signal, update }).catch(() => update());
         },
@@ -47,5 +66,5 @@ export function createBoardDictation(
     );
     signal.addEventListener("abort", () => stop(), { once: true });
     return (card) =>
-        card.accountScope && card.accountScope === scope.value ? run.value : undefined;
+        card.accountScope && card.accountScope === scope.value ? grant.value : undefined;
 }
