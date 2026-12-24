@@ -308,8 +308,43 @@ async function searchShortcut(ui, expected) {
     mark("shortcut-ownership", { before, after });
 }
 
+async function closeDrawer({ ev, key, click, wait }, keyboard) {
+    await ev(`(() => {
+        const panel = ${page};
+        const right = panel.getBoundingClientRect().right;
+        const frames = [];
+        window.drawerReturn = { right, frames, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches };
+        const observer = new MutationObserver(() => {
+            observer.disconnect();
+            function sample() {
+                const edge = panel.getBoundingClientRect().right;
+                frames.push(Math.round(edge));
+                if (edge > 0 && frames.length < 120) requestAnimationFrame(sample);
+            }
+            requestAnimationFrame(sample);
+        });
+        observer.observe(panel, { attributes: true, attributeFilter: ["data-codex-enhancer-page"] });
+    })()`);
+    if (keyboard) await key("Escape");
+    else await click(`${page}.firstElementChild.shadowRoot.getElementById("board-collapse")`);
+    await wait(
+        `!${drawer} && ${tasks}.shadowRoot.activeElement===${expand}`,
+        "closed and refocused",
+    );
+    await wait("window.drawerReturn.frames.at(-1) === 0", "drawer slid out of view");
+    const motion = await ev("window.drawerReturn");
+    record("drawer-return", { keyboard, ...motion });
+    if (!motion.reduced) {
+        const edges = motion.frames.filter((x) => x > 0 && x < motion.right - 1);
+        assert(
+            edges.some((x, j) => x < edges[j - 1]),
+            "missing visible drawer return",
+        );
+    }
+}
+
 async function exerciseDrawer(ui, i) {
-    const { client, ev, key, click, wait } = ui;
+    const { client, ev, wait } = ui;
     if (i === 1 || i === 4) await remount(ui);
     if (i === 1) await searchShortcut(ui, true);
     const order = await client.call(sidebarOrder);
@@ -330,13 +365,7 @@ async function exerciseDrawer(ui, i) {
     await delay(450);
     if (i === 1) await searchShortcut(ui, false);
     assert(await ev(drawer));
-    if (i % 2) await key("Escape");
-    else await click(`${page}.firstElementChild.shadowRoot.getElementById("board-collapse")`);
-    await wait(
-        `!${drawer} && ${tasks}.shadowRoot.activeElement===${expand}`,
-        "closed and refocused",
-    );
-    await delay(300);
+    await closeDrawer(ui, i % 2 === 1);
     assert(await ev(`${enabled} && ${tasks}.shadowRoot.activeElement===${expand}`));
     const closed = await client.call(surface);
     record("closed-drawer", closed);

@@ -990,7 +990,6 @@ function collapseBoard(host: HostState) {
     delete host.page;
     host.parked = page;
     host.cover(false);
-    panel.hidden = true;
     panel.inert = true;
     panel.removeAttribute(PAGE);
     panel.removeAttribute(WIDE_BOARD);
@@ -1051,12 +1050,15 @@ function slideDrawer(panel: HTMLElement, drawer: BoardDrawer, action: "open" | "
     const inside = "translateX(0)";
     const start = drawer.stopSlide ? getComputedStyle(panel).transform : opening ? outside : inside;
     drawer.stopSlide?.();
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        panel.hidden = !opening;
+        return;
+    }
     const offset = panel.scrollTop - panel.getBoundingClientRect().top;
     const timing = { duration: 300, easing: "cubic-bezier(.2,.75,.25,1)" };
     const slide = panel.animate(
-        { transform: [start, opening ? inside : outside], display: ["block", "block"] },
-        timing,
+        { transform: [start, opening ? inside : outside] },
+        { ...timing, fill: "forwards" },
     );
     const anchor = panel.firstElementChild?.shadowRoot
         ?.getElementById(BOARD_COLLAPSE)
@@ -1067,8 +1069,10 @@ function slideDrawer(panel: HTMLElement, drawer: BoardDrawer, action: "open" | "
         delete drawer.stopSlide;
     };
     drawer.stopSlide = stop;
-    slide.onfinish = () => {
-        if (drawer.stopSlide === stop) delete drawer.stopSlide;
+    slide.onfinish = slide.oncancel = () => {
+        if (drawer.stopSlide !== stop) return;
+        panel.hidden = !opening;
+        stop();
     };
 }
 

@@ -1593,6 +1593,9 @@ const fixture = `<!doctype html>
     if (getComputedStyle(nativePane).clipPath === "none")
       throw new Error("closing the floating conversation removed the native pane's clipping");
     content.removeAttribute("data-thread-find-target");
+    const nativeHidden = document.createElement("style");
+    nativeHidden.textContent = "[hidden]:where(:not([hidden=until-found])){display:none!important}";
+    document.head.append(nativeHidden);
     boardRoot.activeElement.click();
     if (document.querySelector(page) || routeListeners.size || workspace.inert || document.activeElement !== expand ||
         !threadInput.isConnected || threadInput.value !== "unsent")
@@ -1668,7 +1671,7 @@ const fixture = `<!doctype html>
           !current.isConnected || !field.matches(":focus"))
         throw new Error("the drawer consumed composition input");
       leaked = 0;
-      if (escapeFrom(field) || current !== covered || !current.isConnected || !current.hidden ||
+      if (escapeFrom(field) || current !== covered || !current.isConnected || document.querySelector(page) ||
           !current.inert || routeListeners.size || document.activeElement !== expand ||
           escapeFrom(expand, {repeat:true}) || leaked || unguarded)
         throw new Error("closing the drawer also armed the native stop handler");
