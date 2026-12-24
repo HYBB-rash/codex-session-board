@@ -68,11 +68,6 @@
                 管理项目
             </button>
             <button
-                id="priority-sort" type="button" class="quiet" aria-pressed="false"
-                @click="board?.prioritySort.toggle()">
-                按优先级排序
-            </button>
-            <button
                 v-if="entry !== 'mcp'"
                 id="in-progress-visibility"
                 class="quiet"

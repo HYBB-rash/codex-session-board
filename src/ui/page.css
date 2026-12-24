@@ -1006,54 +1006,14 @@ dialog {
 .card-properties .side-chat-activity-content {
     padding-block-start: 0;
 }
-.card-properties > .project-tag > summary,
-.priority-tag {
+.card-properties > .project-tag > summary {
     width: fit-content;
     min-height: 27px;
     padding: 3px 8px;
     border: 1px solid var(--line);
     border-radius: 7px;
     font-size: 12px;
-}
-.card-properties > .project-tag > summary {
     background: color-mix(in srgb, var(--purple) 12%, transparent);
-}
-.priority-tag {
-    background: var(--subtle);
-    color: var(--muted);
-    font-weight: 600;
-}
-.priority-tag:not([data-priority]) {
-    font-weight: 400;
-}
-.priority-entry:not([data-priority]) {
-    border-style: dashed;
-    background: transparent;
-    color: var(--blue);
-}
-.priority-entry:is(:hover, [aria-expanded="true"]) {
-    border-color: currentColor;
-}
-.priority-entry[aria-disabled="true"] {
-    cursor: wait;
-}
-.priority-tag[data-priority="high"] {
-    color: light-dark(#825000, #f3c780);
-    background: light-dark(#fff2da, #433119);
-    border-color: light-dark(#ecd6a7, #775a32);
-}
-.priority-tag[data-priority="medium"] {
-    color: var(--blue);
-    background: color-mix(in srgb, var(--blue) 12%, var(--bg));
-    border-color: color-mix(in srgb, var(--blue) 24%, var(--bg));
-}
-.priority-feedback {
-    flex-basis: 100%;
-    color: var(--danger);
-    font-size: 12px;
-}
-.priority-feedback:empty {
-    position: absolute;
 }
 .card-note {
     margin-top: 10px;
@@ -1104,7 +1064,6 @@ dialog {
 }
 button.quiet:hover,
 .jump button:hover,
-#priority-sort[aria-pressed="true"],
 .column-sort[aria-expanded="true"],
 .row-action:hover {
     background: var(--subtle);

@@ -1,6 +1,5 @@
 import { errorText } from "../error-text.js";
 import { type SortPreference, sessionColumnSort } from "../extensions/column-sort.js";
-import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import { type BoardSession, sessionVisitKey } from "./session";
@@ -36,8 +35,7 @@ export function validTime(value: number | null | undefined): value is number {
     );
 }
 
-type SortableCard = PriorityFields &
-    Pick<BoardSession, "id" | "updatedAt" | "createdAt" | "recentReplyAt">;
+type SortableCard = Pick<BoardSession, "id" | "updatedAt" | "createdAt" | "recentReplyAt">;
 
 export function cardSortTime(card: SortableCard, field: TimeField) {
     return card[timeProperties[field]];
@@ -53,21 +51,6 @@ function compareTime(first: SortableCard, second: SortableCard, preference: Sort
     return first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
 }
 
-const priorityRank = ({ priority }: PriorityFields) =>
-    priority ? priorityLevels.indexOf(priority) : priorityLevels.length;
-
-function sortColumnCards<Card extends SortableCard>(
-    cards: Card[],
-    preference: SortPreference,
-    prioritySort: boolean,
-) {
-    return cards.sort(
-        (first, second) =>
-            (prioritySort ? priorityRank(first) - priorityRank(second) : 0) ||
-            compareTime(first, second, preference),
-    );
-}
-
 export type ReplyColumnCache = Map<string, Map<string, number | null>>;
 
 export function groupSessionColumns(
@@ -77,7 +60,6 @@ export function groupSessionColumns(
         recentReplySort,
     }: Pick<BoardSnapshot, "states" | "columnSorts" | "recentReplySort">,
     sessions: BoardSession[],
-    prioritySort = false,
     confirmed?: ReplyColumnCache,
 ) {
     function ordered(state: string | null) {
@@ -91,12 +73,9 @@ export function groupSessionColumns(
                 ? confirmedReplyRows(state, rows, confirmed)
                 : undefined;
         const effectiveField = recent ? "recent_reply_at" : "created_at";
+        const order = { ...preference, field: effectiveField } as const;
         return {
-            sessions: sortColumnCards(
-                recent ?? rows,
-                { ...preference, field: effectiveField },
-                prioritySort,
-            ),
+            sessions: (recent ?? rows).sort((left, right) => compareTime(left, right, order)),
             preference,
             effectiveField,
             recentReplySort,

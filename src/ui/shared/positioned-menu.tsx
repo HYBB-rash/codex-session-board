@@ -2,7 +2,7 @@ import { onBeforeUnmount, onUpdated, type Ref, ref, type SetupContext } from "vu
 
 type MenuElement = Readonly<Ref<HTMLElement | null | undefined>>;
 
-interface RadioMenuProps<Value extends string | null> {
+interface RadioMenuProps<Value extends string> {
     bindings: ReturnType<typeof usePositionedMenu>["menuBindings"];
     id: string;
     label: string;
@@ -12,7 +12,7 @@ interface RadioMenuProps<Value extends string | null> {
     choose(value: Value): void;
 }
 
-export function RadioMenu<Value extends string | null>(
+export function RadioMenu<Value extends string>(
     props: RadioMenuProps<Value>,
     { slots: { default: leading } }: SetupContext,
 ) {
@@ -58,7 +58,7 @@ export function DropdownPanel(
     );
 }
 
-export function RadioOptions<Value extends string | null>({
+export function RadioOptions<Value extends string>({
     title,
     options,
     selected,
@@ -69,7 +69,7 @@ export function RadioOptions<Value extends string | null>({
             {title && <legend class="dropdown-group-label">{title}</legend>}
             {options.map(({ id, name, direction }) => (
                 <button
-                    key={id ?? ""}
+                    key={id}
                     class="dropdown-option"
                     data-choice=""
                     type="button"

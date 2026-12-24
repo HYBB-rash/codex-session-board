@@ -16,7 +16,6 @@ type Details = { card: BoardSession; state: string; project: string; blocked?: s
 
 function TaskFacts({ card, state, project, blocked }: Details) {
     const updated = validTime(card.updatedAt) && sessionDate(card.updatedAt);
-    const priority = card.priority && { high: "高", medium: "中", low: "低" }[card.priority];
     return (
         <>
             <strong>{sessionName(card)}</strong>
@@ -32,12 +31,6 @@ function TaskFacts({ card, state, project, blocked }: Details) {
                     <>
                         <dt>最近更新</dt>
                         <dd>{updated}</dd>
-                    </>
-                )}
-                {priority && (
-                    <>
-                        <dt>优先级</dt>
-                        <dd>{priority}</dd>
                     </>
                 )}
                 {card.note && (

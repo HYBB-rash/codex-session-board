@@ -1,5 +1,4 @@
 import { render } from "vue";
-import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import type { CardField } from "./edit/edits";
@@ -27,7 +26,6 @@ export interface BoardDependencies {
     signal: AbortSignal;
     canSort: SortMenuProps["canChange"];
     saveSort: SortMenuProps["save"];
-    savePriority: (edit: BoardPriorityEdit, card: BoardSession) => Promise<string | undefined>;
     date: (value: number) => string;
     project: (session: BoardSession) => ProjectTag;
     actions: ReturnType<typeof createBoardArchive>["cardActions"];

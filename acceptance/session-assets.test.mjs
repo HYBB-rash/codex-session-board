@@ -4,8 +4,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 const retired =
-    /(?:\/api\/todo\/|\bnew-todo\b|\bcolumn-todo\b|\bdata-todo-[\w-]+|\btodo-(?:run|card|create|edit|delete|handoff|attachments|status|picker)\b|\btodo(?:Supported|Handoffs|SortColumn|StoreId|Cache)\b|\bhiddenThreads\b|\bpendingThread\b|\b__codexEnhancerTodoNative\b|\bcodex-enhancer:todo-)/;
-const obsoleteModule = /(?:^|\/)todos?(?:[-.][^/]*)?\.(?:c?js|mjs|jsx|css)$/;
+    /(?:\/api\/priority\b|\bpriority-(?:sort|tag|entry|feedback)\b|\/api\/todo\/|\bnew-todo\b|\bcolumn-todo\b|\bdata-todo-[\w-]+|\btodo-(?:run|card|create|edit|delete|handoff|attachments|status|picker)\b|\btodo(?:Supported|Handoffs|SortColumn|StoreId|Cache)\b|\bhiddenThreads\b|\bpendingThread\b|\b__codexEnhancerTodoNative\b|\bcodex-enhancer:todo-)/;
+const obsoleteModule = /(?:^|\/)(?:todos?|priority)(?:[-.][^/]*)?\.(?:c?js|mjs|jsx|css)$/;
 
 function checkAsset(path, bytes) {
     assert.doesNotMatch(path, obsoleteModule);
@@ -32,7 +32,6 @@ test("Web, PWA and MCP ship only active Session controls", () => {
         for (const feature of [
             "new-session",
             "/api/new",
-            "/api/priority",
             "/api/archive",
             "/api/projects",
             "/api/sessions",
@@ -59,6 +58,10 @@ test("stale bundled controls fail the candidate check without banning ordinary t
         ["board.js", "/api/todo/run"],
         ["mcp.html", "data-todo-id"],
         ["sw.js", "todoHandoffs"],
+        ["board.js", "/api/priority"],
+        ["mcp.html", "priority-sort"],
+        ["cached.css", ".priority-entry"],
+        ["ui/priority.js", ""],
         ["cached.css", "#column-todo"],
         ["old/chunk.js", "todoSupported"],
         ["ui/todos.js", ""],

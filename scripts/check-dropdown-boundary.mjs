@@ -10,7 +10,7 @@ const dropdownModules = new Set(
         (name) => `${shared}${name}`,
     ),
 );
-const usesRadioMenu = new Set(["src/ui/ColumnSort.vue", "src/ui/priority.tsx"]);
+const usesRadioMenu = new Set(["src/ui/ColumnSort.vue"]);
 const widgetRoles = new Set([
     "listbox",
     "option",

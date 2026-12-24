@@ -2,7 +2,6 @@ import { computed, nextTick, ref, shallowRef, watch, watchEffect } from "vue";
 import { errorText } from "../error-text.js";
 import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
-import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { RecoveringSession, ScanningSession } from "../extensions/service.js";
 import type { ConversationTools } from "../navigation/contract";
 import { createBoardArchive } from "./archive/controls";
@@ -29,10 +28,8 @@ import {
 } from "./session";
 import {
     createSessionChanges,
-    matchesPriority,
     matchesSession,
     matchesSessionMove,
-    projectPriority,
     type SessionChanges,
 } from "./session-changes";
 import { createSessionLinkCopy } from "./session-link";
@@ -193,71 +190,6 @@ export function startBoardPage(
         return { enabled: () => enabled, toggle };
     }
 
-    async function recheckPriority(
-        current: () => BoardSession | undefined,
-        edit: BoardPriorityEdit,
-        error: unknown,
-    ) {
-        if (!current()) return;
-        await reload();
-        const row = current();
-        if (!row) return;
-        if (
-            matchesPriority(row, edit) &&
-            (row.priorityRevision?.version ?? 0) > edit.version &&
-            (row.priority ?? null) === edit.value
-        )
-            return;
-        const message = `未能确认优先级已保存。${errorText(error)}`;
-        announce(message, true);
-        return message;
-    }
-
-    async function savePriority(
-        edit: BoardPriorityEdit,
-        card: BoardSession,
-    ): Promise<string | undefined> {
-        const { accountScope } = snapshot();
-        function current() {
-            if (lifetime.signal.aborted || snapshot().accountScope !== accountScope) return;
-            const row = sessionById(card.id);
-            return matchesSession(card, row) ? row : undefined;
-        }
-        const live = current();
-        if (
-            !accountScope ||
-            !openConversation ||
-            filtersLocked() ||
-            !live ||
-            !matchesPriority(live, edit) ||
-            live.priorityRevision?.version !== edit.version
-        )
-            return "当前无法保存优先级，请稍后重试。";
-        let finish: () => void;
-        try {
-            finish = changes.priority(accountScope, card, edit);
-        } catch (error) {
-            return errorText(error);
-        }
-        invalidateSnapshot();
-        try {
-            const result = await request("/api/priority", { ...edit, accountScope });
-            if (!current()) return;
-            if ((result as { ok?: boolean } | null)?.ok !== true)
-                throw new Error("优先级写入需要重新核对。");
-            invalidateSnapshot();
-            accepted.value = projectPriority(snapshot(), card, edit, true);
-            announce("已保存优先级");
-            void load();
-        } catch (error) {
-            return await recheckPriority(current, edit, error);
-        } finally {
-            finish();
-            await nextTick();
-        }
-        return undefined;
-    }
-
     async function openSession(
         id: string,
         native?: () => Promise<boolean>,
@@ -360,7 +292,6 @@ export function startBoardPage(
                 announce,
                 move: edits.move,
                 refresh: render,
-                savePriority,
             },
         );
     }
@@ -393,10 +324,9 @@ export function startBoardPage(
     function boardModel(unread: boolean): BoardModel {
         const data = displaySnapshot();
         const { matching } = browse.filters.view;
-        const sorted = prioritySort.enabled();
         if (replyAccount !== data.accountScope) replyColumns.clear();
         replyAccount = data.accountScope;
-        const { columns, unplaced } = groupSessionColumns(data, matching, sorted, replyColumns);
+        const { columns, unplaced } = groupSessionColumns(data, matching, replyColumns);
         reportReplyScope(data.accountScope, columns);
         return {
             columns,
@@ -623,13 +553,6 @@ export function startBoardPage(
         "in-progress-visibility",
         (button, hidden) => {
             button.textContent = hidden ? "显示进行中" : "隐藏进行中";
-        },
-    );
-    const prioritySort = booleanPreference(
-        `priority-sort:${entry}`,
-        "priority-sort",
-        (button, enabled) => {
-            button.setAttribute("aria-pressed", String(enabled));
         },
     );
     const browse = createBoardBrowse(
@@ -884,7 +807,6 @@ export function startBoardPage(
         assignment,
         health,
         filters: browse.filters,
-        prioritySort,
         inProgressHidden,
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },

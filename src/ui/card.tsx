@@ -1,6 +1,5 @@
 import { withDirectives } from "vue";
 import type { BoardControls, BoardModel } from "./columns";
-import { PriorityField } from "./priority";
 import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
@@ -288,10 +287,6 @@ export default function SessionCard(props: SessionCardProps) {
                     </button>
                 )}
                 <CardProject project={dependencies.project(session)} />
-                <PriorityField
-                    card={session}
-                    save={dependencies.nativeConversation ? dependencies.savePriority : null}
-                />
                 {session.hasSideChatError && <SideChatFailure />}
                 {session.sideChatActivity && (
                     <SideChatActivity activity={session.sideChatActivity} />

@@ -82,8 +82,7 @@ test("only the same client visit can reuse a previously confirmed reply time", (
     const [sample] = sessions("review");
     assert.ok(sample);
     const cache = new Map();
-    const sort = (card: BoardSession) =>
-        groupSessionColumns(snapshot, [card], false, cache).columns[0];
+    const sort = (card: BoardSession) => groupSessionColumns(snapshot, [card], cache).columns[0];
     const old = { ...sample, accessId: "before", hostId: "remote-ssh:fixture" };
     assert.equal(sort({ ...old, recentReplyAt: 200 })?.effectiveField, "recent_reply_at");
     assert.equal(sort(old)?.sessions[0]?.recentReplyAt, 200);
