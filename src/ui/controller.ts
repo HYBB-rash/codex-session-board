@@ -891,6 +891,7 @@ export function startBoardPage(
 
     return {
         unmount,
+        polishScope: () => snapshot().accountScope ?? "",
         setVisible,
         requestRefresh,
         refreshing: () => refreshing.value,

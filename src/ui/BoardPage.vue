@@ -30,6 +30,8 @@
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
+                <PolishSettings v-if="polishModels && board?.polishScope()" :key="board.polishScope()"
+                                :account="board.polishScope()" :models="polishModels" />
                 <button id="refresh" class="quiet" type="button" title="刷新会话" aria-label="刷新会话"
                         :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">
                     <BoardIcon name="refresh" />
@@ -318,6 +320,7 @@ import { BoardIcon } from "./browse/icon";
 import { projectSearch } from "./browse/project-choices";
 import { GlobalAttention, ProjectSwitcher } from "./browse/project-switcher";
 import { type BoardRequest, type BoardSnapshot, startBoardPage } from "./controller";
+import { PolishSettings } from "./edit/PolishSettings";
 import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";

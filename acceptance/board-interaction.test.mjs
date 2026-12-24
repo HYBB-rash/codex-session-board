@@ -44,8 +44,8 @@ import {
     unavailableBoard,
 } from "./board-guidance.mjs";
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
+import { polishSettings } from "./board-polish-settings.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
-
 import { suggestedTitles } from "./board-titles.mjs";
 
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
@@ -2472,6 +2472,9 @@ test("board help explains the four states without moving its trigger, fetching o
 
 test("Work keeps sync counts visible, discloses coverage on demand and always explains pauses", (context) =>
     desktopBoardCheck(context, lastSync, guidanceHelpers));
+
+test("sticky polish settings are lazy, per account, and preserve an unavailable selection", (context) =>
+    desktopBoardCheck(context, polishSettings, [], 14000, "acceptance/board-title-entry.mjs"));
 
 test("AI title suggestions stay editable until explicitly confirmed", (context) =>
     desktopBoardCheck(context, suggestedTitles, [], 14000, "acceptance/board-title-entry.mjs"));

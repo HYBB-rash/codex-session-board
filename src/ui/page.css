@@ -1571,6 +1571,24 @@ dialog {
     user-select: text;
     cursor: default;
 }
+#polish-dialog {
+    width: min(380px, calc(100vw - 32px));
+}
+#polish-dialog .polish-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    cursor: pointer;
+}
+#polish-dialog p {
+    margin: 6px 0;
+    line-height: 1.6;
+}
+#polish-dialog input[type="checkbox"] {
+    margin: 0;
+    accent-color: var(--blue);
+}
 dialog::backdrop {
     background: #2020204d;
 }
