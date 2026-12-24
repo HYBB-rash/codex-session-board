@@ -399,7 +399,12 @@ function floatingConversationRules(
     radius: number,
 ) {
     return `
-        [${PAGE}] { will-change: opacity; }
+        [${PAGE}] { will-change: opacity; pointer-events: none; }
+        [${SCRIM}] > [data-edge] { position: absolute; pointer-events: auto; }
+        [${SCRIM}] > [data-edge="left"] { inset: 0 auto 0 0; width: ${opening.left}px; }
+        [${SCRIM}] > [data-edge="right"] { inset: 0 0 0 ${opening.right}px; }
+        [${SCRIM}] > [data-edge="top"] { inset: 0 0 auto; height: ${opening.top + radius}px; }
+        [${SCRIM}] > [data-edge="bottom"] { inset: ${opening.bottom - radius}px 0 0; }
         ${WORKSPACE} [data-app-shell-surface-backing][aria-hidden="true"] { isolation: isolate; }
         ${WORKSPACE} [data-app-shell-page-surface]:not([data-app-shell-active-page="false"] *) > :has(> ${MAIN_SURFACE}) {
             clip-path: none !important;
@@ -710,6 +715,11 @@ function mountConversation(
     label.style.cssText =
         "position:absolute;top:6px;right:16px;padding:3px 10px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;background:Canvas;";
     scrim.append(label);
+    for (const edge of ["left", "right", "top", "bottom"]) {
+        const region = document.createElement("span");
+        region.setAttribute("data-edge", edge);
+        scrim.append(region);
+    }
     scrim.addEventListener("click", () => dismissConversation(host));
     const style = document.createElement("style");
     const conversation: ConversationOverlay = {

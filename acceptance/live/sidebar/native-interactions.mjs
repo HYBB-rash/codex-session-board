@@ -50,7 +50,7 @@ async function dismissOutside(client) {
         const box = scrim.getBoundingClientRect();
         const x = box.left + 8;
         const y = box.top + box.height / 2;
-        return document.elementFromPoint(x, y) === scrim && { x, y };
+        return scrim.contains(document.elementFromPoint(x, y)) && { x, y };
     });
     assert.ok(point, "outside point must hit the actual scrim");
     for (const type of ["mousePressed", "mouseReleased"])

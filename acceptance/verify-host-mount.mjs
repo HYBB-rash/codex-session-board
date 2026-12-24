@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { connect, evaluate } from "../dist/installer/official/attach.js";
+import { pollOfficial, readPort, targets } from "../dist/installer/official/launch.js";
 
 const runtime = resolve(process.argv[2] ?? "dist/runtime");
 const browser = process.env.BOARD_TEST_BROWSER ?? "google-chrome";
@@ -625,7 +627,14 @@ const fixture = `<!doctype html>
         !near(titlebarRect.bottom, content.getBoundingClientRect().top))
       throw new Error("the draft popup moved when the native composer replaced the loading shell");
     const backdrop = openPage.querySelector(scrim);
-    if (!backdrop || document.elementFromPoint(boardRect.left + 8, draftRect.top + 4) !== backdrop ||
+    const middleX = boardRect.left + boardRect.width / 2;
+    const middleY = boardRect.top + boardRect.height / 2;
+    const outside = [
+      [boardRect.left + 8, middleY], [boardRect.right - 8, middleY],
+      [middleX, boardRect.top + 8], [middleX, boardRect.bottom - 8],
+      [draftRect.left + 1, draftRect.top + 1],
+    ];
+    if (!outside.every(([x, y]) => backdrop?.contains(document.elementFromPoint(x, y))) ||
         !input.parentElement.inert)
       throw new Error("the board is still interactive behind the conversation");
     function isClickable(control) {
@@ -673,7 +682,7 @@ const fixture = `<!doctype html>
     if (!conversation.contains(document.elementFromPoint(line, narrowDraft.top + 120)))
       throw new Error("the native background border overlaps the floating conversation");
     checkNativeSplit("resizing with the side chat open");
-    backdrop.click();
+    document.elementFromPoint(narrowBoard.left + 8, narrowDraft.top + 120).click();
     if (openPage.querySelector(scrim) || input.parentElement.inert || document.activeElement !== card ||
         draftClosed !== 1)
       throw new Error("backdrop click did not dismiss the conversation and restore board focus");
@@ -807,9 +816,27 @@ const fixture = `<!doctype html>
     content.append(longTranscript);
     content.style.height = "90px";
     content.style.overflowY = "auto";
-    content.scrollTop = 100;
-    if (content.scrollTop !== 100 || content.clientWidth !== content.offsetWidth)
-      throw new Error("a hidden scrollbar blocked scrolling or occupied space in the transcript");
+    const transcript = content.getBoundingClientRect();
+    const x = transcript.left + transcript.width / 2;
+    const y = transcript.top + transcript.height / 2;
+    if (!content.contains(document.elementFromPoint(x, y)) || content.clientWidth !== content.offsetWidth)
+      throw new Error("the transcript is covered or its scrollbar still occupies space");
+    const boardList = document.createElement("div");
+    boardList.style.cssText = "height:300px;overflow:auto;background:Canvas";
+    boardList.innerHTML = '<div style="height:900px"></div>';
+    openPage.firstElementChild.append(boardList);
+    boardList.scrollTop = 135;
+    await settle();
+    if (boardList.scrollTop !== 135) throw new Error("the covered list is not scrolled");
+    const beforeWheel = content.scrollTop;
+    await new Promise(resolve => {
+      window.wheelPoint = {x, y};
+      const timer = setTimeout(resolve, 4000);
+      content.addEventListener("scroll", () => { clearTimeout(timer); resolve(); }, {once: true});
+    });
+    if (content.scrollTop <= beforeWheel || boardList.scrollTop !== 135)
+      throw new Error("the mouse wheel did not scroll the floating transcript independently of the board");
+    boardList.remove();
     longTranscript.remove();
     content.style.removeProperty("height");
     content.style.removeProperty("overflow-y");
@@ -1688,6 +1715,7 @@ const modules = [
     "../navigation/interaction.js",
     "./interactions.js",
     "../sidebar/contract.js",
+    "../sidebar/scrollbar.js",
     "../extensions/desktop/mode-control.js",
     "./mode-menu.js",
     "./sidebar-tasks.js",
@@ -1703,27 +1731,66 @@ const server = createServer((request, response) => {
         response.setHeader("Content-Type", "application/json").end(JSON.stringify(sources));
     else response.writeHead(404).end();
 });
+async function exerciseWindow(url, profile) {
+    const page = await pollOfficial(5000, async () => {
+        const port = readPort(profile);
+        if (!port) return;
+        return (await targets(port)).find((target) => target.type === "page" && target.url === url);
+    });
+    assert.ok(page, "the fixture window did not open");
+    const socket = await connect(page.webSocketDebuggerUrl);
+    try {
+        let wheelSent = false;
+        const result = await pollOfficial(12000, async () => {
+            const { message, point } = await evaluate(
+                socket,
+                "({message:document.getElementById('result')?.textContent,point:window.wheelPoint})",
+            );
+            if (message && message !== "waiting") return message;
+            if (point && !wheelSent) {
+                const reply = await socket.call("Input.dispatchMouseEvent", {
+                    type: "mouseWheel",
+                    ...point,
+                    deltaX: 0,
+                    deltaY: 80,
+                });
+                assert.equal(reply.error, undefined);
+                wheelSent = true;
+            }
+        });
+        assert.equal(result, "passed");
+        assert.ok(wheelSent, "the fixture did not exercise the mouse wheel");
+        console.log(JSON.stringify({ runtime, browser, result }));
+    } finally {
+        socket.close();
+    }
+}
+
 const profile = await mkdtemp(join(tmpdir(), "enhancer-mount-"));
 try {
     await new Promise((ready, fail) => server.once("error", fail).listen(0, "127.0.0.1", ready));
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const { stdout } = await promisify(execFile)(
+    const chrome = spawn(
         browser,
         [
             "--headless",
             "--disable-gpu",
-            "--dump-dom",
+            "--remote-debugging-port=0",
             "--no-proxy-server",
             "--window-size=2800,850",
-            "--virtual-time-budget=2500",
             `--user-data-dir=${profile}`,
             url,
         ],
-        { timeout: 20_000 },
+        { timeout: 20_000, stdio: "ignore" },
     );
-    const result = stdout.match(/<output id="result">([^<]*)<\/output>/u)?.[1];
-    assert.equal(result, "passed");
-    console.log(JSON.stringify({ runtime, browser, result }));
+    await once(chrome, "spawn");
+    const closed = once(chrome, "close");
+    try {
+        await exerciseWindow(url, profile);
+    } finally {
+        chrome.kill();
+        await closed;
+    }
 } finally {
     await new Promise((done) => server.close(done));
     await rm(profile, { force: true, recursive: true });
