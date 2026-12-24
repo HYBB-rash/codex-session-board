@@ -8,16 +8,18 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 **Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
 
-Running work should be obvious at a glance and easy to ignore. Show progress on demand. Beside titles, allow only a slowly rotating light gray ring for confirmed native execution. Manual placement alone never qualifies. Keep rings still under reduced motion.
+Keep running work recognizable, unobtrusive and inspectable on demand. Show titles alone. Only confirmed native execution permits a slow, steadily rotating light gray ring, static under reduced motion.
 
-Deferred cards retain context and colored stickies, even when blank. Reasons are optional. Support sequential review and blocker resolution. Use only verified native excerpts and reasons. Keep reading positions and targets stable.
+Only **In progress** defaults to five cards plus stacked edges. Show total and remaining counts. Search reveals every match. Reviews and blockers surface without expansion.
 
-New windows show **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** groups confirmed projectless work across hosts and sources. Quietly show verified nonzero review and blocker counts outside the current project or Daily sessions, regardless of filters.
+Deferred cards retain context and colored stickies, even blank. Reasons remain optional. Support sequential review and unblocking using only verified native details. Keep reading positions and targets stable.
+
+Start at **All sessions**. Remember deliberate project visits per window and account. **Daily sessions** spans confirmed projectless work across hosts and sources. Quietly show verified nonzero review and blocker counts outside the selected project or Daily sessions, regardless of filters.
 
 - Codex and ChatGPT Work are distinct products with separate work environments.
 - Enhancer preserves official Codex Desktop, adding optional cross-source session management. It provides neither a team platform nor an independent task system.
-- Only the enhanced launcher loads Enhancer. No separate server. Real-time status alone cannot justify running observers after exit.
-- The official client owns execution. Modes affect presentation only. Switching modes or toggling the board preserves execution, session identity and both execution and management ownership.
+- Only the enhanced launcher loads Enhancer. No separate server. Live updates alone cannot justify post-exit observation.
+- The official client owns execution. Modes affect presentation only. Mode and board changes preserve execution, session identity and both ownership scopes.
 - Match each source client’s eligibility, semantics, confirmations and side effects. Preserve safeguards. Add no business restrictions or management-state gates. When uncertain, reuse the official action or direct users to its native controls.
 - Reuse official sessions and existing features. Preserve unrelated behavior. Sidebar, board, overlay, focus and other redesigns require approval.
 
