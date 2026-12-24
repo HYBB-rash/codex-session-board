@@ -70,6 +70,7 @@ import {
 import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { readCloudIntent } from "../../../extensions/session-intent.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../../navigation/contract.js";
 import { sameJsonValue } from "../../../object.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
@@ -183,11 +184,11 @@ function cloudWriteActions(
 ) {
     const accessError = writes
         ? cloudMutationAccessError({ kind: "archive" }, row)
-        : "当前入口不支持原生写入";
+        : cloudIssue.unsupportedSurface;
     const canWrite = !accessError;
     const archive = canWrite && !pending;
     return {
-        archiveBlock: accessError ?? (!archive ? "等待客户端确认上次操作" : undefined),
+        archiveBlock: accessError ?? (!archive ? cloudIssue.unconfirmed : undefined),
         canRestore: archive && row.archived,
         canRename:
             writes &&
@@ -223,7 +224,7 @@ function requireCloudCardVisit(
     version?: number,
 ) {
     if (sectionVersion !== cloudSectionVersion(active.generation, id, version))
-        throw new Error("云端会话操作确认已失效，请刷新后重试");
+        throw new Error(cloudIssue.confirmationExpired);
 }
 
 function clientActions(
@@ -287,21 +288,19 @@ function executionCaption(
     phase: ReturnType<typeof currentExecution>,
 ) {
     if (row.archived) return;
-    if (phase?.state === "in_progress") return "正在生成回复";
-    if (phase?.state === "review") return "本轮已结束";
+    if (phase?.state === "in_progress") return cloudIssue.generating;
+    if (phase?.state === "review") return cloudIssue.ended;
     if (phase?.state === "blocked") return phase.reason;
     if (record.cloudPhaseInvalidated || record.cloudHandoffTurn || row.phaseConflict)
-        return "执行记录不一致，待核对";
+        return cloudIssue.phaseConflict;
     const activity = row.activity;
     if (
         activity?.pendingReply &&
         !row.running &&
         (!record.inputKey || record.inputKey === activity.turnId)
     )
-        return activity.checkingReply
-            ? "已收到回复，正在核对执行状态"
-            : "已收到回复，尚未确认本轮结束";
-    if (row.detailBehind && !activity) return "客户端尚未加载最新一轮";
+        return activity.checkingReply ? cloudIssue.checkingReply : cloudIssue.pendingReply;
+    if (row.detailBehind && !activity) return cloudIssue.detailBehind;
     return undefined;
 }
 
@@ -362,24 +361,23 @@ function projectCard(
     };
 }
 
-const archiveRecovery =
-    "等待客户端确认上次操作。请点击「同步历史会话」。若仍待核对，待任务结束后完全退出客户端，重新启动增强版并再次同步。";
+const archiveRecovery = cloudIssue.syncAdvice;
 
 function recoveryReason(active: Visit, row: CloudConversation, record?: CardRecord) {
-    if (active.client.offline) return "客户端已离线";
-    if (record?.cloudRecordInvalid) return "本机会话记录损坏，请核对账本";
-    if (record?.version && record.cloudOrigin !== row.origin) return "等待核对会话来源";
+    if (active.client.offline) return cloudIssue.offline;
+    if (record?.cloudRecordInvalid) return cloudIssue.recordCorrupt;
+    if (record?.version && record.cloudOrigin !== row.origin) return cloudIssue.originPending;
     if (row.archived) return;
-    if (active.client.unavailable.has(row.id)) return "等待客户端重新确认会话信息";
+    if (active.client.unavailable.has(row.id)) return cloudIssue.sessionPending;
     if (active.unsettled.get(row.id)?.change.kind === "archive") return archiveRecovery;
-    if (active.unsettled.has(row.id)) return "等待客户端确认上次操作";
+    if (active.unsettled.has(row.id)) return cloudIssue.unconfirmed;
     if (active.submittedDrafts.has(row.id) && (!record || !currentExecution(row, record)))
-        return "等待客户端确认首发会话";
+        return cloudIssue.newDraft;
     if (
         !writableCloudOrigin(row.origin) ||
         (record?.cloudOrigin !== undefined && record.cloudOrigin !== row.origin)
     )
-        return "等待核对会话来源";
+        return cloudIssue.originPending;
     return undefined;
 }
 
@@ -476,12 +474,12 @@ function assertCloudRevision(edit: CloudEdit, card: BoardSession) {
         edit.inputVersion !== card.inputVersion ||
         edit.sectionVersion !== card.sectionVersion
     )
-        throw new Error("云端会话已更新，请刷新");
+        throw new Error(cloudIssue.updated);
 }
 
 function editedNote(edit: CloudEdit, previous = emptyRecord): CardRecord {
     if (typeof edit.note !== "string" || edit.deferReason !== undefined)
-        throw new Error("云端会话备注无效");
+        throw new Error(cloudIssue.invalidNote);
     return { ...previous, note: edit.note.trim(), version: previous.version + 1 };
 }
 
@@ -494,8 +492,7 @@ function editedRecord(
 ) {
     if (edit.intent === "save-note") return { record: editedNote(edit, before) };
     if (edit.intent === "edit-defer-reason") {
-        if (typeof edit.deferReason !== "string")
-            throw new Error("原搁置已失效，请重新核对当前会话");
+        if (typeof edit.deferReason !== "string") throw new Error(cloudIssue.deferralExpired);
         const lifecycle: CloudLifecycleWrite = { kind: edit.intent, reason: edit.deferReason };
         const record = decideCloudWrite(before, card.id, lifecycle);
         return { record: { ...record, version: before.version + 1 }, lifecycle };
@@ -524,7 +521,7 @@ function editedRecord(
           };
     const record = decideCloudWrite(before, card.id, lifecycle);
     if (edit.note !== undefined && typeof edit.note !== "string")
-        throw new Error("云端会话备注无效");
+        throw new Error(cloudIssue.invalidNote);
     return {
         lifecycle,
         record: { ...record, note: edit.note?.trim() ?? before.note, version: before.version + 1 },
@@ -616,7 +613,7 @@ export function createCloudBoard(
         return visit;
     };
     function assertVisit(expected: Visit) {
-        if (current() !== expected) throw new Error("看板工作区已变更，请刷新");
+        if (current() !== expected) throw new Error(cloudIssue.boardWorkspace);
     }
 
     function observedTurn(generation: string, target: DesktopAccount & { threadId: string }) {
@@ -636,12 +633,12 @@ export function createCloudBoard(
         const identity = await desktop.context();
         assertVisit(active);
         if (accountKey(identity) !== accountKey(active.owner))
-            throw new Error("App 账号已变更，请刷新");
+            throw new Error(cloudIssue.accountChanged);
     }
 
     function confirmDraftProject(active: Visit, projectId: string) {
         if (!visibleCloudProjects(active).some((row) => row.id === projectId))
-            throw new Error("云端项目已不可用，请刷新后重新选择");
+            throw new Error(cloudIssue.projectUnavailable);
     }
 
     function noteCatalogueLimit(active: Visit, error: unknown) {
@@ -674,7 +671,7 @@ export function createCloudBoard(
 
     function requireClientRead(row: CloudConversation, exact: CloudConversation) {
         if (!sameClientSession(row, exact) || exact.archived !== row.archived)
-            throw new Error("客户端会话身份或归档状态已变更");
+            throw new Error(cloudIssue.archiveChangedInClient);
     }
 
     function isolateClientOrigins(
@@ -694,7 +691,7 @@ export function createCloudBoard(
             return false;
         });
         if (conflicts.size > directory.conflicts.length) {
-            directory.issues.push("客户端会话来源与已确认身份冲突，等待重新核对");
+            directory.issues.push(cloudIssue.originConflict);
             directory.conflicts = [...conflicts];
         }
     }
@@ -817,7 +814,7 @@ export function createCloudBoard(
         client.unavailable.clear();
         const next = startVisit(active.owner);
         next.client = client;
-        next.error = "客户端已离线";
+        next.error = cloudIssue.offline;
         next.recovering = new Map(active.recovering);
         next.unsettled = new Map(active.unsettled);
         next.revisions = new Map(active.revisions);
@@ -1169,14 +1166,14 @@ export function createCloudBoard(
 
     function target(id: string) {
         const active = current();
-        if (!active) throw new Error("当前工作区没有此云端会话");
+        if (!active) throw new Error(cloudIssue.missing);
         const matches = (item: CloudConversation) =>
             cardId(active.owner.accountScope, item.id) === id;
         const row =
             visibleCloudConversations(active).find(matches) ??
             [...active.submittedDrafts.values()].find(matches);
-        if (!row) throw new Error("当前工作区没有此云端会话");
-        if (active.client.unavailable.has(row.id)) throw new Error("等待客户端重新确认会话信息");
+        if (!row) throw new Error(cloudIssue.missing);
+        if (active.client.unavailable.has(row.id)) throw new Error(cloudIssue.sessionPending);
         const reason = recoveryReason(active, row);
         if (reason) throw new Error(reason);
         return { active, row };
@@ -1222,9 +1219,8 @@ export function createCloudBoard(
 
     function assertEditableRow(active: Visit, row: CloudConversation) {
         if (row.archived || !writableCloudOrigin(row.origin))
-            throw new Error("当前无法编辑此云端会话，请刷新后重试");
-        if (active.submittedDrafts.has(row.id))
-            throw new Error("请等 App 同步新会话后再修改云端信息");
+            throw new Error(cloudIssue.editUnavailable);
+        if (active.submittedDrafts.has(row.id)) throw new Error(cloudIssue.syncBeforeEdit);
         requireArchiveSettled(active, row);
     }
 
@@ -1238,7 +1234,7 @@ export function createCloudBoard(
             assertVisit(active);
             const { row } = target(id);
             assertEditableRow(active, row);
-            if (!available()) throw new Error("云端会话在核对期间已变更，请刷新");
+            if (!available()) throw new Error(cloudIssue.refreshAfterCheck);
             return row;
         }
         requireCurrent();
@@ -1248,19 +1244,19 @@ export function createCloudBoard(
     async function conversationForOpen(active: Visit, row: CloudConversation) {
         if (active.submittedDrafts.has(row.id)) return row;
         const { exact, available } = await readAccessTarget(active, row);
-        if (!available()) throw new Error("云端会话在核对期间已变更，请重试");
+        if (!available()) throw new Error(cloudIssue.retryAfterCheck);
         return exact;
     }
 
     function requireOpenTarget(active: Visit, row: CloudConversation) {
-        if (row.archived) throw new Error("请在已归档会话中查看，恢复后可继续对话。");
+        if (row.archived) throw new Error(cloudIssue.openArchived);
         requireArchiveSettled(active, row);
     }
 
     function requireArchiveSettled(active: Visit, row: CloudConversation) {
         const change = active.writing.get(row.id) ?? active.unsettled.get(row.id)?.change;
         if (change?.kind === "archive" && change.archived)
-            throw new Error("云端会话归档待核对，请刷新后重试");
+            throw new Error(cloudIssue.archivePending);
     }
 
     function blockingWrite(active: Visit, id: ThreadId, change: CloudChange) {
@@ -1278,7 +1274,7 @@ export function createCloudBoard(
     function writeTarget(card: CloudCardConfirmation, change: CloudChange) {
         const result = target(card.id);
         if (result.active.submittedDrafts.has(result.row.id))
-            return { status: "rejected" as const, message: "请等 App 同步新会话后再修改云端信息" };
+            return { status: "rejected" as const, message: cloudIssue.syncBeforeEdit };
         const message = cloudMutationAccessError(change, result.row);
         if (message) return { status: "rejected" as const, message };
         return result;
@@ -1298,14 +1294,14 @@ export function createCloudBoard(
             record.cloudRecordInvalid ||
             !matchesClientRecord(row, record.version ? record : undefined)
         )
-            throw new Error("会话已变更，请重新核对");
+            throw new Error(cloudIssue.checkAgain);
         if (
             change.kind === "archive" &&
             change.archived &&
             (!change.turn ||
                 !sameJsonValue(cloudArchiveSelection(row, record.version), change.turn))
         )
-            throw new Error("会话已变更，请重新确认归档目标");
+            throw new Error(cloudIssue.archiveSelection);
     }
 
     async function changeConversation(
@@ -1325,7 +1321,7 @@ export function createCloudBoard(
                 request.expectedOrigin !== row.origin ||
                 active.unsettled.has(row.id))
         )
-            throw new Error("侧栏归档目标已变更或上次操作待核对");
+            throw new Error(cloudIssue.sidebarSelection);
         await verifyNativeAction(active, card, row, change);
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
@@ -1359,7 +1355,7 @@ export function createCloudBoard(
             current() === active &&
             (await observeArchiveUndo(active.generation, row.id).catch(() => false))
         )
-            return { status: "rejected", message: "客户端已撤销归档" };
+            return { status: "rejected", message: cloudIssue.archiveUndone };
         return result;
     }
 
@@ -1687,9 +1683,9 @@ export function createCloudBoard(
         async archivedEntry(scope: unknown, key: string) {
             const active = current();
             if (!active || active.owner.accountScope !== scope)
-                throw new Error("看板工作区已变更，请刷新");
+                throw new Error(cloudIssue.boardWorkspace);
             const id = cloudThreadId(active.owner.accountScope, key);
-            if (!id) throw new Error("当前工作区没有此云端会话");
+            if (!id) throw new Error(cloudIssue.missing);
             if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
             const { available } = prepareObservation(active, id);
             if (!available()) return;
@@ -1709,7 +1705,7 @@ export function createCloudBoard(
         },
         async archiveTranscript(id: string) {
             const { active, row } = target(id);
-            if (!row.archived) throw new Error("当前云端会话不在归档历史中");
+            if (!row.archived) throw new Error(cloudIssue.notArchived);
             if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
             const { available } = prepareObservation(active, row.id);
             try {
@@ -1719,7 +1715,7 @@ export function createCloudBoard(
                 );
                 assertVisit(active);
                 if (!available() || !sameClientSession(row, result.row))
-                    throw new Error("归档会话已变更，请重新核对");
+                    throw new Error(cloudIssue.archivedChanged);
                 return result.transcript;
             } catch (error) {
                 assertVisit(active);
@@ -1739,8 +1735,7 @@ export function createCloudBoard(
         },
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
             const active = current();
-            if (!active || active.client.offline)
-                throw new Error("当前工作区的云端会话未启用或已离线");
+            if (!active || active.client.offline) throw new Error(cloudIssue.cloudDisabled);
             if (draft.projectId) confirmDraftProject(active, draft.projectId);
             assertVisit(active);
             await desktop.cloud(
@@ -1788,7 +1783,7 @@ export function createCloudBoard(
             return withTimeout(
                 navigate(),
                 nativeRequestTimeoutMs,
-                "打开云端会话超时，请重试。",
+                cloudIssue.openTimeout,
                 attempt.signal,
             );
         },
@@ -1798,11 +1793,11 @@ export function createCloudBoard(
         async edit(base: Snapshot, input: object, writes = false) {
             const edit = { ...input, ...readCloudIntent(input) } as CloudEdit;
             const { id } = edit;
-            if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
+            if (typeof id !== "string") throw new Error(cloudIssue.nothingToEdit);
             const selected = editableTarget(id);
             const { active, row } = selected;
             const account = active.owner.accountScope;
-            if (base.accountScope !== account) throw new Error("当前没有可编辑的云端会话");
+            if (base.accountScope !== account) throw new Error(cloudIssue.nothingToEdit);
             const records = await ports.load(account);
             const projects = visibleCloudProjects(active);
             const previous = projectCard(active, row, projects, base.states, records[id]);
@@ -1814,7 +1809,7 @@ export function createCloudBoard(
                 if (observed && cloudManagementState(observed) !== "deferred") {
                     await recordObservation(active, exact, since, available);
                     publish();
-                    throw new Error("新一轮执行已接管原搁置，请重新核对当前会话");
+                    throw new Error(cloudIssue.deferralReplaced);
                 }
             }
             const { record, lifecycle } = editedRecord(
@@ -1854,7 +1849,7 @@ export type CloudBoard = ReturnType<typeof createCloudBoard>;
 
 function cloudCardConfirmation(id: string, body: object): CloudCardConfirmation {
     const { sectionVersion } = body as { sectionVersion?: unknown };
-    if (typeof sectionVersion !== "string") throw new Error("云端会话操作确认已失效，请刷新后重试");
+    if (typeof sectionVersion !== "string") throw new Error(cloudIssue.confirmationExpired);
     return { id, sectionVersion };
 }
 
@@ -1869,9 +1864,10 @@ async function requestArchive(
         updatedAt?: unknown;
         cloudArchiveTurn?: unknown;
     };
-    if (archived && typeof updatedAt !== "number") throw new Error("请先刷新云端会话");
+    if (archived && typeof updatedAt !== "number") throw new Error(cloudIssue.refreshFirst);
     const turn = readCloudArchiveTurn(cloudArchiveTurn);
-    if (archived && cloudArchiveTurn !== undefined && !turn) throw new Error("云端归档轮次无效");
+    if (archived && cloudArchiveTurn !== undefined && !turn)
+        throw new Error(cloudIssue.archiveTurn);
     const result = await cloud.changeConversation(
         cloudCardConfirmation(id, body),
         {
@@ -1898,7 +1894,7 @@ function archiveReply(result: CloudWriteResult, id: string, archived: boolean) {
 function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: object) {
     const { title, previousTitle } = body as { title?: unknown; previousTitle?: unknown };
     if (typeof title !== "string" || typeof previousTitle !== "string")
-        throw new Error("会话标题无效");
+        throw new Error(cloudIssue.invalidTitle);
     return cloud.changeConversation(
         cloudCardConfirmation(id, body),
         { kind: "rename", title: title.trim(), previousTitle },
@@ -1915,7 +1911,7 @@ function cloudRequest(
     body: object,
 ) {
     if (path === "/api/state") return cloud.edit(board.snapshot(), body, Boolean(boardRoute));
-    if (!boardRoute) throw new Error("请从桌面看板打开此云端操作");
+    if (!boardRoute) throw new Error(cloudIssue.desktopOnly);
     switch (path) {
         case "/api/cloud-archive-entry":
             return cloud.archivedEntry((body as { accountScope?: unknown }).accountScope, id);
@@ -1936,7 +1932,7 @@ function cloudRequest(
                     ),
             );
         default:
-            throw new Error("此云端会话操作暂不可用");
+            throw new Error(cloudIssue.unavailable);
     }
 }
 
@@ -1951,7 +1947,7 @@ export function withCloudBoard(
     function currentView(rows: SessionRows, visit?: string) {
         const current = localSnapshot();
         if (current.offline || !current.accountScope) return current;
-        if (current.accountScope !== board.accountScope()) throw new Error("看板账号已变更");
+        if (current.accountScope !== board.accountScope()) throw new Error(cloudIssue.boardAccount);
         const cloudEnabled = board.cloudAccount()?.accountScope === current.accountScope;
         const projected = cloudEnabled && visit === cloud.generation() ? rows : undefined;
         return { ...withCloudRows(current, projected), cloudEnabled };

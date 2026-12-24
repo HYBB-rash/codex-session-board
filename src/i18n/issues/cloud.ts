@@ -372,6 +372,160 @@ const cloudReason = messages({
         "en-US": "The client’s turn evidence can’t be used for this action.",
         "zh-CN": "此原生轮次证据无法用于当前操作",
     },
+    unsupportedSurface: {
+        "en-US": "This view doesn’t support native changes.",
+        "zh-CN": "当前入口不支持原生写入",
+    },
+    unconfirmed: {
+        "en-US": "Waiting for the client to confirm the previous action.",
+        "zh-CN": "等待客户端确认上次操作",
+    },
+    confirmationExpired: {
+        "en-US": "Confirmation of this cloud session action has expired. Refresh and try again.",
+        "zh-CN": "云端会话操作确认已失效，请刷新后重试",
+    },
+    generating: { "en-US": "Generating a reply", "zh-CN": "正在生成回复" },
+    ended: { "en-US": "Turn ended", "zh-CN": "本轮已结束" },
+    phaseConflict: {
+        "en-US": "Execution records disagree. Waiting for verification.",
+        "zh-CN": "执行记录不一致，待核对",
+    },
+    checkingReply: {
+        "en-US": "Reply received. Checking execution status.",
+        "zh-CN": "已收到回复，正在核对执行状态",
+    },
+    pendingReply: {
+        "en-US": "Reply received. The end of this turn hasn’t been confirmed.",
+        "zh-CN": "已收到回复，尚未确认本轮结束",
+    },
+    detailBehind: {
+        "en-US": "The client hasn’t loaded the latest turn yet.",
+        "zh-CN": "客户端尚未加载最新一轮",
+    },
+    syncAdvice: {
+        "en-US":
+            "Waiting for the client to confirm the previous action. Select “Sync session history”. If confirmation is still pending, wait for tasks to finish, quit the client completely, restart the enhanced client and sync again.",
+        "zh-CN":
+            "等待客户端确认上次操作。请点击「同步历史会话」。若仍待核对，待任务结束后完全退出客户端，重新启动增强版并再次同步。",
+    },
+    recordCorrupt: {
+        "en-US": "The local session record is damaged. Check the ledger.",
+        "zh-CN": "本机会话记录损坏，请核对账本",
+    },
+    originPending: {
+        "en-US": "Waiting to verify the session source.",
+        "zh-CN": "等待核对会话来源",
+    },
+    sessionPending: {
+        "en-US": "Waiting for the client to confirm session details again.",
+        "zh-CN": "等待客户端重新确认会话信息",
+    },
+    newDraft: {
+        "en-US": "Waiting for the client to confirm the new session.",
+        "zh-CN": "等待客户端确认首发会话",
+    },
+    updated: {
+        "en-US": "The cloud session changed. Refresh to see the latest version.",
+        "zh-CN": "云端会话已更新，请刷新",
+    },
+    invalidNote: { "en-US": "Invalid cloud session note.", "zh-CN": "云端会话备注无效" },
+    deferralExpired: {
+        "en-US": "The previous deferral has expired. Check this session again.",
+        "zh-CN": "原搁置已失效，请重新核对当前会话",
+    },
+    boardWorkspace: {
+        "en-US": "The board’s workspace changed. Refresh the board.",
+        "zh-CN": "看板工作区已变更，请刷新",
+    },
+    accountChanged: {
+        "en-US": "The app account changed. Refresh the board.",
+        "zh-CN": "App 账号已变更，请刷新",
+    },
+    projectUnavailable: {
+        "en-US": "The cloud project is no longer available. Refresh and choose another project.",
+        "zh-CN": "云端项目已不可用，请刷新后重新选择",
+    },
+    archiveChangedInClient: {
+        "en-US": "The session identity or archive status changed in the client.",
+        "zh-CN": "客户端会话身份或归档状态已变更",
+    },
+    originConflict: {
+        "en-US": "The session source conflicts with the verified identity. Waiting to check again.",
+        "zh-CN": "客户端会话来源与已确认身份冲突，等待重新核对",
+    },
+    missing: {
+        "en-US": "This cloud session isn’t in the current workspace.",
+        "zh-CN": "当前工作区没有此云端会话",
+    },
+    editUnavailable: {
+        "en-US": "The cloud session can’t be edited right now. Refresh and try again.",
+        "zh-CN": "当前无法编辑此云端会话，请刷新后重试",
+    },
+    syncBeforeEdit: {
+        "en-US": "Wait for the app to sync this new session before editing its cloud details.",
+        "zh-CN": "请等 App 同步新会话后再修改云端信息",
+    },
+    refreshAfterCheck: {
+        "en-US": "The cloud session changed during verification. Refresh the board.",
+        "zh-CN": "云端会话在核对期间已变更，请刷新",
+    },
+    retryAfterCheck: {
+        "en-US": "The cloud session changed during verification. Try again.",
+        "zh-CN": "云端会话在核对期间已变更，请重试",
+    },
+    openArchived: {
+        "en-US":
+            "View this session under Archived sessions. Restore it to continue the conversation.",
+        "zh-CN": "请在已归档会话中查看，恢复后可继续对话。",
+    },
+    checkAgain: { "en-US": "The session changed. Check again.", "zh-CN": "会话已变更，请重新核对" },
+    archiveSelection: {
+        "en-US": "The session changed. Confirm which session to archive again.",
+        "zh-CN": "会话已变更，请重新确认归档目标",
+    },
+    sidebarSelection: {
+        "en-US": "The sidebar archive target changed or the previous action needs verification.",
+        "zh-CN": "侧栏归档目标已变更或上次操作待核对",
+    },
+    notArchived: {
+        "en-US": "This cloud session isn’t in the archive history.",
+        "zh-CN": "当前云端会话不在归档历史中",
+    },
+    archivedChanged: {
+        "en-US": "The archived session changed. Check it again.",
+        "zh-CN": "归档会话已变更，请重新核对",
+    },
+    cloudDisabled: {
+        "en-US": "Cloud sessions are disabled or offline in this workspace.",
+        "zh-CN": "当前工作区的云端会话未启用或已离线",
+    },
+    openTimeout: {
+        "en-US": "Opening the cloud session timed out. Try again.",
+        "zh-CN": "打开云端会话超时，请重试。",
+    },
+    nothingToEdit: {
+        "en-US": "No cloud session is available to edit.",
+        "zh-CN": "当前没有可编辑的云端会话",
+    },
+    deferralReplaced: {
+        "en-US": "A new turn has replaced the previous deferral. Check this session again.",
+        "zh-CN": "新一轮执行已接管原搁置，请重新核对当前会话",
+    },
+    refreshFirst: { "en-US": "Refresh the cloud session first.", "zh-CN": "请先刷新云端会话" },
+    archiveTurn: {
+        "en-US": "Invalid cloud session turn for archiving.",
+        "zh-CN": "云端归档轮次无效",
+    },
+    invalidTitle: { "en-US": "Invalid session title.", "zh-CN": "会话标题无效" },
+    desktopOnly: {
+        "en-US": "Open this cloud action from the desktop board.",
+        "zh-CN": "请从桌面看板打开此云端操作",
+    },
+    unavailable: {
+        "en-US": "This cloud session action is unavailable right now.",
+        "zh-CN": "此云端会话操作暂不可用",
+    },
+    boardAccount: { "en-US": "The board’s account changed.", "zh-CN": "看板账号已变更" },
 });
 
 export const cloudDiagnostics = pairDiagnostics(cloudIssue, (key) => cloudReason(key));
