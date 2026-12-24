@@ -25,7 +25,8 @@ interface Capture {
         options: Pick<Callbacks, "onError"> & { onStopRequested(): void },
     ): void;
     start(): Promise<MediaStream>;
-    finish(): Promise<string>;
+    readonly streamingStart: Promise<void> | null;
+    finish(options: { finalizePendingCapture: boolean }): Promise<string>;
     dispose(): void;
 }
 
@@ -118,7 +119,19 @@ export function bindDictation(loader: DesktopModules, current: () => boolean): D
 
 type Native = NonNullable<ReturnType<typeof access>>;
 
-async function record({ binding, Capture, eligible, valid }: Native, input: VoiceInput) {
+let recording = false;
+
+async function record(native: Native, input: VoiceInput) {
+    if (recording) throw new DOMException("麦克风正在使用中", "NotReadableError");
+    recording = true;
+    try {
+        return await captureSpeech(native, input);
+    } finally {
+        recording = false;
+    }
+}
+
+async function captureSpeech({ binding, Capture, eligible, valid }: Native, input: VoiceInput) {
     const { scope, abortController } = binding;
     const signal = AbortSignal.any([input.signal, abortController.signal]);
     if (!valid() || signal.aborted) throw new Error("当前无法听写");
@@ -129,13 +142,24 @@ async function record({ binding, Capture, eligible, valid }: Native, input: Voic
         reject = decline;
     });
     let retired = false;
-    let ready = false;
+    let prepared = false;
     let finishing = false;
     const listeners = new AbortController();
     function fail(reason?: unknown) {
+        if (retired) return;
+        retired = true;
         reject(reason instanceof Error ? reason : new Error("听写已中断"));
     }
     const abort = () => fail();
+    function current() {
+        try {
+            if (!retired && !signal.aborted && valid()) return true;
+        } catch (error) {
+            fail(error);
+        }
+        abort();
+        return false;
+    }
     const capture = new Capture(scope, {
         owner: Symbol("sticky"),
         chatgpt: true,
@@ -143,45 +167,60 @@ async function record({ binding, Capture, eligible, valid }: Native, input: Voic
         onTakeover: abort,
         onLimit: stop,
     });
-    function stop() {
-        if (retired || finishing) return;
-        if (!ready) return abort();
+    function stop(finalizePendingCapture = false) {
+        if (finishing || !current()) return;
+        if (!prepared) return abort();
         finishing = true;
         input.stopping();
-        void Promise.resolve()
-            .then(() => capture.finish())
-            .then(resolve, fail);
+        if (current()) {
+            try {
+                void capture.finish({ finalizePendingCapture }).then(resolve, fail);
+            } catch (error) {
+                fail(error);
+            }
+        }
     }
     async function start() {
-        if (!valid() || signal.aborted) return abort();
+        if (!current()) return;
         if (!(await capture.takeOver(true)))
             return fail(new DOMException("麦克风正在使用中", "NotReadableError"));
-        if (retired || !valid() || signal.aborted) return abort();
+        if (!current()) return;
         capture.prepareStreaming(
             "composer",
             undefined,
             (text) => {
-                if (!retired && !signal.aborted && valid()) input.preview(text);
+                if (current()) input.preview(text);
             },
-            { onError: fail, onStopRequested: stop },
+            { onError: fail, onStopRequested: () => stop(true) },
         );
-        const stream = await capture.start();
-        if (retired || !valid() || signal.aborted) return abort();
-        for (const track of stream.getTracks())
+        prepared = true;
+        if (!current()) return;
+        await waitForAudio(await capture.start());
+    }
+    async function waitForAudio(stream: MediaStream) {
+        if (!current() || finishing) return;
+        for (const track of stream.getTracks()) {
+            if (track.readyState === "ended") return abort();
             track.addEventListener("ended", abort, { once: true, signal: listeners.signal });
-        ready = true;
+        }
+        if (!capture.streamingStart) return abort();
+        await capture.streamingStart;
+        if (!current() || finishing) return;
         input.recording(stop);
     }
     let detach: (() => void) | undefined;
     try {
         signal.addEventListener("abort", abort, { once: true });
         detach = scope.watch((reader) => {
-            if (!eligible(reader)) abort();
+            try {
+                if (!eligible(reader)) abort();
+            } catch (error) {
+                fail(error);
+            }
         });
         void start().catch(fail);
         const transcript = await result;
-        if (!valid() || signal.aborted || typeof transcript !== "string")
-            throw new Error("听写已中断");
+        if (!current() || typeof transcript !== "string") throw new Error("听写已中断");
         return transcript;
     } finally {
         retired = true;

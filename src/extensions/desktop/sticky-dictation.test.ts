@@ -26,25 +26,39 @@ function fixture() {
     const calls: string[] = [];
     let stop: () => void = () => assert.fail("not recording");
     let preview: (value: string) => void = () => assert.fail("not started");
-    const state = { free: true, bound: true };
+    const state = {
+        free: true,
+        bound: true,
+        firstFrame: Promise.resolve(),
+        ambiguous: false,
+    };
+    let requestStop: () => void;
+
     function Recorder() {
         return {
+            streamingStart: state.firstFrame,
             async takeOver(ifFree: boolean) {
                 assert.equal(ifFree, true);
                 calls.push("claim");
                 return state.free;
             },
-            prepareStreaming(surface: string, context: unknown, update: typeof preview) {
+            prepareStreaming(
+                surface: string,
+                context: unknown,
+                update: typeof preview,
+                options: { onStopRequested(): void },
+            ) {
                 assert.equal(surface, "composer");
                 assert.equal(context, undefined);
                 preview = update;
+                requestStop = options.onStopRequested;
             },
             async start() {
                 calls.push("start");
                 return { getTracks: () => [] };
             },
-            async finish() {
-                calls.push("finish");
+            async finish(options?: { finalizePendingCapture?: boolean }) {
+                calls.push(options?.finalizePendingCapture ? "flush" : "finish");
                 return "等周五";
             },
             dispose() {
@@ -71,7 +85,11 @@ function fixture() {
         ),
     }) satisfies DesktopModules;
     const controller = new AbortController();
-    const open = () => bindDictation(loader, () => state.bound);
+    const open = () =>
+        bindDictation(loader, () => {
+            if (state.ambiguous) throw new Error("ambiguous renderer");
+            return state.bound;
+        });
     const input = {
         signal: controller.signal,
         recording(finish: () => void) {
@@ -96,9 +114,15 @@ function fixture() {
         binding,
         state,
         open,
+        begin() {
+            const listen = open();
+            assert.ok(listen);
+            return listen(input);
+        },
         input,
         change,
         stop: () => stop(),
+        requestStop: () => requestStop(),
         preview: () => preview("等"),
     };
 }
@@ -152,4 +176,59 @@ test("sticky voice releases capture on cancellation, account change and window r
         assert.deepEqual(f.calls, ["claim", "start", "ready", "dispose"]);
         assert.equal(f.watchers.size, 0);
     }
+});
+
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("the recorder is ready only after a live first frame, and failures release it", async () => {
+    for (const cause of ["denied", "cancelled", "flushed"]) {
+        const f = fixture();
+        let fail!: () => void;
+        f.state.firstFrame = new Promise<void>((_, reject) => {
+            fail = () => reject(new Error("no frames"));
+        });
+        const result = f.begin();
+        await turn();
+        assert.deepEqual(f.calls, ["claim", "start"]);
+        if (cause === "flushed") {
+            f.requestStop();
+            assert.equal(await result, "等周五");
+            assert.deepEqual(f.calls, ["claim", "start", "waiting", "flush", "dispose"]);
+            fail();
+        } else {
+            if (cause === "cancelled") f.controller.abort();
+            fail();
+            await assert.rejects(result);
+            assert.deepEqual(f.calls, ["claim", "start", "dispose"]);
+        }
+        assert.equal(f.watchers.size, 0);
+    }
+});
+
+test("cancel and lost window evidence invalidate preview and queued finish immediately", async () => {
+    for (const cause of ["ambiguous", "cancel", "window"]) {
+        const f = fixture();
+        const result = f.begin();
+        await turn();
+        if (cause === "ambiguous") f.state.ambiguous = true;
+        if (cause === "cancel") f.controller.abort();
+        if (cause === "window") f.state.bound = false;
+        f.preview();
+        f.stop();
+        await assert.rejects(result);
+        assert.deepEqual(f.calls, ["claim", "start", "ready", "dispose"]);
+        assert.equal(f.watchers.size, 0);
+    }
+});
+
+test("two sticky editors cannot record concurrently even before the native claim settles", async () => {
+    const a = fixture();
+    const b = fixture();
+    const first = a.begin();
+    const second = assert.rejects(b.begin(), { name: "NotReadableError" });
+    await turn();
+    assert.deepEqual(b.calls, []);
+    await second;
+    a.controller.abort();
+    await assert.rejects(first);
 });
