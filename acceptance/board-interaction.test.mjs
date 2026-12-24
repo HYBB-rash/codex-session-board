@@ -5879,7 +5879,9 @@ async function floatingToolsFixture(mount) {
     const url = "codex://threads/" + card.id;
     let current = { ...card, sessionLink: { url } };
     const calls = [];
+    const requests = [];
     const request = async (path, body) => {
+        requests.push(path);
         if (path === "/api/sessions")
             return {
                 accountScope: "scope",
@@ -5921,17 +5923,41 @@ async function floatingToolsFixture(mount) {
         panel
             .querySelector("[data-result-host]")
             ?.shadowRoot.querySelector(".recent-bubble:popover-open");
-    await until(
-        () => bubble()?.textContent.includes("拒绝") && controls.archive,
-        "floating refusal missing",
-    );
+    await until(() => bubble() && controls.archive, "floating refusal missing");
     requireInBrowser(
         !root.querySelector("#feedback").textContent && !controls.failure,
         "duplicate feedback",
     );
-    const closeButton = bubble().querySelector(".quiet");
+    const toast = bubble();
+    const closeButton = toast.querySelector(".quiet");
     closeButton.focus();
     requireInBrowser(closeButton.matches(":focus"), "floating feedback is inert");
+    const count = requests.length;
+    const key = "codex-enhancer.language";
+    for (const [locale, label] of [
+        ["en-US", "Close"],
+        ["zh-CN", "关闭"],
+        ["en-US", "Close"],
+    ]) {
+        localStorage.setItem(key, locale);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+        await until(() => root.querySelector(".board-page").lang === locale, "locale not applied");
+        requireInBrowser(
+            toast.matches(`:lang(${locale})`) &&
+                document.documentElement.lang === "zh-CN" &&
+                closeButton.textContent === label,
+            "the floating result did not use the board language",
+        );
+        requireInBrowser(
+            toast === bubble() &&
+                closeButton.matches(":focus") &&
+                toast.querySelector(".recent-reason").textContent.includes("拒绝") &&
+                controls.archive &&
+                requests.length === count &&
+                calls.length === 1,
+            "language change lost focus, changed the service message or repeated a request",
+        );
+    }
     closeButton.click();
     await until(() => !bubble(), "floating feedback stayed open");
     const submit = controls.archive;

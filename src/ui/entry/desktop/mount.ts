@@ -1,5 +1,6 @@
 import { shallowRef } from "vue";
 import { desktopDictation } from "../../../extensions/desktop/sticky-dictation";
+import { getLocale, onLocale } from "../../../i18n/core";
 import type { ConnectResults, MountBoard } from "../../../runtime/preload";
 import { bindDesktopResults } from "../../archive/pilot";
 import { createWindowResults, type WindowResults } from "../../archive/recent-results";
@@ -58,6 +59,11 @@ export const mountEnhancerBoard: MountBoard = (
         ...(collapse && { collapse }),
         ...(desktopResults && { desktopResults }),
     });
+    const setResultLanguage = () => {
+        resultSurface.lang = getLocale();
+    };
+    setResultLanguage();
+    onLocale(setResultLanguage, lifetime.signal);
     visibility.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     return () => {
         lifetime.abort();
