@@ -336,7 +336,14 @@ async function voicePage(context, voice = true) {
         return point;
     };
     const tap = async (selector) => mouse(await center(selector));
-    return { run, tap, key, wait, mouse, points, center, hold, hover };
+    const resize = (width, height) =>
+        socket.call("Emulation.setDeviceMetricsOverride", {
+            width,
+            height,
+            deviceScaleFactor: 1,
+            mobile: false,
+        });
+    return { run, tap, key, wait, mouse, points, center, hold, hover, resize };
 }
 
 async function openVoice(context, voice = true) {
@@ -346,8 +353,24 @@ async function openVoice(context, voice = true) {
     return page;
 }
 
+function visibleActions() {
+    const root = window.board.root;
+    const actions = root.querySelector(".sticky-actions");
+    const area = actions.getBoundingClientRect();
+    return [...actions.children].every((node) => {
+        const box = node.getBoundingClientRect();
+        const target = root.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return (
+            box.left >= area.left - 1 &&
+            box.right <= area.right + 1 &&
+            node.scrollWidth <= node.clientWidth + 1 &&
+            node.contains(target)
+        );
+    });
+}
+
 test("language changes keep the same dictation, preview, selection and polish request", async (context) => {
-    const { run, tap, wait } = await openVoice(context, "polish");
+    const { run, tap, wait, resize } = await openVoice(context, "polish");
     async function change(lang, phase, label) {
         await run(`document.documentElement.lang="${lang}";true`);
         assert.ok(await wait(`find(".board-page").lang==="${lang}"`));
@@ -357,6 +380,10 @@ test("language changes keep the same dictation, preview, selection and polish re
             find(".voice-state").firstChild.textContent.trim(),board.actions]`),
             [true, "等嗯明天", true, 1, false, phase, label, []],
         );
+        for (const width of [320, 390, 1024]) {
+            await resize(width, 800);
+            assert.equal(await run(`(${visibleActions})()`), true, `${lang} ${phase} ${width}`);
+        }
     }
     await run("window.activeField=field;field.setSelectionRange(1,3);true");
     await tap(".voice-start");
@@ -365,8 +392,10 @@ test("language changes keep the same dictation, preview, selection and polish re
     await change("en-US", "recording", "Recording");
     await tap(".voice-stop");
     await change("zh-CN", "transcribing", "转录中");
+    await change("en-US", "transcribing", "Transcribing");
     await run("latest().resolve('嗯明天');true");
     assert.ok(await wait("!!find('.voice-skip')"));
+    await change("zh-CN", "polishing", "润色中");
     await change("en-US", "polishing", "Polishing");
     assert.deepEqual(
         await run("[polishes.length,polishes[0].signal.aborted,polishes[0].transcript]"),

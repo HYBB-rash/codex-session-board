@@ -283,6 +283,7 @@ dialog.sticky-dialog::backdrop {
 }
 .sticky-sheet {
     --fold: 31px;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     aspect-ratio: 1.06;
@@ -328,6 +329,7 @@ dialog.sticky-dialog::backdrop {
 }
 .sticky-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     padding: 12px 5px 0 0;
     gap: 9px;
@@ -358,6 +360,11 @@ dialog.sticky-dialog::backdrop {
     margin-inline-end: auto;
     font-size: 13px;
     font-variant-numeric: tabular-nums;
+}
+@container (width < 280px) {
+    .sticky-actions .voice-state {
+        flex-basis: 100%;
+    }
 }
 .voice-state::before {
     content: "";
