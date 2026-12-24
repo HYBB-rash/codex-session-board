@@ -24,7 +24,7 @@
                             :aria-label="connectionTitle" :title="connectionTitle"
                             aria-controls="health-details" @click="board?.health.openDetails()">
                         <BoardIcon :name="board?.health.view.unavailable ? 'disconnected' : 'connection'" />
-                        <span v-if="notice" class="connection-notice" role="status">{{ notice }}</span>
+                        <span v-if="notice" class="connection-notice" role="status" :data-work-loading="board?.cloudLoading()">{{ notice }}</span>
                     </button>
                 </div>
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
@@ -217,65 +217,65 @@
         @keydown.esc.capture="board?.assignment.guardCancel($event)"
         @close="board?.assignment.closed()">
         <form id="assignment-form" @submit.prevent="board?.assignment.submit()">
-            <h2 id="assignment-title">确认新会话的项目归属</h2>
+            <h2 id="assignment-title">{{ targetText("assign") }}</h2>
             <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread }}</p>
             <template v-if="board?.assignment.view.active">
-                <label for="assignment-project">归入项目</label>
-                <Selection id="assignment-project" label="目标项目" placeholder="选择目标位置" :options="board.assignment.view.options"
+                <label for="assignment-project">{{ targetText("to") }}</label>
+                <Selection id="assignment-project" :label="targetText('target')" :placeholder="targetText('place')" :options="board.assignment.view.options"
                            :selected="board.assignment.view.project" :search="projectSearch()" :required="true"
                            :disabled="board.assignment.saving()" @choose="board.assignment.choose($event)" />
             </template>
             <p class="reason">
-                请核对这是你刚发送第一句话的会话。这里只登记项目，不发送消息；失败后仍处理同一会话。
+                {{ targetText("check") }}
             </p>
-            <div id="assignment-error" class="notice" role="alert">{{ board?.assignment.view.error }}</div>
+            <div id="assignment-error" class="notice" role="alert">{{ board?.assignment.view.unavailable ? targetText("refresh") : "" }}</div>
             <div class="dialog-actions">
                 <button
                     type="button" id="assignment-cancel" :disabled="board?.assignment.saving()"
                     @click="!board?.assignment.saving() && closeDialog($event)">{{ common("cancel") }}</button>
                 <button
                     type="submit" id="assignment-save" class="primary" :disabled="board?.assignment.saving()">
-                    确认归入项目
+                    {{ targetText("confirm") }}
                 </button>
             </div>
         </form>
     </dialog>
     <dialog id="new-target" aria-labelledby="new-target-title" @close="board?.newTarget.closed()">
         <form id="new-target-form" @submit.prevent="board?.newTarget.submit()">
-            <h2 id="new-target-title">选择新会话的位置</h2>
+            <h2 id="new-target-title">{{ targetText("location") }}</h2>
             <template v-if="board?.newTarget.view.active">
                 <template v-if="board.newTarget.view.cloudEnabled">
-                    <label for="new-source">会话类型</label>
-                    <Selection id="new-source" label="会话类型" :options="newSessionSources" :selected="board.newTarget.view.mode"
+                    <label for="new-source">{{ targetText("type") }}</label>
+                    <Selection id="new-source" :label="targetText('type')" :options="newSessionSources" :selected="board.newTarget.view.mode"
                                @choose="board.newTarget.selectMode($event)" />
                 </template>
                 <template v-if="board.newTarget.view.mode === 'codex'">
-                    <label for="new-host">主机</label>
-                    <Selection id="new-host" label="主机" :options="board.newTarget.view.hosts" :selected="board.newTarget.view.host"
+                    <label for="new-host">{{ common("host") }}</label>
+                    <Selection id="new-host" :label="common('host')" :options="board.newTarget.view.hosts" :selected="board.newTarget.view.host"
                                :required="true" :disabled="board.newTarget.view.hostLocked" @choose="board.newTarget.selectHost($event)" />
                 </template>
-                <label for="new-project">在这个项目中打开新会话</label>
-                <Selection id="new-project" label="项目" :options="board.newTarget.view.projects" :selected="board.newTarget.view.project"
+                <label for="new-project">{{ targetText("openIn") }}</label>
+                <Selection id="new-project" :label="common('project')" :options="board.newTarget.view.projects" :selected="board.newTarget.view.project"
                            :required="true" :search="projectSearch()" @choose="board.newTarget.selectProject($event)" />
             </template>
-            <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
+            <p id="new-target-hint" class="reason">{{ board && board.newTarget.view.hint() }}</p>
             <div class="dialog-actions">
                 <button type="button" id="new-target-cancel" @click="closeDialog">{{ common("cancel") }}</button><button
-                    id="new-target-open" type="submit" class="primary" :disabled="!board?.newTarget.view.available">打开新会话</button>
+                    id="new-target-open" type="submit" class="primary" :disabled="!board?.newTarget.view.available">{{ targetText("open") }}</button>
             </div>
         </form>
     </dialog>
     <dialog id="draft-recovery" aria-labelledby="draft-recovery-title" @close="board?.dialogClosed()">
-        <h2 id="draft-recovery-title">核对新建结果</h2>
-        <p id="draft-message" class="reason">{{ board?.newTarget.recovery.message }}</p>
+        <h2 id="draft-recovery-title">{{ targetText("review") }}</h2>
+        <p id="draft-message" class="reason">{{ board && readText(board.newTarget.recovery.message) }}</p>
         <p class="reason">
-            请先在客户端检查是否已经出现新会话。重试会继续处理同一次新建；重新新建会保留此前可能已经创建的会话。
+            {{ targetText("retryHelp") }}
         </p>
         <div class="dialog-actions">
-            <button type="button" id="draft-later" @click="closeDialog">稍后处理</button><button
-                type="button" id="draft-retry" @click="board?.newTarget.resume(false)">重试打开</button><button
+            <button type="button" id="draft-later" @click="closeDialog">{{ targetText("later") }}</button><button
+                type="button" id="draft-retry" @click="board?.newTarget.resume(false)">{{ targetText("retry") }}</button><button
                 type="button" id="draft-restart" :disabled="board?.newTarget.recovery.restarting"
-                @click="board?.newTarget.resume(true)">已核对，重新新建</button>
+                @click="board?.newTarget.resume(true)">{{ targetText("restart") }}</button>
         </div>
     </dialog>
     <dialog id="connection-recovery" ref="recovery" aria-labelledby="connection-recovery-title">
@@ -315,9 +315,10 @@ import { emptyText } from "../i18n/browse";
 import { columnText } from "../i18n/columns";
 import { common, stateName } from "../i18n/common";
 import { connectionText } from "../i18n/connection";
-import { getLocale } from "../i18n/core";
+import { getLocale, readText } from "../i18n/core";
 import { displayDiagnostic } from "../i18n/diagnostics";
 import { linkText } from "../i18n/link";
+import { targetText } from "../i18n/target";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import ResultBubble from "./archive/ResultBubble.vue";

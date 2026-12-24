@@ -1,7 +1,9 @@
 import { nextTick, shallowReactive } from "vue";
-import { errorText } from "../../../error-text.js";
 import type { CloudDraftTarget } from "../../../extensions/desktop/cloud-composer.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
+import { type LiveText, readText } from "../../../i18n/core.js";
+import { diagnosticText, displayDiagnostic, localizedError } from "../../../i18n/diagnostics.js";
+import { targetText } from "../../../i18n/target.js";
 import { cloudProjectFilter, isCloudProjectFilter } from "../../browse/cloud-projects";
 import { cloudProjectFacts, localProjectFacts, projectChoices } from "../../browse/project-choices";
 import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse/scope";
@@ -20,22 +22,23 @@ interface TargetPorts extends BoardDialogPorts, BoardWritePorts {
     request(path: "/api/cloud-new", body: CloudDraftTarget): Promise<unknown>;
 }
 
-const removedHost = "这台主机已移除，不能在这里新建会话。";
-const unavailable = "当前项目暂不可新建，请刷新并核对目标主机。";
+const removedHost = () => targetText("removed");
+const unavailable = (reason?: string) =>
+    reason ? () => displayDiagnostic(reason) : () => targetText("unavailable");
 const targetProject = (project?: CatalogProject) =>
     project?.origin === "targetServer" || project?.origin === "targetLegacy";
 const nativeDraftKey = (projectId: string) => `native-draft-operation:${projectId}`;
 
 const targetHints = {
-    codex: "打开原生输入页后核对主机和目录。由你发送第一句话，才会创建会话。",
-    work: "在原生输入页发送第一句话后创建会话。",
+    codex: () => targetText("codex"),
+    work: () => targetText("work"),
 };
 
 function pickerHint(projects: CatalogProject[], available: boolean) {
     if (available) return targetHints.codex;
     const reasons = new Set(projects.map((project) => project.createError || ""));
     const reason = reasons.size === 1 ? [...reasons][0] : "";
-    return reason || "此主机没有支持新建会话的项目。已有项目与会话仍可查看。";
+    return reason ? () => displayDiagnostic(reason) : () => targetText("unsupported");
 }
 
 export function createBoardNewTarget(
@@ -56,9 +59,9 @@ export function createBoardNewTarget(
         cloudEnabled: false,
         mode: "codex" as "codex" | "work",
         available: false,
-        hint: "使用客户端中已登记的项目。不会发送输入。",
+        hint: () => targetText("existing"),
     });
-    const recovery = shallowReactive({ message: "", restarting: false });
+    const recovery = shallowReactive({ message: "" as LiveText, restarting: false });
     const draftRequests = new Map<string, string>();
     const nativeOperations = new Map<string, string>();
     let recoveryDraft: DraftRequest | undefined;
@@ -80,7 +83,13 @@ export function createBoardNewTarget(
             available.map((item) => localProjectFacts(item)),
             ({ id }) => id,
         );
-        if (view.host === "local") options.unshift({ id: "", name: "本机默认工作区" });
+        if (view.host === "local")
+            options.unshift({
+                id: "",
+                get name() {
+                    return targetText("local");
+                },
+            });
         view.projects = options;
         if (!keepSelection) view.project = options[0]?.id ?? null;
         validateTarget(pickerHint(projects, options.length > 0));
@@ -95,10 +104,7 @@ export function createBoardNewTarget(
     function validateTarget(hint = targetHints[view.mode]) {
         view.available = view.projects.some(({ id }) => id === view.project);
         if (!view.available) view.project = null;
-        view.hint =
-            !view.available && view.projects.length
-                ? "当前项目暂时无法新建会话，请另选一个位置。"
-                : hint;
+        view.hint = !view.available && view.projects.length ? () => targetText("choose") : hint;
     }
 
     function selectProject(value: string) {
@@ -110,7 +116,12 @@ export function createBoardNewTarget(
     function cloudOptions(selected?: string | null) {
         const projects = ports.snapshot().cloudProjects ?? [];
         view.projects = [
-            { id: "", name: "默认工作区" },
+            {
+                id: "",
+                get name() {
+                    return targetText("defaultWorkspace");
+                },
+            },
             ...projectChoices(projects.map(cloudProjectFacts), ({ id }) => id),
         ];
         const scoped = projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
@@ -136,13 +147,18 @@ export function createBoardNewTarget(
     function openSelectedProject() {
         const projectId = scope.project.slice("project:".length);
         if (!hostProjects(scope.host).some((item) => item.id === projectId))
-            return ports.announce("项目暂不可用，请刷新后重新选择。", true);
+            return ports.announce(() => targetText("refresh"), true);
         void create({ projectId });
     }
 
     async function showPicker(hosts: HostOption[]) {
         if (!hosts.length) return ports.announce(removedHost, true);
-        view.hosts = hosts.map((item) => ({ id: item.value, name: hostName(item) }));
+        view.hosts = hosts.map((item) => ({
+            id: item.value,
+            get name() {
+                return hostName(item);
+            },
+        }));
         const preferred = filters.selectedHost();
         view.host = hosts.find((item) => item.value === preferred)?.value ?? hosts[0]?.value ?? "";
         view.hostLocked = scope.host !== "all";
@@ -196,7 +212,7 @@ export function createBoardNewTarget(
         if (!availableHosts(scope.host).some(({ value }) => value === view.host))
             return ports.announce(removedHost, true);
         if (selected && !view.projects.some(({ id }) => id === selected))
-            return ports.announce("项目暂不可用，请刷新后重新选择。", true);
+            return ports.announce(() => targetText("refresh"), true);
         dialog.close();
         void create(selected ? { projectId: selected } : null);
     }
@@ -214,9 +230,9 @@ export function createBoardNewTarget(
         ports.render();
         try {
             if ((await ports.request("/api/cloud-new", draft)) !== true)
-                throw new Error("原生输入页尚未打开，请重试。");
+                throw localizedError(() => targetText("failed"));
         } catch (error) {
-            ports.announce(errorText(error), true);
+            ports.announce(diagnosticText(error), true);
         } finally {
             ports.setCreating(false);
             ports.render();
@@ -251,7 +267,7 @@ export function createBoardNewTarget(
         return legacyRequest ? { projectId, requestId: legacyRequest } : { projectId };
     }
 
-    function recover(draft: DraftRequest, reason: string) {
+    function recover(draft: DraftRequest, reason: LiveText) {
         recoveryDraft = draft;
         recovery.message = reason;
         recoveryDialog.showModal();
@@ -263,7 +279,7 @@ export function createBoardNewTarget(
             .snapshot()
             .projectCatalog.items.find(({ id }) => id === draft?.projectId);
         if (item && !canCreateSessionProject(item)) {
-            ports.announce(item.createError || unavailable, true);
+            ports.announce(unavailable(item.createError), true);
             return;
         }
         const body = draft && draftInput(draft, item);
@@ -274,9 +290,9 @@ export function createBoardNewTarget(
             const result = (await ports.request("/api/new", body ?? {})) as DraftResult;
             receive(result, body, item?.remote);
         } catch (cause) {
-            const message = errorText(cause);
+            const message = diagnosticText(cause);
             if (body?.operationId)
-                recover(body, `新建尚未完成，请核对客户端和目标后重试。${message}`);
+                recover(body, () => targetText("incomplete", { message: readText(message) }));
             ports.announce(message, true);
         } finally {
             ports.setCreating(false);
@@ -290,15 +306,13 @@ export function createBoardNewTarget(
             ? draft
             : { ...draft, requestId: result.requestId || draft.requestId };
         if (pending.requestId) draftRequests.set(pending.projectId, pending.requestId);
-        recover(pending, result.error ?? "");
+        recover(pending, () => displayDiagnostic(result.error ?? ""));
     }
 
     function receive(result: DraftResult, draft: DraftRequest | null, remote?: boolean) {
         if (draft && result.pending) return recoverPending(result, draft);
         if (result.registration) {
-            ports.announce(
-                "请在 Codex 确认目标目录。登记后若未进入输入页，回到看板重新打开同一项目。",
-            );
+            ports.announce(() => targetText("register"));
             return;
         }
         if (draft) {
@@ -307,8 +321,8 @@ export function createBoardNewTarget(
         }
         ports.announce(
             draft?.operationId || draft?.requestId || remote
-                ? "已请求打开远程原生输入页。请核对主机和目录，发送第一句话后才会创建会话；回到看板刷新可确认项目归属。"
-                : "已发送新建会话页面打开请求。",
+                ? () => targetText("remote")
+                : () => targetText("requested"),
         );
     }
 
@@ -334,7 +348,7 @@ export function createBoardNewTarget(
             ports.setCreating(false);
             await create({ projectId });
         } catch (cause) {
-            recovery.message = errorText(cause);
+            recovery.message = diagnosticText(cause);
         } finally {
             ports.setCreating(false);
             recovery.restarting = false;
@@ -347,12 +361,14 @@ export function createBoardNewTarget(
         if (view.mode === "codex") {
             view.hosts = availableHosts(scope.host).map((item) => ({
                 id: item.value,
-                name: hostName(item),
+                get name() {
+                    return hostName(item);
+                },
             }));
             if (!view.hosts.some(({ id }) => id === view.host)) {
                 view.projects = [];
                 view.available = false;
-                view.hint = "目标主机暂不可用，请重新选择。";
+                view.hint = () => targetText("host");
                 return;
             }
             optionsForHost(true);
@@ -360,12 +376,12 @@ export function createBoardNewTarget(
         }
         if (!view.cloudEnabled) {
             dialog.close();
-            return ports.announce("当前工作区未启用 Work 会话。", true);
+            return ports.announce(() => targetText("disabled"), true);
         }
         const selected = view.project;
         if (selected && !snapshot.cloudProjects?.some(({ id }) => id === selected)) {
             dialog.close();
-            return ports.announce("ChatGPT 项目已不可用，请重新选择。", true);
+            return ports.announce(() => targetText("project"), true);
         }
         cloudOptions(selected);
     }

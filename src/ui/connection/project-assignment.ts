@@ -1,5 +1,6 @@
 import { nextTick, shallowReactive } from "vue";
-import { errorText } from "../../error-text.js";
+import { diagnosticText } from "../../i18n/diagnostics.js";
+import { targetText } from "../../i18n/target.js";
 import { localProjectFacts, projectChoices } from "../browse/project-choices";
 import type { CatalogProject } from "../browse/scope";
 import type { BoardDialogPorts, BoardWritePorts } from "../controller";
@@ -22,7 +23,7 @@ interface AssignmentPorts
 export function createProjectAssignment(dialog: HTMLDialogElement, ports: AssignmentPorts) {
     const view = shallowReactive({
         thread: "",
-        error: "",
+        unavailable: false,
         active: false,
         project: null as string | null,
         options: [] as Choice[],
@@ -57,7 +58,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         selectedSession = session;
         view.active = true;
         view.thread = `${session.title}\n${session.threadId}\n${session.cwd}`;
-        view.error = "";
+        view.unavailable = false;
         selectLocalProject(session);
         dialog.showModal();
         ports.updateFilterLock();
@@ -88,7 +89,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         const revision = selected.projectAssignmentRevision;
         if (!revision) return;
         if (!projectsFor(selected).some((item) => item.id === projectId)) {
-            view.error = "项目暂不可用，请刷新后重新选择。";
+            view.unavailable = true;
             return;
         }
         const scope = ports.snapshot().accountScope;
@@ -131,7 +132,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
                 projectIssue: null,
                 projectAssignmentRevision: undefined,
             });
-        ports.announce("已分配项目");
+        ports.announce(() => targetText("assigned"));
     }
 
     function reportAssignment(selected: BoardSession, projectId: string, cause: unknown) {
@@ -140,7 +141,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         if (current.projectId === projectId) acceptAssignment(selected, projectId);
         else {
             retry.set(selected.id, projectId);
-            ports.announce(errorText(cause), true);
+            ports.announce(diagnosticText(cause), true);
         }
     }
 
@@ -173,7 +174,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         selectedSession = undefined;
         view.active = false;
         view.thread = "";
-        view.error = "";
+        view.unavailable = false;
         view.project = null;
         view.options = [];
         ports.dialogClosed();

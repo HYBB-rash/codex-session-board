@@ -2294,17 +2294,46 @@ async function boardDefaults(host) {
     await until(() => find("#column-review")?.textContent.includes("远程会话"), "missing remote");
     requireInBrowser(
         find("#host-filter").dataset.value === "all" &&
-            find("#project-filter").textContent.trim() === "全部会话" &&
+            find("#project-filter").dataset.value === "all" &&
             find("#column-review").textContent.includes(host.card.title),
         "board did not open with both hosts",
     );
     find("#new-session").click();
     await until(() => find("#new-target[open]"), "missing target picker");
     requireInBrowser(
-        find("#new-host").dataset.value === "local" &&
-            find("#new-project").textContent.trim() === "本机默认工作区",
+        find("#new-host").dataset.value === "local" && find("#new-project").dataset.value === "",
         "new session did not default to the local workspace",
     );
+    const project = find("#new-project");
+    const hostPicker = find("#new-host");
+    project.focus();
+    for (const [locale, workspace, action] of [
+        ["en-US", "Default workspace on this device", "Open new session"],
+        ["zh-CN", "本机默认工作区", "打开新会话"],
+        ["en-US", "Default workspace on this device", "Open new session"],
+    ]) {
+        const key = "codex-enhancer.language";
+        localStorage.setItem(key, locale);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+        await until(
+            () => find(".board-page").lang === locale,
+            "session picker language did not change",
+        );
+        requireInBrowser(
+            find("#new-target[open]") &&
+                project === document.activeElement &&
+                project.dataset.value === "" &&
+                hostPicker.dataset.value === "local" &&
+                host.newSessions.length === 0 &&
+                !find("#new-target-open").disabled,
+            "picker lost the selected workspace or opened a session",
+        );
+        requireInBrowser(
+            project.textContent.trim() === workspace &&
+                find("#new-target-open").textContent.trim() === action,
+            "picker translation missing",
+        );
+    }
     find("#new-target-open").click();
     await until(() => host.newSessions.length === 1, "missing new session request");
     requireInBrowser(
@@ -3934,12 +3963,13 @@ async function assignCodexProject(host) {
     card.projectAssignmentRevision = "after-reconnect";
     refresh();
     await until(() => !displayed()?.textContent.includes(label), "old assignment covered new card");
+    const priorFeedback = document.querySelector("#feedback").textContent;
     stale.resolve({ ok: true });
     await until(action, "old receipt removed the current assignment action");
     await sleep(40);
     requireInBrowser(
         !displayed()?.textContent.includes(label) &&
-            !document.querySelector("#feedback").textContent.includes("已分配项目"),
+            document.querySelector("#feedback").textContent === priorFeedback,
         "old receipt restored or reported a retired assignment",
     );
     const fresh = await submit("after-reconnect");
@@ -5554,10 +5584,7 @@ function workDirectory(host) {
     const find = (selector) => document.querySelector(selector);
     const filter = () => find("#project-filter");
     const choose = (id) => chooseOption(filter(), id);
-    const loading = () =>
-        [...document.querySelectorAll('main [role="status"]')].some(
-            (row) => row.checkVisibility() && row.textContent.includes("正在加载 Work 会话"),
-        );
+    const loading = () => find('main [role="status"][data-work-loading="true"]')?.checkVisibility();
     const refresh = (change) => {
         Object.assign(host.cloud, change);
         find("#refresh").click();
