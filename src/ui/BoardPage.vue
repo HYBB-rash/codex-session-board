@@ -68,25 +68,6 @@
         <ActiveFilters v-if="board" :filters="board.filters" :visibility="board.inProgressHidden" />
         <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
-        <div class="session-index">
-            <div id="unplaced-cards" class="cards"></div>
-            <div v-for="session in summaries" :key="session.id" class="session-summary">
-                <strong>{{ session.title }}</strong>
-                <span>{{ session.hostLabel }}</span>
-                <span v-if="session.cloudProject">{{ session.cloudProject }}</span>
-                <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
-                        :disabled="!board.summaryArchive.status(session.archiveTarget).canSubmit"
-                        :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
-                        @pointerdown="board.summaryArchive.press(session.archiveTarget)"
-                        @click="board.summaryArchive.submit(session.archiveTarget, $event)">
-                    {{ board.summaryArchive.status(session.archiveTarget).progress || "归档会话" }}
-                </button>
-            </div>
-        </div>
-        <details class="unplaced" id="unplaced" hidden>
-            <summary id="unplaced-summary">未归列会话</summary>
-            <div id="work-cards" class="cards"></div>
-        </details>
         <div id="board-workspace" @focusin="revealBoardControl">
             <EmptyBoard v-if="board" :board="board" />
             <section
@@ -94,6 +75,24 @@
                 id="board-viewport"
                 aria-label="横向滚动查看状态列"></section>
         </div>
+        <details class="unplaced" id="unplaced" hidden>
+            <summary id="unplaced-summary">未归列会话</summary>
+            <div class="session-index">
+                <div id="unplaced-cards" class="cards"></div>
+                <div v-for="session in summaries" :key="session.id" class="session-summary">
+                    <strong>{{ session.title }}</strong>
+                    <span>{{ session.hostLabel }}</span>
+                    <span v-if="session.cloudProject">{{ session.cloudProject }}</span>
+                    <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
+                            :disabled="!board.summaryArchive.status(session.archiveTarget).canSubmit"
+                            :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? '归档会话'"
+                            @pointerdown="board.summaryArchive.press(session.archiveTarget)"
+                            @click="board.summaryArchive.submit(session.archiveTarget, $event)">
+                        {{ board.summaryArchive.status(session.archiveTarget).progress || "归档会话" }}
+                    </button>
+                </div>
+            </div>
+        </details>
         <div id="reply-preview">
             <ReplyPreview v-if="board" ref="preview" v-bind="board.preview" />
         </div>

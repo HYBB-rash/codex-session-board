@@ -236,7 +236,6 @@ export function startBoardPage(
             {
                 viewport: byId("board-viewport"),
                 unplaced: byId("unplaced"),
-                plain: byId("unplaced-cards"),
                 jump: byId("jump"),
                 filters: byId("board-filters"),
             },
@@ -358,6 +357,7 @@ export function startBoardPage(
             recovering: new Set(data.recoveringSessions?.map(({ id }) => id)),
             hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,
             unplaced,
+            summaryCount: browse.filters.view.summaries.length,
             searching,
             busy: busy(),
             get selectedId() {

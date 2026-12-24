@@ -50,6 +50,7 @@ function guidanceBoard(mount, initialRead) {
 
 export const guidanceHelpers = [
     guidanceBoard,
+    checkCollapsedEntries,
     guidanceActions,
     checkEmptyEntry,
     healthyRemote,
@@ -468,10 +469,30 @@ export async function lastSync(mount) {
     }
 }
 
+async function checkCollapsedEntries({ data, find, refresh, local }) {
+    data.sessions = [{ ...initialCard(), state: null }];
+    data.recoveringSessions = [{ ...local, id: "work", title: "核对目录", cloudSource: "work" }];
+    refresh();
+    await until(() => find(".session-summary") && find("article"), "missing unplaced entries");
+    const group = find("#unplaced");
+    requireInBrowser(
+        !group.hidden &&
+            !group.open &&
+            group.contains(find(".session-summary")) &&
+            group.querySelector(".card") &&
+            group.querySelector("summary").textContent.includes("2") &&
+            find("#board-workspace").compareDocumentPosition(group) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        "unplaced sessions should be collapsed after the board",
+    );
+}
+
 export async function summarySearch(mount) {
     const { data, local, find, refresh, search, unmount } = guidanceBoard(mount);
     try {
         await until(() => find("#column-review"), "no columns");
+        await checkCollapsedEntries({ data, find, refresh, local });
+        const group = find("#unplaced");
         const item = { ...local, title: "核对目录", id: "index", projectId: "sample" };
         const card = initialCard();
         data.sessions = [card];
@@ -481,9 +502,13 @@ export async function summarySearch(mount) {
             { ...item, hostId: "other", id: "remote", projectId: null },
         ];
         refresh();
-        await until(() => find(".session-summary") && find("article"), "missing entries");
+        await until(
+            () => find(".session-summary") && find("#column-review article"),
+            "missing entries",
+        );
         const count = () => find("#count").textContent;
         await search("核对目录");
+        requireInBrowser(group.open && !group.hidden, "search hid matching summaries");
         requireInBrowser(count().includes("找到 2 条"), "search skipped or duplicated summaries");
         chooseOption(find("#host-filter"), "local");
         await until(() => count() === "找到 1 条", "summary count leaked across hosts");

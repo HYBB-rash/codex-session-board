@@ -19,6 +19,7 @@ export interface BoardModel {
     hiddenColumn: string | undefined;
     runningFold: { remaining: number; expanded: boolean; toggle(): void } | undefined;
     unplaced: BoardSession[];
+    summaryCount: number;
     searching: boolean;
     busy: boolean;
     selectedId: string | undefined;

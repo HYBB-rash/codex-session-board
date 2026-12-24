@@ -827,6 +827,7 @@ async function checkPlacement(controls, host) {
 
 async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
     const section = await until(() => find(".session-summary"), "session missing");
+    find("#unplaced-summary").click();
     requireInBrowser(section.checkVisibility(), "the archive action was hidden");
     const button = section.querySelector('[data-action="archive"]');
     requireInBrowser(button && !button.disabled, "verified recovery target was blocked");
@@ -852,6 +853,7 @@ async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
 
 async function checkSessionRecovery({ find }, { calls }) {
     const section = await until(() => find(".session-summary"), "summary missing");
+    find("#unplaced-summary").click();
     requireInBrowser(
         section.checkVisibility() &&
             section.textContent.includes("较早更新") &&
@@ -2829,6 +2831,7 @@ async function retryRecoveryFixture(mount) {
     const root = panel.firstElementChild.shadowRoot;
     try {
         const section = await until(() => root.querySelector(".session-summary"), "missing title");
+        root.querySelector("#unplaced-summary").click();
         requireInBrowser(
             section.checkVisibility() &&
                 !section.textContent.includes(id) &&

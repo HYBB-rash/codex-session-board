@@ -6,7 +6,6 @@ import { boardMotion } from "./session-motion";
 export interface BoardElements {
     viewport: HTMLElement;
     unplaced: HTMLDetailsElement;
-    plain: HTMLElement;
     jump: HTMLElement;
     filters: HTMLElement;
 }
@@ -181,18 +180,18 @@ function captureExpanded(cards: HTMLElement[], frame: BoardFrame) {
 }
 
 export function createBoardLayout(
-    { viewport, unplaced, plain, jump, filters }: BoardElements,
+    { viewport, unplaced, jump, filters }: BoardElements,
     moving: WeakSet<Element>,
 ) {
     viewport.tabIndex = 0;
     const root = viewport.getRootNode() as ShadowRoot | Document;
-    const unplacedCards = requiredElement(unplaced, ".cards");
+    const index = requiredElement(unplaced, ".session-index");
+    const unplacedCards = requiredElement(index, ".cards");
     const unplacedSummary = requiredElement(unplaced, "summary");
     const columns = () => [...viewport.querySelectorAll<HTMLElement>(".column")];
     const cards = () => [
         ...viewport.querySelectorAll<HTMLElement>(".card"),
         ...unplacedCards.querySelectorAll<HTMLElement>(".card"),
-        ...plain.querySelectorAll<HTMLElement>(".card"),
     ];
     const trackScroll = trackColumnScroll();
     const horizontal = createColumnViewport(viewport);
@@ -229,12 +228,12 @@ export function createBoardLayout(
                 ];
             }),
         );
-        const restoreUnplacedScroll = captureScroll(unplacedCards);
+        const restoreUnplacedScroll = captureScroll(index);
         const restoreFocus = captureCardFocus(root, fallback, frame, moving);
         const restoreExpanded = captureExpanded(previous, frame);
-        const work = model.unplaced.filter((session) => session.cloudSource).length;
-        unplaced.hidden = !work;
-        unplacedSummary.textContent = `未归列会话 ${work}`;
+        const count = model.unplaced.length + model.summaryCount;
+        unplaced.hidden = !count;
+        unplacedSummary.textContent = `未归列会话 ${count}`;
         revealUnplacedSearch(model.searching);
         const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
         const focusedFold = viewport.querySelector(".running-fold:focus");
@@ -251,7 +250,7 @@ export function createBoardLayout(
             );
             (last ?? sort ?? fallback()).focus({ preventScroll: true });
         }
-        restoreUnplacedScroll(unplacedCards);
+        restoreUnplacedScroll(index);
         const nextColumns = columns();
         const nextCards = cards();
         restoreExpanded(nextCards);
@@ -267,7 +266,6 @@ export function createBoardLayout(
     return {
         update,
         unplacedCards,
-        plain,
         jump,
         jumpTo: horizontal.jumpTo,
         revealMatches: horizontal.revealMatches,

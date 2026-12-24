@@ -1477,13 +1477,6 @@ button.quiet:hover,
     max-height: min(24dvh, 200px);
     overflow-y: auto;
 }
-#board-workspace:has(.board[data-only-plain]) {
-    display: none;
-}
-.session-index:has(~ #board-workspace .board[data-only-plain]) {
-    flex: 1;
-    max-height: none;
-}
 .session-index .card {
     padding: 18px 10px 10px;
 }
@@ -1509,7 +1502,7 @@ button.quiet:hover,
     color: var(--ink);
 }
 .unplaced .cards {
-    max-height: min(32dvh, 320px);
+    overflow: visible;
     margin-top: 4px;
 }
 .placement-reason {
