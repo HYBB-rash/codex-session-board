@@ -173,12 +173,7 @@ function assertCurrentSession(current, previous, reopened = false) {
         assert.notEqual(current.sectionVersion, previous.sectionVersion);
         assert.notEqual(current.accessId, previous.accessId);
         expected.accessId = current.accessId;
-        assert.notEqual(current.priorityRevision.editScope, previous.priorityRevision.editScope);
         expected.sectionVersion = current.sectionVersion;
-        expected.priorityRevision = {
-            ...previous.priorityRevision,
-            editScope: current.priorityRevision.editScope,
-        };
     }
     assert.deepEqual(current, expected);
 }
@@ -864,9 +859,14 @@ test("snapshot and refresh expose only ordinary sessions through the authorized 
         assert.deepEqual(result.states, labels);
         assert.equal(result.sessions.length, 1);
         assertCurrentSession(result.sessions[0], session);
-        assert.equal(result.sessions[0].priorityRevision.recordKey, `session.${session.threadId}`);
+        assert.equal(Object.hasOwn(result.sessions[0], "priorityRevision"), false);
+        assert.equal(Object.hasOwn(result.sessions[0], "priority"), false);
     }
     const before = board.persisted();
+    await assert.rejects(
+        board.service.request("/api/priority", { id: session.id, kind: "session" }),
+        /尚未接入/,
+    );
     for (const operation of ["open", "options", "run", "delete", "delete-status", "reconcile"])
         await assert.rejects(
             board.service.request(`/api/todo/${operation}`, {}),

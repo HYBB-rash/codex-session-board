@@ -809,13 +809,13 @@ test("retired private routes and sort requests never reach an authorized board",
     };
     const headers = { "X-CSRF-Token": requestToken };
     const retired = { id: "old", kind: "todo", recordKey: "todo.old" };
-    const call = async (name: string, payload: object) => {
+    const call = async (name: string, payload: object, reason = /已退役/) => {
         const result = (await answer("tools/call", { name, arguments: payload })) as {
             isError?: boolean;
             content: { text: string }[];
         };
         assert.equal(result.isError, true);
-        assert.match(result.content[0]?.text ?? "", /已退役/);
+        assert.match(result.content[0]?.text ?? "", reason);
     };
     for (const name of ["open", "options", "run", "delete", "delete-status", "reconcile"]) {
         const path = `/api/todo/${name}`;
@@ -824,10 +824,8 @@ test("retired private routes and sort requests never reach an authorized board",
         await assert.rejects(client.request(path, retired), /已退役/);
         await call(`board_todo_${name.replaceAll("-", "_")}`, retired);
     }
-    for (const body of [retired, { ...retired, kind: "session" }]) {
-        assert.equal((await post(url, "/api/priority", body, headers)).status, 410);
-        await call("board_priority", body);
-    }
+    assert.equal((await post(url, "/api/priority", retired, headers)).status, 404);
+    await call("board_priority", retired, /未知看板工具/);
     const sort = { state: "todo", field: "updated_at", direction: "asc", version: 0 };
     await assert.rejects(client.request("/api/column-sort", sort), /已退役/);
     await call("board_sort", sort);
@@ -856,6 +854,7 @@ test("incompatible replies expose no draft text to HTTP, MCP metadata, MCP text 
         { columnSorts: { todo: {} } },
         { states: { completed: "已完成" } },
         { sessions: [{ priorityRevision: { recordKey: "todo.old" } }] },
+        { archivedSessions: [{ priority: "high" }] },
     ]) {
         extra = invalid;
         await assert.rejects(client.request("/api/sessions"), /不兼容/);

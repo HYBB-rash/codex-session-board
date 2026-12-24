@@ -6109,7 +6109,7 @@ test("ordinary session lifecycle survives removal of the retired todo service", 
     await service.request("/api/archive", archiveClick(card()));
     assert.deepEqual(writes, [second]);
     assert.deepEqual(access, []);
-    assert(!(await readdir(home)).some((x) => x.startsWith("enhancer-todos-v1-")));
+    assert.deepEqual(await readdir(home), [`enhancer-tasks-v2-${service.snapshot().accountScope}`]);
 });
 
 test("a one-item cold budget drains unseen histories before the next directory sweep", async (context) => {

@@ -65,7 +65,7 @@ test("cloud record reads exclude misplaced keys without rewriting legacy data", 
         [otherWorkspace.id]: { ...record, note: "Different workspace" },
         [thread]: { ...record, note: "Unscoped" },
     };
-    const saved = { ...record, state: "to_archive", title: { state: "review" } };
+    const saved = { ...record, state: "to_archive", title: { state: "review" }, priority: "high" };
     const raw = JSON.stringify({ [scope]: { [id]: saved, ...misplaced } });
     writeFileSync(file, raw);
     const records = boardStorageChannels(directory, "desktop").get(channel);
@@ -74,6 +74,13 @@ test("cloud record reads exclude misplaced keys without rewriting legacy data", 
     assert.deepEqual(records(scope), { [id]: own });
     assert.equal(readFileSync(file, "utf8"), raw);
     const next = { ...own, note: "Revised", version: 4 };
+    for (const extra of [{ priority: null }, { priorityRevision: {} }]) {
+        assert.throws(
+            () => records({ account: scope, id, expected: 3, record: { ...next, ...extra } }),
+            /无效的会话生命周期提交/,
+        );
+        assert.equal(readFileSync(file, "utf8"), raw);
+    }
     records({ account: scope, id, expected: 3, record: next });
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
         [scope]: { [id]: next, ...misplaced },
@@ -87,7 +94,7 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
         account: scope,
         id,
         expected: 0,
-        record: { cloudOrigin: "tpp", note, priority: "high", version: 1, inputVersion: 0 },
+        record: { cloudOrigin: "tpp", note, version: 1, inputVersion: 0 },
     });
     const first = update(current, "First");
     const second = update(current, "Second");
@@ -125,7 +132,7 @@ function seedRecords(directory: string, cloudOrigin: "tpp") {
     const file = join(directory, "cloud-records.json");
     const seeded = [current, otherUser, otherWorkspace].map(({ scope, id }) => {
         saveCloudWorkspace(directory, scope, true);
-        const old = { cloudOrigin, version: 1, inputVersion: 0, priority: "low" };
+        const old = { cloudOrigin, version: 1, inputVersion: 0 };
         return [
             scope,
             {
@@ -208,7 +215,6 @@ function accessFixture(t: TestContext, origin: "tpp") {
                 record: {
                     cloudOrigin: origin,
                     note: "Edited",
-                    priority: "high",
                     version: 2,
                     inputVersion: 0,
                 },
@@ -499,17 +505,11 @@ for (const [view, origin] of views) {
         });
         const peer = await second.show();
         assert.notEqual(peer.sectionVersion, deferred.session.sectionVersion);
-        assert(peer.priorityRevision);
         await assert.rejects(
             second.edit(deferred.session, { intent: "resume-automatic" }),
             /会话已更新/,
         );
-        await second.board.priority(peer.id, {
-            ...peer.priorityRevision,
-            kind: "cloud",
-            accountScope: current.scope,
-            value: "high",
-        });
+        await second.edit(peer, { intent: "save-note", note: "Review after lunch" });
         const reopened = ledgerView(createBoardAuthority(directory, "official"), origin);
         for (const same of [
             await first.show(),
@@ -517,8 +517,7 @@ for (const [view, origin] of views) {
             await reopened.show(),
         ]) {
             assert.equal(same.version, peer.version + 1);
-            assert.equal(same.note, "Review later");
-            assert.equal(same.priority, "high");
+            assert.equal(same.note, "Review after lunch");
             assert.equal(same.state, "deferred");
             assert.equal(same.deferReason, "Awaiting report");
         }
@@ -543,16 +542,6 @@ for (const [view, origin] of views) {
             await assert.rejects(
                 window.edit(original, { intent: "defer", note: "Stale" }),
                 /会话已更新/,
-            );
-            assert(original.priorityRevision);
-            await assert.rejects(
-                window.board.priority(original.id, {
-                    ...original.priorityRevision,
-                    kind: "cloud",
-                    accountScope: current.scope,
-                    value: "high",
-                }),
-                /优先级参数无效/,
             );
             assert.deepEqual(await window.show(), returned);
             assert.equal(readFileSync(file, "utf8"), before);
@@ -713,20 +702,13 @@ for (const [view, origin] of views) {
         const first = reopen();
         const initial = await first.show();
         assert.equal(initial.state, "review");
-        assert.ok(initial.priorityRevision);
-        await first.board.priority(initial.id, {
-            ...initial.priorityRevision,
-            accountScope: current.scope,
-            kind: "cloud",
-            value: "high",
-        });
+        assert.equal(initial.readOnly, false);
         for (const cloudState of ["in_progress", "deferred", "review", "blocked"]) {
             const card = await first.show();
             await first.edit(card, { intent: "set-cloud-state", cloudState, note: "keep" });
             const saved = await reopen().show();
             assert.equal(saved.state, cloudState);
             assert.equal(saved.note, "keep");
-            assert.equal(saved.priority, "high");
             assert.equal(saved.manual, true);
             assert.equal(saved.canArchive, true);
             assert.equal(saved.canDefer, true);

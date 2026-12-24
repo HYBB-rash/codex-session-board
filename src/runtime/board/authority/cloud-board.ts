@@ -66,7 +66,6 @@ import {
     resolvesCloudInterruption,
     resumedCloudWait,
 } from "../../../extensions/lifecycle.js";
-import { type CloudPriorityEdit, isPriority } from "../../../extensions/priority-types.js";
 import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { readCloudIntent } from "../../../extensions/session-intent.js";
@@ -203,17 +202,11 @@ function cloudWriteActions(
     };
 }
 
-function activeCloudActions(
-    row: CloudConversation,
-    generation: string,
-    id: string,
-    version: number,
-) {
+function activeCloudActions(row: CloudConversation, version: number) {
     if (row.archived || !writableCloudOrigin(row.origin)) return {};
     return {
         cloudArchiveTurn: cloudArchiveSelection(row, version),
         sessionLink: { url: cloudSessionLinkUrl(row.id) },
-        priorityRevision: { editScope: generation, recordKey: id, version },
     };
 }
 
@@ -351,8 +344,7 @@ function projectCard(
         canDefer: editable,
         lifecycleManaged: true,
         readOnly: !editable,
-        priority: record.priority ?? undefined,
-        ...(awaitingIndex ? { canOpen: false } : activeCloudActions(row, generation, id, version)),
+        ...(awaitingIndex ? { canOpen: false } : activeCloudActions(row, version)),
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
@@ -1762,41 +1754,6 @@ export function createCloudBoard(
             );
             assertVisit(active);
         },
-        async priority(id: string, input: Partial<CloudPriorityEdit>) {
-            const selected = editableTarget(id);
-            const { active } = selected;
-            const account = active.owner.accountScope;
-            if (input.accountScope !== account) throw new Error("当前没有可修改优先级的云端会话");
-            if (
-                input.kind !== "cloud" ||
-                input.editScope !== active.generation ||
-                input.recordKey !== id ||
-                !isPriority(input.value)
-            )
-                throw new Error("云端优先级参数无效");
-            const records = await ports.load(account);
-            const previous = records[id] ?? { note: "", version: 0, inputVersion: 0 };
-            const unchanged = (previous.priority ?? null) === input.value;
-            if (!unchanged && previous.version !== input.version)
-                throw new Error("卡片已更新，请刷新后重试");
-            const verified = await verifyEditableTarget(id, selected);
-            await confirmAccount(active);
-            verified.requireCurrent();
-            if (unchanged) return { ok: true };
-            await ports.save({
-                account,
-                id,
-                expected: previous.version,
-                evidence: verified.exact.recordEvidence?.id,
-                record: clientRecord(verified.exact, {
-                    ...previous,
-                    version: previous.version + 1,
-                    priority: input.value,
-                }),
-            });
-            assertVisit(active);
-            return { ok: true };
-        },
         async open(
             id: string,
             boardRoute?: string,
@@ -1957,7 +1914,6 @@ function cloudRequest(
     body: object,
 ) {
     if (path === "/api/state") return cloud.edit(board.snapshot(), body, Boolean(boardRoute));
-    if (path === "/api/priority") return cloud.priority(id, body);
     if (!boardRoute) throw new Error("请从桌面看板打开此云端操作");
     switch (path) {
         case "/api/cloud-archive-entry":

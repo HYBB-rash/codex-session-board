@@ -4,8 +4,6 @@ import type { CloudPhaseConflict } from "./cloud-directory.js";
 import type { RequestIdentity } from "./cloud-requests.js";
 import type { WritableCloudOrigin } from "./desktop/cloud-mutation.js";
 import type { HistoricalPlacement } from "./placement.js";
-import type { Priority } from "./priority-types.js";
-
 import type { CloudState } from "./session-intent.js";
 
 export interface CardRecord {
@@ -20,7 +18,6 @@ export interface CardRecord {
     inputKey?: string;
     confirmedInputKey?: string;
     manual?: boolean;
-    priority?: Priority;
     manualTurnId?: string;
     phaseKey?: string;
     cloudInputAt?: number;

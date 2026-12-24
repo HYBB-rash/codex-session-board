@@ -22,6 +22,7 @@ import {
     writePrivateFile,
 } from "../../../installer/system-files.js";
 import { createLegacyBoardRuntime } from "../../../migration/runtime.js";
+import { hasRetiredMetadata, readCachedCard } from "../../../migration/session-placement.js";
 import { isRecord, object } from "../../../object.js";
 import { runBoardStorageWrite } from "./storage-worker.js";
 
@@ -85,8 +86,8 @@ function byAccount(handle: (account: string, value?: unknown) => unknown) {
 function cardCache(file: string, error: string) {
     const cache = createCardCache<unknown>(file);
     return byAccount((account, cards): unknown => {
-        if (cards === undefined) return cache.read(account);
-        if (!Array.isArray(cards)) throw new Error(error);
+        if (cards === undefined) return cache.read(account).map(readCachedCard);
+        if (!Array.isArray(cards) || cards.some(hasRetiredMetadata)) throw new Error(error);
         cache.save(account, cards);
         return undefined;
     });

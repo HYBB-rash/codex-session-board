@@ -1,5 +1,31 @@
 import { type HistoricalPlacement, labels, migratedState } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/session-record.js";
+import { isRecord } from "../object.js";
+
+const retiredMetadata = ["priority", "priorityRevision"] as const;
+
+function stripRetiredMetadata(copy: object) {
+    for (const key of retiredMetadata) Reflect.deleteProperty(copy, key);
+}
+
+export function hasRetiredMetadata(value: unknown) {
+    return isRecord(value) && retiredMetadata.some((key) => Object.hasOwn(value, key));
+}
+
+export function hasRetiredCardFields(record: CardRecord) {
+    return (
+        Object.hasOwn(record, "state") ||
+        Object.hasOwn(record, "title") ||
+        hasRetiredMetadata(record)
+    );
+}
+
+export function readCachedCard(value: unknown) {
+    if (!isRecord(value) || !hasRetiredMetadata(value)) return value;
+    const card = { ...value };
+    stripRetiredMetadata(card);
+    return card;
+}
 
 function historicalPlacement(value: unknown): HistoricalPlacement | null | undefined {
     const state = migratedState(value);
@@ -14,6 +40,7 @@ function historicalPlacement(value: unknown): HistoricalPlacement | null | undef
 
 export function readCardRecord(raw: CardRecord & { state?: unknown; title?: unknown }): CardRecord {
     const { state, legacyPlacement, title: _title, ...record } = raw;
+    stripRetiredMetadata(record);
     const inherited = historicalPlacement(legacyPlacement === undefined ? state : legacyPlacement);
     return {
         ...record,

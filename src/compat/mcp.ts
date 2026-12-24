@@ -13,7 +13,7 @@ import {
     object,
 } from "./operations.js";
 
-import { publicResult, retiredPriority, retiredRequest } from "./protocol.js";
+import { publicResult, retiredRequest } from "./protocol.js";
 
 export const resourceUri = "ui://session-board/index.html";
 const mimeType = "text/html;profile=mcp-app";
@@ -78,11 +78,7 @@ async function callTool(operations: Operation[], options: McpOptions, parameters
     const operation = operations.find(({ tool }) => parameters.name === tool);
     try {
         if (parameters.name === publisher) return toolResult({ ready: true });
-        if (
-            typeof parameters.name === "string" &&
-            (parameters.name.startsWith("board_todo_") ||
-                (parameters.name === "board_priority" && retiredPriority(parameters.arguments)))
-        )
+        if (typeof parameters.name === "string" && parameters.name.startsWith("board_todo_"))
             throw new Error(retiredRequest);
         if (!operation) throw new Error("未知看板工具");
         const payload = argumentsFor(operation, parameters.arguments ?? {});

@@ -226,6 +226,25 @@ for (const [channel, initial, replacement] of [
     });
 }
 
+test("legacy task cache fields stay off the board without rewriting other accounts", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-task-cache-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const storage = "codex-enhancer:task-cache";
+    const key = accountKey(account);
+    const file = join(directory, "task-cache.json");
+    const card = { id: boardId, state: "review", title: "Keep", note: "Reminder", version: 3 };
+    const old = { ...card, priority: "high", priorityRevision: { recordKey: "legacy" } };
+    const raw = JSON.stringify({ [key]: [old], other: [old] });
+    writeFileSync(file, raw);
+    native.push(account, account, account);
+    assert.deepEqual(await request(storage, key), [card]);
+    await assert.rejects(request(storage, key, [old]), /Invalid task cache/);
+    assert.equal(readFileSync(file, "utf8"), raw);
+    await request(storage, key, [card]);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { [key]: [card], other: [old] });
+});
+
 test("the official settings require an available current Codex account", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-codex-config-owner-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -424,7 +443,6 @@ for (const unavailable of ["archived", "interrupted"] as const) {
             record: {
                 cloudOrigin: "tpp",
                 note: "Saved",
-                priority: "high",
                 version: 1,
                 inputVersion: 0,
             },

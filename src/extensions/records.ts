@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-files.js";
-import { readCardRecord } from "../migration/session-placement.js";
+import { hasRetiredCardFields, readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
 import { cloudTime, validCloudRetry } from "./cloud-activity.js";
@@ -22,7 +22,6 @@ import {
     sameLifecycle,
 } from "./lifecycle.js";
 import { type BoardState, labels } from "./placement.js";
-import { isPriority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
 import { isCloudState } from "./session-intent.js";
 import type { CardRecord } from "./session-record.js";
@@ -340,12 +339,7 @@ function validManagedCommit(
     { record, lifecycle, id }: RecordWrite,
 ) {
     const old = previous === undefined ? emptyRecord : checkedCloudRecord(previous);
-    if (
-        old.cloudRecordInvalid ||
-        record.cloudRecordInvalid ||
-        (record.priority !== undefined && !isPriority(record.priority))
-    )
-        return false;
+    if (old.cloudRecordInvalid || record.cloudRecordInvalid) return false;
     if (
         record.version !== old.version + 1 ||
         typeof record.note !== "string" ||
@@ -353,11 +347,7 @@ function validManagedCommit(
     )
         return false;
     if (!validManagedOrigin(record, previous)) return false;
-    if (
-        lifecycle?.kind === "observe" &&
-        (record.note !== old.note || record.priority !== old.priority)
-    )
-        return false;
+    if (lifecycle?.kind === "observe" && record.note !== old.note) return false;
     const projected = decideCloudWrite(old, id, lifecycle);
     if (lifecycle?.kind === "edit-defer-reason")
         return isDeepStrictEqual({ ...projected, version: record.version }, record);
@@ -387,7 +377,6 @@ function checkedCloudRecord(raw: StoredCardRecord): CardRecord {
             Number.isSafeInteger(record.inputVersion) &&
             record.inputVersion >= 0 &&
             typeof record.note === "string" &&
-            (record.priority === undefined || isPriority(record.priority)) &&
             (record.cloudOrigin === undefined || writableCloudOrigin(record.cloudOrigin))
         )
             return readCardRecord(record);
@@ -416,8 +405,7 @@ export function createBoardRecords(file: string, managed = false) {
 
     function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
         const { account, id, expected, record, change, lifecycle } = update;
-        if (Object.hasOwn(record, "state") || Object.hasOwn(record, "title"))
-            throw new Error("无效的会话生命周期提交");
+        if (hasRetiredCardFields(record)) throw new Error("无效的会话生命周期提交");
         if (!validRecordChange(change, record) || !validLifecycle(record))
             throw new Error("无效的看板变更记录");
         withRecordLock(file, () => {

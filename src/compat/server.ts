@@ -12,7 +12,7 @@ import {
     loadOperations,
     type Operation,
 } from "./operations.js";
-import { publicResult, retiredPriority, retiredRequest } from "./protocol.js";
+import { publicResult, retiredRequest } from "./protocol.js";
 import { type ServiceIdentity, serviceBuild, serviceConfiguration } from "./service/identity.js";
 import { processStartIdentity } from "./service/process.js";
 import {
@@ -209,16 +209,6 @@ async function respondControl(
     return true;
 }
 
-async function rejectRetired(path: string, request: IncomingMessage) {
-    if (
-        path.startsWith("/api/todo/") ||
-        (path === "/api/priority" &&
-            request.method === "POST" &&
-            retiredPriority(await body(request, 12000)))
-    )
-        throw new RequestError(410, retiredRequest);
-}
-
 async function respond(runtime: Runtime, request: IncomingMessage, response: ServerResponse) {
     headers(response, runtime.receipt.instance);
     const client = enforceOrigin(request, runtime);
@@ -232,7 +222,7 @@ async function respond(runtime: Runtime, request: IncomingMessage, response: Ser
     ) {
         throw new RequestError(403, "看板请求令牌已失效，请重新打开页面");
     }
-    await rejectRetired(path, request);
+    if (path.startsWith("/api/todo/")) throw new RequestError(410, retiredRequest);
     if (client && (await respondControl(runtime, path, request, response))) return;
     const operation = runtime.operations.find(
         (item) => item.path === path && item.method === request.method,

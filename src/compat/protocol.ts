@@ -1,22 +1,12 @@
 import { activePlacement } from "../extensions/placement.js";
+import { hasRetiredMetadata } from "../migration/session-placement.js";
 import { object } from "../object.js";
 
 export const retiredRequest = "独立待办已退役，请更新客户端后使用会话操作";
 
-export function retiredPriority(value: unknown) {
-    const input = object<"kind" | "recordKey">(value);
-    return (
-        input?.kind === "todo" ||
-        (typeof input?.recordKey === "string" && input.recordKey.startsWith("todo."))
-    );
-}
-
 function legacyCard(value: unknown) {
-    const card = object<"priorityRevision" | "state">(value);
-    return (
-        retiredPriority(card?.priorityRevision) ||
-        (card?.state != null && !activePlacement(card.state))
-    );
+    const state = object<"state">(value)?.state;
+    return hasRetiredMetadata(value) || (state != null && !activePlacement(state));
 }
 
 function legacySnapshot(result: unknown) {

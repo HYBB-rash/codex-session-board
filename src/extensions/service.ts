@@ -117,7 +117,6 @@ import {
     visibleStates,
 } from "./placement.js";
 import { previewReply } from "./preview.js";
-import type { PriorityEdit, PriorityFields } from "./priority-types.js";
 import {
     type ProjectIdentityEvidence,
     type ProjectRouteAlias,
@@ -134,7 +133,6 @@ import {
 import { createProjectRegistries } from "./project-registry.js";
 import type { CardRecord } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
-import { createPriorities } from "./session-authority/priority.js";
 import {
     type ArchiveClaim,
     createTaskStore,
@@ -327,7 +325,7 @@ function projectSubmission(body: object | undefined): ProjectSubmission {
 
 type CardDraft = Omit<CardRecord, "version">;
 
-export interface Card extends CardRevision, PriorityFields, ReturnType<typeof cardObservation> {
+export interface Card extends CardRevision, ReturnType<typeof cardObservation> {
     id: string;
     accountScope: string;
     accessId?: string;
@@ -833,7 +831,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     const indexHistory = createHistoryIndex(desktop.request, ports.indexGate);
     const taskStore = createTaskStore(desktop);
     const taskCacheFailed = reportFailure("board-task-cache-failed");
-    const priorities = createPriorities(desktop, ports.proof);
     const sideChats = createSideChatObserver(
         desktop,
         (host) =>
@@ -1217,7 +1214,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 }),
         };
         runtime.context = bindAccountVisit(context, visit ?? crypto.randomUUID());
-        priorities.activate(requiredScope(), activeVisit());
         ports.authority(account);
         if (switched) publishSnapshot();
         return runtime.context;
@@ -1225,13 +1221,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function readBoardHosts(context: SidebarContext): Promise<void> {
         const account = accountKey(context);
-        const hosts = await refreshBoardHosts(context, account);
-        await priorities.refresh(requiredScope(), context, hosts);
-        requireAccount(account);
-        await rememberTasks(context);
-    }
-
-    async function refreshBoardHosts(context: SidebarContext, account: string) {
         const hosts = await desktop.discoverHosts();
         await Promise.all(hosts.map((host) => refreshHost(host, context)));
         requireAccountVisit(context);
@@ -1241,11 +1230,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         requireAccountVisit(context);
         if (runtime.settings.taskState === "host") await refreshTaskRoutes(context);
         requireAccount(account);
-        return hosts.filter(
-            (host) =>
-                host === localHostId ||
-                (isSshHost(host) && !taskRouteError(runtime.hosts.get(host))),
-        );
+        await rememberTasks(context);
     }
 
     async function finishSshTasks(route: HostId, context: SidebarContext) {
@@ -1357,7 +1342,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 runtime.taskCache.delete(id);
         });
         for (const {
-            priorityRevision: _priority,
             projectAssignmentRevision: _assignment,
             hasUnreadTurn: _unread,
             hasSideChatError: _sideError,
@@ -2724,11 +2708,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     id,
                 ]),
             }),
-            ...priorities.fields(
-                hostId,
-                thread.id,
-                live && !archived && taskRoute && canEditSessionPriority(hostId, thread.id),
-            ),
             cwd: thread.cwd,
             ...threadProjectFields(hostId, thread.projectId),
             createdAt: thread.createdAt,
@@ -2982,11 +2961,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const read = currentHistoryRead(hostId, id);
         if ((issue && !issue.reading) || !read || read.error || read.phaseUncertain || read.retry)
             return;
-        const {
-            priorityRevision: _priority,
-            projectAssignmentRevision: _assignment,
-            ...view
-        } = card;
+        const { projectAssignmentRevision: _assignment, ...view } = card;
         return {
             ...view,
             state,
@@ -5436,7 +5411,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function request(path: string, body?: object, account?: string): Promise<unknown> {
         signal?.throwIfAborted();
         if (account !== undefined) requireAccount(account);
-        if (path === "/api/priority" && account === undefined) return editPriority(body);
         if (path.startsWith("/api/todo/")) throw new Error("独立待办接口已退役，客户端不兼容");
         const migration = migrationRequest(path);
         if (migration) return requestMigration(migration, body);
@@ -5506,56 +5480,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 break;
         }
         throw new Error(unsupportedOperation);
-    }
-
-    async function editPriority(body?: object) {
-        const edit = body as Partial<PriorityEdit> | undefined;
-        const host = typeof edit?.hostId === "string" && nativeHostId(edit.hostId);
-        if (!host || edit?.accountScope !== requiredScope())
-            throw new Error("看板账号或主机已变更");
-        const owner = await freshContext();
-        const connection = desktop.capture(host);
-        if (edit.kind !== "session" || !isThreadId(edit.id)) throw new Error("会话优先级请求无效");
-        const id = edit.id;
-        validateSessionPriority(host, id);
-        const result = await priorities.edit(
-            body,
-            connection,
-            owner,
-            async (stage) => {
-                if (stage === "before-save") await requireActiveThread(connection, owner, id);
-                else await verifyConnection(connection, owner);
-                validateSessionPriority(host, id);
-            },
-            () => {
-                requireAccountVisit(owner);
-                validateSessionPriority(host, id);
-            },
-        );
-        await refreshAfterCurrent("board-priority-refresh-failed");
-        return result;
-    }
-
-    function validateSessionPriority(host: HostId, id: ThreadId) {
-        if (!canEditSessionPriority(host, id)) throw new Error("会话目前不可修改，请刷新看板");
-    }
-
-    function canEditSessionPriority(host: HostId, id: ThreadId) {
-        const snapshot = runtime.hosts.get(host);
-        return (
-            supportsTaskWrites(host) &&
-            canonicalSessionHost(host, id) === host &&
-            confirmedThreads(snapshot)?.has(id) === true &&
-            canWrite(runtime.settings, id) &&
-            canEditHostTasks(snapshot, id) &&
-            trustedIdentity(host, id, false) &&
-            (snapshot?.active.get(id)?.source !== "exec" || !activeRecoveryReason(host, id)) &&
-            !archiveProgress(encodeCardId(host, id), {
-                hostId: host,
-                threadId: id,
-                archived: false,
-            }).archivePending
-        );
     }
 
     async function refreshAfterCurrent(proofStage: string) {
