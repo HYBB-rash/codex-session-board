@@ -21,6 +21,10 @@ export interface TitleDraft {
     error: string;
 }
 
+function titleError(error: unknown, timeout: string) {
+    return error instanceof Error && error.name === "TimeoutError" ? timeout : errorText(error);
+}
+
 function confirmedTitle(card: BoardSession) {
     return card.confirmedCloudTitle ?? card.title;
 }
@@ -149,7 +153,7 @@ export function createTitleEdits(
         } catch (error) {
             if (draft.controller.signal.aborted) return;
             close(draft);
-            ports.announce(errorText(error), true);
+            ports.announce(titleError(error, "生成标题超时，已保留原标题。"), true, live);
         }
     }
 
@@ -211,7 +215,7 @@ export function createTitleEdits(
         } catch (error) {
             if (draft.controller.signal.aborted) return;
             draft.phase = phase;
-            draft.error = errorText(error);
+            draft.error = titleError(error, "保存回执超时，请先核对当前标题。");
         }
     }
 

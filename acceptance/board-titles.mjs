@@ -53,7 +53,7 @@ export async function suggestedTitles(mount) {
         },
     });
     const find = (selector) => root.querySelector(selector);
-    const control = (action) => find('[data-action="' + action + '"]');
+    const control = (action) => find(`[data-action="${action}"]`);
     const start = () => control("suggest-title");
     const input = () => control("title-draft");
     const confirm = () => control("save-title");
@@ -205,6 +205,18 @@ export async function suggestedTitles(mount) {
                 cloud[3].previousTitle === cloud[2].previousTitle,
             "Work retry changed the request",
         );
+        start().click();
+        await until(input, "missing draft before timeout");
+        suggestions.at(-1).reject(new DOMException("signal timed out", "TimeoutError"));
+        await until(() => !input() && find(".recent-reason"), "timeout lost its feedback");
+        const error = find(".recent-bubble");
+        requireInBrowser(error.textContent.includes(card.title), "title error omitted its card");
+        requireInBrowser(
+            error.textContent.includes("生成标题超时"),
+            "title timeout lacked guidance",
+        );
+        refresh({ accessId: "new-visit" });
+        await until(() => !find(".recent-bubble"), "retired card left its title error behind");
         start().click();
         await until(input, "missing draft before unmount");
     } finally {

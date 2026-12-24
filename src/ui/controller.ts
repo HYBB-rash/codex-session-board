@@ -78,7 +78,7 @@ export interface BoardRequest {
 
 export interface BoardWritePorts {
     snapshot(): BoardSnapshot;
-    announce(message: string, error?: boolean): void;
+    announce(message: string, error?: boolean, card?: BoardSession): void;
     busy(): boolean;
     render(resetState?: string | null): void;
     invalidateSnapshot(): void;
