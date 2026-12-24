@@ -123,7 +123,7 @@ export const PolishSettings = defineComponent(
                         />
                         AI 润色
                     </label>
-                    <p>去掉口头禅和重复，补充必要的标点。等待时可选「用原文」。</p>
+                    <p>去口头禅、删重复、补标点。可随时选「用原文」。</p>
                     <form method="dialog" onSubmit={close}>
                         <label for="polish-model">润色模型</label>
                         <Selection
