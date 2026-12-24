@@ -115,7 +115,7 @@ test(
         ]);
         const replaced = sha256File(transaction.archive);
         assert.equal(archivePosition(transaction, proofs), "unknown");
-        assert.throws(() => restoreArchive(transaction, proofs, stopped), /归档已变化/);
+        assert.throws(() => restoreArchive(transaction, proofs, stopped), { issue: "preserved" });
         assert.equal(sha256File(transaction.archive), replaced);
         assert.deepEqual(fileProof(transaction.backup), before);
     },
@@ -179,7 +179,9 @@ test(
             loader + "process.exit(0);\n",
         );
         fs.writeFileSync(transaction.backup, "damaged");
-        assert.throws(() => upgradeNativeArchive(transaction, current, loader, () => {}), /备份/);
+        assert.throws(() => upgradeNativeArchive(transaction, current, loader, () => {}), {
+            issue: "backup",
+        });
         assert.deepEqual(fileProof(transaction.archive), current.patched);
     },
 );

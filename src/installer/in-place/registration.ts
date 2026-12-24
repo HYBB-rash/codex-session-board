@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { rpmStoreIssue, rpmStoreText } from "../../i18n/command/rpmStore.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_ROOT } from "../constants.js";
 import { needsSessionUpgrade } from "../release/manifest.js";
 import { publishRelease } from "../release/store.js";
@@ -30,7 +31,7 @@ export function installControl(packageRoot: string): void {
     if (!needsControlUpgrade()) return;
     const previous = fs.existsSync(control);
     if (previous && fs.readdirSync(control).sort().join() !== "dist,release.json")
-        throw new Error("原地控制目录中有未知文件，请先核对");
+        throw rpmStoreIssue("unknownFiles");
     fs.rmSync(stagedControl, { recursive: true, force: true });
     fs.mkdirSync(stagedControl, { mode: 0o700 });
     const next = path.join(stagedControl, "next");
@@ -52,7 +53,7 @@ function hasOwnedUnit(file: string, contents: string, link: boolean): boolean {
         (link
             ? info.isSymbolicLink() && fs.readlinkSync(file) === contents
             : info.isFile() && info.nlink === 1 && fs.readFileSync(file, "utf8") === contents);
-    if (!matches) throw new Error(`升级检查登记已变化：${file}`);
+    if (!matches) throw rpmStoreIssue("registration", { file });
     return true;
 }
 
@@ -131,7 +132,7 @@ function userManager(entry: { uid?: unknown; user?: unknown }): {
 export function reloadUserWatchers(enabled: boolean): string[] {
     const units = [...watcher.keys()].map((file) => path.basename(file));
     const pathUnit = units.find((unit) => unit.endsWith(".path"));
-    if (!pathUnit) throw new Error("缺少路径检查单元");
+    if (!pathUnit) throw rpmStoreIssue("pathUnit");
     try {
         const result: unknown = JSON.parse(
             execFileSync("/usr/bin/loginctl", ["list-users", "--json=short"], {
@@ -139,7 +140,7 @@ export function reloadUserWatchers(enabled: boolean): string[] {
                 stdio: ["ignore", "pipe", "pipe"],
             }),
         );
-        if (!Array.isArray(result)) throw new Error("loginctl 未返回用户列表");
+        if (!Array.isArray(result)) throw rpmStoreIssue("users");
         return result.flatMap((entry: { uid?: unknown; user?: unknown }) => {
             const manager = userManager(entry);
             if (!manager) return [];
@@ -149,12 +150,10 @@ export function reloadUserWatchers(enabled: boolean): string[] {
                 if (enabled) manager.call("start", pathUnit);
                 return [];
             } catch {
-                return [
-                    `用户 ${manager.user} 的升级检查器未即时${enabled ? "启动" : "停止"}，下次登录将读取当前登记`,
-                ];
+                return [rpmStoreText(enabled ? "start" : "stop", { user: manager.user })];
             }
         });
     } catch {
-        return ["未能刷新已登录用户的升级检查器，下次登录将读取当前登记"];
+        return [rpmStoreText("refresh")];
     }
 }

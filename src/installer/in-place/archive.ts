@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { rpmStoreIssue } from "../../i18n/command/rpmStore.js";
 import { sha256File } from "../asar.js";
 import { hasStartupLoader, patchStartupArchive } from "../startup-archive.js";
 import { publishFile, syncPath } from "../system-files.js";
@@ -25,8 +26,7 @@ export type ArchivePosition = "original" | "patched" | "unknown";
 export function presentFile(item: string): boolean {
     const file = fs.lstatSync(item, { throwIfNoEntry: false });
     if (!file) return false;
-    if (!file.isFile() || file.nlink !== 1)
-        throw new Error(`安装事务路径不是独立的常规文件：${item}`);
+    if (!file.isFile() || file.nlink !== 1) throw rpmStoreIssue("file", { path: item });
     return true;
 }
 
@@ -69,11 +69,9 @@ export function prepareArchive(
     loader: string,
 ): ArchiveProof {
     const { archive, backup, staged } = transaction;
-    if (presentFile(backup) || presentFile(staged))
-        throw new Error("有未清理的归档事务，请先检查安装状态");
-    if (!sameFileProof(fileProof(archive), original))
-        throw new Error("Codex 启动归档在预检后发生变化");
-    if (hasStartupLoader(archive, entry)) throw new Error("Codex 启动归档已有看板 Loader");
+    if (presentFile(backup) || presentFile(staged)) throw rpmStoreIssue("unfinished");
+    if (!sameFileProof(fileProof(archive), original)) throw rpmStoreIssue("changed");
+    if (hasStartupLoader(archive, entry)) throw rpmStoreIssue("loader");
     copyAttributes(archive, backup);
     syncPath(path.dirname(backup));
     return { original, patched: stageArchive(transaction, entry, original, loader) };
@@ -92,13 +90,13 @@ function stageArchive(
     syncPath(path.dirname(staged));
     const patched = fileProof(staged);
     if (!sameFileProof({ ...patched, sha256: original.sha256 }, original))
-        throw new Error("补丁归档的文件元数据与原件不同");
+        throw rpmStoreIssue("metadata");
     return patched;
 }
 
 export function assertBackup(backup: string, original: FileProof): void {
     if (!presentFile(backup) || !sameFileProof(fileProof(backup), original))
-        throw new Error("原始归档的备份无法核对");
+        throw rpmStoreIssue("backup");
 }
 
 function matchingPatchedProof(actual: FileProof, proofs: ArchiveProof): FileProof | undefined {
@@ -127,9 +125,8 @@ function replaceArchive(
 ): void {
     const { archive, staged } = transaction;
     if (!presentFile(staged) || !sameFileProof(fileProof(staged), replacement))
-        throw new Error("待安装归档的内容或元数据无法核对");
-    if (archivePosition(transaction, proofs) !== replacing)
-        throw new Error("Codex 启动归档已变化，已保留恢复材料");
+        throw rpmStoreIssue("staged");
+    if (archivePosition(transaction, proofs) !== replacing) throw rpmStoreIssue("preserved");
     assertStopped();
     fs.renameSync(staged, archive);
     syncPath(path.dirname(archive));
@@ -149,8 +146,7 @@ export function restagePreparedArchive(
     installation: ArchiveProof & { entry: string },
     loader: string,
 ) {
-    if (archivePosition(transaction, installation) !== "original")
-        throw new Error("Codex 启动归档已变化，已保留恢复材料");
+    if (archivePosition(transaction, installation) !== "original") throw rpmStoreIssue("preserved");
     assertBackup(transaction.backup, installation.original);
     cleanArchiveStage(transaction);
     const patched = stageArchive(transaction, installation.entry, installation.original, loader);
@@ -168,7 +164,7 @@ export function upgradeNativeArchive(
     verifyReplacement: () => void,
 ): void {
     const current = matchingPatchedProof(fileProof(transaction.archive), installation);
-    if (!current) throw new Error("Codex 启动归档已变化，已保留恢复材料");
+    if (!current) throw rpmStoreIssue("preserved");
     cleanArchiveStage(transaction);
     try {
         const patched = stageArchive(
@@ -207,7 +203,7 @@ export function restoreArchive(
 ): void {
     const position = archivePosition(transaction, proofs);
     if (position === "original") return;
-    if (position !== "patched") throw new Error("Codex 启动归档已变化，已保留恢复材料");
+    if (position !== "patched") throw rpmStoreIssue("preserved");
     assertBackup(transaction.backup, proofs.original);
     discard(transaction.staged);
     copyAttributes(transaction.backup, transaction.staged);
@@ -221,6 +217,6 @@ export function cleanArchiveStage(transaction: ArchiveTransaction): void {
 
 export function discardArchiveBackup(transaction: ArchiveTransaction, expected: FileProof): void {
     if (presentFile(transaction.backup) && sha256File(transaction.backup) !== expected.sha256)
-        throw new Error("备份文件已变化，已保留恢复材料");
+        throw rpmStoreIssue("savedBackup");
     discard(transaction.backup);
 }

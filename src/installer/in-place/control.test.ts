@@ -58,12 +58,12 @@ test("a verified legacy Fedora control is exchanged once and unknown contents bl
     assert.equal(needsControlUpgrade(), true);
     const unexpected = join(control, "unrecognized");
     writeFileSync(unexpected, "retain");
-    assert.throws(() => installControl(candidate), /未知文件/);
+    assert.throws(() => installControl(candidate), { issue: "unknownFiles" });
     assert.equal(readFileSync(unexpected, "utf8"), "retain");
     rmSync(unexpected);
     const program = join(control, "dist/runtime/main.js");
     writeFileSync(program, "changed");
-    assert.throws(() => installControl(candidate), /SHA-256/);
+    assert.throws(() => installControl(candidate), { issue: "digest" });
     assert.equal(readFileSync(program, "utf8"), "changed");
     writeFileSync(program, "old()");
     installControl(candidate);

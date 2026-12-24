@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { rpmStoreIssue } from "../../i18n/command/rpmStore.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_RECEIPT, IN_PLACE_ROOT } from "../constants.js";
 import { isSha256 } from "../file-hash.js";
 import { officialPackage } from "../official-rpm.js";
@@ -51,7 +52,7 @@ export function readInPlaceInstallation(): InPlaceInstallation | null {
         typeof installation?.package === "string" &&
         installation.package.startsWith("codex-desktop-")
     )
-        throw new Error("请先用旧版安装器执行 uninstall --in-place，恢复社区版并清理旧登记");
+        throw rpmStoreIssue("community");
     if (
         installation?.schema !== 1 ||
         typeof installation.transactionId !== "string" ||
@@ -71,7 +72,7 @@ export function readInPlaceInstallation(): InPlaceInstallation | null {
                 (installation.nextPatched === undefined || isMetadata(installation.nextPatched)))
         )
     )
-        throw new Error("原地安装记录无法核对");
+        throw rpmStoreIssue("receipt");
     return installation as InPlaceInstallation;
 }
 
