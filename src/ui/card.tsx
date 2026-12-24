@@ -13,6 +13,7 @@ type CardActions = SessionCardActions["actions"];
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const messages = Object.entries({
         followUp:
+            session.state !== "in_progress" &&
             !session.hasUnreadTurn &&
             session.followUp &&
             (session.cloudSource ? "有新输入，待复核" : "有新输入"),

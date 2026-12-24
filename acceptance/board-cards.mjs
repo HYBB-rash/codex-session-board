@@ -1,6 +1,4 @@
-export async function continuousReview(mount) {
-    const panel = document.querySelector("main");
-    panel.style.height = "620px";
+function reviewQueue() {
     const sessions = Array.from({ length: 3 }, (_, index) => {
         const id = crypto.randomUUID();
         return {
@@ -29,6 +27,32 @@ export async function continuousReview(mount) {
         }
         return {};
     };
+
+    return { writes, request, sessions };
+}
+
+async function checkFirstArchive({ root, rows, writes, button, first, second }) {
+    button(first).focus();
+    button(first).click();
+    await until(() => rows().length === 2, "first archive stalled");
+    requireInBrowser(
+        root.activeElement === button(second) && writes[0].id === first.dataset.id,
+        "archive did not keep the next review within keyboard reach",
+    );
+
+    const held = new KeyboardEvent("keydown", {
+        key: "Enter",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+    });
+    requireInBrowser(!button(second).dispatchEvent(held), "held Enter repeated archive");
+}
+
+export async function continuousReview(mount) {
+    const panel = document.querySelector("main");
+    panel.style.height = "620px";
+    const { writes, sessions, request } = reviewQueue();
     const stop = mount(panel, request, () => {}, { open() {}, close() {} });
     const root = panel.firstElementChild.shadowRoot;
     const rows = () => [...root.querySelectorAll("#column-review article.card")];
@@ -37,20 +61,7 @@ export async function continuousReview(mount) {
         await until(() => rows().length === 3, "missing review queue");
         const [first, second, third] = rows();
         const top = first.getBoundingClientRect().top;
-        button(first).focus();
-        button(first).click();
-        await until(() => rows().length === 2, "first archive stalled");
-        requireInBrowser(
-            root.activeElement === button(second) && writes[0].id === first.dataset.id,
-            "archive did not keep the next review within keyboard reach",
-        );
-        const held = new KeyboardEvent("keydown", {
-            key: "Enter",
-            repeat: true,
-            bubbles: true,
-            cancelable: true,
-        });
-        requireInBrowser(!button(second).dispatchEvent(held), "held Enter repeated archive");
+        await checkFirstArchive({ root, rows, writes, button, first, second });
         for (const animation of second.getAnimations()) animation.finish();
         sessions.shift();
         writes[0].resolve({ item: { id: first.dataset.id, status: "archived" } });
@@ -74,6 +85,198 @@ export async function continuousReview(mount) {
             root.activeElement === third.querySelector(".card-title"),
             "rejection moved the current reading target",
         );
+    } finally {
+        stop();
+    }
+}
+
+function nativeCards() {
+    const accountScope = "a".repeat(64);
+    const project = { id: "example", label: "项目甲", paths: ["/tmp/board"], hostId: "local" };
+    const make = (title, state, extra = {}) => {
+        const id = crypto.randomUUID();
+        return {
+            ...initialCard(),
+            id,
+            threadId: id,
+            accountScope,
+            accessId: "test",
+            source: "codex",
+            projectId: project.id,
+            createdAt: 1798102800,
+            title,
+            state,
+            automaticState: state,
+            catalogCurrent: true,
+            note: "",
+            ...extra,
+        };
+    };
+    const result = "<strong>保留原文</strong>";
+    const running = make("整理文件", "in_progress", {
+        note: "私人提示",
+        followUp: true,
+        reviewExcerpt: result,
+        previewTurnId: "old",
+    });
+    const review = make("核对回复", "review", { reviewExcerpt: result, previewTurnId: "new" });
+    const deferred = make("稍后继续", "deferred", { deferReason: "等周五" });
+    const blocked = make("需要确认", "blocked", { reason: "等待你批准后继续执行。" });
+
+    return { accountScope, project, make, result, running, review, deferred, blocked };
+}
+
+function examples() {
+    const cards = nativeCards();
+    const { make, running, review, deferred, blocked, result } = cards;
+    const work = {
+        source: "cloud",
+        cloudSource: "work",
+        cloudManaged: true,
+        hostId: "chatgpt-work",
+        projectId: null,
+        reason: "需要你的回答",
+    };
+    const confirmed = make("Work 等待输入", "blocked", { ...work, cloudExecution: "blocked" });
+    const other = make("手动管理", "blocked", { ...work, cloudExecution: "review", manual: true });
+    const sessions = [
+        running,
+        review,
+        deferred,
+        blocked,
+        confirmed,
+        other,
+        make("等待补充", "deferred"),
+        make("待核对", "review", { reviewExcerpt: "未核实" }),
+        make("已撤权", "review", { readOnly: true, reviewExcerpt: result, previewTurnId: "old" }),
+    ];
+
+    return { ...cards, confirmed, sessions, work };
+}
+
+function cardReads({ accountScope, project, sessions }) {
+    const calls = [];
+    let failed = false;
+    const request = async (path) => {
+        calls.push(path);
+        if (path !== "/api/sessions") return {};
+        if (failed) throw new Error("读取中断");
+        return {
+            accountScope,
+            states: {
+                in_progress: "进行中",
+                review: "待审阅",
+                deferred: "待处理",
+                blocked: "已阻塞",
+            },
+            sessions: structuredClone(sessions),
+            health: { connected: true },
+            projectCatalog: { loaded: true, items: [project] },
+            cloudEnabled: true,
+            cloudActiveStatus: "complete",
+        };
+    };
+
+    return {
+        request,
+        calls,
+        fail() {
+            failed = true;
+        },
+    };
+}
+
+function checkContent(
+    { row, find, root },
+    { running, review, deferred, blocked, result, work, project, confirmed },
+) {
+    const content = (item, selector) => row(item).querySelector(selector)?.textContent;
+    const excerpt = (item) => content(item, ".card-excerpt");
+    requireInBrowser(
+        !row(running).querySelector(".follow, .project-tag, .card-note, .card-excerpt") &&
+            content(running, ".card-title") === running.title,
+        "running card contains reading distractions",
+    );
+    requireInBrowser(
+        excerpt(review) === result &&
+            !row(review).querySelector("strong") &&
+            excerpt(blocked) === blocked.reason &&
+            excerpt(confirmed) === work.reason &&
+            root.querySelectorAll(".card-excerpt").length === 3,
+        "missing, untrusted or non-literal card content",
+    );
+    requireInBrowser(
+        content(review, ".project-tag summary")?.includes(project.label) &&
+            content(deferred, ".sticky-strip") === deferred.deferReason &&
+            root.querySelectorAll(".sticky-strip").length === 1 &&
+            !find("article time") &&
+            !find("article .card-note"),
+        "missing origin or sticky, or extra placeholders",
+    );
+}
+
+async function checkActions({ row, find, root, calls }, { review, project }) {
+    const card = row(review);
+    const title = card.querySelector(".card-title");
+    const visible = () =>
+        card.querySelector(".card-actions").checkVisibility({ checkOpacity: true });
+    const bounds = () => JSON.stringify([card, title].map((node) => node.getBoundingClientRect()));
+    const before = bounds();
+    const direct = matchMedia("(hover: none), (any-pointer: coarse)").matches;
+    requireInBrowser(visible() === direct, "idle controls do not match pointer capabilities");
+    if (direct)
+        requireInBrowser(card.querySelector(".card-more").offsetHeight >= 40, "small touch target");
+    title.focus({ preventScroll: true });
+    requireInBrowser(visible() && before === bounds(), "focus did not reveal controls in place");
+    const trigger = chooseCardCommand(card, "session-info");
+    await until(() => find(".session-info[open]"), "missing session information");
+    requireInBrowser(
+        find(".session-info time")?.dateTime === new Date(review.createdAt * 1000).toISOString() &&
+            find(".session-info").textContent.includes(project.label),
+        "missing date or project",
+    );
+    find(".session-info button").click();
+    await until(
+        () => !find(".session-info") && root.activeElement === trigger,
+        "information did not return focus",
+    );
+    requireInBrowser(
+        !calls.some((path) => path.includes("preview")),
+        "opening the information fetched replies",
+    );
+}
+
+export const reviewHelpers = [reviewQueue, checkFirstArchive];
+export const cardHelpers = [nativeCards, examples, cardReads, checkContent, checkActions];
+
+export async function stateCards(mount) {
+    const panel = document.querySelector("main");
+    panel.style.height = "740px";
+    const cards = examples();
+    const { sessions, review } = cards;
+    const { request, calls, fail } = cardReads(cards);
+    const stop = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const row = (item) => find(`article[data-id="${item.id}"]`);
+    try {
+        await until(() => sessions.every(row), "missing cards");
+        const view = { row, find, root, calls };
+        checkContent(view, cards);
+        await checkActions(view, cards);
+        Object.assign(review, { state: "in_progress", automaticState: "in_progress" });
+        find("#refresh").click();
+        await until(
+            () => row(review)?.closest("#column-in_progress"),
+            "new turn did not move card",
+        );
+        requireInBrowser(
+            !row(review).querySelector(".card-excerpt"),
+            "old review followed a new turn",
+        );
+        fail();
+        find("#refresh").click();
+        await until(() => !find(".card-excerpt"), "failed read kept old reasons");
     } finally {
         stop();
     }
