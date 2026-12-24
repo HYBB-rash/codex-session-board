@@ -1034,6 +1034,23 @@ export async function exerciseSidebarLink() {
             field.value === url && field.selectionEnd === url.length,
             "fallback link not selected",
         );
+        for (const [language, label] of [
+            ["en-US", "Session link"],
+            ["zh-CN", "会话链接"],
+        ]) {
+            document.documentElement.lang = language;
+            await until(() => q(".tasks").lang === language, "sidebar language did not update");
+            check(
+                q("dialog[open] textarea") === field &&
+                    field.matches(":focus") &&
+                    field.value === url &&
+                    field.selectionStart === 0 &&
+                    field.selectionEnd === url.length &&
+                    writes.length === 2,
+                "language change lost the selection or copied again",
+            );
+            check(field.ariaLabel === label, "untranslated link field");
+        }
         update({ sessionLink: { unavailable: "disconnected" } });
         await wait(20);
         check(!q(".task-link") && !field.value && !q("dialog[open]"), "stale link retained");

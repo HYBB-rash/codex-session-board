@@ -108,10 +108,10 @@
     </component>
     <div id="session-link-status" role="status" aria-live="polite"></div>
     <dialog id="session-link-copy" aria-labelledby="session-link-title" aria-describedby="session-link-help">
-        <h2 id="session-link-title">无法写入剪贴板</h2>
-        <p id="session-link-help">链接已选中，可按 Ctrl+C 或 ⌘+C 手动复制。</p>
-        <textarea aria-label="会话链接" readonly rows="2"></textarea>
-        <form method="dialog" class="dialog-actions"><button type="submit">关闭</button></form>
+        <h2 id="session-link-title">{{ linkText("failed") }}</h2>
+        <p id="session-link-help">{{ linkText("help") }}</p>
+        <textarea :aria-label="linkText('label')" readonly rows="2"></textarea>
+        <form method="dialog" class="dialog-actions"><button type="submit">{{ common("close") }}</button></form>
     </dialog>
     <div id="task-details" ref="tip" popover="manual" role="tooltip"><Info /></div>
 </div>
@@ -126,6 +126,7 @@ import { activePlacement, type BoardState } from "../../../extensions/placement"
 import { columnText } from "../../../i18n/columns";
 import { common, stateName } from "../../../i18n/common";
 import { formatDateTime, formatNumber, getLocale } from "../../../i18n/core";
+import { linkText } from "../../../i18n/link";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
 import { BoardIcon } from "../../browse/icon";
