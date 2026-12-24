@@ -107,7 +107,7 @@ test("a Mac copy restores its original signature after a failed install and on u
     const backup = `${result.state.backup.archive}.mac-signature`;
     const displaced = `${backup}.temporarily-missing`;
     rename(backup, displaced);
-    assert.throws(restore.restore, /macOS signature backup is missing/);
+    assert.throws(restore.restore, { issue: "missingSignature" });
     assert.deepEqual(bundleFingerprint(app), patched);
     assert.equal(install.readState()?.status, "installed");
     rename(displaced, backup);

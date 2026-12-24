@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { copyFilesIssue } from "../i18n/command/copyFiles.js";
 import { sha256File } from "./asar.js";
 import {
     assertIsolatedPath,
@@ -25,20 +26,20 @@ export interface RestoreResult {
 
 function restoreCopy(state: InstallState | null): RestoreResult {
     assertTestCopyStopped();
-    if (!state) throw new Error("nothing is installed");
+    if (!state) throw copyFilesIssue("empty");
     const { path: relativeArchive, originalSha256, patchedSha256 } = state.files.archive;
     if (state.mac) return { state: restoreEmbeddedMac(state), archiveHash: originalSha256 };
     const archivePath = path.join(state.target.path, relativeArchive);
     assertIsolatedPath(archivePath);
     const backupPath = state.backup.archive;
-    if (!fs.existsSync(backupPath)) throw new Error(`backup is missing: ${backupPath}`);
+    if (!fs.existsSync(backupPath)) throw copyFilesIssue("backup", { path: backupPath });
     if (path.resolve(archivePath) === path.resolve(backupPath)) {
-        throw new Error("backup and target are the same file");
+        throw copyFilesIssue("sameFile");
     }
     assertBackupDigest(state);
     const currentHash = sha256File(archivePath);
     if (currentHash !== patchedSha256 && currentHash !== originalSha256) {
-        throw new Error("the copy archive changed after installation");
+        throw copyFilesIssue("changed");
     }
     const link = linkFile(path.dirname(archivePath));
     assertIsolatedPath(link);
@@ -51,7 +52,7 @@ function restoreCopy(state: InstallState | null): RestoreResult {
     restoreMacMetadata(state.target.path, backupPath);
     const hash = sha256File(archivePath);
     if (hash !== originalSha256) {
-        throw new Error("restored archive hash does not match the recorded original");
+        throw copyFilesIssue("hash");
     }
     state.status = "removed";
     state.removedAt = new Date().toISOString();

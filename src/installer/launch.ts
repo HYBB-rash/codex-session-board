@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { copyFilesIssue, copyFilesText } from "../i18n/command/copyFiles.js";
 import { APP_ID } from "./constants.js";
 import { assertTestCopyStopped } from "./copy.js";
 import { assertLinuxSource, locateApp } from "./detect.js";
@@ -57,14 +58,14 @@ const runtimeLog = path.join(paths.logs, "runtime.jsonl");
 
 function launchCopy(state: InstallState | null, extraArgs: readonly string[]): ChildProcess {
     if (state?.status !== "installed") {
-        throw new Error("install the test copy before launching it");
+        throw copyFilesIssue("install");
     }
     if (
         extraArgs.some(
             (argument) => argument === "--user-data-dir" || argument.startsWith("--user-data-dir="),
         )
     ) {
-        throw new Error("the Enhancer user data directory is managed by its launcher");
+        throw copyFilesIssue("data");
     }
     const archive = path.join(state.target.path, state.files.archive.path);
     if (
@@ -72,11 +73,11 @@ function launchCopy(state: InstallState | null, extraArgs: readonly string[]): C
         sha256File(archive) !== state.files.archive.patchedSha256 ||
         !hasStartupLoader(archive, state.app.entry)
     )
-        throw new Error("verify the copy and run install --copy before launching this loader");
+        throw copyFilesIssue("check");
     activeRelease();
     assertLinuxSource(state.target.path);
     const { resourcesDir, startScript } = locateApp(state.target.path);
-    if (!fs.existsSync(startScript)) throw new Error(`test launcher is missing: ${startScript}`);
+    if (!fs.existsSync(startScript)) throw copyFilesIssue("script", { path: startScript });
     fs.mkdirSync(paths.userData, { recursive: true });
     fs.mkdirSync(paths.codexHome, { recursive: true });
     fs.mkdirSync(paths.xdgConfig, { recursive: true });
@@ -165,12 +166,12 @@ async function confirmFirstBoot(
         const status = bootStatus(offset, child.pid);
         if (status === "failed" && child.exitCode === null && child.signalCode === null) {
             terminateFirstBoot(child.pid);
-            await handleFailedBoot(state, `runtime startup failed; see ${runtimeLog}`);
+            await handleFailedBoot(state, copyFilesText("startup", { path: runtimeLog }));
         }
         if (spawnError || child.exitCode !== null || child.signalCode !== null) {
             await handleFailedBoot(
                 state,
-                `the macOS copy exited during first launch; see ${desktopLog}`,
+                copyFilesText("exited", { path: desktopLog }),
                 spawnError,
             );
         }
@@ -186,7 +187,7 @@ async function confirmFirstBoot(
         }
         await delay(250);
     }
-    throw new Error(`the macOS copy is still starting; see ${desktopLog}`);
+    throw copyFilesIssue("starting", { path: desktopLog });
 }
 
 async function handleFailedBoot(
@@ -197,7 +198,7 @@ async function handleFailedBoot(
     try {
         await restoreFailedBoot(state);
     } catch (error) {
-        throw new Error(`${message}; restoring the official bundle failed: ${String(error)}`, {
+        throw new Error(copyFilesText("failed", { message, detail: String(error) }), {
             cause: error,
         });
     }
@@ -208,7 +209,7 @@ export function launch(extraArgs: readonly string[] = []): number {
     const child = launchCopy(readState(), extraArgs);
     if (child.pid === undefined) {
         child.once("error", () => {});
-        throw new Error("test copy did not start");
+        throw copyFilesIssue("notStarted");
     }
     return child.pid;
 }
@@ -229,6 +230,6 @@ export async function launchAndConfirm(extraArgs: readonly string[] = []): Promi
     else if (child.pid === undefined) {
         await new Promise<never>((_, reject) => child.once("error", reject));
     }
-    if (child.pid === undefined) throw new Error("test copy did not start");
+    if (child.pid === undefined) throw copyFilesIssue("notStarted");
     return child.pid;
 }

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { copyFilesIssue } from "../i18n/command/copyFiles.js";
 import { sha256ArchiveHeader, sha256File } from "./asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME } from "./constants.js";
 import { assertLinuxSource, type Detection, findSystemApp, matchingMacPids } from "./detect.js";
@@ -42,7 +43,7 @@ export function assertIsolatedPath(item: string, source?: string): void {
         path.basename(paths.testApp),
     );
     if (!inside(copy, location) || copy !== expected) {
-        throw new Error(`refusing to modify outside the Enhancer copy at ${paths.testApp}`);
+        throw copyFilesIssue("outside", { path: paths.testApp });
     }
     assertSeparateFromSource(copy, source ?? findSystemApp().appDir);
 }
@@ -51,7 +52,7 @@ export function assertSeparateFromSource(item: string, source: string): void {
     const location = resolvedExisting(item);
     const system = resolvedExisting(source);
     if (inside(system, location) || inside(location, system)) {
-        throw new Error(`refusing to modify the installed Codex at ${system}`);
+        throw copyFilesIssue("system", { path: system });
     }
 }
 
@@ -63,7 +64,7 @@ function useStockArchive(source: Detection, candidate: string): void {
         source.appDir !== IN_PLACE_APP ||
         source.archive.relativeArchive !== IN_PLACE_ARCHIVE
     )
-        throw new Error("首次创建副本需要原始归档或已登记的 Fedora 原地安装");
+        throw copyFilesIssue("stock");
     const receipt = readInPlaceInstallation();
     if (
         receipt?.phase !== "installed" ||
@@ -71,13 +72,12 @@ function useStockArchive(source: Detection, candidate: string): void {
         receipt.version !== source.codexVersion ||
         sha256File(archive) !== receipt.patched.sha256
     )
-        throw new Error("原地补丁与安装记录不符，无法初始化副本");
+        throw copyFilesIssue("patch");
     const { backup } = inPlaceTransaction(receipt);
     assertSystemPath(backup, false);
     const original = `${archive}.stock`;
     fs.copyFileSync(backup, original, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
-    if (sha256File(original) !== receipt.original.sha256)
-        throw new Error("原地安装备份与原件指纹不符，无法初始化副本");
+    if (sha256File(original) !== receipt.original.sha256) throw copyFilesIssue("fingerprint");
     fs.renameSync(original, archive);
 }
 
@@ -116,8 +116,7 @@ function macCopyPids(testApp: string): string[] {
 export function assertTestCopyStopped(testApp = paths.testApp): void {
     const pids =
         process.platform === "darwin" ? macCopyPids(testApp) : linuxAppPids(testApp, "copy");
-    if (pids.length > 0)
-        throw new Error(`quit the Enhancer copy before changing it (pids ${pids.join(", ")})`);
+    if (pids.length > 0) throw copyFilesIssue("quit", { pids: pids.join(", ") });
 }
 
 export function linkFile(resourcesDirectory: string): string {
@@ -162,7 +161,7 @@ function hasIntegrityManifest(plist: string): boolean {
 function macMetadataPaths(executable: string): string[] {
     const basename = path.basename(executable);
     if (!basename || basename !== executable || basename === "." || basename === "..")
-        throw new Error("invalid macOS signature backup executable");
+        throw copyFilesIssue("executable");
     return [
         bundlePlistPath,
         path.join("Contents", "MacOS", executable),
@@ -174,14 +173,14 @@ function macMetadataFingerprint(bundle: string, files: readonly string[]): strin
     return files.map((relative) => {
         const file = path.join(bundle, relative);
         const stat = fs.lstatSync(file);
-        if (!stat.isFile()) throw new Error(`macOS signature file is not a regular file: ${file}`);
+        if (!stat.isFile()) throw copyFilesIssue("file", { path: file });
         return `${sha256File(file)}:${stat.mode & 0o7777}`;
     });
 }
 
 function assertMacFingerprints(bundle: string, files: readonly string[], expected: unknown) {
     if (JSON.stringify(macMetadataFingerprint(bundle, files)) !== JSON.stringify(expected)) {
-        throw new Error("macOS signature metadata does not match its original fingerprints");
+        throw copyFilesIssue("metadata");
     }
 }
 
@@ -192,20 +191,18 @@ function dittoFile(source: string, destination: string): void {
 function readMacMetadata(backupArchive: string) {
     const directory = `${backupArchive}.mac-signature`;
     if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-        throw new Error(
-            "macOS signature backup is missing; the original signature cannot be restored",
-        );
+        throw copyFilesIssue("missingSignature");
     }
     const receipt = path.join(directory, "receipt.json");
     if (!fs.lstatSync(receipt, { throwIfNoEntry: false })?.isFile()) {
-        throw new Error("macOS signature backup receipt is missing");
+        throw copyFilesIssue("missingReceipt");
     }
     const data = JSON.parse(fs.readFileSync(receipt, "utf8")) as {
         executable?: unknown;
         fingerprints?: unknown;
     } | null;
     if (typeof data?.executable !== "string" || !Array.isArray(data.fingerprints)) {
-        throw new Error("invalid macOS signature backup receipt");
+        throw copyFilesIssue("invalidReceipt");
     }
     const files = macMetadataPaths(data.executable);
     assertMacFingerprints(directory, files, data.fingerprints);
@@ -225,7 +222,7 @@ export function backupMacMetadata(copy: Detection, backupArchive: string): void 
     if (fs.existsSync(directory)) {
         const saved = readMacMetadata(backupArchive);
         if (saved.executable !== executable) {
-            throw new Error("existing macOS signature backup belongs to a different application");
+            throw copyFilesIssue("otherApp");
         }
         assertMacFingerprints(copy.appDir, files, saved.fingerprints);
         return;
