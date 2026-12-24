@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
+import { activityIssue } from "../i18n/wire/activity.js";
+import { cloudIssue } from "../i18n/wire/cloud.js";
 import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
@@ -2766,9 +2768,9 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         note: "保存的备注",
     });
     for (const [outcome, expected, reason] of [
-        ["failed", "blocked", /失败/],
-        ["interrupted", "blocked", /中断/],
-        ["completed", "review", /审阅/],
+        ["failed", "blocked", activityIssue.failed],
+        ["interrupted", "blocked", activityIssue.interrupted],
+        ["completed", "review", cloudIssue.finished],
     ] as const) {
         now += 3000;
         preceding.unshift(structuredClone(turn));
@@ -2792,7 +2794,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         session.status = { type: "idle" };
         await refresh();
         assert.equal(card().state, expected);
-        assert.match(card().reason ?? "", reason);
+        assert.equal(card().reason, reason);
         assert.equal(card().note, "保存的备注");
     }
 });

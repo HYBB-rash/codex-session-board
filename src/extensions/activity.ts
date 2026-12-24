@@ -1,3 +1,5 @@
+import { activityIssue } from "../i18n/wire/activity.js";
+import { cloudIssue } from "../i18n/wire/cloud.js";
 import type { Thread, Turn } from "./desktop/connection.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./session-record.js";
@@ -55,10 +57,10 @@ function validTime(value: number | null | undefined): value is number {
 function activeTurn(flags: string[], status: Turn["status"]): RuntimeDecision | null {
     if (status !== "inProgress") return null;
     if (flags.includes("waitingOnApproval"))
-        return { state: "blocked", reason: "等待你批准后继续执行。" };
+        return { state: "blocked", reason: activityIssue.approval };
     if (flags.includes("waitingOnUserInput"))
-        return { state: "blocked", reason: "执行暂停，等待你回答交互问题。" };
-    return { state: "in_progress", reason: "AI 正在执行本轮任务。" };
+        return { state: "blocked", reason: activityIssue.input };
+    return { state: "in_progress", reason: activityIssue.running };
 }
 
 export function runtimeState(
@@ -66,16 +68,13 @@ export function runtimeState(
     turn: Pick<Turn, "status" | "completedAt">,
 ): RuntimeDecision | null {
     if (status.type === "active") return activeTurn(status.activeFlags ?? [], turn.status);
-    if (status.type === "systemError")
-        return { state: "blocked", reason: "执行遇到系统异常，需要处理后继续。" };
+    if (status.type === "systemError") return { state: "blocked", reason: activityIssue.system };
     const observedTerminal = status.type === "idle" || status.type === "notLoaded";
     if (!observedTerminal) return null;
-    if (turn.status === "completed")
-        return { state: "review", reason: "本轮执行已结束，等待你审阅结果。" };
-    if (turn.status === "failed")
-        return { state: "blocked", reason: "本轮请求失败，需要处理后重试。" };
+    if (turn.status === "completed") return { state: "review", reason: cloudIssue.finished };
+    if (turn.status === "failed") return { state: "blocked", reason: activityIssue.failed };
     if (turn.status === "interrupted")
-        return { state: "blocked", reason: "本轮执行已中断，原因尚未核实。" };
+        return { state: "blocked", reason: activityIssue.interrupted };
     return null;
 }
 
@@ -95,7 +94,7 @@ function verifiedDecision(status: Thread["status"], turn: Turn, boundary?: Bound
     )
         return null;
     return interrupted && boundary === "user-stop" && ["idle", "notLoaded"].includes(status.type)
-        ? { state: "review" as const, reason: "已确认你停止了本轮执行。" }
+        ? { state: "review" as const, reason: cloudIssue.stopped }
         : runtimeState(error && boundary === "failed" ? { type: "idle" } : status, turn);
 }
 
@@ -153,6 +152,10 @@ export function isExecutionPhase(value: unknown): value is Phase {
                       (termination === "failed" || termination === "interrupted")))) &&
         typeof reason === "string"
     );
+}
+
+export function legacyInterruption(phase: Phase) {
+    return phase.terminal && !phase.termination && phase.reason === activityIssue.interrupted;
 }
 
 export function phaseIsFromTurn(key: string | undefined, turnId: string): boolean {

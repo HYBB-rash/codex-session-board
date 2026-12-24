@@ -1,9 +1,42 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runtimePhase, runtimeState, turnInput } from "./activity.js";
+import { getLocale, setLocale } from "../i18n/core.js";
+import { activityDiagnostics } from "../i18n/issues/activity.js";
+import { legacyInterruption, runtimePhase, runtimeState, turnInput } from "./activity.js";
 import type { Thread, Turn } from "./desktop/connection.js";
 import { canUseHostPhase, observeHostPhase } from "./lifecycle.js";
 import type { CardRecord } from "./session-record.js";
+
+test("historical interruptions use the stored evidence, independently of the display locale", (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    const live = () =>
+        runtimePhase(
+            { type: "idle" },
+            { id: "prior", status: "interrupted", items: [] },
+            "interrupted",
+        );
+    const phase = live();
+    assert.ok(phase);
+    assert.equal(legacyInterruption(phase), false);
+    const { termination: _, ...previous } = phase;
+    const historical = {
+        ...previous,
+        key: JSON.stringify(["prior", "blocked", []]),
+        reason: "本轮执行已中断，原因尚未核实。",
+    };
+    setLocale("en-US");
+    assert.equal(legacyInterruption(historical), true);
+    const label = new Map(activityDiagnostics).get(historical.reason);
+    assert.ok(label);
+    const english = label();
+    assert.ok(english.includes("interrupted"));
+    assert.equal(legacyInterruption({ ...historical, reason: english }), false);
+    setLocale("zh-CN");
+    assert.equal(label(), historical.reason);
+    assert.equal(legacyInterruption(historical), true);
+    assert.deepEqual(live(), phase);
+});
 
 test("runtime evidence only produces supported lifecycle decisions", () => {
     const samples: Array<[Thread["status"], Pick<Turn, "status" | "completedAt">, string]> = [

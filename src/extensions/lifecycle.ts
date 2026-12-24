@@ -1,6 +1,12 @@
 import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { object, sameJsonValue } from "../object.js";
-import { emptyRecord, isExecutionPhase, type Phase, phaseIsFromTurn } from "./activity.js";
+import {
+    emptyRecord,
+    isExecutionPhase,
+    legacyInterruption,
+    type Phase,
+    phaseIsFromTurn,
+} from "./activity.js";
 import {
     type CloudActivity,
     cloudTerminalMessage,
@@ -157,7 +163,7 @@ function compatiblePhase(current: CardRecord, previous: Phase, phase: Phase) {
     return (
         previous.key === JSON.stringify([previous.turnId, previous.state, []]) &&
         (previous.state === phase.state ||
-            (previous.reason === "本轮执行已中断，原因尚未核实。" &&
+            (legacyInterruption(previous) &&
                 phase.termination === "completed" &&
                 current.pendingPhaseKey === undefined &&
                 (current.phaseKey === undefined || current.phaseKey === previous.key) &&
