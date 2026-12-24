@@ -1,6 +1,10 @@
 import { defineComponent, onMounted, ref } from "vue";
+import { cardText } from "../i18n/card";
 import { columnText } from "../i18n/columns";
-import { stateName } from "../i18n/common";
+import { common, stateName } from "../i18n/common";
+import { displayDiagnostic } from "../i18n/diagnostics";
+import { editorText } from "../i18n/edit";
+import { targetText } from "../i18n/target";
 import { BoardIcon } from "./browse/icon";
 import type { BoardControls, BoardModel } from "./columns";
 import {
@@ -55,7 +59,7 @@ function placementCommands(props: SessionCardActions) {
     if (canResumeCloud(session))
         entries.push({
             id: "resume-automatic",
-            name: "恢复自动归列",
+            name: cardText("resume"),
             valid,
             run: () => dependencies.move(session, null),
         });
@@ -69,13 +73,13 @@ function commands(props: SessionCardActions, info: () => void) {
         if (session.state === "deferred" && session.lifecycleManaged)
             entries.push({
                 id: "edit-defer-reason",
-                name: session.deferReason?.trim() ? "编辑便签" : "写便签",
+                name: session.deferReason?.trim() ? cardText("editSticky") : cardText("addSticky"),
                 disabled: !actions.canOpenEditor,
                 run: () => dependencies.edit(session, "edit-defer-reason"),
             });
         entries.push({
             id: "edit-note",
-            name: session.note?.trim() ? "编辑备注" : "添加备注",
+            name: session.note?.trim() ? editorText("editNote") : cardText("addNote"),
             disabled: !actions.canOpenEditor,
             run: () => dependencies.edit(session, "edit-note"),
         });
@@ -83,18 +87,18 @@ function commands(props: SessionCardActions, info: () => void) {
     if (session.canRename)
         entries.push({
             id: "rename",
-            name: "修改会话标题",
+            name: cardText("rename"),
             disabled: !actions.canOpenEditor,
             run: () => dependencies.edit(session, "rename"),
         });
     if (dependencies.canAssign(session))
         entries.push({
             id: "assign-project",
-            name: "归入项目",
+            name: targetText("to"),
             disabled: model.busy,
             run: () => dependencies.assign(session),
         });
-    entries.push({ id: "session-info", name: "会话信息", run: info });
+    entries.push({ id: "session-info", name: cardText("info"), run: info });
     return entries;
 }
 
@@ -116,7 +120,7 @@ const SessionInfo = defineComponent(
                 <dialog
                     ref={dialog}
                     class="session-info"
-                    aria-label="会话信息"
+                    aria-label={cardText("info")}
                     onCancel={(event) => {
                         event.preventDefault();
                         dismiss();
@@ -131,8 +135,14 @@ const SessionInfo = defineComponent(
                             ` · ${sessionHost(session)}`}
                     </p>
                     <p>{project.info.join("\n")}</p>
-                    {session.cloudManaged && <p>{session.cloudStatus ?? "执行状态未确认"}</p>}
-                    {session.codexStatus && <p>{session.codexStatus}</p>}
+                    {session.cloudManaged && (
+                        <p>
+                            {session.cloudStatus
+                                ? displayDiagnostic(session.cloudStatus)
+                                : cardText("unknown")}
+                        </p>
+                    )}
+                    {session.codexStatus && <p>{displayDiagnostic(session.codexStatus)}</p>}
                     {fields.map((field) => {
                         const value = cardSortTime(session, field);
                         if (!validTime(value)) return null;
@@ -141,14 +151,14 @@ const SessionInfo = defineComponent(
                             <div key={field}>
                                 {columnText(field)}　
                                 <time datetime={new Date(value * 1000).toISOString()}>{date}</time>
-                                {field === timeField && session.state && " · 当前排序"}
+                                {field === timeField && session.state && cardText("sorted")}
                             </div>
                         );
                     })}
-                    {session.note?.trim() && <p>备注　{session.note}</p>}
+                    {session.note?.trim() && <p>{cardText("note", { note: session.note })}</p>}
                     <div class="dialog-actions">
                         <button type="button" onClick={dismiss}>
-                            关闭
+                            {common("close")}
                         </button>
                     </div>
                 </dialog>
@@ -166,7 +176,7 @@ export const CardMenu = defineComponent(
                 <CommandMenu
                     class="quiet card-more"
                     data-action="card-more"
-                    label={`更多操作：${sessionTitle(props.session)}`}
+                    label={cardText("more", { title: sessionTitle(props.session) })}
                     disabled={false}
                     commands={commands(props, () => {
                         showing.value = true;

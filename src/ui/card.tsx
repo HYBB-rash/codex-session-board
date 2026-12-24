@@ -1,4 +1,8 @@
 import { withDirectives } from "vue";
+import { cardText } from "../i18n/card";
+import { common, stateName } from "../i18n/common";
+import { displayDiagnostic } from "../i18n/diagnostics";
+import { editorText } from "../i18n/edit";
 import { linkText } from "../i18n/link";
 import { BoardIcon } from "./browse/icon";
 import { CardMenu, type SessionCardActions, type SessionCardProps } from "./card-menu";
@@ -25,18 +29,18 @@ function CardNotices({ session, actions }: { session: BoardSession; actions: Car
             session.state !== "in_progress" &&
             !session.hasUnreadTurn &&
             session.followUp &&
-            (session.cloudSource ? "有新输入，待复核" : "有新输入"),
+            (session.cloudSource ? cardText("cloudInput") : cardText("input")),
         archive: actions.archiveMessage,
         readOnly:
             session.state !== "in_progress" &&
             actions.readOnly &&
             !session.canVerifyCloudEdit &&
-            "当前仅供查看",
-        project: session.projectIssue && "项目归属待确认",
+            cardText("readOnly"),
+        project: session.projectIssue && cardText("project"),
     }).filter(([, message]) => message);
     return (
         <>{messages.map(([key, message]) => (
-            <div key={key} class="follow">
+            <div key={key} data-notice={key} class="follow">
                 {message}
             </div>
         ))}</>
@@ -62,7 +66,7 @@ function Pencil() {
 function StickyNote({ session, dependencies, actions }: SessionCardActions) {
     const editable = session.lifecycleManaged && (!actions.readOnly || session.canVerifyCloudEdit);
     const text = session.deferReason?.trim();
-    const label = text ? "编辑搁置原因" : "补写搁置原因";
+    const label = text ? cardText("editReason") : cardText("addReason");
     const grant =
         editable &&
         !actions.readOnly &&
@@ -74,9 +78,12 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
                 class={["sticky-note", { "sticky-empty": !text }]}
                 type="button"
                 data-action="edit-defer-reason"
-                aria-label={`${editable ? label : "只读便签"}：${text || sessionTitle(session)}`}
+                aria-label={cardText("stickyFor", {
+                    action: editable ? label : cardText("readSticky"),
+                    text: text || sessionTitle(session),
+                })}
                 aria-haspopup={editable ? "dialog" : undefined}
-                title={editable ? label : text || "只读便签"}
+                title={editable ? label : text || cardText("readSticky")}
                 disabled={!editable || !actions.canOpenEditor}
                 onClick={() => dependencies.edit(session, "edit-defer-reason")}>
                 <span>{text || stickyPrompt(session)}</span>
@@ -103,13 +110,17 @@ function EditNote({ session, dependencies, actions }: SessionCardActions) {
             type="button"
             class="card-note note-entry"
             data-action="edit-note"
-            aria-label={`编辑备注：${session.note}`}
-            title="编辑备注"
+            aria-label={cardText("editNoteFor", { note: session.note ?? "" })}
+            title={editorText("editNote")}
             disabled={!actions.canOpenEditor}
             onClick={() => dependencies.edit(session, "edit-note")}>
             <span class="note-preview">{session.note}</span>
         </button>
     );
+}
+
+function cardReason(source?: string) {
+    return source && displayDiagnostic(source);
 }
 
 function sessionExcerpt({ session, model }: SessionCardProps) {
@@ -129,12 +140,12 @@ function sessionExcerpt({ session, model }: SessionCardProps) {
             session.state === "blocked" &&
             session.cloudExecution === "blocked"
         )
-            return session.reason?.trim();
+            return cardReason(session.reason?.trim());
         return;
     }
     if (session.source !== "codex" || session.manual || session.automaticState !== session.state)
         return;
-    if (session.state === "blocked") return session.reason?.trim();
+    if (session.state === "blocked") return cardReason(session.reason?.trim());
     if (session.state === "review" && session.previewTurnId && !session.readOnly)
         return session.reviewExcerpt?.trim();
     return;
@@ -160,13 +171,13 @@ function Origin({ session, model, dependencies }: SessionCardProps) {
 function CardStatus(props: SessionCardActions) {
     const { session, actions } = props;
     const excerpt = sessionExcerpt(props);
-    const cached = session.catalogCurrent
-        ? "上次目录快照，当前状态待确认"
-        : "历史缓存，当前目录未确认此会话";
+    const cached = session.catalogCurrent ? cardText("cached") : cardText("history");
     return (
         <>
             {session.state === null && session.placementReason && (
-                <div class="placement-reason muted-caption">{session.placementReason}</div>
+                <div class="placement-reason muted-caption">
+                    {displayDiagnostic(session.placementReason)}
+                </div>
             )}
             {session.remote && session.presence === "cachedUnknown" && (
                 <div class="follow">{cached}</div>
@@ -178,7 +189,9 @@ function CardStatus(props: SessionCardActions) {
             {session.cloudManaged &&
                 !session.cloudExecution &&
                 session.cloudStatus &&
-                session.state !== "in_progress" && <div class="follow">{session.cloudStatus}</div>}
+                session.state !== "in_progress" && (
+                    <div class="follow">{displayDiagnostic(session.cloudStatus)}</div>
+                )}
             <CardNotices session={session} actions={actions} />
         </>
     );
@@ -264,8 +277,8 @@ function SuggestTitle({ session, dependencies, model, actions }: SessionCardActi
             type="button"
             class="quiet"
             data-action="suggest-title"
-            aria-label="AI 建议标题"
-            title="根据最近对话生成标题"
+            aria-label={cardText("suggest")}
+            title={cardText("suggestHint")}
             disabled={!actions.canOpenEditor}
             onClick={() => void titles.start(session)}>
             <BoardIcon name="wand" />
@@ -282,23 +295,23 @@ function CardTitle(props: SessionCardActions) {
     const preview = !dependencies.nativeConversation;
     const archiveLabel =
         actions.archiveMessage ??
-        session.archiveReason ??
+        cardReason(session.archiveReason) ??
         (actions.spinning
-            ? "正在归档会话"
+            ? cardText("archiving")
             : actions.canSubmit
-              ? "归档会话"
-              : "请等待当前操作完成或刷新会话");
+              ? common("archive")
+              : cardText("wait"));
     return (
         <div class="card-title-row">
             <button
                 class={["title card-title", { running }]}
                 type="button"
                 aria-label={running ? sessionTitle(session) : undefined}
-                aria-description={running ? "进行中" : undefined}
+                aria-description={running ? stateName("in_progress") : undefined}
                 data-action={preview ? "preview" : "open-conversation"}
                 data-side-chat-focus=""
                 disabled={model.savingSessionId === session.id}
-                title={`${preview ? "预览回复" : "打开会话"}：${sessionTitle(session)}`}
+                title={cardText(preview ? "preview" : "open", { title: sessionTitle(session) })}
                 aria-controls={preview ? "reply-reader" : undefined}
                 aria-expanded={preview ? model.selectedId === session.id : undefined}>
                 {session.state !== "in_progress" && session.hasUnreadTurn && <UnreadTurn />}
@@ -381,11 +394,11 @@ export default function SessionCard(props: SessionCardProps) {
                         type="button"
                         class="manual-state"
                         data-action="resume-automatic"
-                        title="点击恢复自动归列"
-                        aria-label={`人工管理，恢复自动归列：${sessionTitle(session)}`}
+                        title={cardText("resumeHint")}
+                        aria-label={cardText("resumeFor", { title: sessionTitle(session) })}
                         disabled={!actions.canAdjust}
                         onClick={() => dependencies.move(session, null)}>
-                        人工管理
+                        {cardText("manual")}
                     </button>
                 )}
                 {session.hasSideChatError && <SideChatFailure />}
@@ -398,7 +411,7 @@ export default function SessionCard(props: SessionCardProps) {
                     data-action="finish-restore"
                     disabled={props.model.busy || !session.canOpen}
                     onClick={() => dependencies.restorePlacement(session.id)}>
-                    完成恢复
+                    {cardText("restore")}
                 </button>
             )}
         </article>

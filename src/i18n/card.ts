@@ -1,0 +1,50 @@
+import { messages } from "./core.js";
+
+export const cardText = messages({
+    input: { "en-US": "New input", "zh-CN": "有新输入" },
+    cloudInput: { "en-US": "New input, review needed", "zh-CN": "有新输入，待复核" },
+    readOnly: { "en-US": "View only", "zh-CN": "当前仅供查看" },
+    project: { "en-US": "Project assignment unconfirmed", "zh-CN": "项目归属待确认" },
+    editReason: { "en-US": "Edit reason for deferring", "zh-CN": "编辑搁置原因" },
+    addReason: { "en-US": "Add reason for deferring", "zh-CN": "补写搁置原因" },
+    readSticky: { "en-US": "Read-only sticky note", "zh-CN": "只读便签" },
+    stickyFor: { "en-US": "{action}: {text}", "zh-CN": "{action}：{text}" },
+    editNoteFor: { "en-US": "Edit note: {note}", "zh-CN": "编辑备注：{note}" },
+    cached: {
+        "en-US": "Last catalog snapshot. Current status unconfirmed.",
+        "zh-CN": "上次目录快照，当前状态待确认",
+    },
+    history: {
+        "en-US": "Cached history. The current catalog hasn’t confirmed this session.",
+        "zh-CN": "历史缓存，当前目录未确认此会话",
+    },
+    suggest: { "en-US": "Suggest a title with AI", "zh-CN": "AI 建议标题" },
+    suggestHint: {
+        "en-US": "Generate a title from the recent conversation",
+        "zh-CN": "根据最近对话生成标题",
+    },
+    archiving: { "en-US": "Archiving session", "zh-CN": "正在归档会话" },
+    wait: {
+        "en-US": "Wait for the current action to finish or refresh the session.",
+        "zh-CN": "请等待当前操作完成或刷新会话",
+    },
+    preview: { "en-US": "Preview reply: {title}", "zh-CN": "预览回复：{title}" },
+    open: { "en-US": "Open session: {title}", "zh-CN": "打开会话：{title}" },
+    resumeHint: { "en-US": "Resume automatic placement", "zh-CN": "点击恢复自动归列" },
+    resumeFor: {
+        "en-US": "Manual placement. Resume automatic placement for {title}",
+        "zh-CN": "人工管理，恢复自动归列：{title}",
+    },
+    manual: { "en-US": "Manual", "zh-CN": "人工管理" },
+    restore: { "en-US": "Finish restoring", "zh-CN": "完成恢复" },
+    resume: { "en-US": "Resume automatic placement", "zh-CN": "恢复自动归列" },
+    editSticky: { "en-US": "Edit sticky note", "zh-CN": "编辑便签" },
+    addSticky: { "en-US": "Add sticky note", "zh-CN": "写便签" },
+    addNote: { "en-US": "Add note", "zh-CN": "添加备注" },
+    rename: { "en-US": "Rename session", "zh-CN": "修改会话标题" },
+    info: { "en-US": "Session details", "zh-CN": "会话信息" },
+    unknown: { "en-US": "Execution status unconfirmed", "zh-CN": "执行状态未确认" },
+    sorted: { "en-US": " · Current sort", "zh-CN": " · 当前排序" },
+    note: { "en-US": "Note: {note}", "zh-CN": "备注　{note}" },
+    more: { "en-US": "More actions for {title}", "zh-CN": "更多操作：{title}" },
+});

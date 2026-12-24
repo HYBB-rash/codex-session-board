@@ -226,7 +226,7 @@ function checkContent(
     );
 }
 
-async function checkActions({ row, find, root, calls }, { review, project }) {
+async function checkActions({ row, find, root, calls }, { review, project, blocked: blockedCard }) {
     const card = row(review);
     const title = card.querySelector(".card-title");
     const visible = () =>
@@ -246,7 +246,34 @@ async function checkActions({ row, find, root, calls }, { review, project }) {
             find(".session-info").textContent.includes(project.label),
         "missing date or project",
     );
-    find(".session-info button").click();
+    const dialog = find(".session-info");
+    const close = find(".session-info button");
+    const requests = calls.length;
+    const blocked = row(blockedCard).querySelector(".card-excerpt");
+    const running = find(".running-ring").closest(".card-title");
+    for (const [lang, info, state, reason] of [
+        ["en-US", "Session details", "In progress", "Waiting for your approval to continue."],
+        ["zh-CN", "会话信息", "进行中", "等待你批准后继续执行。"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "card language did not update");
+        requireInBrowser(
+            find(".session-info[open]") === dialog &&
+                root.activeElement === close &&
+                requests === calls.length &&
+                row(review) === card &&
+                title.textContent === review.title &&
+                card.querySelector(".card-excerpt").textContent === review.reviewExcerpt,
+            "switching language interrupted card details or replaced user content",
+        );
+        requireInBrowser(
+            dialog.ariaLabel === info &&
+                running.ariaDescription === state &&
+                blocked.textContent === reason,
+            "card labels or blocker were not translated",
+        );
+    }
+    close.click();
     await until(
         () => !find(".session-info[open]") && root.activeElement === trigger,
         "information did not return focus",
@@ -327,7 +354,7 @@ function checkRunningTitle(root, marker, { running, manual }) {
     const box = marker.getBoundingClientRect();
     requireInBrowser(
         title.textContent === running.title &&
-            title.getAttribute("aria-description") === "进行中" &&
+            title.ariaDescription?.trim() &&
             marker.getAttribute("aria-hidden") === "true" &&
             !title.querySelector("[tabindex], button, a"),
         "the ring changed the title, tab order or accessible status",

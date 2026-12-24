@@ -122,7 +122,9 @@ function controls(client, { board, ui, id, refresh }) {
         async blank() {
             const card = await info();
             assert.equal(card.state, "deferred");
-            assert.match(await evaluate(`${sticky}.ariaLabel`), /补写搁置原因/);
+            assert.ok(
+                await evaluate(`${sticky}.title && ${sticky}.ariaLabel.includes(${sticky}.title)`),
+            );
             assert.equal(await evaluate(`${sticky}.classList.contains("sticky-empty")`), true);
             assert.ok(card.sticky.trim());
             assert.equal(

@@ -245,12 +245,11 @@ async function checkOpening(view, fixture) {
         row.querySelector(".side-chat-failure[title]") && view.inColumn(review, "review"),
         "side chat changed main placement",
     );
-    check(
-        !row.textContent.includes("有新输入") && !view.row(waiting).textContent.includes("待复核"),
-        "duplicate input notice",
-    );
-    const input = view.row(waiting).querySelector(".follow");
-    if (view.find(".column")) check(input?.textContent === "有新输入", "input caption lost");
+    check(!row.querySelector("[data-notice=followUp]"), "duplicate input notice");
+    if (view.find(".column")) {
+        const inputs = view.row(waiting).querySelectorAll("[data-notice=followUp]");
+        check(inputs.length === 1 && inputs[0].textContent.trim(), "input caption lost");
+    }
     view.open(revoked);
     view.open(idle);
     await until(() => fixture.opened.length, "plain session cannot open");

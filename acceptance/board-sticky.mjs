@@ -191,7 +191,8 @@ export async function stickyEdits(mount) {
                 button.matches(".sticky-strip .sticky-note.sticky-empty:enabled") &&
                 paper() === view.card().firstElementChild &&
                 button.textContent === hint &&
-                button.ariaLabel.includes("补写搁置原因")
+                button.ariaLabel.includes(card.title) &&
+                button.ariaLabel.includes(button.title)
             );
         }
         for (const text of ["核对后再发", "", "补写原因"]) {
