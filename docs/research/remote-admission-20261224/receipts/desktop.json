@@ -1,0 +1,103 @@
+{
+  "host": "chatgpt-26.1215.41732-1.x86_64",
+  "revision": "2d4952de0e178af31e71b7012cb5a01456ca515d",
+  "appSha256": "af95efd6dc50abdb2cf284793127733388e6ebc701081539f0faeb5505b0d533",
+  "enhanced": [
+    {
+      "run": "196-default",
+      "sha256": "15549d3c0e8090d0109cd609c485a7773c4d48225474e7245670ce254bbb93b7",
+      "enhancer": "1.5.96",
+      "mode": "default",
+      "main": "stdio",
+      "connectedPair": false,
+      "workspaceSwitching": "function",
+      "listSessions": "function",
+      "pendingAt22s": true,
+      "mounted": false,
+      "reason": "context-unavailable",
+      "workspace": false
+    },
+    {
+      "run": "196-invalid",
+      "sha256": "5875a0a4e9a174864c1379ce63ccf7805949641f5bcaf9054e84f102e6b574fd",
+      "enhancer": "1.5.96",
+      "mode": "invalid",
+      "main": "stdio",
+      "connectedPair": false,
+      "workspaceSwitching": "function",
+      "listSessions": "function",
+      "pendingAt22s": true,
+      "mounted": false,
+      "reason": "context-unavailable",
+      "workspace": false
+    },
+    {
+      "run": "196-valid",
+      "sha256": "3967c06b7805b3bcfcbd7774a076dff2e0f4e10165786632f116a308f9d17c0d",
+      "enhancer": "1.5.96",
+      "mode": "valid",
+      "main": "websocket",
+      "connectedPair": true,
+      "workspaceSwitching": "undefined",
+      "listSessions": "undefined",
+      "pendingAt22s": true,
+      "mounted": false,
+      "reason": "context-unavailable",
+      "workspace": false
+    }
+  ],
+  "official": [
+    {
+      "run": "native-launcher",
+      "sha256": "e04c662ac7eb886dec7b03d6dcc3ebcd107fad73604e85eeac9801285db31925",
+      "status": "running",
+      "appServerVersion": "0.179.0-alpha.5.1",
+      "main": "stdio",
+      "childFlag": true,
+      "hasPluginOverride": true,
+      "connectedUnixPeers": 0
+    },
+    {
+      "run": "managed-launcher",
+      "sha256": "d56027002ae8cdab00d0000744ce0fcf7d8dfc43f4ad3eb9736211a02083e447",
+      "status": "running",
+      "appServerVersion": "0.180.0",
+      "main": "stdio",
+      "childFlag": true,
+      "hasPluginOverride": true,
+      "connectedUnixPeers": 0
+    },
+    {
+      "run": "native-binary",
+      "sha256": "f8c45962e299e9eed8dfae4274d53ed13021d97d4120b6a566d8f7b8fc7d235c",
+      "status": "running",
+      "appServerVersion": "0.179.0-alpha.5.1",
+      "main": "stdio",
+      "childFlag": true,
+      "hasPluginOverride": true,
+      "connectedUnixPeers": 0
+    },
+    {
+      "run": "managed-binary",
+      "sha256": "76727709e8e6b46ecb61c5b437be385e01ae404cf6726bfdc678514c5e86d431",
+      "status": "running",
+      "appServerVersion": "0.180.0",
+      "main": "stdio",
+      "childFlag": true,
+      "hasPluginOverride": true,
+      "connectedUnixPeers": 0
+    }
+  ],
+  "bundledStart": [
+    {
+      "run": "builtin-daemon-launcher",
+      "sha256": "c2bc84ec91572cef44c5765be096a81d2fa1eed015f806f380e9e970533f7688",
+      "outcome": "no complete local package"
+    },
+    {
+      "run": "builtin-daemon-binary",
+      "sha256": "8aedd456f7fc21a5d6d2454d13004f4a67d010a741b343e93c512a73f355c115",
+      "outcome": "no complete local package"
+    }
+  ]
+}
