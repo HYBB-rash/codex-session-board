@@ -1,5 +1,7 @@
 {
     "id": "/",
+    "name": "Codex Enhancer",
+    "short_name": "Enhancer",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",

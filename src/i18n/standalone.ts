@@ -1,4 +1,3 @@
-import { common } from "./common.js";
 import { type Locale, messages } from "./core.js";
 
 export const standalone = messages({
@@ -41,8 +40,6 @@ export const standalone = messages({
 export function manifestLabels(lang: Locale) {
     return {
         lang,
-        name: common.catalog.board[lang],
-        short_name: standalone.catalog.title[lang],
         description: standalone.catalog.description[lang],
     };
 }
