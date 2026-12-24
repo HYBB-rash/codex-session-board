@@ -61,12 +61,24 @@ function mount(mountEnhancerBoard, session) {
     window.board = { root, actions };
 }
 
-async function writePage(folder) {
+async function writePage(folder, voice) {
     const built = await build({
         configFile: fileURLToPath(
             new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
         ),
         logLevel: "error",
+        resolve: {
+            alias: voice
+                ? [
+                      {
+                          find: /.*extensions\/desktop\/sticky-dictation$/,
+                          replacement: fileURLToPath(
+                              new URL("./sticky-voice-fixture.mjs", import.meta.url),
+                          ),
+                      },
+                  ]
+                : [],
+        },
         build: {
             write: false,
             lib: { entry: "src/ui/entry/desktop/mount.ts", formats: ["iife"], name: "desktop" },
@@ -86,7 +98,7 @@ async function writePage(folder) {
     return pathToFileURL(page).href;
 }
 
-async function start(context) {
+async function start(context, voice = false) {
     const folder = await mkdtemp(join(tmpdir(), "sticky-"));
     const profile = join(folder, "profile");
     let chrome, closed, socket;
@@ -96,7 +108,7 @@ async function start(context) {
         await closed;
         await rm(folder, { recursive: true, force: true, maxRetries: 3 });
     });
-    const url = await writePage(folder);
+    const url = await writePage(folder, voice);
     const browser =
         process.env.BOARD_TEST_BROWSER ??
         (process.platform === "darwin"
@@ -165,7 +177,7 @@ function input(socket) {
             type: "mouseReleased",
             button: "left",
             clickCount: 1,
-            ...points.at(-1),
+            ...(points.at(-1) ?? from),
         });
     }
     async function key(key, windowsVirtualKeyCode) {
@@ -206,6 +218,7 @@ test("sticky presses cannot move or open a card while title drags still work", a
     assert.deepEqual(await report(), [false], "dragging over a fixed card opened it");
     await mouse(note, { ...note, x: note.x + 1 });
     assert.deepEqual(await report(), ["sticky-dialog"], "small pointer jitter prevented editing");
+    assert.equal(await evaluate(socket, '!!board.root.querySelector(".voice-start")'), false);
     await key("Escape", 27);
     const restored = () => pollOfficial(2000, () => evaluate(socket, `(${restoredFocus})()`));
     assert.ok(await restored(), "closing the editor did not return focus to the sticky");
@@ -224,4 +237,83 @@ test("sticky presses cannot move or open a card while title drags still work", a
     assert.ok(await restored());
     await mouse(title, note, review, review);
     assert.deepEqual(await report(), ["drag", "resume-automatic", false]);
+});
+
+async function openVoice(context) {
+    const socket = await start(context, true);
+    const { mouse, key } = input(socket);
+    const run = (expression) => evaluate(socket, expression);
+    const wait = (expression) =>
+        pollOfficial(2000, async () => (await run(expression)) || undefined);
+    const points = await pollOfficial(4000, () => run(`(${positions})()`));
+    await mouse(points.note);
+    await wait("!!board.root.querySelector('.voice-start')");
+    await run(`window.find = selector => board.root.querySelector(selector);
+        window.field = find("#defer-reason");
+        window.latest = () => inputs.at(-1); true`);
+    const tap = async (selector) => {
+        const point = await wait(`(() => {
+            const button = find('${selector}');
+            if(!button || button.disabled || find('#editor').getAnimations().length) return;
+            const {x,y,width,height} = button.getBoundingClientRect();
+            return {x:x+width/2,y:y+height/2};
+        })()`);
+        assert.ok(point, selector);
+        await mouse(point);
+    };
+    return { run, tap, key, wait };
+}
+
+test("sticky dictation previews only, restores cancelled text and requires confirmation", async (context) => {
+    const { run, tap, key, wait } = await openVoice(context);
+    assert.equal(await run('find(".voice-start").click(); inputs.length'), 0);
+    await run("field.setSelectionRange(1,3);true");
+    await tap(".voice-start");
+    await run("latest().preview('周五');true");
+    assert.deepEqual(await run('[field.value, field.readOnly, !!find("#save"), board.actions]'), [
+        "等周五",
+        true,
+        false,
+        [],
+    ]);
+    await key("Escape", 27);
+    assert.equal(await wait("latest().signal.aborted && !!find('.voice-start')"), true);
+    assert.deepEqual(await run("[field.value,field.selectionStart,field.selectionEnd]"), [
+        "等回复",
+        1,
+        3,
+    ]);
+    await tap(".voice-start");
+    await run("inputs[0].resolve('迟到的文字'); latest().preview('明天');true");
+    await tap(".voice-stop");
+    assert.equal(await run("field.value"), "等明天");
+    await run("latest().resolve('明天开会');true");
+    assert.equal(
+        await wait("field.value==='等明天开会' && board.root.activeElement===field"),
+        true,
+    );
+    assert.deepEqual(await run("[field.selectionStart,board.actions]"), [5, []]);
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    await run("latest().resolve('再讨论');true");
+    assert.equal(await wait("field.value==='等明天开会再讨论'"), true);
+    await tap("#save");
+    assert.deepEqual(await run("board.actions"), ["edit-defer-reason"]);
+});
+
+test("sticky dictation keeps the draft on denial and ignores a result after dismissal", async (context) => {
+    const { run, tap, wait } = await openVoice(context);
+    await tap(".voice-start");
+    await run("latest().reject(new DOMException('denied','NotAllowedError'));true");
+    assert.equal(await wait("find('#sticky-feedback')?.textContent.includes('麦克风')"), true);
+    assert.equal(await run("field.value"), "等回复");
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    await tap('[aria-label="取消听写"]');
+    await tap("#cancel");
+    await wait("!find('#editor')?.open");
+    await tap(".card:not([draggable=true]) .sticky-note");
+    await run("latest().resolve('不属于此卡');true");
+    assert.equal(await run("find('#defer-reason').value"), "等回复");
+    assert.deepEqual(await run("board.actions"), []);
 });

@@ -273,7 +273,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from "vue";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import type { RecentResult } from "./archive/recent-results";
@@ -283,6 +283,7 @@ import { projectSearch } from "./browse/project-choices";
 import { GlobalAttention, ProjectSwitcher } from "./browse/project-switcher";
 import { type BoardRequest, type BoardSnapshot, startBoardPage } from "./controller";
 import SessionEditor from "./edit/SessionEditor.vue";
+import { stickyVoice } from "./edit/sticky-voice";
 import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";
 import ProjectManager from "./projects/ProjectManager.vue";
@@ -301,6 +302,7 @@ const newSessionSources = [
 ] as const;
 
 const props = defineProps<BoardPageProps>();
+provide(stickyVoice, props.dictation);
 const page = useTemplateRef("page");
 const editor = useTemplateRef("editor");
 const preview = useTemplateRef("preview");

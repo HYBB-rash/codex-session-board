@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import { desktopDictation } from "../../../extensions/desktop/sticky-dictation";
 import type { ConnectResults, MountBoard } from "../../../runtime/preload";
 import { bindDesktopResults } from "../../archive/pilot";
 import { createWindowResults, type WindowResults } from "../../archive/recent-results";
@@ -33,6 +34,7 @@ export const mountEnhancerBoard: MountBoard = (
     });
     const unmount = mountBoardPage(root, request, {
         visible,
+        dictation: desktopDictation,
         close,
         conversation,
         filterMemory: windowFilters,

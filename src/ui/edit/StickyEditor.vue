@@ -3,17 +3,29 @@
     <textarea
         ref="input"
         id="defer-reason"
-        v-model="text"
+        v-model="display"
         maxlength="2000"
         aria-label="搁置原因"
         :placeholder="placeholder"
-        :readonly="busy || changed"
+        :readonly="busy || changed || !!phase"
         :aria-describedby="message ? 'sticky-feedback' : undefined"
         @input="notice = ''" />
     <div v-if="message" id="sticky-feedback" class="sticky-message" role="alert">{{ message }}</div>
-    <div class="sticky-actions">
+    <div v-if="phase" class="sticky-actions">
+        <span class="voice-state" role="status">{{ phase }}<span v-if="phase === '录音中'" aria-hidden="true"> · {{ elapsed }} 秒</span></span>
+        <button type="button" aria-label="取消听写" @click="cancel">取消</button>
+        <button v-if="phase === '录音中'" type="button" class="voice-stop" @click="stop">停止</button>
+    </div>
+    <div v-else class="sticky-actions">
+        <button v-if="dictate" type="button" class="voice-start" aria-label="开始听写"
+                title="使用 Codex 听写，录音将交由官方服务转录" :disabled="busy || changed" @mousedown.prevent @click="start">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <rect x="9" y="2.5" width="6" height="12" rx="3"/>
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/>
+            </svg>
+        </button>
         <button id="cancel" type="button" :disabled="busy" @click="finish">取消</button>
-        <button id="save" type="submit" :disabled="busy || changed">确认</button>
+        <button id="save" type="submit" :disabled="busy || changed || tooLong">确认</button>
     </div>
 </form>
 </template>
@@ -27,6 +39,7 @@ import { stickyTone } from "../shared/card/sticky-color";
 import { stickyPrompt } from "../shared/card/sticky-prompts";
 import { reasonDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
+import { useStickyVoice } from "./sticky-voice";
 
 const props = defineProps<{ card: BoardSession; ports: EditorPorts["reason"] }>();
 const emit = defineEmits<{ busy: [value: boolean]; close: [] }>();
@@ -39,7 +52,13 @@ const text = ref(draft ?? original);
 const busy = ref(false);
 const notice = ref(draft === undefined ? "" : "已恢复未保存的便签，请核对。");
 const changed = computed(() => !busy.value && !matchesSessionMove(card, ports.current(card)));
-const message = computed(() => changed.value ? "原搁置已变化。可复制文字，关闭后重新核对。" : notice.value);
+const { phase, display, dictate, start, stop, cancel, elapsed } = useStickyVoice(input, text, notice, computed(() => busy.value || changed.value));
+const tooLong = computed(() => text.value.length > 2000);
+const message = computed(() => {
+    if (changed.value) return "原搁置已变化。可复制文字，关闭后重新核对。";
+    if (phase.value) return "";
+    return tooLong.value ? "内容超过 2000 字，请精简后确认。" : notice.value;
+});
 const source = ports.button(card);
 const tone = source ? stickyTone(source) : 0;
 let animation: Animation | undefined;
@@ -93,6 +112,7 @@ async function finish() {
 }
 
 function requestClose() {
+    if (phase.value) return cancel();
     if (busy.value) return;
     if (text.value === original) return void finish();
     notice.value = "修改尚未保存，请确认或取消。";
@@ -100,7 +120,7 @@ function requestClose() {
 }
 
 async function save() {
-    if (busy.value || changed.value) return;
+    if (busy.value || changed.value || phase.value || tooLong.value) return;
     const reason = text.value.trim();
     if (reason === original.trim()) return finish();
     lock(true);

@@ -221,6 +221,29 @@ dialog.sticky-dialog::backdrop {
     font-size: 14px;
     padding: 6px 14px;
 }
+.sticky-actions .voice-start {
+    margin-inline-end: auto;
+    padding: 6px;
+}
+.sticky-actions .voice-start svg {
+    display: block;
+}
+.sticky-actions .voice-state {
+    display: flex;
+    align-items: center;
+    margin-inline-end: auto;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.voice-state::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-inline-end: 6px;
+    background: #b52628;
+}
+.sticky-actions .voice-stop,
 .sticky-actions #save {
     color: var(--paper-light);
     background: var(--paper-ink);
