@@ -194,7 +194,11 @@ function packageMcp(directory) {
                     server.args,
                     {
                         cwd: new URL(server.cwd, root),
-                        env: { ...process.env, CODEX_ENHANCER_STATE_DIR: directory },
+                        env: {
+                            ...process.env,
+                            CODEX_ENHANCER_STATE_DIR: directory,
+                            CODEX_ENHANCER_LANGUAGE: "en-US",
+                        },
                         timeout: 10_000,
                         maxBuffer: 4 * 1024 * 1024,
                     },
@@ -231,7 +235,7 @@ test("the MCP plugin serves the board page without a global entrypoint", async (
     );
     const view = tools.tools.find(({ name }) => name === "board_view");
     assert.ok(view);
-    assert.equal(view.title, "会话看板");
+    assert.equal(view.title, "Session board");
     assert.equal(view.annotations.readOnlyHint, true);
     assert.deepEqual(view._meta.ui.visibility, ["app", "model"]);
     assert.deepEqual(view.icons[0], {
@@ -240,7 +244,7 @@ test("the MCP plugin serves the board page without a global entrypoint", async (
     });
     const resourceUri = view._meta.ui.resourceUri;
     assert.deepEqual(listed.resources, [
-        { uri: resourceUri, name: "会话看板", mimeType: "text/html;profile=mcp-app" },
+        { uri: resourceUri, name: view.title, mimeType: "text/html;profile=mcp-app" },
     ]);
     const [published, opened, snapshot] = await mcp.call([
         ["resources/read", { uri: resourceUri }],

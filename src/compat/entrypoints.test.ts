@@ -17,10 +17,12 @@ import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { getLocale, setLocale } from "../i18n/core.js";
 import { hostUnavailableError, isHostUnavailableError } from "./board-availability.js";
 import { connectBoard } from "./client.js";
 import { createMcpHandler, resourceUri } from "./mcp.js";
 import { assetsDirectory, type BoardRequest, loadOperations } from "./operations.js";
+import { retiredRequest } from "./protocol.js";
 import { startBoardServer } from "./server.js";
 import { readReceipt, writeReceipt } from "./service/receipt.js";
 
@@ -802,9 +804,8 @@ test("shared operation schemas describe actual navigation and only supported Cod
     };
     const find = (name: string) => tools.find((tool) => tool.name === name);
     assert.equal(find("board_open")?.annotations.readOnlyHint, false);
-    assert.match(find("board_open")?.title ?? "", /关闭看板/);
-    assert.match(find("board_connect")?.title ?? "", /打开.*设置/);
-    assert.match(find("board_ssh_setup")?.title ?? "", /打开.*设置/);
+    assert.equal(find("board_connect")?.annotations.readOnlyHint, false);
+    assert.equal(find("board_ssh_setup")?.annotations.readOnlyHint, false);
     assert.doesNotMatch(
         JSON.stringify(find("board_update")?.inputSchema),
         /cloudState|set-cloud-state/,
@@ -839,13 +840,14 @@ test("retired private routes and sort requests never reach an authorized board",
     };
     const headers = { "X-CSRF-Token": requestToken };
     const retired = { id: "old", kind: "todo", recordKey: "todo.old" };
-    const call = async (name: string, payload: object, reason = /已退役/) => {
+    const call = async (name: string, payload: object) => {
         const result = (await answer("tools/call", { name, arguments: payload })) as {
             isError?: boolean;
             content: { text: string }[];
         };
         assert.equal(result.isError, true);
-        assert.match(result.content[0]?.text ?? "", reason);
+        if (name === "board_priority") assert.equal(result.content[0]?.text, "Unknown board tool.");
+        else assert.equal(result.content[0]?.text, retiredRequest);
     };
     for (const name of ["open", "options", "run", "delete", "delete-status", "reconcile"]) {
         const path = `/api/todo/${name}`;
@@ -855,7 +857,7 @@ test("retired private routes and sort requests never reach an authorized board",
         await call(`board_todo_${name.replaceAll("-", "_")}`, retired);
     }
     assert.equal((await post(url, "/api/priority", retired, headers)).status, 404);
-    await call("board_priority", retired, /未知看板工具/);
+    await call("board_priority", retired);
     const sort = { state: "todo", field: "updated_at", direction: "asc", version: 0 };
     await assert.rejects(client.request("/api/column-sort", sort), /已退役/);
     await call("board_sort", sort);
@@ -897,5 +899,39 @@ test("incompatible replies expose no draft text to HTTP, MCP metadata, MCP text 
             assert.deepEqual(Object.keys(response).sort(), ["content", "isError"]);
             assert.doesNotMatch(JSON.stringify(response), /private-retired-draft/);
         }
+    }
+});
+
+test("MCP tool, resource and instruction translations preserve every operation and permission", async (t) => {
+    const original = getLocale();
+    t.after(() => setLocale(original));
+    let previous: unknown;
+    for (const [locale, board, close, settings] of [
+        ["en-US", "Session board", /close the board/, /open.*settings/i],
+        ["zh-CN", "会话看板", /关闭看板/, /打开.*设置/],
+    ] as const) {
+        setLocale(locale);
+        const answer = mcp(async () => assert.fail("no operation during discovery"));
+        const { tools } = (await answer("tools/list")) as {
+            tools: { name: string; title: string; description: string }[];
+        };
+        const { resources } = (await answer("resources/list")) as { resources: { name: string }[] };
+        const { instructions } = (await answer("initialize")) as { instructions: string };
+        assert.equal(resources[0]?.name, board);
+        assert.equal(tools[0]?.title, board);
+        assert.equal(tools[0]?.description, instructions);
+        const titles = new Map(tools.map((tool) => [tool.name, tool.title]));
+        assert.match(titles.get("board_open") ?? "", close);
+        for (const name of ["board_connect", "board_ssh_setup"])
+            assert.match(titles.get(name) ?? "", settings);
+        for (const operation of loadOperations()) {
+            const title = titles.get(operation.tool);
+            assert.ok(title && title !== "—");
+            if (locale === "en-US") assert.doesNotMatch(title, /\p{Script=Han}/u);
+            else assert.equal(title, operation.title);
+        }
+        const schema = tools.map(({ title: _title, description: _description, ...rest }) => rest);
+        if (previous) assert.deepEqual(schema, previous);
+        previous = schema;
     }
 });

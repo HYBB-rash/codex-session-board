@@ -97,7 +97,7 @@ const changeProject = fields(
     ["action", "operationId"],
 );
 
-const definitions: Record<string, Definition> = {
+const definitions = {
     Snapshot: ["GET", "/api/sessions", "读取会话状态"],
     Update: [
         "POST",
@@ -144,9 +144,11 @@ const definitions: Record<string, Definition> = {
     Refresh: ["POST", "/api/refresh", "重新发现"],
     PluginUpdateStatus: ["GET", "/api/plugin-update", "读取插件更新状态"],
     PluginUpdateStart: ["POST", "/api/plugin-update", "检查并安装本机插件候选版"],
-};
+} satisfies Record<string, Definition>;
 
-export const operationRegistry = Object.entries(definitions).map(
+const entries = Object.entries(definitions) as [keyof typeof definitions, Definition][];
+
+export const operationRegistry = entries.map(
     ([action, [method, path, title, schema = noArguments, readOnly = method === "GET"]]) => ({
         action,
         method,

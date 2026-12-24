@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { errorText } from "../error-text.js";
+import { mcpText, operationTitle } from "../i18n/mcp.js";
 import { isHostUnavailableError, offlineSnapshot } from "./board-availability.js";
 import { privateResultField } from "./mcp-result.js";
 import {
@@ -18,7 +19,6 @@ import { publicResult, retiredRequest } from "./protocol.js";
 export const resourceUri = "ui://session-board/index.html";
 const mimeType = "text/html;profile=mcp-app";
 const publisher = "board_view";
-const description = "会话看板。通过当前 Codex 窗口的已连接主机读取和管理会话。";
 const legacyHidden = new Set([
     "NewReset",
     "Connect",
@@ -43,17 +43,17 @@ function toolDescriptions(operations: Operation[], icon: string) {
     return [
         {
             name: publisher,
-            title: "会话看板",
-            description,
+            title: mcpText("board"),
+            description: mcpText("description"),
             icons,
             inputSchema: { type: "object", additionalProperties: false },
             annotations: { readOnlyHint: true },
             _meta: { ui: { resourceUri, visibility: ["app", "model"] } },
         },
-        ...operations.map(({ action, tool, title, readOnly, schema }) => ({
+        ...operations.map(({ action, tool, readOnly, schema }) => ({
             name: tool,
-            title,
-            description: title,
+            title: operationTitle(action),
+            description: operationTitle(action),
             inputSchema: schema,
             icons,
             annotations: {
@@ -80,7 +80,7 @@ async function callTool(operations: Operation[], options: McpOptions, parameters
         if (parameters.name === publisher) return toolResult({ ready: true });
         if (typeof parameters.name === "string" && parameters.name.startsWith("board_todo_"))
             throw new Error(retiredRequest);
-        if (!operation) throw new Error("未知看板工具");
+        if (!operation) throw new Error(mcpText("missingTool"));
         const payload = argumentsFor(operation, parameters.arguments ?? {});
         const result = publicResult(operation.path, await options.request(operation.path, payload));
         const field = privateResultField(operation.action);
@@ -103,7 +103,7 @@ class RpcError extends Error {
 }
 
 function readResource(uri: unknown, assets: string) {
-    if (uri !== resourceUri) throw new RpcError(-32602, "未知界面资源");
+    if (uri !== resourceUri) throw new RpcError(-32602, mcpText("missingResource"));
     return {
         contents: [
             {
@@ -142,18 +142,20 @@ function operationsFor(options: McpOptions) {
             protocolVersion: protocol(protocolVersion),
             capabilities: { tools: {}, resources: {} },
             serverInfo: { name: "codex-session-board", version: options.version },
-            instructions: description,
+            instructions: mcpText("description"),
         }),
         ping: () => ({}),
         "tools/list": () => ({ tools: list }),
         "tools/call": (parameters) => callTool(operations, options, parameters),
-        "resources/list": () => ({ resources: [{ uri: resourceUri, name: "会话看板", mimeType }] }),
+        "resources/list": () => ({
+            resources: [{ uri: resourceUri, name: mcpText("board"), mimeType }],
+        }),
         "resources/templates/list": () => ({ resourceTemplates: [] }),
         "resources/read": ({ uri }) => readResource(uri, assets),
     };
     return (method: string, parameters: McpParameters) => {
         const run = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
-        if (!run) throw new RpcError(-32601, "未知 MCP 方法");
+        if (!run) throw new RpcError(-32601, mcpText("missingMethod"));
         return run(parameters);
     };
 }
@@ -178,7 +180,7 @@ export function createMcpHandler(options: McpOptions) {
             typeof request.method !== "string" ||
             (id !== undefined && id !== null && typeof id !== "string" && typeof id !== "number")
         ) {
-            return rpcError(null, -32600, "MCP 请求无效");
+            return rpcError(null, -32600, mcpText("invalidRequest"));
         }
         if (id === undefined) return undefined;
         try {
