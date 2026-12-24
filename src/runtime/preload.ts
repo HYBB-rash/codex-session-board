@@ -29,6 +29,7 @@ import {
     stopMainWatch,
     type WatchMainConversation,
 } from "../extensions/desktop/main-conversation.js";
+import { installAutomaticTitles } from "../extensions/desktop/title-generation.js";
 import { afterLocalDraftBinding, isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
@@ -803,6 +804,7 @@ export function start(
         window.addEventListener("pagehide", host.stop, { once: true, signal });
         services = startSessionServices(mountBoard, mountTasks, connectResults, signal);
         host.mountUi();
+        void installAutomaticTitles(signal).catch(() => undefined);
     } catch (error) {
         host.stop();
         proof("preload-failed", {
