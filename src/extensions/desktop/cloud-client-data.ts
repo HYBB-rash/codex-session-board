@@ -80,7 +80,7 @@ function readArchive(
     }
 }
 
-function* loadedQueries(client: QueryClient | undefined) {
+export function* loadedQueries(client: QueryClient | undefined) {
     for (const query of client?.getQueryCache().getAll() ?? []) {
         const { queryKey, state } = object(query) ?? {};
         if (!Array.isArray(queryKey)) continue;

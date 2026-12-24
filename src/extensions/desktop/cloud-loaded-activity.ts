@@ -341,6 +341,21 @@ export function loadedBranchSignals(
                 if (target) bound.requestStop(target.id, target.activity);
             } catch {}
         },
+        selectedBranch(id: ThreadId, projectId: string | null, cached: unknown) {
+            if (!fl || !scope.get(fl, id)) return cached;
+            const { Jv, uh, zn } = atoms;
+            if (
+                !Jv ||
+                !Od ||
+                !uh ||
+                !zn ||
+                scope.get(uh, id) !== "tpp" ||
+                scope.get(zn, id) !== projectId ||
+                (iU && scope.get(iU, id) != null)
+            )
+                return;
+            return { mapping: scope.get(Jv, id), current_node: scope.get(Od, id) };
+        },
         matches(row: CloudConversation) {
             if (!fl || !scope.get(fl, row.id)) return true;
             if (atoms.uh && scope.get(atoms.uh, row.id) !== row.origin) return false;

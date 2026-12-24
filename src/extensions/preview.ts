@@ -34,7 +34,7 @@ function reviewAnswer(turn: Turn | undefined) {
 
 const excerptMarkdown = new MarkdownIt({ html: false });
 
-function plainAnswer(text: string) {
+export function plainAnswer(text: string) {
     const parts: string[] = [];
     for (const block of excerptMarkdown.parse(text.slice(0, 2048), {})) {
         if (block.type !== "inline") continue;
