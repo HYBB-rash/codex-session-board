@@ -983,7 +983,7 @@ function collapseBoard(host: HostState) {
     const page = host.page;
     if (!page?.drawer || !allowed(host, "collapse")) return;
     const { panel, drawer } = page;
-    drawer.stopSlide?.();
+    slideDrawer(panel, drawer, "close");
     drawer.restoreScroll = rememberDrawerScroll(panel);
     const focus = panel.firstElementChild?.shadowRoot?.activeElement;
     if (isHtmlElement(focus) && focus.id !== BOARD_COLLAPSE) drawer.focus = focus;
@@ -1042,11 +1042,23 @@ function revealDrawer(panel: HTMLElement, drawer: BoardDrawer) {
         focus.focus({ preventScroll: true });
     if (!root?.activeElement) root?.getElementById(BOARD_COLLAPSE)?.focus({ preventScroll: true });
     drawer.origin.setAttribute("aria-expanded", "true");
+    slideDrawer(panel, drawer, "open");
+}
+
+function slideDrawer(panel: HTMLElement, drawer: BoardDrawer, action: "open" | "close") {
+    const opening = action === "open";
+    const outside = "translateX(-100%)";
+    const inside = "translateX(0)";
+    const start = drawer.stopSlide ? getComputedStyle(panel).transform : opening ? outside : inside;
+    drawer.stopSlide?.();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const offset = panel.scrollTop - panel.getBoundingClientRect().top;
     const timing = { duration: 300, easing: "cubic-bezier(.2,.75,.25,1)" };
-    const slide = panel.animate({ transform: ["translateX(-100%)", "translateX(0)"] }, timing);
-    const anchor = root
+    const slide = panel.animate(
+        { transform: [start, opening ? inside : outside], display: ["block", "block"] },
+        timing,
+    );
+    const anchor = panel.firstElementChild?.shadowRoot
         ?.getElementById(BOARD_COLLAPSE)
         ?.animate({ transform: [`translateY(${offset}px)`, `translateY(${offset}px)`] }, timing);
     const stop = () => {
@@ -1163,6 +1175,7 @@ function closePage(host: HostState, end: NavigationEnd = "closed"): void {
     host.cover(false);
     const { workspace, drawer, unmount, panel } = page;
     if (drawer) {
+        drawer.stopSlide?.();
         drawer.origin.setAttribute("aria-expanded", "false");
         drawer.stopWatching();
         drawer.style.remove();

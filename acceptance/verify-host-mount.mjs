@@ -1597,6 +1597,19 @@ const fixture = `<!doctype html>
     if (document.querySelector(page) || routeListeners.size || workspace.inert || document.activeElement !== expand ||
         !threadInput.isConnected || threadInput.value !== "unsent")
       throw new Error("collapse did not preserve native input and return focus");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const exit = covered.getAnimations()[0];
+      if (!exit) throw new Error("missing drawer return slide");
+      exit.pause();
+      exit.currentTime = exit.effect.getTiming().duration / 2;
+      const edge = covered.getBoundingClientRect().right;
+      const bounds = workspace.getBoundingClientRect();
+      if (!covered.inert || edge <= bounds.left || edge >= bounds.right)
+        throw new Error("drawer did not slide back across the workspace");
+      exit.finish();
+      await settle();
+      if (covered.checkVisibility()) throw new Error("collapsed drawer remained visible");
+    }
     const releaseEscape = () => document.activeElement.dispatchEvent(new KeyboardEvent("keyup", {
       key: "Escape", bubbles: true, composed: true, cancelable: true,
     }));
@@ -1664,7 +1677,17 @@ const fixture = `<!doctype html>
           !escapeFrom(expand) || !shortcut(expand, "k") || leaked !== 2 || unguarded !== 1)
         throw new Error("native Escape or search was not restored after key release");
       unguarded = 0;
+      const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const returning = current.getAnimations()[0];
+      if (motion && !returning) throw new Error("Escape skipped the drawer slide");
+      if (returning) {
+        returning.pause();
+        returning.currentTime = returning.effect.getTiming().duration / 2;
+      }
+      const interruptedEdge = current.getBoundingClientRect().right;
       expand.click();
+      if (motion && Math.abs(current.getBoundingClientRect().right - interruptedEdge) > 1)
+        throw new Error("reversing the drawer jumped to the edge");
       await settle();
       if (document.querySelector(page) !== current || root.activeElement !== field ||
           routeListeners.size !== 1 || !workspace.inert)
