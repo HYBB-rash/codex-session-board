@@ -1,4 +1,5 @@
 .tasks {
+    scrollbar-color: auto;
     --task-muted: var(
         --color-token-text-secondary,
         color-mix(in srgb, currentColor 65%, transparent)

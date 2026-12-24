@@ -4,6 +4,7 @@ import { sidebarBuild } from "../extensions/desktop/renderer.js";
 
 import { labels, oldArchiveSection } from "../extensions/placement.js";
 import { type MountSidebarTaskView, sidebarDetached } from "../sidebar/contract.js";
+import { scrollbarStyle, watchScrollbar } from "../sidebar/scrollbar.js";
 import { sidebarInputBoundary } from "./interactions.js";
 
 export { nativeModeControl } from "../extensions/desktop/mode-control.js";
@@ -13,6 +14,8 @@ export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
 export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
+
+const enhancedScroll = `${sidebarScroll}:has(> [${taskContainer}][${taskView}])`;
 
 function visibleScrolls(checked: boolean) {
     const selector = checked ? `aside nav ${sidebarScroll}` : sidebarScroll;
@@ -57,7 +60,8 @@ function sectionVisibilityStyle() {
         [data-codex-enhancer-mode] :has(> ${wordmark})::after { content: "Enhancer"; }
         [data-codex-enhancer-choice]:focus { outline: none; }
         [${taskContainer}]:not([${taskView}]):not(:has(> *)) { display: none; }
-        ${sidebarScroll}:has(> [${taskContainer}][${taskView}])
+        ${scrollbarStyle(enhancedScroll)}
+        ${enhancedScroll}
         [data-app-action-sidebar-section]:not(${navigation}, ${navigation} *, :has(${navigation})):is(${headings.join(", ")}, :has([data-app-action-sidebar-thread-row])) {
             display: none !important;
         }
@@ -95,6 +99,7 @@ function observeSidebarLayout(place: () => void) {
 function pinHandle(container: HTMLElement) {
     let sidebar: HTMLElement | null = null;
     let covered = false;
+    let stopScrollbar: (() => void) | undefined;
     const handle = () => container.shadowRoot?.getElementById("board-expand");
     function hide() {
         const button = handle();
@@ -130,6 +135,8 @@ function pinHandle(container: HTMLElement) {
         hide();
         container.dispatchEvent(new Event(sidebarDetached));
         observer.stop();
+        stopScrollbar?.();
+        stopScrollbar = undefined;
         sidebar?.removeEventListener("scroll", place, true);
         sidebar = null;
     }
@@ -144,7 +151,10 @@ function pinHandle(container: HTMLElement) {
             stop();
             sidebar = container.closest("aside");
             if (!sidebar) return;
-            if (container.parentElement) observer.watch(container.parentElement);
+            if (container.parentElement) {
+                observer.watch(container.parentElement);
+                stopScrollbar = watchScrollbar(container, container.parentElement, enhancedScroll);
+            }
             sidebar.addEventListener("scroll", place, true);
             place();
         },

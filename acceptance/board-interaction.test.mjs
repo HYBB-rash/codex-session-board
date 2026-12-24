@@ -5057,6 +5057,15 @@ test("sidebar movement keeps session identity and excludes replacement access", 
         "acceptance/board-interaction-sidebar.mjs",
     ));
 
+test("sidebar scrollbars appear independently and restore native styling", (context) =>
+    publicationCheck(
+        context,
+        "exerciseScrollbars",
+        undefined,
+        8000,
+        "acceptance/board-interaction-sidebar.mjs",
+    ));
+
 test("drawer handle follows the project row outside the native scroll clip", (context) =>
     publicationCheck(
         context,

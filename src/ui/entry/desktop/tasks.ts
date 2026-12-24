@@ -1,6 +1,7 @@
 import { createApp, shallowRef } from "vue";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import type { MountTasks } from "../../../runtime/preload";
+import { scrollbarStyle, watchScrollbar } from "../../../sidebar/scrollbar";
 import boardStyles from "../../page.css?inline";
 import TaskSidebar from "./TaskSidebar.vue";
 import taskStyles from "./tasks.css?inline";
@@ -9,7 +10,9 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, 
     const { container } = surface;
     const root = container.attachShadow({ mode: "open" });
     const styles = document.createElement("style");
-    styles.textContent = `${boardStyles}\n${taskStyles}`;
+    const sessions = ".task-group:not([data-task-state]):has(+ details)";
+    styles.textContent = `${boardStyles}\n${taskStyles}\n${scrollbarStyle(sessions)}`;
+    const stopScrollbar = watchScrollbar(container, root, sessions);
     const mount = document.createElement("div");
     root.append(styles, document.createElement("slot"), mount);
     const active = shallowRef(false);
@@ -29,6 +32,7 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, 
         setEnhancerVisible: (visible: boolean) => surface.setNativeSectionsHidden(visible),
     });
     const unmount = () => {
+        stopScrollbar();
         stopMode();
         stopWatch();
         app.unmount();

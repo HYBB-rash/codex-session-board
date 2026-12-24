@@ -360,6 +360,63 @@ export async function exerciseTaskMotion() {
     }
 }
 
+function finishScrollbarFade(active) {
+    const style = getComputedStyle(active);
+    if (matchMedia("(prefers-reduced-motion: no-preference)").matches)
+        check(
+            style.transitionProperty === "scrollbar-color" &&
+                parseFloat(style.transitionDuration) > 0,
+            "scrollbar fade missing",
+        );
+    for (const animation of active.getAnimations())
+        if (animation.transitionProperty === "scrollbar-color") animation.finish();
+}
+
+export async function exerciseScrollbars() {
+    const { q, surface, update, dispose } = nativeFixture();
+    const outer = surface.container.parentElement;
+    const color = (node) => getComputedStyle(node).scrollbarColor;
+    const hidden = (node) => color(node) === "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)";
+    try {
+        await until(() => q(".task-info"), "missing sidebar");
+        update({ state: null, automaticState: null });
+        const inner = await until(() => q("div.task-group"), "missing unplaced sessions");
+        inner.querySelector("ul").style.minHeight = "420px";
+        outer.style.height = "230px";
+        const outerWidth = outer.clientWidth;
+        const innerWidth = inner.clientWidth;
+        const stable = () => outerWidth === outer.clientWidth && innerWidth === inner.clientWidth;
+        check(hidden(outer) && hidden(inner), `idle bars: ${color(outer)}, ${color(inner)}`);
+        for (const [active, other] of [
+            [outer, inner],
+            [inner, outer],
+        ]) {
+            check(active.scrollHeight > active.clientHeight, "fixture did not overflow");
+            active.dispatchEvent(new Event("scroll"));
+            check(!hidden(active) && hidden(other), "wrong scrollbar revealed");
+            check(stable(), "revealing scrollbar shifted sidebar content");
+            await wait(1100);
+            check(!hidden(active), "scrollbar vanished during a drag");
+            active.dispatchEvent(new Event("scrollend"));
+            await wait(700);
+            check(!hidden(active), "scrollbar vanished too early");
+            await wait(350);
+            finishScrollbarFade(active);
+            check(hidden(active) && hidden(other), "scrollbar did not fade");
+            check(stable(), "hiding scrollbar shifted sidebar content");
+        }
+        outer.dispatchEvent(new Event("scroll"));
+        inner.dispatchEvent(new Event("scroll"));
+        surface.show(false);
+        await until(() => color(outer) === "auto", "native scrollbar not restored");
+        surface.show(true);
+        await until(() => q("div.task-group")?.clientWidth, "sidebar did not reopen");
+        check(hidden(outer) && hidden(q("div.task-group")), "old gesture survived mode change");
+    } finally {
+        dispose();
+    }
+}
+
 export async function exerciseHandle() {
     const { q, surface, dispose } = nativeFixture();
     const host = surface.container;
