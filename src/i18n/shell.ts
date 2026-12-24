@@ -19,4 +19,25 @@ export const shell = messages({
     noLink: { "en-US": "Session link unavailable", "zh-CN": "会话链接暂不可用" },
     copied: { "en-US": "Session link copied", "zh-CN": "已复制会话链接" },
     noArchive: { "en-US": "Archiving unavailable", "zh-CN": "当前无法归档会话" },
+    noSessionArea: {
+        "en-US": "This Codex window has no session area.",
+        "zh-CN": "当前 Codex 窗口未提供会话区域。",
+    },
+    loadTimeout: {
+        "en-US": "Timed out waiting for Codex to load the session.",
+        "zh-CN": "等待 Codex 会话加载超时。",
+    },
+    openingDraft: { "en-US": "A new session is already opening.", "zh-CN": "新会话正在打开" },
+    openInClient: {
+        "en-US": "Open the session in the official client to continue.",
+        "zh-CN": "请打开目标会话，在官方客户端操作",
+    },
+    connectWorkspace: {
+        "en-US": "Connect to the current workspace first.",
+        "zh-CN": "请先连接当前工作区",
+    },
+    leftBoard: {
+        "en-US": "The board closed or Codex switched to a different page.",
+        "zh-CN": "原看板已关闭或 Codex 已转到其他页面",
+    },
 });

@@ -1,5 +1,6 @@
 import type {
     ConversationOpenAttempt,
+    ConversationOpenResult,
     ConversationTarget,
     ConversationTools,
     NavigationLayout,
@@ -9,11 +10,19 @@ import { cardSelector } from "../../ui/session.js";
 
 interface BoardNavigationPorts {
     request: BoardRequest;
+    unavailableMessage(): string;
     open(id: string, attempt: ConversationOpenAttempt): Promise<ConversationTarget>;
     findTrigger(selector: string): HTMLElement | null;
 }
 
-export function bindBoardNavigation(layout: NavigationLayout, ports: BoardNavigationPorts) {
+export function bindBoardNavigation(
+    layout: Pick<NavigationLayout, "openConversation" | "closeConversation">,
+    ports: BoardNavigationPorts,
+) {
+    function opened(result: ConversationOpenResult) {
+        if (result === "unavailable") throw new Error(ports.unavailableMessage());
+        return result === "opened";
+    }
     let tools: ((id?: string) => ConversationTools) | undefined;
     const conversation: BoardConversation = {
         bindTools(factory) {
@@ -29,8 +38,7 @@ export function bindBoardNavigation(layout: NavigationLayout, ports: BoardNaviga
                 origin,
                 { tools: tools?.(id), ...(restoreFocus && { restoreFocus }) },
             );
-            if (result === "unavailable") throw new Error("当前 Codex 窗口未提供会话区域。");
-            return result === "opened";
+            return opened(result);
         },
         close: layout.closeConversation,
     };
@@ -55,8 +63,7 @@ export function bindBoardNavigation(layout: NavigationLayout, ports: BoardNaviga
                 origin ?? ports.findTrigger("#new-session") ?? undefined,
                 { draft: "new", tools: tools?.(), closed: () => release?.() },
             );
-            if (result === "unavailable") throw new Error("当前 Codex 窗口未提供会话区域。");
-            return result === "opened";
+            return opened(result);
         },
     };
 }

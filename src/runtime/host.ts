@@ -786,7 +786,7 @@ async function waitForConversation(
         const content = scope && firstVisible(selector, scope);
         const surface = content?.closest(ACTIVE_MAIN);
         if (isHtmlElement(surface) && isHtmlElement(content)) return draft ? content : surface;
-        if (performance.now() >= deadline) throw new Error("等待 Codex 会话加载超时。");
+        if (performance.now() >= deadline) throw new Error(shell("loadTimeout"));
         await whileActive(
             host.signal,
             () => new Promise<void>((resolve) => afterDelay(host.signal, 50, resolve)),

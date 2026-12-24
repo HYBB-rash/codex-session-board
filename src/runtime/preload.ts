@@ -34,6 +34,7 @@ import { afterLocalDraftBinding, isNativeDesktopWindow } from "../extensions/des
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
+import { shell } from "../i18n/shell.js";
 import type { LoadedBoardRecords } from "../migration/runtime.js";
 import type { NavigationLayout } from "../navigation/contract.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
@@ -338,7 +339,7 @@ async function presentDraft(
     close: () => void,
     show: (connection: HostConnection) => Promise<void>,
 ) {
-    if (panel.hasAttribute(boardNewConversation)) throw new Error("新会话正在打开");
+    if (panel.hasAttribute(boardNewConversation)) throw new Error(shell("openingDraft"));
     const ready = () => panel.removeAttribute(boardNewConversation);
     const finish =
         <Args extends unknown[], T>(action: (...args: Args) => T) =>
@@ -378,7 +379,7 @@ function startSessionServices(
             bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
             async nativeArchive(operation, client) {
                 if (!client || !usesWindowRpc() || signal.aborted)
-                    return { status: "rejected", message: "请打开目标会话，在官方客户端操作" };
+                    return { status: "rejected", message: shell("openInClient") };
                 return (await readWindow({
                     ...operation,
                     kind: "archive",
@@ -668,12 +669,13 @@ function startSessionServices(
                 };
             }
             const feature = bindBoardNavigation(layout, {
+                unavailableMessage: () => shell("noSessionArea"),
                 async request(path, body, origin) {
                     const owner = workspace?.id;
                     switch (path) {
                         case "/api/cloud-sync": {
                             if (!navigator.onLine || !cloud.generation())
-                                throw new Error("请先连接当前工作区");
+                                throw new Error(shell("connectWorkspace"));
                             await ipcRenderer.invoke("codex-enhancer:cloud-sync", body);
                             await cloud.observeInBackground();
                             return;
@@ -724,7 +726,7 @@ function startSessionServices(
                     return board.openBesideBoard(id, async (target) => {
                         attempt.signal.throwIfAborted();
                         if ((await layout.navigation.open(target)) !== "opened")
-                            throw new Error("原看板已关闭或 Codex 已转到其他页面");
+                            throw new Error(shell("leftBoard"));
                     });
                 },
                 findTrigger: (selector) =>
