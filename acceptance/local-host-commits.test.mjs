@@ -95,6 +95,7 @@ function board(home, publish) {
         async sidebar({ kind }) {
             if (kind === "context") return owner;
             if (kind === "data-home") return home;
+            if (kind === "local-project-memberships") return {};
             if (kind === "side-chat-links") return { kind: "available", links: [] };
             assert.fail(kind);
         },

@@ -89,6 +89,7 @@ function desktopFixture(
         async sidebar(command) {
             if (command.kind === "data-home") return "/fixture";
             if (command.kind === "context") return readContext();
+            if (command.kind === "local-project-memberships") return {};
             if (command.kind === "side-chat-links") return { kind: "available", links: [] };
             assert.equal(command.kind, "move");
             const row = threads.get(command.threadId as ThreadId);

@@ -692,6 +692,7 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: hosts }),
         sidebar: async (command) => {
+            if (command.kind === "local-project-memberships") return {};
             if (command.kind === "side-chat-links") return { kind: "available", links: [] };
             assert.equal(command.kind, "context");
             return { ...context };
