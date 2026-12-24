@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { sideChatIssue } from "../../i18n/wire/sideChat.js";
 import { pendingRequests, whileActive, withTimeout } from "../../runtime/requests.js";
 import { base64Bytes } from "../encoding.js";
 import type {
@@ -395,7 +396,7 @@ function sideChatLinkReply(value: unknown): SideChatLinks {
         return { kind: "available", links: reply.links };
     if (reply?.kind === "unavailable" && typeof reply.reason === "string" && reply.reason)
         return { kind: "unavailable", reason: reply.reason };
-    return { kind: "unavailable", reason: "Codex 侧边会话关系回执无效" };
+    return { kind: "unavailable", reason: sideChatIssue.invalidLinks };
 }
 
 function matchesNativeError(error: unknown, code: number, message: string) {
@@ -514,7 +515,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         currentHost(connection);
         const scoped = { ...command, hostId: connection.hostId };
         const readTimeout = {
-            "side-chat-links": "Codex 侧边会话关系读取超时",
+            "side-chat-links": sideChatIssue.linksTimeout,
             "local-project-memberships": "Codex 本机项目归属读取超时",
             "data-home": null,
             move: null,

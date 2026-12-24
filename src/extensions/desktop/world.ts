@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { sideChatIssue } from "../../i18n/wire/sideChat.js";
 import type {
     NativeProjectRegistry,
     NativeProjectRegistryRequest,
@@ -766,7 +767,7 @@ function sidebarContext(modules: DesktopModules, scope: DesktopScope) {
     return { sections: Array.isArray(current) ? current : [], move: sidebar.f2 };
 }
 
-const invalidSideChats = { kind: "unavailable", reason: "Codex 侧边会话登记表无效" } as const;
+const invalidSideChats = { kind: "unavailable", reason: sideChatIssue.invalidIndex } as const;
 
 function sideChatSource({ parents, children, O_ }: SideChatRelationModule, scope: DesktopScope) {
     if (O_) {
@@ -788,8 +789,7 @@ export function sideChatLinks(
     const host: ConversationHostModule = conversationHosts(modules);
     const hostAtom = host.sb;
     const source = sideChatSource(sideChatIndex(modules), scope);
-    if (!hostAtom || !source)
-        return { kind: "unavailable", reason: "当前 Codex 版本未提供侧边会话关系" };
+    if (!hostAtom || !source) return { kind: "unavailable", reason: sideChatIssue.unsupported };
     if ("kind" in source) return source;
     const links = [];
     for (const parentThreadId of source.parents) {

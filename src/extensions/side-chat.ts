@@ -1,3 +1,5 @@
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
+import { sideChatIssue } from "../i18n/wire/sideChat.js";
 import { serialQueue, withTimeout } from "../runtime/requests.js";
 import {
     type DesktopConnection,
@@ -24,7 +26,6 @@ export {
     type SideChatState,
 } from "./side-chat-scan.js";
 
-const supersededReason = "侧边会话状态已更新";
 const scanTime = 6000;
 const identityTime = 100;
 const noticeDelay = 150;
@@ -58,7 +59,7 @@ function newCollector(connection: HostConnection): Collector {
 function keepPending(entry: Collector, result: Scan) {
     for (const id of entry.notifiedDuringScan) {
         const previous = entry.scan.facts.get(id);
-        if (previous?.error !== supersededReason) continue;
+        if (!previous?.superseded) continue;
         result.facts.set(id, previous);
         const parents = entry.scan.parents.get(id);
         if (parents !== undefined && !result.parents.has(id)) result.parents.set(id, parents);
@@ -107,7 +108,7 @@ async function verifyIdentity(
                         : ("changed" as const),
                 ),
             Math.max(0, deadline - performance.now()),
-            "Codex 侧边会话账号核对超时",
+            sideChatIssue.accountTimeout,
         );
     } catch {
         return "unavailable" as const;
@@ -143,7 +144,7 @@ export function createSideChatObserver(
         publish();
     }
 
-    function disconnect(host: HostId, reason = "Codex 连接已断开") {
+    function disconnect(host: HostId, reason: string = sideChatIssue.disconnected) {
         const entry = hosts.get(host);
         if (!entry) return false;
         stop(entry);
@@ -189,11 +190,11 @@ export function createSideChatObserver(
         if (!isCurrent(entry)) return;
         if (identity !== "confirmed") {
             if (identity === "changed") {
-                reportCoverage(entry, "Codex 账号已变更");
+                reportCoverage(entry, serviceHostIssue.account);
                 clear();
                 publish();
             } else {
-                disconnect(connection.hostId, "无法核对 Codex 账号");
+                disconnect(connection.hostId, sideChatIssue.accountUnavailable);
             }
             return;
         }
@@ -227,7 +228,8 @@ export function createSideChatObserver(
         entry.scan.facts.set(id, {
             root: entry.scan.facts.get(id)?.root,
             at: performance.now(),
-            error: supersededReason,
+            error: sideChatIssue.updated,
+            superseded: true,
         });
         entry.dirty.add(id);
         schedule(entry);

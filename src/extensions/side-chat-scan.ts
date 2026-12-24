@@ -1,5 +1,5 @@
 import { errorText } from "../error-text.js";
-import { missingSideChatTitle } from "../i18n/wire/sideChat.js";
+import { missingSideChatTitle, sideChatIssue } from "../i18n/wire/sideChat.js";
 import {
     cursorPages,
     type DesktopConnection,
@@ -24,9 +24,6 @@ export interface SideChatActivity {
     items: readonly SideChatItem[];
 }
 
-const pendingReason = "侧边会话状态待确认";
-const pendingRelation = "有侧边会话的归属待确认";
-const staleReason = "侧边会话读数已过期";
 const requestTime = 3000;
 export const freshTime = 12000;
 const concurrentReads = 4;
@@ -48,6 +45,7 @@ export interface ScanContext {
 interface Fact {
     root: ThreadId | null | undefined;
     item?: SideChatItem;
+    superseded?: true;
     error?: string;
     at: number;
 }
@@ -64,7 +62,7 @@ type ReadThread = (id: ThreadId) => Promise<ThreadRead>;
 
 function requestBudget(deadline: number): number {
     const remaining = Math.floor(deadline - performance.now());
-    if (remaining < 1) throw new Error("侧边会话读取超时");
+    if (remaining < 1) throw new Error(sideChatIssue.readTimeout);
     return Math.min(remaining, requestTime);
 }
 
@@ -78,8 +76,8 @@ async function readDirectory(
     try {
         const pages = cursorPages(
             (cursor) => desktop.loaded(connection, cursor, 100, requestBudget(deadline)),
-            "已加载会话目录返回了重复的分页游标",
-            { pages: () => settings.maxPages, exhausted: () => "已加载会话目录达到分页上限" },
+            sideChatIssue.cursor,
+            { pages: () => settings.maxPages, exhausted: () => sideChatIssue.pageLimit },
         );
         for await (const { data } of pages) for (const id of data) ids.add(id);
         return { ids };
@@ -201,9 +199,11 @@ function observedStatus(
     relationError: string | undefined,
 ): Pick<Fact, "item" | "error"> {
     if (state === null) return {};
-    if (state === undefined) return { error: pendingReason };
+    if (state === undefined) return { error: sideChatIssue.status };
     if (!root)
-        return { error: thread.ephemeral && relationError ? relationError : pendingRelation };
+        return {
+            error: thread.ephemeral && relationError ? relationError : sideChatIssue.relation,
+        };
     const title = thread.name?.trim();
     return {
         item: {
@@ -252,12 +252,12 @@ async function readFacts(
 
 export function coverageError(scan: Scan, at: number): string | undefined {
     if (scan.directoryError) return scan.directoryError;
-    if (scan.completeAt === null) return pendingReason;
-    if (at - scan.completeAt >= freshTime) return staleReason;
+    if (scan.completeAt === null) return sideChatIssue.status;
+    if (at - scan.completeAt >= freshTime) return sideChatIssue.stale;
     for (const fact of scan.facts.values()) {
         if (fact.root === null) continue;
         if (fact.error) return fact.error;
-        if (at - fact.at >= freshTime) return staleReason;
+        if (at - fact.at >= freshTime) return sideChatIssue.stale;
     }
     return undefined;
 }

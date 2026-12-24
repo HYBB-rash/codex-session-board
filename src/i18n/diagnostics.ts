@@ -9,8 +9,10 @@ import { serviceDetail } from "./issues/serviceDetail.js";
 import { serviceEditDiagnostics } from "./issues/serviceEdit.js";
 import { serviceHistoryDiagnostics } from "./issues/serviceHistory.js";
 import { serviceHostDiagnostics } from "./issues/serviceHost.js";
+import { sideChatDiagnostics } from "./issues/sideChat.js";
 
 const known = new Map([
+    ...sideChatDiagnostics,
     ...serviceArchiveDiagnostics,
     ...serviceEditDiagnostics,
     ...serviceHostDiagnostics,
