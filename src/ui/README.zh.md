@@ -26,7 +26,7 @@
 
 [桌面听写](../extensions/desktop/sticky-dictation.ts)仅在[已核实的版本](../extensions/desktop/fedora-modules.ts)借用当前窗口空闲的录音器，不操作会话输入框。一次[麦克风按下](edit/board-voice.ts)只对当时的搁置和账号授权有效。刷新和恢复草稿都不能延续这次意图。识别结果可能反复修订，中间文本不写入可恢复草稿。只有用户主动在[卡片](shared/card/StickyRecorder.tsx)上停止听写才直接保存最终结果。编辑器内听写仍需确认。
 
-看板与侧栏[拖入待处理](edit/edits.ts)只提交搁置决定。搁置原因通过看板[便利贴](edit/StickyEditor.vue)单独编辑。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)留在本机，避免刷新时换句或把提示写入会话。
+看板和侧栏的[搁置决定](edit/edits.ts)与[便签](edit/StickyEditor.vue)分开保存。本机保留[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)，刷新后保持一致，提示不写入会话。
 
 桌面[编辑器](edit/SessionEditor.vue)与各端便利贴编辑器等待保存回执，网页和 MCP 的其他表单提交后关窗。断线撤下表单，旧回执不能结束后续编辑。
 
@@ -34,7 +34,7 @@
 
 ## 预览、原生路由和焦点
 
-[四列](SessionColumns.vue)按已确认的状态计数。独立于归列的会话仍可从[标题](card.tsx)打开。两处[拖放](session.ts)复查当前资格，取消搁置的目标取自原生事实。各列独立[按时间排序](sorting.ts)。
+[各列](SessionColumns.vue)按确认状态计数，独立[按时间排序](sorting.ts)。[标题](card.tsx)可单独打开会话。[菜单](card-menu.tsx)与拖放共用[资格判断](session.ts)，取消搁置依据原生状态。
 
 [回复预览](preview/ReplyPreview.vue)只接收本次打开后的读取回执。旧快照不能撤销新答复入口。[控制器](controller.ts)同一时间只提交一次跳转，失败后保留预览供重试。关闭后还焦至卡片标题或看板标题上的项目切换器。原生浮层由[窗口宿主](../runtime/host.ts)管理。
 
@@ -42,4 +42,4 @@
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)覆盖空答复、重试和旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)核对离开目标后再返回的情形。[挂载夹具](../../acceptance/verify-host-mount.mjs)检查卡片 DOM 替换后的还焦。真实桌面在此期间切换账号或重连的组合仍需现场核对。
 
-[归档控制](archive/controls.ts)在卡片和侧栏共用尝试。刷新不能替换按下时的目标。拦截或失败时说明原因。只有主动归档才把[焦点](layout.ts)交给下一张卡片的归档按钮。按钮不可用时落到标题。
+看板和侧栏共用[归档尝试](archive/controls.ts)。刷新保留按下时的目标，失败说明原因。主动归档或菜单移列后，[焦点](layout.ts)优先交给原列下一张的同一操作，不可用时落到标题。

@@ -34,7 +34,7 @@ Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work
 
 ## Previews, native routes and focus
 
-[Columns](SessionColumns.vue) count confirmed placements. A [title](card.tsx) can still open independently. Both [drag targets](session.ts) recheck eligibility and return deferred sessions to their native placement. Columns [sort by time](sorting.ts) independently.
+[Columns](SessionColumns.vue) count confirmed placements and [sort independently](sorting.ts). [Titles](card.tsx) open sessions directly. [Menus](card-menu.tsx) and drags share [eligibility checks](session.ts). Native state determines where deferred sessions return.
 
 The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or project switcher. The [window host](../runtime/host.ts) owns native overlays.
 
@@ -42,4 +42,4 @@ The editor, previews and board layout use one [card ID selector](session.ts) for
 
 [Browser cases](../../acceptance/board-interaction.test.mjs) exercise empty replies, retries and stale receipts. [Route tests](../extensions/desktop/conversation-route.test.ts) cover returning to a conversation. The [mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after DOM replacement. A simultaneous account or connection change still needs verification on a real desktop.
 
-[Archive controls](archive/controls.ts) share attempts across board and sidebar. Preserve pressed targets through refresh and explain failures. Only explicit archival advances [focus](layout.ts) to the next card’s archive button when enabled, otherwise its title.
+Board and sidebar share [archive attempts](archive/controls.ts). Preserve pressed targets and explain failures. Explicit archives and menu moves pass [focus](layout.ts) to the next card’s equivalent control or title in the original column.
