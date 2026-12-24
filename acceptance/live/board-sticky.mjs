@@ -3,7 +3,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { record } from "./compatibility/trial.mjs";
-import { until } from "./composer/native-composer-cdp.mjs";
+import { openDrawer, until } from "./composer/native-composer-cdp.mjs";
 
 async function revisions(id) {
     const home = "/home/tester/codex";
@@ -13,7 +13,7 @@ async function revisions(id) {
     assert.equal(ledgers.length, 1);
     const directory = join(home, ledgers[0]);
     const entries = (await readdir(directory)).filter(
-        (name) => name.startsWith(id + ".") && name.endsWith(".json"),
+        (name) => name.startsWith(`${id}.`) && name.endsWith(".json"),
     );
     const records = await Promise.all(
         entries.map(async (name) => {
@@ -74,7 +74,7 @@ function pointer({ evaluate, send }) {
     return { move, tap, drag };
 }
 
-function controls(client, { board, ui, id }) {
+function controls(client, { board, ui, id, refresh }) {
     const { send, evaluate } = client;
     const { tap, move, drag } = pointer(client);
     const card = `${board}?.querySelector('.card[data-id="${id}"]')`;
@@ -107,20 +107,28 @@ function controls(client, { board, ui, id }) {
     }
     return {
         info,
+        refresh: () => refresh(client),
+        revisions: () => revisions(id),
         screenshot,
         finish,
-        async defer(text) {
+        async defer() {
             await wait(`${card}?.draggable`, "completed card");
             assert.equal((await info()).state, "review");
             assert(!(await evaluate(`!!${action("adjust")}`)));
             await drag(title, `${board}.querySelector("#column-deferred .column-heading")`);
-            await wait(`${editor}.open && ${board}.activeElement===${reason}`, "deferred drop");
-            await put(reason, text);
-            await finish();
-            await wait(`${sticky} && !${sticky}.disabled`, "stored sticky");
+            await wait(`${editor}?.open || (${sticky} && !${sticky}.disabled)`, "deferred drop");
+            assert.equal((await info()).dialog, false, "dropping a card must not open an editor");
             await screenshot("deferred");
         },
-        async lift(tone) {
+        async blank() {
+            const card = await info();
+            assert.equal(card.state, "deferred");
+            assert.match(await evaluate(`${sticky}.ariaLabel`), /补写搁置原因/);
+            assert.ok(card.sticky.trim());
+            assert.notEqual(card.sticky, "＋ 补写搁置原因");
+            return card;
+        },
+        async lift(tone, placeholder) {
             await tap(sticky);
             await wait(
                 `${editor}?.classList.contains("sticky-dialog") && ${board}.activeElement===${reason}`,
@@ -130,6 +138,10 @@ function controls(client, { board, ui, id }) {
                 await evaluate(`${editor}.querySelector(".sticky-sheet").dataset.tone`),
                 tone,
             );
+            if (placeholder !== undefined) {
+                assert.equal(await evaluate(`${reason}.value`), "");
+                assert.equal(await evaluate(`${reason}.placeholder`), placeholder);
+            }
             await delay(300);
         },
         change: (text) => put(reason, text),
@@ -144,45 +156,120 @@ function controls(client, { board, ui, id }) {
     };
 }
 
-export async function verifySticky(client, options) {
-    const { id, refresh, readThread } = options;
-    assert.equal(process.env.CODEX_HOME, "/home/tester/codex");
-    const view = controls(client, options);
-    await view.defer("等新版客户端发布后再测");
-    const initial = await view.info();
-    const before = await revisions(id);
+async function verifyDrop(view) {
+    await view.defer();
+    const initial = await view.blank();
+    const before = await view.revisions();
+    assert.equal(before.at(-1).decision, "defer");
+    assert.equal(before.at(-1).deferred, undefined);
+    assert.equal(before.at(-1).note, "");
     const { tone } = initial;
     assert.match(tone, /^[0-5]$/);
+    await view.refresh();
+    assert.deepEqual(await view.blank(), initial);
+    await view.lift(tone, initial.sticky);
+    await view.screenshot("placeholder");
+    await view.finish();
+    assert.deepEqual(await view.revisions(), before);
+    await view.lift(tone, initial.sticky);
+    const first = "等新版客户端发布后再测";
+    await view.change(first);
+    await view.finish();
+    await view.refresh();
+    assert.deepEqual(await view.info(), { ...initial, sticky: first });
+    return { initial, before };
+}
+
+async function verifyEdit(view, { initial, before }) {
+    const { tone } = initial;
     const updated = { ...initial, sticky: "等深色模式复查通过" };
     await view.lift(tone);
     await view.screenshot("paper");
     await view.change(updated.sticky);
     await view.finish();
-    await refresh(client);
+    await view.refresh();
     assert.deepEqual(await view.info(), updated);
     const noted = { ...updated, note: "只改普通备注" };
     await view.annotate(noted.note);
-    await refresh(client);
+    await view.refresh();
     assert.deepEqual(await view.info(), noted);
-    const saved = await revisions(id);
-    assert.equal(saved.length, before.length + 2);
+    const saved = await view.revisions();
+    assert.equal(saved.length, before.length + 3);
     await view.lift(tone);
     await view.change("放弃这次修改");
     await view.finish("cancel");
     await view.lift(tone);
     await view.finish();
     assert.deepEqual(await view.info(), noted);
-    assert.deepEqual(await revisions(id), saved);
-    for (const text of ["", "下周再跟进"]) {
-        await view.lift(tone);
-        await view.change(text || " ");
-        await view.finish();
-        await refresh(client);
-        assert.deepEqual(await view.info(), { ...noted, sticky: text || "＋ 补写搁置原因" });
-        await view.screenshot(text ? "replaced" : "empty");
+    assert.deepEqual(await view.revisions(), saved);
+    return noted;
+}
+
+async function verifyClear(view, noted, hint) {
+    const { tone } = noted;
+    await view.lift(tone);
+    await view.change(" ");
+    await view.finish();
+    await view.refresh();
+    const empty = await view.blank();
+    assert.deepEqual(empty, { ...noted, sticky: hint });
+    assert.equal((await view.revisions()).at(-1).deferred, undefined);
+    await view.screenshot("empty");
+    await view.lift(tone, empty.sticky);
+    const replacement = "下周再跟进";
+    await view.change(replacement);
+    await view.finish();
+    await view.refresh();
+    assert.deepEqual(await view.info(), { ...noted, sticky: replacement });
+    await view.screenshot("replaced");
+}
+
+async function verifySidebarDrop(client, { id, ui, board }, view, first, version) {
+    const sidebar = 'document.querySelector("[data-codex-enhancer-tasks]")?.shadowRoot';
+    const group = (state) => `${sidebar}?.querySelector('[data-task-state="${state}"]')`;
+    const row = (state) => `${group(state)}?.querySelector('[data-task-id="${id}"]')`;
+    const { tap, drag } = pointer(client);
+    await tap(ui("board-collapse"));
+    await until(
+        () => client.evaluate(`!${board} && !!${row("deferred")}?.draggable`),
+        "sidebar ready",
+    );
+    for (const [from, to] of [
+        ["deferred", "review"],
+        ["review", "deferred"],
+    ]) {
+        await client.evaluate(`${row(from)}.scrollIntoView({block:"nearest"})`);
+        await delay(320);
+        await drag(row(from), `${group(to)}.querySelector("summary")`);
+        await until(() => client.evaluate(`!!${row(to)}?.draggable`), `sidebar drop into ${to}`);
+        assert.equal(await client.evaluate(`!!${sidebar}.querySelector("dialog[open]")`), false);
     }
-    const after = await revisions(id);
-    assert.equal(after.length, before.length + 4);
+    await view.screenshot("sidebar");
+    await openDrawer(client);
+    await view.refresh();
+    const next = await view.blank();
+    assert.equal(next.dialog, false);
+    assert.notEqual(next.sticky, first.sticky);
+    assert.equal(next.tone, first.tone);
+    const last = (await view.revisions()).at(-1);
+    assert.equal(last.version, version + 2);
+    assert.equal(last.note, "只改普通备注");
+    assert.equal(last.deferred, undefined);
+    assert.equal(last.decision, "defer");
+    await view.screenshot("second-drop");
+    record("sidebar-drop", next);
+}
+
+export async function verifySticky(client, options) {
+    const { readThread } = options;
+    assert.equal(process.env.CODEX_HOME, "/home/tester/codex");
+    const view = controls(client, options);
+    const drop = await verifyDrop(view);
+    const { initial, before } = drop;
+    const noted = await verifyEdit(view, drop);
+    await verifyClear(view, noted, initial.sticky);
+    const after = await view.revisions();
+    assert.equal(after.length, before.length + 5);
     for (const row of after.slice(before.length)) {
         assert.deepEqual(row.decision, before.at(-1).decision);
         assert.equal(row.selectedAt, before.at(-1).selectedAt);
@@ -190,4 +277,6 @@ export async function verifySticky(client, options) {
     }
     assert.equal((await readThread()).turns.length, 1);
     record("sticky", { initial, final: await view.info(), writes: after.length - before.length });
+    await verifySidebarDrop(client, options, view, initial, after.at(-1).version);
+    assert.equal((await readThread()).turns.length, 1);
 }

@@ -230,37 +230,62 @@ async function pressModeShortcut(client, { modeShortcut }) {
     );
 }
 
-async function verifySidebarEdit(client, controls, id, mode) {
+async function moveSidebar(client, id, from, to) {
     const sidebar = `document.querySelector('[data-codex-enhancer-tasks]')?.shadowRoot`;
-    await until(
-        () => client.evaluate(`!!${sidebar}?.querySelector('[data-task-id="${id}"]')?.draggable`),
-        "movable session in task sidebar",
+    const row = (state) =>
+        `${sidebar}?.querySelector('[data-task-state="${state}"] [data-task-id="${id}"]')`;
+    await until(() => client.evaluate(`!!${row(from)}?.draggable`), `movable session in ${from}`);
+    await client.call(
+        ({ id, to }) => {
+            const root = document.querySelector("[data-codex-enhancer-tasks]").shadowRoot;
+            const card = root.querySelector(`[data-task-id="${id}"]`);
+            const target = root.querySelector(`[data-task-state="${to}"]`);
+            const dataTransfer = new DataTransfer();
+            const send = (element, type) =>
+                element.dispatchEvent(
+                    new DragEvent(type, {
+                        dataTransfer,
+                        bubbles: true,
+                        cancelable: true,
+                        composed: true,
+                    }),
+                );
+            send(card, "dragstart");
+            send(target, "dragover");
+            send(target, "drop");
+            send(card, "dragend");
+        },
+        { id, to },
     );
-    await client.call((id) => {
-        const root = document.querySelector("[data-codex-enhancer-tasks]").shadowRoot;
-        const card = root.querySelector(`[data-task-id="${id}"]`);
-        const target = root.querySelector('[data-task-state="deferred"]');
-        const dataTransfer = new DataTransfer();
-        const send = (element, type) =>
-            element.dispatchEvent(
-                new DragEvent(type, {
-                    dataTransfer,
-                    bubbles: true,
-                    cancelable: true,
-                    composed: true,
-                }),
-            );
-        send(card, "dragstart");
-        send(target, "dragover");
-        send(target, "drop");
-        send(card, "dragend");
-    }, id);
-    const dialog = `${sidebar}.getElementById('editor')`;
-    const input = `${sidebar}.getElementById('defer-reason')`;
     await until(
-        () => client.evaluate(`${dialog}.open && ${sidebar}.activeElement === ${input}`),
-        "sidebar deferral editor",
+        () =>
+            client.evaluate(
+                `!!${row(to)}?.draggable || !!${sidebar}?.querySelector("dialog[open]")`,
+            ),
+        `sidebar move to ${to}`,
     );
+    assert.equal(await client.evaluate(`!!${sidebar}.querySelector("dialog[open]")`), false);
+    assert.equal(await client.evaluate(`!!${row(to)}?.draggable`), true);
+    mark("sidebar-move", { id, from, to });
+}
+
+async function verifyStickyDraft(client, controls, id, mode) {
+    const sticky = `${root}?.querySelector('.card[data-id="${id}"] [data-action="edit-defer-reason"]:enabled')`;
+    await until(
+        () => client.evaluate(`Boolean(${sticky}) && !${board}.getAnimations().length`),
+        "empty sticky on the board",
+    );
+    await client.evaluate(`${sticky}.scrollIntoView({block:"nearest", inline:"nearest"})`);
+    const dialog = control("editor");
+    const input = control("defer-reason");
+    assert.equal(await client.evaluate(`${dialog}.open`), false);
+    await controls.click(sticky);
+    await until(
+        () => client.evaluate(`${dialog}.open && ${root}.activeElement === ${input}`),
+        "sticky editor",
+    );
+    assert.equal(await client.evaluate(`${input}.value`), "");
+    assert.ok(await client.evaluate(`${input}.placeholder`));
     const text = "等待输入";
     await client.send("Input.imeSetComposition", {
         text,
@@ -270,24 +295,21 @@ async function verifySidebarEdit(client, controls, id, mode) {
     await client.send("Input.insertText", { text });
     assert.equal(await client.evaluate(`${input}.value`), text);
     await pressModeShortcut(client, controls);
-    await controls.click(controls.modeControl);
-    await client.evaluate(`${expand}.click()`);
+    await controls.click(control("board-collapse"));
     assert.deepEqual(
         await client.evaluate(
             `[${dialog}.open,${input}.value,${controls.modeControl}.ariaLabel,!!${board}]`,
         ),
-        [true, text, mode, false],
+        [true, text, mode, true],
     );
     await client.evaluate(`${input}.focus()`);
     await controls.pressEscape();
-    await until(
-        () =>
-            client.evaluate(
-                `!${dialog}.open && !${sidebar}.host.hasAttribute('data-codex-escape-boundary')`,
-            ),
-        "only the sidebar editor exited",
-    );
-    mark("sidebar-edit", { id, mode, composition: text, cancelled: true });
+    await until(() => client.evaluate(`!!${control("sticky-feedback")}`), "unsaved reason warning");
+    assert.equal(await client.evaluate(`${input}.value`), text);
+    await until(() => client.evaluate(`!${dialog}.getAnimations().length`), "sticky animation");
+    await controls.click(control("cancel"));
+    await until(() => client.evaluate(`${dialog}.open === false`), "closed sticky only");
+    mark("sticky-draft", { id, mode, composition: text, cancelled: true });
 }
 
 async function verifyHistoryEdit(client, controls, mode) {
@@ -411,23 +433,18 @@ async function verifyPendingNote(client, controls, original, mode, text) {
     }
 }
 
-export async function verifyEdits(client, id, controls) {
-    const { click, pressEscape, modeControl, modeShortcut } = controls;
-    await controls.enter();
-    const read = await sessionReader(id);
-    const original = await read("review");
-    const mode = await controls.assignModeShortcut(client);
-    await verifySidebarEdit(client, controls, id, mode);
-    await click(expand);
-    await verifyModeLock(client, controls, id, mode);
-    let editingMode;
+async function verifyNotes(client, controls, original, mode, read) {
+    const { click, pressEscape, modeControl } = controls;
+    const { id } = original;
+    let current = original;
     for (const finish of ["cancel", "escape", "save"]) {
         const text = `unsaved before ${finish}`;
         const editing = await editNote(client, id, click, text);
         if (finish === "save") {
             await pressModeShortcut(client, controls);
             assert.deepEqual(await editing(), [true, text]);
-            editingMode = await client.evaluate(`${modeControl}.ariaLabel`);
+            const editingMode = await client.evaluate(`${modeControl}.ariaLabel`);
+            assert.equal(editingMode, mode, "unsaved edit allowed a mode switch");
             mark("shortcut-with-unsaved-note", { id, mode, editingMode });
             await verifyPendingNote(client, controls, original, mode, text);
         }
@@ -438,20 +455,42 @@ export async function verifyEdits(client, id, controls) {
             "closed only the editor",
         );
         const saved = finish === "save";
-        const current = saved
+        current = saved
             ? await until(async () => {
-                  const row = await read("review");
+                  const row = await read("deferred");
                   return row.note === text && row;
               }, "saved note read back")
-            : await read("review");
+            : await read("deferred");
         assert.equal(current.note, saved ? text : original.note);
+        assert.equal(current.deferReason, null);
         assert.equal(current.version, original.version + Number(saved));
         mark("board-edit", { id, finish, version: current.version });
     }
-    assert.equal(editingMode, mode, "unsaved edit allowed a mode switch");
+    return current;
+}
+
+export async function verifyEdits(client, id, controls) {
+    const { click, modeControl, modeShortcut } = controls;
+    await controls.enter();
+    const read = await sessionReader(id);
+    const before = await read("review");
+    const mode = await controls.assignModeShortcut(client);
+    await moveSidebar(client, id, "review", "deferred");
+    const original = await read("deferred");
+    assert.equal(original.version, before.version + 1);
+    assert.equal(original.note, before.note);
+    assert.equal(original.deferReason, null);
+    await click(expand);
+    await verifyStickyDraft(client, controls, id, mode);
+    await verifyModeLock(client, controls, id, mode);
+    const saved = await verifyNotes(client, controls, original, mode, read);
     mark("editor-traffic", { id, ...(await verifyTurnTraffic(id, 1)) });
     await click(control("board-collapse"));
     await until(() => client.evaluate(`!${board}`), "closed board after saving");
+    await moveSidebar(client, id, "deferred", "review");
+    const resumed = await read("review");
+    assert.equal(resumed.version, saved.version + 1);
+    assert.equal(resumed.note, saved.note);
     await modeShortcut(client);
     await until(
         () => client.evaluate(`${modeControl}.ariaLabel !== ${JSON.stringify(mode)}`),
