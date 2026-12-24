@@ -18,7 +18,7 @@ Mac 启动前以两个自建回环监听核验双栈可见性。运行中用[系
 
 [隔离实验](../scripts/compatibility/trial.mjs)核实的包来源与窗口行为不能授权日常资料。新 Fedora 构建的[精确登记](../src/extensions/desktop/fedora-profiles.ts)由启动器和渲染层共享，须经人工审核随产品交付；维修 Agent 不能写入。
 
-窗口协议 2 将安装状态与主机账本分别隔离，阻止历史实现打开新目录。`state/window-v2/` 按安装保管，目标主机上的任务和优先级按账号写入 v2 目录。旧状态与旧写端未核清时中止，禁止隐式搬迁。独立[历史恢复工具](../recovery/README.zh.md)不授予运行或写入资格。平台验收与切换条件见[三平台复验与恢复交付](../acceptance/official-window-convergence-20261214.zh.md)。
+窗口协议 2 将安装状态与主机账本分别隔离，阻止历史实现打开新目录。`state/window-v2/` 按安装保管，目标主机上的任务和优先级按账号写入 v2 目录。安装检查与宿主会话核对相互独立，宿主只访问当前账号的现行账本。独立[历史恢复工具](../recovery/README.zh.md)不授予运行或写入资格。平台验收与切换条件见[三平台复验与恢复交付](../acceptance/official-window-convergence-20261214.zh.md)。
 
 ## 原生界面的生命周期
 
@@ -58,4 +58,4 @@ Codex 核对把宿主账本、当前连接和执行实例分开。未加载实�
 
 [看板](../src/runtime/board/authority/cloud-board.ts)根据客户端会话记录的来源标记区分 Work。这里的 `cloud` 指 ChatGPT 工作区的数据通道，不说明执行地点。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，依赖执行事实的操作须在当前访问重验资格。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
 
-[窗口事件](../src/runtime/board/observation.ts)唤醒对应会话的核对。事件可重复或缺失，持有账本的实例也可能没有执行本轮。后台暂存本次读取，复用同一访问内的稳定视图，当前授权始终重新核对。连接换代立即撤销原访问。[保全工具](../scripts/session-retirement.md)独立处理旧待办材料，运行时只使用会话优先级和迁移冲突清单。
+[窗口事件](../src/runtime/board/observation.ts)唤醒对应会话的核对。事件可重复或缺失，持有账本的实例也可能没有执行本轮。后台暂存本次读取，复用同一访问内的稳定视图，当前授权始终重新核对。连接换代立即撤销原访问。[保全工具](../scripts/session-retirement.md)独立处理旧待办材料，运行时只使用会话优先级。
