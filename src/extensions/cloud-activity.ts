@@ -275,6 +275,28 @@ function finalReply(entry: Message): boolean {
     );
 }
 
+export type WorkMessage = { role: "user" | "assistant"; text: string };
+
+export function recentCloudMessages(detail: unknown): WorkMessage[] {
+    const messages: WorkMessage[] = [];
+    for (const entry of selectedMessages(detail) ?? []) {
+        if (meta(entry)?.clientOnlyMessage || (!visiblePrompt(entry) && !finalReply(entry)))
+            continue;
+        const message = archiveText(entry);
+        const text = message?.text.trim().slice(0, 2500);
+        if (!message || !text) continue;
+        messages.push({ role: message.role === "userMessage" ? "user" : "assistant", text });
+        if (messages.length === 12) break;
+    }
+    return messages.reverse();
+}
+
+export function cloudReviewText(detail: unknown, messageId: string) {
+    const latest = selectedMessages(detail)?.[0];
+    if (latest?.id !== messageId || !finalReply(latest)) return;
+    return archiveText(latest)?.text;
+}
+
 function terminalStatus(entry: Message) {
     if (!visibleAssistant(entry)) return null;
     const stopped = interruption(entry);
