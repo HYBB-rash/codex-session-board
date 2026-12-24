@@ -9,6 +9,7 @@ import {
     turnRequests,
 } from "./cloud-requests.js";
 import { isUuid } from "./desktop/identity.js";
+import { type RecentMessage, recentMessage } from "./recent-message.js";
 
 export const expiredCloudEvidenceMessage = "云端会话缺少当前原生轮次证据，请重新核对";
 export type CloudRecordEvidence = { id: string; since: number; at: number };
@@ -275,17 +276,15 @@ function finalReply(entry: Message): boolean {
     );
 }
 
-export type WorkMessage = { role: "user" | "assistant"; text: string };
-
-export function recentCloudMessages(detail: unknown): WorkMessage[] {
-    const messages: WorkMessage[] = [];
+export function recentCloudMessages(detail: unknown): RecentMessage[] {
+    const messages: RecentMessage[] = [];
     for (const entry of selectedMessages(detail) ?? []) {
         if (meta(entry)?.clientOnlyMessage || (!visiblePrompt(entry) && !finalReply(entry)))
             continue;
         const message = archiveText(entry);
-        const text = message?.text.trim().slice(0, 2500);
+        const text = message?.text.trim();
         if (!message || !text) continue;
-        messages.push({ role: message.role === "userMessage" ? "user" : "assistant", text });
+        messages.push(recentMessage(message.role === "userMessage" ? "user" : "assistant", text));
         if (messages.length === 12) break;
     }
     return messages.reverse();

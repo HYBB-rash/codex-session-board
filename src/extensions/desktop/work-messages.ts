@@ -9,7 +9,6 @@ import { recognizedEntry, sidebarBuild } from "./renderer.js";
 import { signedIn } from "./verified-login.js";
 import { readWorkMessages, type WorkAccess, type WorkSession, workReviews } from "./work-detail.js";
 
-export type { WorkMessage } from "../cloud-activity.js";
 export type { WorkSession } from "./work-detail.js";
 
 type Reader = { get(atom: unknown): unknown };

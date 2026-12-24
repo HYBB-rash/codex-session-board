@@ -1,10 +1,11 @@
 import { isRecord } from "../../object.js";
 import { whileActive } from "../../runtime/requests.js";
+import { type RecentMessage, recentMessage } from "../recent-message.js";
 import type { BoardService } from "../service.js";
 import type { Turn } from "./connection.js";
 import { type GenerationAccess, generationAccess } from "./generation-access.js";
 import { isRemoteControl } from "./identity.js";
-import { type Dialogue, suggestedTitle, suggestionPrompt } from "./title-generation.js";
+import { suggestedTitle, suggestionPrompt } from "./title-generation.js";
 
 export type TitleTarget = Awaited<ReturnType<BoardService["titleTarget"]>>;
 
@@ -32,12 +33,12 @@ function lastReply(turn: Turn) {
         (last.phase == null || last.phase === "final_answer") &&
         last.text?.trim()
     )
-        return last.text.trim().slice(0, 2500);
+        return last.text.trim();
     return;
 }
 
 export function recentMessages(turns: Turn[]) {
-    const messages: Dialogue[] = [];
+    const messages: RecentMessage[] = [];
     for (const turn of turns.slice(0, 6).reverse()) {
         if (!Array.isArray(turn.items)) continue;
         for (const item of turn.items) {
@@ -47,10 +48,10 @@ export function recentMessages(turns: Turn[]) {
                 .map((part) => part.text)
                 .join("\n")
                 .trim();
-            if (text) messages.push({ role: "user", text: text.slice(0, 2500) });
+            if (text) messages.push(recentMessage("user", text));
         }
         const text = lastReply(turn);
-        if (text) messages.push({ role: "assistant", text });
+        if (text) messages.push(recentMessage("assistant", text));
     }
     return messages;
 }
@@ -73,7 +74,7 @@ export async function codexContext(access: GenerationAccess, target: TitleTarget
 }
 
 interface Context {
-    messages: Dialogue[];
+    messages: RecentMessage[];
     cwd?: string | null;
     modelProvider?: string | null;
     serviceName?: string | undefined;
@@ -84,9 +85,7 @@ export async function suggestCardTitle(
     previous: string,
     context: Context,
 ) {
-    const messages = context.messages
-        .slice(-12)
-        .map(({ role, text }) => ({ role, text: text.slice(0, 1000) }));
+    const messages = context.messages.slice(-12);
     if (!messages.some((m) => m.role === "user" && m.text.trim())) return null;
     access.check();
     const result = await whileActive(access.signal, () =>

@@ -147,3 +147,16 @@ test("未加载会话也走近期摘要，仅包含用户输入和完成的回�
         ["提问", "最终回复", "提问", "提问"],
     );
 });
+
+test("长内容保留末尾的真实请求并限定总长度", () => {
+    const text = "请看这段日志。" + "旧信息".repeat(1500) + "现在只调研导出性能，不要改代码。";
+    const [user] = recentMessages([
+        {
+            id: "log",
+            status: "completed",
+            items: [{ id: "prompt", type: "userMessage", content: [{ type: "text", text }] }],
+        },
+    ]);
+    assert.match(user?.text ?? "", /^请看这段日志。.*现在只调研导出性能，不要改代码。$/su);
+    assert.ok((user?.text.length ?? 0) <= 1000);
+});

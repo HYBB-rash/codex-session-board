@@ -117,3 +117,22 @@ test("统一格式按完整表情核对，近期对话区分追问和新目标",
         assert.equal(suggestedTitle(title), null);
     assert.match(suggestionPrompt("旧主题", [{ role: "user", text: "继续" }]), /局部追问.*旧标题/s);
 });
+
+test("代理不改变原生描述和摘要等其他方法的接收者", () => {
+    const native = {
+        generateSummary() {
+            return this;
+        },
+        async generateTitle() {
+            return null;
+        },
+    };
+    const services = { threadMetadataGeneration: native };
+    const stop = new AbortController();
+    assert.equal(
+        bindAutomaticTitles(services, stop.signal, () => true),
+        true,
+    );
+    assert.equal(services.threadMetadataGeneration.generateSummary(), native);
+    stop.abort();
+});
