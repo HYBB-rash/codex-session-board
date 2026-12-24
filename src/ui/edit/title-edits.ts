@@ -1,5 +1,7 @@
 import { nextTick, shallowReactive, watch } from "vue";
-import { errorText } from "../../error-text.js";
+import type { LiveText } from "../../i18n/core.js";
+import { diagnosticText, localizedError } from "../../i18n/diagnostics.js";
+import { titleText } from "../../i18n/edit-title.js";
 import type { BoardWritePorts } from "../controller";
 import type { BoardPageOptions } from "../mount";
 import { type BoardSession, cardSelector, isCurrentBoardSession } from "../session";
@@ -18,11 +20,13 @@ export interface TitleDraft {
     readonly controller: AbortController;
     phase: "generating" | "editing" | "saving" | "waiting";
     text: string;
-    error: string;
+    error: LiveText;
 }
 
-function titleError(error: unknown, timeout: string) {
-    return error instanceof Error && error.name === "TimeoutError" ? timeout : errorText(error);
+function titleError(error: unknown, timeout: "generateTimeout" | "saveTimeout"): LiveText {
+    return error instanceof Error && error.name === "TimeoutError"
+        ? () => titleText(timeout)
+        : diagnosticText(error);
 }
 
 function confirmedTitle(card: BoardSession) {
@@ -33,9 +37,13 @@ function submittedTitle(card: BoardSession, text: string) {
     return card.source === "codex" ? text.trim().replace(/\s+/gu, " ") : text.trim();
 }
 
-function lengthIssue(card: BoardSession, text: string) {
+type TitleIssue =
+    | { kind: "tooLong"; limit: number }
+    | { kind: "changed" | "waiting" | "unavailable" };
+
+function lengthIssue(card: BoardSession, text: string): TitleIssue | undefined {
     const limit = card.source === "cloud" ? 200 : 60;
-    return submittedTitle(card, text).length > limit ? `标题过长，请精简至 ${limit} 字以内。` : "";
+    return submittedTitle(card, text).length > limit ? { kind: "tooLong", limit } : undefined;
 }
 
 function authorized(card: BoardSession) {
@@ -144,7 +152,7 @@ export function createTitleEdits(
             const suggestion = await services.suggest(live, draft.controller.signal);
             const text = suggestion?.trim().replace(/[\r\n]+/g, " ");
             if (draft.controller.signal.aborted) return;
-            if (!text) throw new Error("最近对话没有明确主题，已保留原标题。");
+            if (!text) throw localizedError(() => titleText("empty"));
             draft.text = text;
             draft.phase = "editing";
             await nextTick();
@@ -153,18 +161,17 @@ export function createTitleEdits(
         } catch (error) {
             if (draft.controller.signal.aborted) return;
             close(draft);
-            ports.announce(titleError(error, "生成标题超时，已保留原标题。"), true, live);
+            ports.announce(titleError(error, "generateTimeout"), true, live);
         }
     }
 
-    function issue(draft: TitleDraft) {
+    function issue(draft: TitleDraft): TitleIssue | undefined {
         const { card, text, phase } = draft;
-        if (phase === "saving" || phase === "generating") return "";
+        if (phase === "saving" || phase === "generating") return;
         const live = current(card);
-        if (!live || confirmedTitle(live) !== card.title)
-            return "原标题已变化，请复制草稿后取消并重新核对。";
-        if (phase === "waiting" && !ports.cloud?.canRetry(live)) return "正在等候 Work 确认改名。";
-        if (!offered(live) || !ports.canEdit(live)) return "暂时无法改名，请稍后重试。";
+        if (!live || confirmedTitle(live) !== card.title) return { kind: "changed" };
+        if (phase === "waiting" && !ports.cloud?.canRetry(live)) return { kind: "waiting" };
+        if (!offered(live) || !ports.canEdit(live)) return { kind: "unavailable" };
         return lengthIssue(card, text);
     }
 
@@ -175,7 +182,7 @@ export function createTitleEdits(
             await services.rename(card, title);
             const live = current(card);
             if (live?.title === card.title) ports.accept({ ...live, title });
-            else if (live?.title !== title) throw new Error("原标题已变化，请重新核对。");
+            else if (live?.title !== title) throw localizedError(() => titleText("conflict"));
         } finally {
             ports.invalidateSnapshot();
             done();
@@ -215,7 +222,7 @@ export function createTitleEdits(
         } catch (error) {
             if (draft.controller.signal.aborted) return;
             draft.phase = phase;
-            draft.error = titleError(error, "保存回执超时，请先核对当前标题。");
+            draft.error = titleError(error, "saveTimeout");
         }
     }
 

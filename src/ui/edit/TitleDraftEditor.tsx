@@ -1,3 +1,5 @@
+import { readText } from "../../i18n/core.js";
+import { titleText } from "../../i18n/edit-title.js";
 import { BoardIcon } from "../browse/icon";
 import type { createTitleEdits, TitleDraft } from "./title-edits";
 
@@ -10,9 +12,13 @@ export function TitleDraftEditor({
 }) {
     const generating = draft.phase === "generating";
     const saving = draft.phase === "saving";
-    const cancel = draft.phase === "waiting" ? "关闭标题编辑" : "取消编辑标题";
+    const cancel = titleText(draft.phase === "waiting" ? "close" : "cancel");
     const issue = edits.issue(draft);
-    const notice = issue || draft.error;
+    const notice = issue
+        ? issue.kind === "tooLong"
+            ? titleText("tooLong", { limit: issue.limit })
+            : titleText(issue.kind)
+        : readText(draft.error);
     const confirm = !issue && !generating && !saving && draft.text.trim().length > 0;
     function keydown(event: KeyboardEvent) {
         if (event.isComposing || event.keyCode === 229) return;
@@ -32,9 +38,9 @@ export function TitleDraftEditor({
                     type="text"
                     onKeydown={keydown}
                     data-action="title-draft"
-                    aria-label={generating ? "正在生成标题" : "编辑建议标题"}
+                    aria-label={titleText(generating ? "generating" : "edit")}
                     readonly={draft.phase !== "editing"}
-                    placeholder={generating ? "正在生成标题…" : "输入会话标题"}
+                    placeholder={titleText(generating ? "generatingPlaceholder" : "enter")}
                     value={draft.text}
                     onInput={(event) => {
                         draft.text = (event.target as HTMLInputElement).value;
@@ -46,8 +52,8 @@ export function TitleDraftEditor({
                     class="quiet"
                     onKeydown={keydown}
                     data-action="save-title"
-                    aria-label={saving ? "正在保存标题" : "保存标题"}
-                    title="保存标题 (Enter)"
+                    aria-label={titleText(saving ? "saving" : "save")}
+                    title={titleText("shortcut", { action: titleText("save"), key: "Enter" })}
                     disabled={!confirm}
                     onClick={() => void edits.submit(draft)}>
                     <BoardIcon name="confirm" />
@@ -58,14 +64,14 @@ export function TitleDraftEditor({
                     onKeydown={keydown}
                     data-action="cancel-title"
                     aria-label={cancel}
-                    title={`${cancel} (Esc)`}
+                    title={titleText("shortcut", { action: cancel, key: "Esc" })}
                     disabled={saving}
                     onClick={() => edits.close(draft)}>
                     <BoardIcon name="close" />
                 </button>
             </div>
             {notice && (
-                <div class="notice" role="alert">
+                <div class="notice" data-issue={issue?.kind} role="alert">
                     {notice}
                 </div>
             )}

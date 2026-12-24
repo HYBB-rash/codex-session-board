@@ -59,6 +59,26 @@ export async function suggestedTitles(mount) {
     const confirm = () => control("save-title");
     const cancel = () => control("cancel-title");
     const title = () => find(".card-title")?.textContent.trim();
+    async function changeLanguage(locale) {
+        const field = input();
+        const selection = field && [field.value, field.selectionStart, field.selectionEnd];
+        const requests = [suggestions.length, renames.length, cloud.length];
+        const focused = root.activeElement;
+        document.documentElement.lang = locale;
+        await until(() => find(".board-page").lang === locale, "title language unchanged");
+        requireInBrowser(
+            field === input() &&
+                focused === root.activeElement &&
+                (!field ||
+                    (selection[0] === field.value &&
+                        selection[1] === field.selectionStart &&
+                        selection[2] === field.selectionEnd)) &&
+                requests[0] === suggestions.length &&
+                requests[1] === renames.length &&
+                requests[2] === cloud.length,
+            "language change replaced a title draft, lost focus or repeated a request",
+        );
+    }
     function refresh(fields) {
         Object.assign(card, fields);
         find("#refresh").click();
@@ -78,12 +98,22 @@ export async function suggestedTitles(mount) {
         start().click();
         await until(input, "missing progress");
         requireInBrowser(input().readOnly && confirm().disabled, "generation was editable");
+        await changeLanguage("en-US");
+        requireInBrowser(
+            input().ariaLabel === "Generating title" &&
+                input().readOnly &&
+                !suggestions[0].signal.aborted &&
+                cancel().title === "Cancel title edit (Esc)",
+            "generation did not stay active in English",
+        );
         suggestions[0].resolve("🎯｜识别主线");
         await until(() => input()?.value === "🎯｜识别主线", "suggestion not offered");
         requireInBrowser(
             root.activeElement === input() && !renames.length,
             "premature save or focus lost",
         );
+        await changeLanguage("zh-CN");
+        requireInBrowser(input().ariaLabel === "编辑建议标题", "missing Chinese draft label");
         key("Enter", true);
         requireInBrowser(!renames.length, "IME confirmation sent a rename");
         key("Escape");
@@ -106,8 +136,19 @@ export async function suggestedTitles(mount) {
         await until(() => input()?.value === "建议", "retry failed");
         type("字".repeat(61));
         key("Enter");
-        requireInBrowser(!renames.length, "silently truncated overlength title");
+        const limit = await until(
+            () => find('[data-card-title-editor] [data-issue="tooLong"]'),
+            "missing title length validation",
+        );
+        input().setSelectionRange(3, 9);
+        await changeLanguage("en-US");
+        key("Enter");
+        requireInBrowser(
+            confirm().disabled && limit.textContent.includes("60 characters") && !renames.length,
+            "language change bypassed the title limit",
+        );
         type("我改的   标题");
+        await until(() => !confirm().disabled, "a shortened title is still blocked");
         key("Enter");
         key("Enter");
         const rename = await until(() => renames[0], "edited title was not submitted");
@@ -117,9 +158,16 @@ export async function suggestedTitles(mount) {
                 renames.length === 1,
             "incorrect rename payload",
         );
+        await changeLanguage("zh-CN");
+        requireInBrowser(confirm().disabled && input().readOnly, "interrupted save");
         rename.reject(new Error("拒绝改名"));
         await until(() => input() && !confirm().disabled, "retry unavailable");
         requireInBrowser(input().value === "我改的   标题", "save failure discarded edits");
+        await changeLanguage("en-US");
+        requireInBrowser(
+            find("[data-card-title-editor] .notice").textContent === "拒绝改名",
+            "original error was overwritten",
+        );
         confirm().focus();
         confirm().click();
         card.title = "我改的 标题";
@@ -207,6 +255,7 @@ export async function suggestedTitles(mount) {
         );
         start().click();
         await until(input, "missing draft before timeout");
+        await changeLanguage("zh-CN");
         suggestions.at(-1).reject(new DOMException("signal timed out", "TimeoutError"));
         await until(() => !input() && find(".recent-reason"), "timeout lost its feedback");
         const error = find(".recent-bubble");
@@ -214,6 +263,13 @@ export async function suggestedTitles(mount) {
         requireInBrowser(
             error.textContent.includes("生成标题超时"),
             "title timeout lacked guidance",
+        );
+        await changeLanguage("en-US");
+        requireInBrowser(
+            error.isConnected &&
+                error.textContent.includes("Title generation timed out") &&
+                error.textContent.includes(card.title),
+            "existing title timeout did not update",
         );
         refresh({ accessId: "new-visit" });
         await until(() => !find(".recent-bubble"), "retired card left its title error behind");
