@@ -9,6 +9,8 @@ test("catalog validation rejects incomplete languages, parameters and plural for
         '{"en-US":"Open"}',
         '{"en-US":"Open","zh-CN":" "}',
         '{"en-US":"打开","zh-CN":"打开"}',
+        '{"en-US":"Open {item}","zh-CN":"Open {item}"}',
+        '{"en-US":"Close","zh-CN":"Dismiss"}',
         '{"en-US":"Open","zh-CN":"{what"}',
         '{"en-US":"Open {item}","zh-CN":"打开 {who}"}',
         '{"en-US":{other:"{count} tasks"},"zh-CN":"{count} 项"}',
@@ -17,6 +19,8 @@ test("catalog validation rejects incomplete languages, parameters and plural for
         '{"en-US":"Open","zh-CN":"打开","fr":"Ouvrir"}',
     ])
         assert.equal(check(entry).length, 1, entry);
+    assert.deepEqual(check('{"en-US":"Codex","zh-CN":"Codex"}'), []);
+    assert.deepEqual(check('{"en-US":"{action} ({key})","zh-CN":"{action} ({key})"}'), []);
     assert.deepEqual(
         check('{"en-US":{one:"{count} task",other:"{count} tasks"},"zh-CN":"{count} 项"}'),
         [],
@@ -38,7 +42,7 @@ test("visible output must use resources, independent of script and language", ()
         ["src/ui/Card.tsx", '<button aria-description={busy ? "Loading" : label} />'],
         ["src/ui/Card.tsx", '<button>{text || "Read"}</button>'],
         ["src/ui/actions.ts", 'const command = { name: "Edit" };'],
-        ["src/ui/actions.ts", "item.title = `Details for ${name}`;"],
+        ["src/ui/actions.ts", `item.title = \`Details for \${name}\`;`],
         ["src/ui/empty.ts", 'ports.announce(() => "Not allowed");'],
         ["src/runtime/host.ts", 'page.textContent="切换";'],
         ["src/runtime/host.ts", 'button.setAttribute("aria-label","Stop");'],
@@ -94,14 +98,14 @@ test("state, persistence and component identity cannot come from a translation",
     assert.deepEqual(
         checkBoundaries(
             "src/ui/Card.tsx",
-            header + "const item = <div key={state} data-id={card.id}>{name(state)}</div>;",
+            `${header}const item = <div key={state} data-id={card.id}>{name(state)}</div>;`,
         ),
         [],
     );
     assert.deepEqual(
         checkBoundaries(
             "src/ui/sort.ts",
-            header + 'function display(state) { return name("sentence", { state: name(state) }); }',
+            `${header}function display(state) { return name("sentence", { state: name(state) }); }`,
         ),
         [],
     );
@@ -143,8 +147,30 @@ test("browser checks locate state independently from localized assertions or fix
     );
 });
 
-test("message signatures enforce real keys, complete arguments and numeric plural counts", () => {
+function diagnosticLines(source) {
     const filename = ts.sys.resolvePath("translation-usage.ts");
+    const options = {
+        strict: true,
+        skipLibCheck: true,
+        types: [],
+        target: ts.ScriptTarget.ES2023,
+        module: ts.ModuleKind.NodeNext,
+        noEmit: true,
+    };
+    const host = ts.createCompilerHost(options);
+    const load = host.getSourceFile;
+    host.getSourceFile = (path, version, ...rest) =>
+        path === filename
+            ? ts.createSourceFile(path, source, version, true)
+            : load(path, version, ...rest);
+    const program = ts.createProgram([filename], options, host);
+    const file = program.getSourceFile(filename);
+    return program
+        .getSemanticDiagnostics(file)
+        .map(({ start }) => file.getLineAndCharacterOfPosition(start).line);
+}
+
+test("message signatures enforce real keys, complete arguments and numeric plural counts", () => {
     const valid = [
         'import { messages } from "./src/i18n/core.js";',
         'import { common, stateName } from "./src/i18n/common.js";',
@@ -164,27 +190,8 @@ test("message signatures enforce real keys, complete arguments and numeric plura
         'messages({incomplete: {"en-US":"Missing"}});',
     ];
     const source = [...valid, ...invalid].join("\n");
-    const options = {
-        strict: true,
-        skipLibCheck: true,
-        types: [],
-        target: ts.ScriptTarget.ES2023,
-        module: ts.ModuleKind.NodeNext,
-        noEmit: true,
-    };
-    const host = ts.createCompilerHost(options);
-    const load = host.getSourceFile;
-    host.getSourceFile = (path, version, ...rest) =>
-        path === filename
-            ? ts.createSourceFile(path, source, version, true)
-            : load(path, version, ...rest);
-    const program = ts.createProgram([filename], options, host);
-    const file = program.getSourceFile(filename);
-    const lines = program
-        .getSemanticDiagnostics(file)
-        .map(({ start }) => file.getLineAndCharacterOfPosition(start).line);
     assert.deepEqual(
-        [...new Set(lines)],
+        [...new Set(diagnosticLines(source))],
         invalid.map((_, i) => valid.length + i),
     );
 });

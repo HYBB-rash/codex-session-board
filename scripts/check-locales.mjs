@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import ts from "typescript";
 import { checkLocaleBoundaries } from "./check-locale-boundaries.mjs";
 import { checkBoardSelectors } from "./check-localized-selectors.mjs";
-import { checkSurfaces } from "./check-localized-surfaces.mjs";
+import { checkSurfaces, namedProducts } from "./check-localized-surfaces.mjs";
 
 const { locales } = createRequire(import.meta.url)("../src/i18n/core.ts");
 
@@ -40,10 +40,12 @@ function names(node, locale) {
     if (!ts.isStringLiteralLike(node)) throw Error("expected literal text");
     const { text } = node;
     const slots = /\{([a-zA-Z]\w*)\}/g;
-    if (!text.trim() || /[{}\uFFFD]/u.test(text.replace(slots, "")))
-        throw Error(`invalid text in ${locale}`);
-    if (locale === "en-US" && /\p{Script=Han}/u.test(text.replaceAll("简体中文", "")))
-        throw Error("unexpected Han text in English");
+    const literal = text.replace(slots, "").trim();
+    if (!text.trim() || /[{}\uFFFD]/u.test(literal)) throw Error(`invalid text in ${locale}`);
+    const han = /\p{Script=Han}/u.test(literal);
+    if (locale === "en-US" && han) throw Error("unexpected Han text in English");
+    if (locale === "zh-CN" && /\p{Letter}/u.test(literal) && !han && !namedProducts.has(literal))
+        throw Error("expected Chinese text in zh-CN");
     return [...new Set([...text.matchAll(slots)].map((match) => match[1]))].sort();
 }
 

@@ -6,7 +6,7 @@ import { parse } from "vue/compiler-sfc";
 const caption =
     /^(?:title|label|placeholder|alt|tooltip|aria-(?:label|description|valuetext)|ariaLabel|ariaDescription|textContent|innerText|innerHTML|description|message|hint|emptyText)$/;
 const labelProperty = /^(?:text|name|detail|prompt)$/;
-const namedProducts = new Set([
+export const namedProducts = new Set([
     "Codex",
     "Enhancer",
     "Codex Enhancer",
