@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { initializeCommandLocale } from "../i18n/command/locale.js";
+import { startupIssue, startupText } from "../i18n/command/startup.js";
 import { IN_PLACE_ROOT } from "../installer/constants.js";
 import { assertSystemPath } from "../installer/in-place/target.js";
 import { assertSystemRegistrationClear } from "../installer/in-place/watcher.js";
@@ -43,8 +44,7 @@ function requireUnmodifiedInstallation() {
     assertSystemRegistrationClear();
     if (!lstatSync(IN_PLACE_ROOT, { throwIfNoEntry: false })) return;
     assertSystemPath(IN_PLACE_ROOT, true);
-    if (readdirSync(IN_PLACE_ROOT).length)
-        throw new Error("检测到旧版系统安装，请先保全和核对旧资料。");
+    if (readdirSync(IN_PLACE_ROOT).length) throw startupIssue("legacy");
 }
 
 async function detect() {
@@ -53,7 +53,7 @@ async function detect() {
     checkDebugProfile(dataDir);
     requireIsolatedState(windowStateDir);
     const version = /\d+\.\d+\.\d+(?:\.\d+)?/.exec(build)?.[0];
-    if (!version) throw new Error("无法确认官方客户端的版本。");
+    if (!version) throw startupIssue("version");
     return { build, version };
 }
 
@@ -65,7 +65,7 @@ async function main() {
         (platform !== "linux" && platform !== "darwin" && platform !== "win32") ||
         process.getuid?.() === 0
     )
-        throw new Error("请用普通用户从已安装的增强版入口打开。");
+        throw startupIssue("launch");
     verifyPrivateNode(process.execPath);
     const { version } = verifyDesktopFiles(dirname(outputDir));
     if (entry === "official" && action === "serve") return serveFromLauncher(rest);
@@ -75,7 +75,7 @@ async function main() {
         console.log(JSON.stringify({ version, platform, targets, host }));
         return;
     }
-    if (!gui) throw new Error("无效的增强版启动参数");
+    if (!gui) throw startupIssue("arguments");
     await runDesktop(
         action,
         {
@@ -101,7 +101,7 @@ void main().catch((error: unknown) => {
     reportCliFailure(error);
     if (gui)
         desktopDialog({
-            title: "无法启动增强程序",
-            text: "请检查安装文件或重新安装增强版。仍可使用官方原版。",
+            title: startupText("failed"),
+            text: startupText("reinstall"),
         });
 });

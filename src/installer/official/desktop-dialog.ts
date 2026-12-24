@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { desktopText } from "../../i18n/command/desktop.js";
 import { officialEnvironment } from "./host-integrity.js";
 import { powershellPath, powershellString, windowsCommand } from "./windows.js";
 
@@ -8,14 +9,15 @@ export interface DesktopPrompt {
     confirm?: string;
 }
 const appleScript = `on run argv
-set heading to item 1 of argv
-set bodyText to item 2 of argv
-if (count of argv) is 3 then
-    set choice to item 3 of argv
-    set reply to display dialog bodyText with title heading buttons {"取消", choice} default button "取消" cancel button "取消"
+set dismissLabel to item 1 of argv
+set heading to item 2 of argv
+set bodyText to item 3 of argv
+if (count of argv) is 4 then
+    set choice to item 4 of argv
+    set reply to display dialog bodyText with title heading buttons {dismissLabel, choice} default button 1 cancel button 1
     if button returned of reply is choice then return "yes"
 else
-    display dialog bodyText with title heading buttons {"好"} default button "好"
+    display dialog bodyText with title heading buttons {dismissLabel} default button 1
 end if
 end run`;
 
@@ -23,6 +25,7 @@ export function dialogCommand(
     { title, text, confirm }: DesktopPrompt,
     platform = process.platform,
 ) {
+    const dismiss = desktopText(confirm ? "cancel" : "ok");
     if (platform === "linux")
         return {
             program: "/usr/bin/zenity",
@@ -33,16 +36,16 @@ export function dialogCommand(
                 `--title=${title}`,
                 `--text=${text}`,
                 ...(confirm
-                    ? ["--default-cancel", "--cancel-label=取消", `--ok-label=${confirm}`]
-                    : []),
+                    ? ["--default-cancel", `--cancel-label=${dismiss}`, `--ok-label=${confirm}`]
+                    : [`--ok-label=${dismiss}`]),
             ],
         };
     if (platform === "darwin")
         return {
             program: "/usr/bin/osascript",
-            args: ["-e", appleScript, "--", title, text, ...(confirm ? [confirm] : [])],
+            args: ["-e", appleScript, "--", dismiss, title, text, ...(confirm ? [confirm] : [])],
         };
-    const prompt = confirm ? `${text}\n\n选“是”即表示${confirm}。` : text;
+    const prompt = confirm ? `${text}\n\n${desktopText("yes", { action: confirm })}` : text;
     const kind = confirm ? "'YesNo','Question','Button2'" : "'OK','Information','Button1'";
     const script = `$ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework

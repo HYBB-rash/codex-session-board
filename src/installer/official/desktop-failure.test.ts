@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getLocale, setLocale } from "../../i18n/core.js";
 import { requireCompatibleBuild } from "../official-rpm.js";
 import { boardUnavailable, desktopFailure } from "./desktop-failure.js";
 import { rejectedBuild, safeFault } from "./proof.js";
@@ -28,16 +29,25 @@ test("unlisted client versions are distinct from known versions with invalid reg
     });
 });
 
-test("a missing client and an unavailable workspace give different recovery steps", () => {
+test("a missing client and an unavailable workspace give different recovery steps", (t) => {
     const missing = Object.assign(new Error("missing file"), {
         code: "ENOENT",
         path: "/usr/lib/chatgpt/resources",
     });
     assert.ok(!failure(missing).text.includes(missing.message));
     assert.ok(failure(new Error("ENOENT: /usr/lib/chatgpt")).text.includes("ENOENT"));
-    const { title, text } = desktopFailure(boardUnavailable("trace"), "start", "1.0.0", []);
-    assert.match(title, /尚未连接/);
-    assert.match(text, /原版登录/);
-    assert.match(text, /关闭本机调试端口/);
-    assert.doesNotMatch(text, /暂未适配/);
+    const before = getLocale();
+    t.after(() => setLocale(before));
+    for (const [language, disconnected, login, port, unsupported] of [
+        ["en-US", "not connected", "Sign in", "local debugging port", "Unsupported version"],
+        ["zh-CN", "尚未连接", "原版登录", "关闭本机调试端口", "暂未适配"],
+    ] as const) {
+        setLocale(language);
+        const { title, text } = failure(boardUnavailable("trace"));
+        assert.ok(title.includes(disconnected));
+        assert.ok(text.includes(login));
+        assert.ok(text.includes(port));
+        assert.ok(text.includes("trace"));
+        assert.ok(failure(rejectedBuild("26.1.3", "detail")).title.includes(unsupported));
+    }
 });

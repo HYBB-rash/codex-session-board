@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { startupIssue } from "../i18n/command/startup.js";
 import {
     exclusiveControl,
     requireIsolatedState,
@@ -14,8 +15,7 @@ export async function officialHost() {
         return (await import("../installer/official/mac-host.js")).locateMac();
     if (process.platform === "win32")
         return (await import("../installer/official/windows.js")).locateWindows();
-    if (process.platform !== "linux" || process.arch !== "x64")
-        throw new Error("当前平台不支持增强");
+    if (process.platform !== "linux" || process.arch !== "x64") throw startupIssue("platform");
     const { linuxBuild, linuxDataDir } = await import("../installer/official/linux-host.js");
     const { officialApp, officialBinary } = await import("../installer/official-rpm.js");
     return {
@@ -65,8 +65,7 @@ export async function serveFromLauncher(rest: readonly string[]) {
     trace.event("child-entry");
     const disconnected = () => trace.stop("parent-disconnected", { phase });
     try {
-        if (rest.length || !process.connected || !process.send)
-            throw new Error("控制器仅由启动器创建");
+        if (rest.length || !process.connected || !process.send) throw startupIssue("controller");
         process.once("disconnect", disconnected);
         phase = "trust";
         requireTrustedDevice();
@@ -81,7 +80,7 @@ export async function serveFromLauncher(rest: readonly string[]) {
             expected !== JSON.stringify(readLaunch())
         ) {
             trace.stop("launch-receipt", { phase });
-            throw new Error("启动器交接的实例已失效");
+            throw startupIssue("expired");
         }
         trace.event("handoff-received");
         phase = "controller-lock";
