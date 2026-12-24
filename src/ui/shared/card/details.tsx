@@ -1,14 +1,22 @@
 import { defineComponent, onBeforeUnmount, onMounted, onUpdated, ref } from "vue";
+import { cardDetail } from "../../../i18n/edit-card";
 
 export function UnreadTurn() {
-    return <span class="session-unread" role="img" aria-label="有未读回复" title="有未读回复" />;
+    return (
+        <span
+            class="session-unread"
+            role="img"
+            aria-label={cardDetail("unread")}
+            title={cardDetail("unread")}
+        />
+    );
 }
 
 export function SideChatFailure() {
-    const message = "旁聊失败，主会话状态不受影响";
+    const message = cardDetail("failureHint");
     return (
         <span class="side-chat-failure" role="note" aria-label={message} title={message}>
-            旁聊失败
+            {cardDetail("failure")}
         </span>
     );
 }
@@ -21,7 +29,7 @@ export interface ProjectTag {
 }
 
 export function CardProject({ project }: { project: ProjectTag }) {
-    const label = `${project.summary}，点击查看项目详情`;
+    const label = cardDetail("project", { project: project.summary });
     return (
         <details class={["project-tag", { pending: project.pending }]}>
             <summary title={label} aria-label={label}>
@@ -63,8 +71,8 @@ export const CardNote = defineComponent({
             <details ref={details} class="card-note muted-caption note-details" onToggle={measure}>
                 <summary ref={summary} data-action="note">
                     <span class="note-preview">{props.note}</span>
-                    <span class="note-toggle note-more">查看完整备注</span>
-                    <span class="note-toggle note-less">收起备注</span>
+                    <span class="note-toggle note-more">{cardDetail("showNote")}</span>
+                    <span class="note-toggle note-less">{cardDetail("hideNote")}</span>
                 </summary>
                 <div class="note-full">{props.note}</div>
             </details>

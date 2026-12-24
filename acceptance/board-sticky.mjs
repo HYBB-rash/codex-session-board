@@ -82,9 +82,41 @@ export async function stickyEdits(mount) {
     };
     const key = "card-note:" + JSON.stringify([card.accountScope, card.hostId, card.threadId]);
     sessionStorage.setItem(key, "未提交备注");
+    localStorage.setItem("codex-enhancer.language", "zh-CN");
     const view = await stickyBoard(mount, card);
     const { find, sticky, lift, dialog, confirm, close, cancel, writes, set } = view;
     const paper = () => sticky().closest(".sticky-paper");
+    async function switchLanguages(editing, tone) {
+        editing.setSelectionRange(1, 2);
+        const prompt = editing.placeholder;
+        const choices = localStorage.getItem("enhancer:sticky-prompts:v1");
+        for (const locale of ["en-US", "zh-CN"]) {
+            const key = "codex-enhancer.language";
+            localStorage.setItem(key, locale);
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+            await until(
+                () => find(".board-page").lang === locale,
+                "external preference did not reach the editor",
+            );
+            requireInBrowser(
+                view.root.activeElement === editing &&
+                    editing.value === "待取消" &&
+                    editing.selectionStart === 1 &&
+                    editing.selectionEnd === 2 &&
+                    !writes.length &&
+                    paper().dataset.tone === tone &&
+                    localStorage.getItem("enhancer:sticky-prompts:v1") === choices,
+                "changing language changed a draft or prompted a write",
+            );
+            requireInBrowser(
+                locale === "zh-CN"
+                    ? editing.placeholder === prompt
+                    : editing.placeholder !== prompt &&
+                          !/\p{Script=Han}/u.test(editing.placeholder),
+                "a sticky reminder was not translated in place",
+            );
+        }
+    }
     try {
         requireInBrowser(
             paper() === view.card().firstElementChild &&
@@ -107,6 +139,7 @@ export async function stickyEdits(mount) {
         await close();
         const editing = await lift();
         set(editing, "待取消");
+        await switchLanguages(editing, tone);
         dialog().requestClose();
         await until(() => find(".sticky-message"), "escape lost a dirty draft");
         cancel();

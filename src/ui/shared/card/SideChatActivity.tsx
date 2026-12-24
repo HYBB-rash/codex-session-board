@@ -1,20 +1,16 @@
 import { computed, defineComponent, nextTick, type PropType, ref, watch } from "vue";
-import type { SideChatActivity, SideChatState } from "../../../extensions/side-chat.js";
+import type { SideChatActivity } from "../../../extensions/side-chat.js";
+import { cardDetail, sideCount } from "../../../i18n/edit-card";
 
 const states = ["waitingApproval", "waitingInput", "running"] as const;
-const labels = {
-    waitingApproval: "待批准",
-    waitingInput: "待输入",
-    running: "执行中",
-} satisfies Record<SideChatState, string>;
 let nextDetailsId = 0;
 
 function summarize(activity: SideChatActivity) {
     const counts = { waitingApproval: 0, waitingInput: 0, running: 0 };
     for (const { state } of activity.items) counts[state]++;
     const present = states.filter((state) => counts[state] > 0);
-    const parts = present.map((state) => `${counts[state]} 条${labels[state]}`);
-    return { text: parts.join(" · "), tone: present[0] };
+    const key = states.map((state) => counts[state]).join("-");
+    return { key, counts, present, tone: present[0] };
 }
 
 function focusDestination(button: HTMLButtonElement) {
@@ -45,7 +41,7 @@ function ActivityItems({ activity }: { activity: SideChatActivity }) {
             {activity.items.map(({ threadId, title, state }) => (
                 <li key={threadId} data-tone={state}>
                     <span>{title}</span>
-                    <span>{labels[state]}</span>
+                    <span>{cardDetail(state)}</span>
                 </li>
             ))}
         </ul>
@@ -57,17 +53,21 @@ export default defineComponent({
     setup(props) {
         const summary = computed(() => summarize(props.activity));
         const expanded = ref(false);
-        const announcement = ref("");
+        const announce = ref(false);
+        const text = computed(() => {
+            const { present, counts } = summary.value;
+            return present.map((state) => sideCount(state, { count: counts[state] })).join(" · ");
+        });
         const toggle = ref<HTMLButtonElement>();
         const detailsId = `side-chat-activity-${++nextDetailsId}`;
 
         watch(
-            () => summary.value.text,
-            (text) => {
-                announcement.value = text ? `侧边会话 ${text}` : "";
-                if (text) return;
+            () => summary.value.key,
+            () => {
+                announce.value = Boolean(summary.value.tone);
+                if (announce.value) return;
                 expanded.value = false;
-                void restoreFocus(toggle.value, () => Boolean(summary.value.text));
+                void restoreFocus(toggle.value, () => Boolean(summary.value.tone));
             },
         );
 
@@ -82,8 +82,8 @@ export default defineComponent({
             <div class="side-chat-activity">
                 <div
                     class="side-chat-activity-reveal"
-                    data-visible={Boolean(summary.value.text)}
-                    inert={!summary.value.text}>
+                    data-visible={Boolean(summary.value.tone)}
+                    inert={!summary.value.tone}>
                     <div class="side-chat-activity-clip">
                         <div class="side-chat-activity-content">
                             <button
@@ -100,9 +100,11 @@ export default defineComponent({
                                 onKeydown={collapse}>
                                 <span class="side-chat-activity-icon" aria-hidden="true" />
                                 <span class="side-chat-activity-copy">
-                                    <span class="side-chat-activity-label">侧边会话</span>
-                                    <span class="side-chat-activity-value" key={summary.value.text}>
-                                        {summary.value.text}
+                                    <span class="side-chat-activity-label">
+                                        {cardDetail("sideChats")}
+                                    </span>
+                                    <span class="side-chat-activity-value" key={summary.value.key}>
+                                        {text.value}
                                     </span>
                                 </span>
                                 <span class="side-chat-activity-chevron" aria-hidden="true" />
@@ -120,7 +122,7 @@ export default defineComponent({
                     </div>
                 </div>
                 <span class="side-chat-activity-announcement" role="status">
-                    {announcement.value}
+                    {announce.value ? cardDetail("activity", { summary: text.value }) : ""}
                 </span>
             </div>
         );

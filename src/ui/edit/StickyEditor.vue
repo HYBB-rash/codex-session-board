@@ -46,7 +46,7 @@ const props = defineProps<{ card: BoardSession; ports: EditorPorts["reason"] }>(
 const emit = defineEmits<{ busy: [value: boolean]; close: [] }>();
 const input = ref<HTMLTextAreaElement>();
 const { card, ports } = props;
-const placeholder = stickyPrompt(card);
+const placeholder = computed(() => stickyPrompt(card));
 const original = card.deferReason ?? "";
 const draft = reasonDraft(card);
 const text = ref(draft ?? original);
