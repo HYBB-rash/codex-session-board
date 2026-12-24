@@ -1069,7 +1069,7 @@ dialog {
     container-type: size;
     pointer-events: none;
 }
-@container (height < 2lh) {
+@container (height < 1.5lh) {
     .running-label {
         -webkit-line-clamp: 1;
     }

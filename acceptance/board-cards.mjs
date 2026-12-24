@@ -302,6 +302,12 @@ function checkTitleLayout(title, plain, marker) {
             "ring added a line or moved away from the first line",
         );
     }
+    title.style.zoom = "0.9";
+    requireInBrowser(
+        title.querySelector(".running-label").offsetHeight > line,
+        "fractional zoom dropped the second line of a running title",
+    );
+    title.style.removeProperty("zoom");
     title.style.removeProperty("width");
     plain.style.removeProperty("width");
 }
