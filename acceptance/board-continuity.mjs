@@ -137,6 +137,40 @@ async function checkMenuRevision({ next, row, root, writes }) {
 
 export const queueHelpers = [placementSessions, placementBoard];
 
+export async function hiddenSearch(mount) {
+    const { root, fixed, stop, row } = placementBoard(mount, "360px");
+    const find = (selector) => root.querySelector(selector);
+    const running = fixed[1];
+    try {
+        await until(() => row(running), "missing active session");
+        find("#view-open").click();
+        find("#in-progress-visibility").click();
+        find("#board-viewport").scrollLeft = 600;
+        find("#filter-toggle").click();
+        const search = find("#search");
+        await until(() => root.activeElement === search, "search not focused");
+        search.value = running.title;
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        const reveal = await until(() => find("#reveal-running"), "missing hidden result hint");
+        requireInBrowser(!row(running), "search overrode hidden preference");
+        reveal.focus();
+        reveal.click();
+        await until(() => row(running), "running match stayed hidden");
+        requireInBrowser(
+            root.activeElement === search && find("#board-viewport").scrollLeft === 0,
+            "running result did not enter view or search lost focus",
+        );
+        find("#filter-toggle").click();
+        await until(() => !find("#column-in_progress"), "temporary reveal leaked into board");
+        requireInBrowser(
+            localStorage.getItem("codex-enhancer:hide-in-progress") === "true",
+            "search changed the saved visibility preference",
+        );
+    } finally {
+        stop();
+    }
+}
+
 function finishMotion(cards) {
     for (const card of cards) for (const animation of card.getAnimations()) animation.finish();
 }

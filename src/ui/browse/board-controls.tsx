@@ -2,7 +2,7 @@ import { type MenuGroup, OptionsMenu } from "../shared/command-menu";
 import type { BoardFilters } from "./filters";
 import { BoardIcon } from "./icon";
 
-type Visibility = { enabled(): boolean; toggle(): void };
+type Visibility = { enabled(): boolean; toggle(): void; revealMatches(): void };
 
 export function BoardControls({
     filters,
@@ -80,8 +80,18 @@ function FilterChip({ group, locked }: { group: MenuGroup; locked: boolean }) {
     );
 }
 
-export function ActiveFilters({ filters }: { filters: BoardFilters }) {
+export function ActiveFilters({
+    filters,
+    visibility,
+}: {
+    filters: BoardFilters;
+    visibility: Visibility;
+}) {
     const { state, view } = filters;
+    const hiddenMatches =
+        filters.searching() && visibility.enabled()
+            ? view.matching.filter((card) => card.state === "in_progress").length
+            : 0;
     const partial =
         filters.cloudSearch() && view.cloudActiveStatus && view.cloudActiveStatus !== "complete";
     const collapsed =
@@ -137,6 +147,18 @@ export function ActiveFilters({ filters }: { filters: BoardFilters }) {
                 hidden={!filters.searching()}
                 title={`${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}
                 class="count">{`${partial ? "已读取的会话中" : ""}找到 ${view.matching.length} 条`}</span>
+            {hiddenMatches > 0 && (
+                <button
+                    class="filter-chip"
+                    id="reveal-running"
+                    title="仅在本次搜索中显示进行中会话"
+                    type="button"
+                    disabled={view.locked}
+                    onClick={visibility.revealMatches}>
+                    临时显示进行中
+                    {hiddenMatches < view.matching.length ? `（${hiddenMatches}）` : ""}
+                </button>
+            )}
         </div>
     );
 }

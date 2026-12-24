@@ -547,12 +547,23 @@ export function startBoardPage(
     const hidden = ref(
         entry !== "mcp" && tryBrowserStorage(() => localStorage.getItem(hideKey)) === "true",
     );
+    const showingRunningMatches = ref(false);
     const inProgressHidden = {
-        enabled: () => hidden.value,
+        enabled: () => hidden.value && !showingRunningMatches.value,
+        revealMatches() {
+            if (!inProgressHidden.enabled() || filtersLocked() || !browse.filters.searching())
+                return;
+            showingRunningMatches.value = true;
+            render();
+            board.revealMatches("in_progress");
+            browse.filters.searchInput.value?.focus({ preventScroll: true });
+        },
         toggle(persist = true) {
             if (entry === "mcp" || filtersLocked()) return;
-            hidden.value = !hidden.value;
+            hidden.value = !inProgressHidden.enabled();
+            showingRunningMatches.value = false;
             render();
+            if (!hidden.value && browse.filters.searching()) board.revealMatches();
             if (persist)
                 tryBrowserStorage(() => localStorage.setItem(hideKey, String(hidden.value)));
         },
@@ -564,6 +575,7 @@ export function startBoardPage(
             snapshot: displaySnapshot,
             locked: filtersLocked,
             changed() {
+                if (!browse.filters.searching()) showingRunningMatches.value = false;
                 render();
                 board.revealMatches();
             },
@@ -783,11 +795,11 @@ export function startBoardPage(
         const session = sessionById(id);
         if (!session || session.archived) return false;
         const find = () => root.querySelector<HTMLElement>(`${cardSelector(id)} .card-title`);
-        const revealInProgress = session.state === "in_progress" && inProgressHidden.enabled();
-        if (!find() || revealInProgress) {
+        const needsRunning = () => session.state === "in_progress" && inProgressHidden.enabled();
+        if (!find() || needsRunning()) {
             if (filtersLocked()) return false;
             browse.filters.showActiveSession();
-            if (revealInProgress) inProgressHidden.toggle(false);
+            if (needsRunning()) inProgressHidden.toggle(false);
         }
         await nextTick();
         return focusResultCard(find());

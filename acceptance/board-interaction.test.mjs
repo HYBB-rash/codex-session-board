@@ -11,6 +11,7 @@ import { browserFixture } from "./board-browser.mjs";
 import { cardHelpers, continuousReview, reviewHelpers, stateCards } from "./board-cards.mjs";
 import {
     arrivalHelpers,
+    hiddenSearch,
     menuPlacement,
     narrowBoard,
     placementHelpers,
@@ -4119,6 +4120,9 @@ test("explicit archive keeps the next review reachable without repeating on held
 
 test("narrow board keeps the reading column and reveals only intentional search matches", (context) =>
     desktopBoardCheck(context, narrowBoard, queueHelpers));
+
+test("hidden running matches can be revealed for one search without changing the view", (context) =>
+    desktopBoardCheck(context, hiddenSearch, queueHelpers));
 
 test("card menus recheck placement, keep focus in the queue and never open the session", (context) =>
     desktopBoardCheck(context, menuPlacement, [...placementHelpers, chooseCardCommand]));

@@ -65,7 +65,7 @@
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
             {{ board?.pluginUpdate.view.message }}
         </div>
-        <ActiveFilters v-if="board" :filters="board.filters" />
+        <ActiveFilters v-if="board" :filters="board.filters" :visibility="board.inProgressHidden" />
         <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
         <div class="session-index">

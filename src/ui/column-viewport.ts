@@ -43,8 +43,10 @@ function columnNavigation(viewport: HTMLElement) {
         align(target, true);
     }
 
-    function revealMatches() {
-        const matches = measure(viewport).filter(({ column }) => column.querySelector(".card"));
+    function revealMatches(state?: string) {
+        const matches = measure(viewport).filter(
+            (entry) => (!state || entry.state === state) && entry.column.querySelector(".card"),
+        );
         align(nearest(matches, anchor));
     }
 
