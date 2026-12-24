@@ -113,6 +113,17 @@ export const cloudSourceLabels = {
     unknown: "来源待确认",
 };
 
+export function isCurrentBoardSession(card: BoardSession) {
+    if (card.presence === "cachedUnknown" || card.catalogCurrent === false) return false;
+    if (card.cloudSource) return card.cloudSource === "work" && card.source !== "codex";
+    return (
+        card.source !== "cloud" &&
+        card.presence === "present" &&
+        card.catalogCurrent === true &&
+        card.canOpen !== false
+    );
+}
+
 function codexDestination(card: BoardSession) {
     if (card.cloudSource || card.source === "cloud") return;
     if (card.state === "deferred") {

@@ -8,7 +8,14 @@ import { build } from "vite";
 
 import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
-import { cardHelpers, continuousReview, reviewHelpers, stateCards } from "./board-cards.mjs";
+import {
+    cardHelpers,
+    continuousReview,
+    reviewHelpers,
+    runningHelpers,
+    runningIndicator,
+    stateCards,
+} from "./board-cards.mjs";
 import {
     arrivalHelpers,
     hiddenSearch,
@@ -1571,6 +1578,9 @@ function visibilitySnapshot(stage) {
             id,
             threadId: id,
             state,
+            source: "codex",
+            automaticState: state,
+            catalogCurrent: true,
             canDefer: state === "review",
             title: `夹具会话 ${index}`,
             projectId: index <= 2 ? "fixture" : null,
@@ -1588,7 +1598,12 @@ function visibilitySnapshot(stage) {
                       { ...session(3, stage === 2 ? "blocked" : "in_progress"), ...remote },
                       session(4, "in_progress"),
                   ]),
-            { ...session(5, "in_progress"), ...remote, presence: "cachedUnknown" },
+            {
+                ...session(5, "in_progress"),
+                ...remote,
+                presence: "cachedUnknown",
+                catalogCurrent: false,
+            },
         ],
         health: { connected: true, nativeVerified: true },
         projectCatalog: {
@@ -1716,6 +1731,11 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
             column.textContent.includes("夹具会话 4"),
         "restore lost focus or showed stale placement",
     );
+    requireInBrowser(
+        column.querySelector(".running-ring") &&
+            !reopened(".column:not(.in_progress) .running-ring"),
+        "restoring the column lost the running status or marked completed work",
+    );
     requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
     requireInBrowser(
         reopened('#jump button[data-state="in_progress"]'),
@@ -1759,6 +1779,7 @@ async function visibilityFixture() {
     const hidden = () => find("#in-progress-visibility")?.textContent === "显示进行中";
     try {
         const running = await until(() => find("#column-in_progress"), "default column missing");
+        requireInBrowser(running.querySelector(".running-ring"), "running status missing");
         checkScopedBoardStyles(controls);
         requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
         requireInBrowser(!find("#jump").offsetHeight, "redundant wide status counts");
@@ -4160,6 +4181,9 @@ test("the cross-host project filter retains a temporarily disconnected owner's s
 
 test("state cards keep work quiet and show only confirmed results or blockers", (context) =>
     desktopBoardCheck(context, stateCards, [...cardHelpers, chooseCardCommand]));
+
+test("running indicators require current execution and preserve title actions and motion across refresh", (context) =>
+    desktopBoardCheck(context, runningIndicator, runningHelpers));
 
 test("explicit archive keeps the next review reachable without repeating on held Enter", (context) =>
     desktopBoardCheck(context, continuousReview, reviewHelpers));

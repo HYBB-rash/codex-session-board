@@ -524,9 +524,9 @@ dialog textarea,
     border: 2px solid var(--line);
     border-top-color: currentColor;
     border-radius: 50%;
-    animation: archive-spin 0.65s linear infinite;
+    animation: board-spin 0.65s linear infinite;
 }
-@keyframes archive-spin {
+@keyframes board-spin {
     to {
         transform: rotate(1turn);
     }
@@ -609,7 +609,7 @@ dialog textarea,
 }
 [data-tone="running"] > .side-chat-activity-icon {
     border-inline-end-color: transparent;
-    animation: archive-spin 850ms linear infinite;
+    animation: board-spin 850ms linear infinite;
 }
 :is([data-tone="waitingApproval"], [data-tone="waitingInput"]) > .side-chat-activity-icon {
     border-width: 2px;
@@ -1000,6 +1000,7 @@ dialog {
 }
 .note-preview,
 .title,
+.running-label,
 .reply-heading h2 {
     display: -webkit-box;
     overflow: hidden;
@@ -1009,6 +1010,7 @@ dialog {
     -webkit-line-clamp: 3;
 }
 .title,
+.running-label,
 .reply-heading h2 {
     -webkit-line-clamp: 2;
 }
@@ -1050,6 +1052,37 @@ dialog {
 .in_progress .card-title {
     font-weight: 400;
     color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+}
+.card-title.running {
+    position: relative;
+}
+.card-title.running::before {
+    content: attr(aria-label);
+    visibility: hidden;
+}
+.running-title {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    container-type: size;
+    pointer-events: none;
+}
+@container (height < 2lh) {
+    .running-label {
+        -webkit-line-clamp: 1;
+    }
+}
+.running-ring {
+    flex: none;
+    margin-top: calc((1lh - 14px) / 2);
+    color: color-mix(in srgb, var(--muted) 75%, var(--bg));
+}
+@media (prefers-reduced-motion: no-preference) {
+    .running-ring {
+        animation: board-spin 2.4s linear infinite;
+    }
 }
 .card-excerpt {
     display: -webkit-box;

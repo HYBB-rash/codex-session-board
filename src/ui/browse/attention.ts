@@ -1,5 +1,5 @@
 import type { BoardSnapshot } from "../controller";
-import type { BoardSession } from "../session";
+import { type BoardSession, isCurrentBoardSession } from "../session.js";
 import { confirmedSidebarProject, projectScope } from "./sidebar-scope.js";
 
 export const dailyProject = "daily";
@@ -11,19 +11,8 @@ type AttentionIndex = {
     outside(project: string): Attention;
 };
 
-function currentSession(card: BoardSession) {
-    if (card.presence === "cachedUnknown" || card.catalogCurrent === false) return false;
-    if (card.cloudSource) return card.cloudSource === "work" && card.source !== "codex";
-    return (
-        card.source !== "cloud" &&
-        card.presence === "present" &&
-        card.catalogCurrent === true &&
-        card.canOpen !== false
-    );
-}
-
 export function confirmedBoardProject(session: BoardSession) {
-    if (!currentSession(session)) return;
+    if (!isCurrentBoardSession(session)) return;
     const id = confirmedSidebarProject(session);
     if (id === null) return dailyProject;
     return id ? projectScope(id) : undefined;
@@ -35,7 +24,7 @@ function belongsToSnapshot(card: BoardSession, snapshot: BoardSnapshot) {
         !card.archived &&
         card.accountScope === snapshot.accountScope &&
         (!card.cloudSource || snapshot.cloudEnabled !== false) &&
-        currentSession(card)
+        isCurrentBoardSession(card)
     );
 }
 

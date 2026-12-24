@@ -2,7 +2,12 @@ import { withDirectives } from "vue";
 import { BoardIcon } from "./browse/icon";
 import { CardMenu, type SessionCardActions, type SessionCardProps } from "./card-menu";
 import { microphoneKey } from "./edit/board-voice";
-import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
+import {
+    type BoardSession,
+    canResumeCloud,
+    cloudSourceLabels,
+    isCurrentBoardSession,
+} from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
 import { StickyRecorder } from "./shared/card/StickyRecorder";
@@ -203,8 +208,52 @@ function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
     );
 }
 
+function confirmedRunning({ session, model }: SessionCardProps) {
+    if (
+        session.state !== "in_progress" ||
+        model.stale ||
+        model.recovering.has(session.id) ||
+        session.archived ||
+        !isCurrentBoardSession(session)
+    )
+        return false;
+    if (session.source === "cloud") return session.cloudExecution === "in_progress";
+    return (
+        session.source === "codex" && !session.manual && session.automaticState === "in_progress"
+    );
+}
+
+function syncRunningRing(event: AnimationEvent) {
+    const ring = event.currentTarget;
+    if (!(ring instanceof SVGElement)) return;
+    for (const animation of ring.getAnimations()) animation.startTime = 0;
+}
+
+function RunningTitle({ title }: { title: string }) {
+    return (
+        <span class="running-title">
+            <svg
+                class="running-ring"
+                aria-hidden="true"
+                focusable="false"
+                width="14"
+                height="14"
+                viewBox="0 0 14 14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                onAnimationstart={syncRunningRing}>
+                <path d="M13 7a6 6 0 1 1-6-6" />
+            </svg>
+            <span class="running-label">{title}</span>
+        </span>
+    );
+}
+
 function CardTitle(props: SessionCardActions) {
     const { session, model, dependencies, actions } = props;
+    const running = confirmedRunning(props);
     const preview = !dependencies.nativeConversation;
     const archiveLabel =
         actions.archiveMessage ??
@@ -217,8 +266,10 @@ function CardTitle(props: SessionCardActions) {
     return (
         <div class="card-title-row">
             <button
-                class="title card-title"
+                class={["title card-title", { running }]}
                 type="button"
+                aria-label={running ? session.title : undefined}
+                aria-description={running ? "进行中" : undefined}
                 data-action={preview ? "preview" : "open-conversation"}
                 data-side-chat-focus=""
                 disabled={model.savingSessionId === session.id}
@@ -226,7 +277,7 @@ function CardTitle(props: SessionCardActions) {
                 aria-controls={preview ? "reply-reader" : undefined}
                 aria-expanded={preview ? model.selectedId === session.id : undefined}>
                 {session.state !== "in_progress" && session.hasUnreadTurn && <UnreadTurn />}
-                {session.title}
+                {running ? <RunningTitle title={session.title} /> : session.title}
             </button>
             <div class="card-actions" draggable={true}>
                 <CardSessionLink session={session} model={model} dependencies={dependencies} />

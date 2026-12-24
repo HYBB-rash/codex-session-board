@@ -255,6 +255,158 @@ async function checkActions({ row, find, root, calls }, { review, project }) {
 export const reviewHelpers = [reviewQueue, checkFirstArchive];
 export const cardHelpers = [nativeCards, examples, cardReads, checkContent, checkActions];
 
+function runningCards() {
+    const cards = examples();
+    const { running, make, sessions, work } = cards;
+    running.createdAt++;
+    running.title = "核对项目列表的搜索结果";
+    const pending = make("刚提交的 Work 会话", "in_progress", {
+        ...work,
+        readOnly: true,
+        canOpen: false,
+        cloudExecution: "in_progress",
+    });
+    const manual = make(running.title, "in_progress", { ...work, manual: true });
+    sessions.push(
+        pending,
+        manual,
+        make("Work 已结束", "in_progress", { ...work, manual: true, cloudExecution: "review" }),
+        make("来源待确认", "in_progress", {
+            ...work,
+            cloudSource: "unknown",
+            cloudExecution: "in_progress",
+        }),
+        make("执行待确认", "in_progress", { automaticState: undefined }),
+        make("目录待确认", "in_progress", { catalogCurrent: false }),
+        make("当前访问不可用", "in_progress", { canOpen: false }),
+        make("归档记录", "in_progress", { archived: true }),
+        make("正在等待输入", "in_progress", { automaticState: "blocked" }),
+        make("仅旁聊执行", "review", {
+            sideChatActivity: { items: [{ threadId: "child", title: "旁聊", state: "running" }] },
+        }),
+    );
+    return { ...cards, pending, manual };
+}
+
+function checkTitleLayout(title, plain, marker) {
+    plain.style.width = "max-content";
+    const width = Math.ceil(plain.getBoundingClientRect().width);
+    const line = parseFloat(getComputedStyle(title).lineHeight);
+    for (const size of [width, width * 0.6]) {
+        title.style.width = plain.style.width = `${size}px`;
+        const rect = title.getBoundingClientRect();
+        const box = marker.getBoundingClientRect();
+        requireInBrowser(
+            rect.height === plain.getBoundingClientRect().height &&
+                Math.abs(box.top + box.height / 2 - rect.top - line / 2) < 1,
+            "ring added a line or moved away from the first line",
+        );
+    }
+    title.style.removeProperty("width");
+    plain.style.removeProperty("width");
+}
+
+function checkRunningTitle(root, marker, { running, manual }) {
+    const title = marker.closest(".card-title");
+    const plain = root.querySelector(`article[data-id="${manual.id}"] .card-title`);
+    checkTitleLayout(title, plain, marker);
+    const box = marker.getBoundingClientRect();
+    requireInBrowser(
+        title.textContent === running.title &&
+            title.getAttribute("aria-description") === "进行中" &&
+            marker.getAttribute("aria-hidden") === "true" &&
+            !title.querySelector("[tabindex], button, a"),
+        "the ring changed the title, tab order or accessible status",
+    );
+    requireInBrowser(
+        root.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === title,
+        "ring intercepted the title action",
+    );
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animation = marker.getAnimations()[0];
+    const timing = animation?.effect.getTiming();
+    requireInBrowser(
+        reduced
+            ? !animation
+            : timing?.iterations === Infinity &&
+                  timing.duration === 2400 &&
+                  getComputedStyle(marker).animationTimingFunction === "linear",
+        "running motion ignored system preference or changed pace",
+    );
+    return { title, animation };
+}
+
+async function checkRunningRefresh({ root, ring, count, refresh }, cards) {
+    const { running, pending, manual } = cards;
+    await until(() => root.querySelector(`[data-id="${manual.id}"]`), "missing manual card");
+    const marker = ring(running);
+    requireInBrowser(marker && ring(pending) && count() === 2, "incorrect running indicators");
+    const { title, animation } = checkRunningTitle(root, marker, cards);
+    title.focus({ preventScroll: true });
+    pending.cloudExecution = undefined;
+    manual.cloudExecution = "in_progress";
+    refresh();
+    const added = await until(() => ring(manual), "confirmed Work execution not reflected");
+    requireInBrowser(
+        !ring(pending) &&
+            count() === 2 &&
+            ring(running) === marker &&
+            marker.getAnimations()[0] === animation &&
+            root.activeElement === title,
+        "refresh kept stale motion, restarted it or moved focus",
+    );
+    if (!animation) return;
+    for (const ring of [marker, added]) ring.dispatchEvent(new AnimationEvent("animationstart"));
+    requireInBrowser(
+        animation.startTime !== null && added.getAnimations()[0]?.startTime === animation.startTime,
+        "starting a new ring did not synchronize it with the other running sessions",
+    );
+}
+
+export const runningHelpers = [
+    nativeCards,
+    examples,
+    cardReads,
+    runningCards,
+    checkTitleLayout,
+    checkRunningTitle,
+    checkRunningRefresh,
+];
+
+export async function runningIndicator(mount) {
+    const panel = document.querySelector("main");
+    panel.style.cssText = "width:1260px;height:900px";
+    const cards = runningCards();
+    const { running, manual } = cards;
+    const { request, calls, fail } = cardReads(cards);
+    const stop = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const ring = (item) => root.querySelector(`article[data-id="${item.id}"] .running-ring`);
+    const count = () => root.querySelectorAll(".running-ring").length;
+    const refresh = () => root.querySelector("#refresh").click();
+    try {
+        await checkRunningRefresh({ root, ring, count, refresh }, cards);
+        Object.assign(running, { state: "review", automaticState: "review" });
+        manual.state = "deferred";
+        refresh();
+        await until(() => count() === 0, "ring followed the card into another column");
+        Object.assign(running, { state: "in_progress", automaticState: "in_progress" });
+        refresh();
+        await until(() => ring(running), "missing resumed execution");
+        fail();
+        refresh();
+        await until(() => count() === 0, "stale board still advertised execution");
+        requireInBrowser(
+            calls.every((path) =>
+                ["/api/plugin-update", "/api/refresh", "/api/sessions"].includes(path),
+            ),
+            "rendering execution status fetched extra data",
+        );
+    } finally {
+        stop();
+    }
+}
+
 export async function stateCards(mount) {
     const panel = document.querySelector("main");
     panel.style.height = "740px";
