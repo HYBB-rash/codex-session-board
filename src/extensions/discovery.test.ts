@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
+import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import { settleArchiveOperation } from "./archive.js";
@@ -2443,7 +2444,7 @@ for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
                 sectionVersion: card.sectionVersion,
                 intent: "defer",
             }),
-            /执行尚未结束/,
+            { message: serviceEditIssue.busy },
         );
     });
 }
@@ -2465,7 +2466,7 @@ test("host deferral requires evidence that execution stopped", async (testContex
     const { id, version, inputVersion, sectionVersion } = card;
     const edit = { id, version, inputVersion, sectionVersion, intent: "defer" } as const;
     thread.status = { type: "systemError" };
-    await assert.rejects(service.update(edit), /执行尚未结束/);
+    await assert.rejects(service.update(edit), { message: serviceEditIssue.busy });
     assert.equal(service.snapshot().sessions[0]?.version, version);
     thread.status = { type: "notLoaded" };
     await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
@@ -2508,7 +2509,9 @@ test("a late host phase cannot undo a manual deferral made on that turn", async 
         service.request("/api/state", { ...revision, state: "review" }),
         /操作意图/,
     );
-    await assert.rejects(service.update({ ...revision, intent: "defer" }), /执行尚未结束/);
+    await assert.rejects(service.update({ ...revision, intent: "defer" }), {
+        message: serviceEditIssue.busy,
+    });
     assert.equal(service.snapshot().sessions[0]?.version, version);
     turn = { ...turn, status: "completed", completedAt: startedAt + 30 };
     session = row(first, { status: { type: "idle" }, updatedAt: startedAt + 30 });

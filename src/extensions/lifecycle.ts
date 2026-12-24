@@ -1,3 +1,4 @@
+import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { object, sameJsonValue } from "../object.js";
 import { emptyRecord, isExecutionPhase, type Phase, phaseIsFromTurn } from "./activity.js";
 import {
@@ -245,9 +246,9 @@ function replaceDeferralReason(
     reason: unknown,
     eligible: boolean,
 ): CardRecord {
-    if (!eligible) throw new Error("原搁置已失效，请重新核对当前会话");
+    if (!eligible) throw new Error(serviceEditIssue.expired);
     if (typeof reason !== "string" || [...reason].length > 2000)
-        throw new Error("请提交有效的搁置原因");
+        throw new Error(serviceEditIssue.validReason);
     const { deferred, ...record } = before;
     const sectionVersion = deferred?.sectionVersion ?? scope;
     const text = reason.trim();
@@ -273,7 +274,7 @@ export function applySessionIntent(
         );
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
     if (intent === "resume-automatic") {
-        if (!current) throw new Error("尚未确认当前轮次，请刷新后重试");
+        if (!current) throw new Error(serviceEditIssue.currentTurn);
         return base;
     }
     if (
@@ -281,8 +282,8 @@ export function applySessionIntent(
         (current === null && record.execution !== undefined && !record.execution.terminal) ||
         (current !== null && !current.terminal)
     )
-        throw new Error("执行尚未结束，不能更改会话状态");
-    if (!current?.terminal) throw new Error("尚未确认本轮已结束，请刷新后重试");
+        throw new Error(serviceEditIssue.busy);
+    if (!current?.terminal) throw new Error(serviceEditIssue.terminal);
     const deferral = reason?.trim() || record.deferred?.reason;
     return {
         ...base,
@@ -345,7 +346,7 @@ function hostIntentEvidence(
     )
         return "unverified";
     if (intent === "defer" && evidence.termination === "interrupted")
-        throw new Error("尚未确认中断原因，不能搁置会话");
+        throw new Error(serviceEditIssue.interruption);
     return evidence;
 }
 
@@ -378,7 +379,7 @@ export function decideHostWrite(before: CardRecord, change?: HostLifecycleWrite)
             if (lifecycleState(before)) break;
             return { ...before, legacyPlacement: "review" };
     }
-    throw new Error("无效的会话生命周期提交");
+    throw new Error(serviceEditIssue.transition);
 }
 
 export function cloudManagementState(record: CardRecord): CloudState {
@@ -533,7 +534,7 @@ export function decideCloudWrite(before: CardRecord, id: string, value: unknown)
                 change.at,
             );
     }
-    throw new Error("无效的会话生命周期提交");
+    throw new Error(serviceEditIssue.transition);
 }
 
 export function laterCloudTurn(activity: CloudActivity, previousTurn: string, previousAt: number) {

@@ -1,4 +1,5 @@
 import { errorText } from "../error-text.js";
+import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
@@ -2387,7 +2388,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!pending && pendingDecision(connection.hostId, cardThread(id).threadId)) return;
         if (pending) await publishObservation(connection, context, id, pending);
         const confirmed = pending ? runtime.records[id] : current;
-        if (!confirmed) throw new Error("会话决定已变化，请重试");
+        if (!confirmed) throw new Error(serviceEditIssue.decision);
         const lifecycle = { kind: "observe" as const, currentHead: true, ...verified };
         const changed = decideHostWrite(confirmed, lifecycle);
         if (changed === confirmed) return;
@@ -2415,7 +2416,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !canWrite(runtime.settings, threadId) ||
             !confirmedThreads(runtime.hosts.get(connection.hostId))?.has(threadId)
         )
-            throw new Error("会话归属或权限已变化");
+            throw new Error(serviceEditIssue.permissions);
         await commitRecord(context, id, expected, record, { source: connection, lifecycle });
         if (runtime.pendingObservations.get(id) === pending) runtime.pendingObservations.delete(id);
         const read = currentHistoryRead(connection.hostId, id);
@@ -2445,7 +2446,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             current.updatedAt !== original.updatedAt ||
             current.preview !== original.preview
         )
-            throw new Error("会话已有新的活动，请重新核对");
+            throw new Error(serviceEditIssue.activity);
     }
 
     async function repairHistory(
@@ -3376,7 +3377,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ): string {
         const suffix = sectionScopeSuffix(id, connection, activeVisit());
         if (version?.endsWith(suffix)) return `${version.slice(0, -suffix.length)}]`;
-        throw new Error("卡片位置或输入已更新，请刷新后重试");
+        throw new Error(serviceEditIssue.card);
     }
 
     async function freshContext(
@@ -3426,7 +3427,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const page = initial ?? (await desktop.turns(connection, id, "summary", null, timeout));
         const latest = page.data[0];
         if (latest && (!latest.id || page.data.slice(1).some((turn) => turn.id === latest.id)))
-            throw new Error("当前轮次身份不唯一，请重试");
+            throw new Error(serviceEditIssue.turn);
         return { latest, orderedTurns: latest ? [latest.id] : [] };
     }
 
@@ -3449,7 +3450,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { latest, orderedTurns } = await lifecycleHead(connection, id, timeout, initial);
         requirePersistentIdentity(connection, before);
         if (before.source === "exec" && !validExecInput(latest)) {
-            if (!initial) throw new Error("独立执行会话的输入尚未核实");
+            if (!initial) throw new Error(serviceEditIssue.input);
             await confirmTurn(connection, id, latest, timeout);
             return { thread: before, latest, phase: "unverified" as const, orderedTurns };
         }
@@ -3486,7 +3487,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         desktop.assertCurrent(connection);
         if (observedOn.visit !== activeVisit()) throw new Error(serviceHostIssue.account);
         if (currentTaskTarget(connection, thread.id).id !== observedOn.ledger)
-            throw new Error("会话所属主机已变化，请重试");
+            throw new Error(serviceEditIssue.host);
         requirePersistentIdentity(connection, thread);
     }
 
@@ -3494,7 +3495,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const listed = runtime.hosts.get(connection.hostId)?.active.get(actual.id);
         if (listed?.source !== "exec" && actual.source !== "exec") return;
         if (!listed || !persistentExec(actual) || !sameBranchIdentity(listed, actual))
-            throw threadIdentityError("独立执行会话的持久身份不一致，请在官方客户端核对");
+            throw threadIdentityError(serviceEditIssue.identity);
     }
 
     function sameHistoryBranch(before: Thread, after: Thread) {
@@ -3596,7 +3597,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ? data[0]
                 : undefined;
         notice(connection.hostId, id);
-        throw new NewInputError("核对期间轮次、输入或执行状态已变更，请重新核对");
+        throw new NewInputError(serviceEditIssue.changed);
     }
 
     function refreshTaskConflict(
@@ -3651,14 +3652,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ]);
         const active = hostEdits.get(pending);
         if (active) return active;
-        if (runtime.editing.has(id)) throw new Error("该卡片正在保存");
+        if (runtime.editing.has(id)) throw new Error(serviceEditIssue.saving);
         const save = withInFlight(runtime.editing, id, async () => {
             await verifyConnection(connection, owner);
             const receipt = await taskStore.readOperation(target, operation, runtime.records[id]);
             requireAccountVisit(owner);
             verifyRoute();
             if (!receipt) {
-                if (id !== edit.id) throw new Error("原操作未确认，不能通过其他路由提交");
+                if (id !== edit.id) throw new Error(serviceEditIssue.route);
                 return updateCard(edit, operation);
             }
             await verifyActiveTarget(id, connection, owner);
@@ -3681,7 +3682,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function requireEditableCard(card: Card) {
-        if (card.readOnly) throw new Error("此会话目前只读");
+        if (card.readOnly) throw new Error(serviceEditIssue.readOnly);
     }
 
     async function rejectChangedHead(
@@ -3709,7 +3710,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         notice(card.hostId, card.threadId);
         publishSnapshot();
-        throw new Error("卡片位置或输入已更新，请刷新后重试");
+        throw new Error(serviceEditIssue.card);
     }
 
     function sharedTurnBusy(card: Pick<Card, "hostId" | "threadId">) {
@@ -3720,21 +3721,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function requireCurrentIntent(intent: SessionIntent, card: Card, evidence: EditEvidence) {
         if (intent === "edit-defer-reason" && card.state !== "deferred")
-            throw new Error("原搁置已失效，请重新核对当前会话");
+            throw new Error(serviceEditIssue.expired);
         if ((intent === "defer" || intent === "edit-defer-reason") && sharedTurnBusy(card))
-            throw new Error("执行尚未结束，不能搁置会话");
+            throw new Error(serviceEditIssue.running);
         if (
             intent === "resume-automatic" &&
             card.state !== "deferred" &&
             typeof evidence === "object"
         )
-            throw new Error("此会话没有可取消的搁置");
+            throw new Error(serviceEditIssue.notDeferred);
     }
 
     async function resolveEdit(edit: Edit) {
         const { card, connection } = activeTarget(edit.id);
         requireEditableCard(card);
-        if (!sameCardRevision(edit, card)) throw new Error("卡片位置或输入已更新，请刷新后重试");
+        if (!sameCardRevision(edit, card)) throw new Error(serviceEditIssue.card);
         const context = await freshContext();
         const current = runtime.records[edit.id] ?? emptyRecord;
         const seen = currentHistoryRead(card.hostId, card.id);
@@ -3746,7 +3747,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         checkTurn(latest);
         const from = taskPlacement(card.hostId, before);
         if (!sameCardRevision(confirmed, card) || !from.managed)
-            throw new Error("卡片位置或输入已更新，请刷新后重试");
+            throw new Error(serviceEditIssue.card);
         if (differentHead(seen, latest) && edit.intent !== "resume-automatic")
             await rejectChangedHead(card, connection, context, current, lifecycle);
         requireCurrentIntent(edit.intent, confirmed, evidence);
@@ -3840,14 +3841,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         threadId: ThreadId,
         operation: HostEditOperation,
     ) {
-        if (pendingDecision(hostId, threadId)) throw new Error("上一项变更尚未保存，请稍后重试");
+        if (pendingDecision(hostId, threadId)) throw new Error(serviceEditIssue.unsaved);
         if (canonicalSessionHost(hostId, threadId) !== hostId)
             throw new Error(serviceHostIssue.routeChanged);
         if (
             (operation.intent === "defer" || operation.intent === "edit-defer-reason") &&
             sharedTurnBusy({ hostId, threadId })
         )
-            throw new Error("执行尚未结束，不能搁置会话");
+            throw new Error(serviceEditIssue.running);
     }
 
     async function commitHostRecord(
@@ -3873,7 +3874,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                       ? lifecycle.evidence
                       : undefined;
             if (typeof phase === "object" && phase.observedOn?.visit !== visit)
-                throw new Error("执行观察已过期");
+                throw new Error(serviceEditIssue.stale);
             checkRouteBeforeWrite(connection, threadId);
             if (operation) requireWritableRoute(hostId, threadId, operation);
         };
@@ -3970,7 +3971,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const selected = target(id);
         const { card } = selected;
         if (card.archived) throw archivedSessionError();
-        if (card.archivePending) throw new Error("会话归档待核对，请刷新后重试");
+        if (card.archivePending) throw new Error(serviceEditIssue.archive);
         return selected;
     }
 
@@ -4022,7 +4023,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             current.connection.hostId !== connection.hostId ||
             current.connection.epoch !== connection.epoch
         )
-            throw new Error("会话核对期间连接已变更，请重试");
+            throw new Error(serviceEditIssue.connection);
         return current.card;
     }
 
@@ -4036,7 +4037,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             queueArchiveRead();
             throw archivedSessionError();
         }
-        if (presence !== "active") throw new Error("宿主尚未确认此会话仍在活动目录，请刷新后重试");
+        if (presence !== "active") throw new Error(serviceEditIssue.presence);
     }
 
     async function threadPresence(
@@ -4053,7 +4054,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archivedSessionError() {
-        return new Error("请在已归档会话中查看，恢复后可继续对话或编辑。");
+        return new Error(serviceEditIssue.archived);
     }
 
     async function titleTarget(id: string, account: string, visit: string) {
@@ -4075,7 +4076,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 card.presence !== "present" ||
                 desktop.windowClient(connection) !== client
             )
-                throw new Error("当前会话身份或编辑资格已变更");
+                throw new Error(serviceEditIssue.access);
             return card;
         }
         check();
@@ -4122,10 +4123,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (row) => projectKey(hostId, row.id) === id,
             );
             if (!project) continue;
-            if (!currentProjectConnection(host)) throw new Error("项目当前仅有缓存，请重新发现");
+            if (!currentProjectConnection(host)) throw new Error(serviceEditIssue.cached);
             return { hostId, project };
         }
-        throw new Error("项目已变更，请刷新后选择");
+        throw new Error(serviceEditIssue.project);
     }
 
     function draftTarget(request: { hostId?: string; projectId?: string | null }) {
@@ -4147,7 +4148,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ({ project, requestId }) =>
                 project === input.projectId && requestId === input.requestId,
         );
-        if (!input.confirmed || !draft) throw new Error("请确认并核对待恢复的新建请求");
+        if (!input.confirmed || !draft) throw new Error(serviceEditIssue.resume);
         return persistDraft({ ...draft, stage: "abandoned" }).then(() => ({ ok: true }));
     }
 
@@ -4161,14 +4162,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const requestId = draft.requestId;
         const pending = { ok: false, pending: true, requestId } as const;
         if (input.requestId !== requestId || !draft.threadId) {
-            return { ...pending, error: "请先在 Codex 核对这个旧新建请求的结果" };
+            return { ...pending, error: serviceEditIssue.legacy };
         }
         const { hostId } = findProject(draft.project);
         if (input.hostId && input.hostId !== hostId) throw new Error(serviceHostIssue.connection);
         const card = visibleSessions().find(
             (row) => row.hostId === hostId && row.threadId === draft.threadId,
         );
-        if (!card) return { ...pending, error: "原会话尚未读回，请核对连接后刷新" };
+        if (!card) return { ...pending, error: serviceEditIssue.missing };
         const connection = captureCardRoute(card);
         await open(card.id, presenter !== undefined, presenter?.owner?.route);
         await verifyConnection(connection, owner);
@@ -4222,9 +4223,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             draftId,
         });
         if (result === null) return;
-        if (typeof result !== "string") throw new Error("Codex 草稿回执无效");
+        if (typeof result !== "string") throw new Error(serviceEditIssue.draft);
         const { hostId, threadId } = cardThread(result);
-        if (hostId !== connection.hostId) throw new Error("Codex 草稿回执主机不一致");
+        if (hostId !== connection.hostId) throw new Error(serviceEditIssue.draftHost);
         return threadId;
     }
 
@@ -4282,7 +4283,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 () => new Promise<void>((resolve) => afterDelay(signal, 250, resolve)),
             );
         }
-        throw new Error("尚未读到新会话的首条消息");
+        throw new Error(serviceEditIssue.first);
     }
 
     async function create(input: DraftInput, presenter?: DraftPresenter): Promise<DraftResult> {
@@ -4293,10 +4294,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ({ project, source }) => project === projectId && source === "legacy",
         );
         if (draft) return resumeDraft(input, draft, presenter);
-        if (input.requestId) throw new Error("旧新建请求已结束，请重新选择目标");
+        if (input.requestId) throw new Error(serviceEditIssue.finished);
         if (!operationId) return launchDraft(input, owner, presenter);
         if (!projectId || !/^[0-9a-f-]{36}$/i.test(operationId))
-            throw new Error("新建操作 ID 无效");
+            throw new Error(serviceEditIssue.operation);
         if (input.hostId && projectKeyHost(projectId) !== input.hostId)
             throw new Error(serviceHostIssue.connection);
         return trackDraft(input, owner, projectId, operationId, presenter);
@@ -4316,7 +4317,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             : runtime.ledger.pendingDrafts?.find(({ requestId }) => requestId === operationId);
         const boundProject = opening?.projectId ?? existing?.project;
         if (boundProject !== undefined && boundProject !== projectId)
-            throw new Error("新建操作已用于其他项目");
+            throw new Error(serviceEditIssue.reused);
         if (opening) return opening.result;
         if (existing?.stage === "opened") return { ok: true as const, operationId };
         const result = persistDraft({
@@ -4345,18 +4346,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection } = activeTarget(id);
         const known = runtime.hosts.get(card.hostId)?.localMemberships?.get(card.threadId);
         if (revision !== projectAssignmentRevision(connection, card, activeVisit(), known))
-            throw new Error("项目分配确认已失效，请刷新后重新确认");
+            throw new Error(serviceEditIssue.confirmation);
         const { hostId, project } = findProject(projectId);
         validateProjectAssignment(card, hostId, project);
         const context = await freshContext();
         const target = (await readHostProjects(connection)).get(project.id);
-        if (!target) throw new Error("项目已变更，请刷新后选择");
+        if (!target) throw new Error(serviceEditIssue.project);
         const membership = await localMembership(connection, context, card.threadId);
         if (membership && membership.kind !== "projectless")
-            throw new Error("项目归属已变更，请刷新后重试");
+            throw new Error(serviceEditIssue.assignment);
         await verifyActiveTarget(id, connection, context);
         const before = await desktop.read(connection, card.threadId, false);
-        if (before.cwd !== card.cwd) throw new Error("项目归属已变更，请刷新后重试");
+        if (before.cwd !== card.cwd) throw new Error(serviceEditIssue.assignment);
         const current = activeTarget(id);
         if (
             revision !==
@@ -4368,7 +4369,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ) ||
             (before.projectId === null && revision !== current.card.projectAssignmentRevision)
         )
-            throw new Error("项目分配确认已失效，请刷新后重新确认");
+            throw new Error(serviceEditIssue.confirmation);
         validateProjectAssignment(current.card, hostId, target);
         await confirmProject(context, connection, hostId, before, target.id);
         return { ok: true };
@@ -4382,7 +4383,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         projectId: string,
     ) {
         if (before.projectId !== null && before.projectId !== projectId)
-            throw new Error("项目归属已变更，请刷新后重试");
+            throw new Error(serviceEditIssue.assignment);
         requireAccountVisit(owner);
         let actual = before;
         if (before.projectId !== projectId) {
@@ -4392,7 +4393,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 .catch((error: unknown) => error);
             actual = await desktop.read(connection, before.id, false);
             if (actual.projectId !== projectId || actual.cwd !== before.cwd)
-                throw new Error(unconfirmed(failure, "Codex 尚未确认项目归属"));
+                throw new Error(unconfirmed(failure, serviceEditIssue.pending));
         }
         await verifyConnection(connection, owner);
         publishThread(hostId, actual);
@@ -4408,7 +4409,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error(serviceHostIssue.account);
         }
         runtime.ledger = receipt.ledger;
-        if (!receipt.committed) throw new Error("看板账本已变更，请重试");
+        if (!receipt.committed) throw new Error(serviceEditIssue.ledger);
     }
 
     async function reloadCurrentLedger(account: string) {
@@ -4441,7 +4442,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (requested.field === "recent_reply_at" && !runtime.settings.recentReplySort) ||
             !supportsColumnSort(requested.field, requested.direction)
         )
-            throw new Error("排序不合法");
+            throw new Error(serviceEditIssue.sort);
         return ledger.change((old) => {
             const preference = nextColumnSort(requested, old.columnSorts[state]);
             const stored = { ...preference, field: "updated_at" as const };
