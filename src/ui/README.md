@@ -12,7 +12,7 @@ The [controller](controller.ts) uses unfiltered active and archived visits. Revo
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
-[Shared CSS](page.css) declares color schemes on both roots. Compiled theme variables cannot cross between the board and sidebar editor. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx).
+Theme variables cannot cross between board and sidebar roots. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx).
 
 [Desktop builds](entry/desktop/vite.config.mts) exclude Vue DevTools [timers](../../acceptance/preload-reentry-fixture.cjs).
 
@@ -22,11 +22,11 @@ For a new session, [target selection](connection/new/target.ts) asks the officia
 
 ## Edit drafts
 
-Board and sidebar share the [editor](edit/SessionEditor.vue). Desktop and [sticky notes](edit/StickyEditor.vue) await confirmation. Other Web and MCP forms close on submission. Disconnect closes the form. Late receipts cannot end newer edits.
+[Deferring](edit/edits.ts) from either surface commits only placement. Click the board's [sticky note](edit/StickyEditor.vue) to add a reason. [Prompts](shared/card/sticky-prompts.ts) and [colors](shared/card/sticky-color.ts) stay local so refreshing keeps the same hint without writing it to the session.
 
-Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work also checks origin. Ordinary notes have memory fallback. Interrupted reasons and reloaded placements require matching record and input versions and manual review. [Colors](shared/card/sticky-color.ts) stay local so scrolling never changes a record. [Interrupted saves](../runtime/board/cloud-drafts.test.ts) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
+The desktop [editor](edit/SessionEditor.vue) and all sticky notes await confirmation. Other Web and MCP forms close on submission. Disconnect closes the form. Late receipts cannot end newer edits.
 
-The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement updates immediately and reconciles without internal status feedback` covers optimistic placement, lost confirmations, stale receipts and draft recovery.
+Keep [drafts](edit/drafts.ts) separate by field, account, host and session. Work also checks origin. Ordinary notes have memory fallback. [Interrupted reasons](../runtime/board/cloud-drafts.test.ts) require matching record and input versions and manual review. [Placement tests](../../acceptance/board-interaction.test.mjs) · [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
 
 ## Previews, native routes and focus
 

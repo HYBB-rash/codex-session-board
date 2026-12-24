@@ -12,7 +12,7 @@
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
-[共用样式](page.css)在看板与侧栏编辑器分别声明配色。构建生成的主题变量无法跨两个根节点继承。局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记。
+看板与侧栏的主题变量无法跨根节点继承。局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记。
 
 [桌面构建](entry/desktop/vite.config.mts)排除 Vue 开发工具的[等待计时器](../../acceptance/preload-reentry-fixture.cjs)。
 
@@ -22,11 +22,11 @@
 
 ## 编辑草稿
 
-看板与任务侧栏共用[编辑器](edit/SessionEditor.vue)。桌面表单与各端的[便利贴](edit/StickyEditor.vue)等待保存确认，网页和 MCP 的其他表单提交后关窗。断线撤下表单，同一会话的旧回执不能结束后续编辑。
+看板与侧栏[拖入待处理](edit/edits.ts)只提交搁置决定。点击看板[便利贴](edit/StickyEditor.vue)才补写原因。[提示语](shared/card/sticky-prompts.ts)与[配色](shared/card/sticky-color.ts)留在本机，避免刷新时换句或把提示写入会话。
 
-[草稿](edit/drafts.ts)按字段、账号、主机和会话隔离，Work 另核来源。普通备注在存储不可用时保留内存副本。中断的便签和重载后未确认的管理选择都须匹配账本版本与输入版本，交由用户核对。[配色](shared/card/sticky-color.ts)仅在本机保存，避免滚动引起账本变更。[中断回归](../runtime/board/cloud-drafts.test.ts) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
+桌面[编辑器](edit/SessionEditor.vue)与各端便利贴等待保存确认，网页和 MCP 的其他表单提交后关窗。断线撤下表单，旧回执不能结束后续编辑。
 
-[浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement updates immediately and reconciles without internal status feedback` 覆盖无回执时的即时落位、已生效但丢失的回执、旧回执回退和草稿恢复。
+[草稿](edit/drafts.ts)按字段、账号、主机和会话隔离，Work 另核来源。普通备注在存储不可用时保留内存副本。[中断的便签](../runtime/board/cloud-drafts.test.ts)须匹配账本版本与输入版本，交由用户核对。[落位回归](../../acceptance/board-interaction.test.mjs) · [编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
 ## 预览、原生路由和焦点
 
