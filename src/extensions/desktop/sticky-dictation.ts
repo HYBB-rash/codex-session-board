@@ -3,6 +3,7 @@ import { type FedoraWindowApi, fedoraWindowApis } from "./fedora-modules.js";
 import { accountKey } from "./identity.js";
 import { type DesktopModules, loadedExports } from "./native-modules.js";
 import { recognizedEntry, sidebarBuild } from "./renderer.js";
+import { signedIn } from "./verified-login.js";
 
 interface Reader {
     get(atom: unknown, options?: { name: string }): unknown;
@@ -47,28 +48,6 @@ interface VoiceInput {
 }
 
 export type Dictate = (input: VoiceInput) => Promise<string>;
-
-type LoginState = {
-    authMethod?: string;
-    authLoading?: boolean;
-    accountLoading?: boolean;
-    hasChatGptToken?: boolean;
-    authenticatedAccountId?: string;
-    accountId?: string;
-    userId?: string;
-};
-
-function signedIn(login: LoginState | undefined, user: unknown, account: unknown) {
-    return (
-        login?.authMethod === "chatgpt" &&
-        !login.authLoading &&
-        !login.accountLoading &&
-        login.hasChatGptToken !== false &&
-        login.userId === user &&
-        login.authenticatedAccountId === account &&
-        login.accountId === account
-    );
-}
 
 function modules(loader: DesktopModules, profile: FedoraWindowApi) {
     const checks: (() => boolean)[] = [];
@@ -159,7 +138,7 @@ function access(loader: DesktopModules, build: string, current: () => boolean) {
     const binding = getBinding();
     const { scope, abortController } = binding;
     function owner(reader: Reader = scope) {
-        const login = reader.get(auth) as LoginState | undefined;
+        const login = reader.get(auth);
         const userId = reader.get(user);
         const accountId = reader.get(workspace);
         if (
