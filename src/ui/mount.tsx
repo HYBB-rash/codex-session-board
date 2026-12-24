@@ -7,6 +7,7 @@ import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controlle
 import type { BoardInstall } from "./install";
 import sharedStyles from "./page.css?inline";
 import type { SessionChanges } from "./session-changes";
+import stickyStyles from "./shared/card/sticky.css?inline";
 
 function componentStyles(component: object) {
     return (component as { styles: string[] }).styles;
@@ -14,6 +15,7 @@ function componentStyles(component: object) {
 
 const boardStyles = [
     sharedStyles,
+    stickyStyles,
     ...componentStyles(BoardPage),
     ...componentStyles(ColumnSort),
 ].join("\n");

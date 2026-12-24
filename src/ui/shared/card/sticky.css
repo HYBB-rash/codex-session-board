@@ -1,0 +1,263 @@
+.sticky-paper {
+    --paper-light: #fff4b9;
+    --paper-base: #ffe793;
+    --paper-fold: #e2bf57;
+    --paper-ink: #48360a;
+    position: relative;
+    isolation: isolate;
+    color: var(--paper-ink);
+    color-scheme: light;
+    filter: drop-shadow(0 2px 2px #3526041a);
+}
+.sticky-paper[data-tone="1"] {
+    --paper-light: #dcf6e9;
+    --paper-base: #b9e8d4;
+    --paper-fold: #80c4a8;
+    --paper-ink: #163f35;
+}
+.sticky-paper[data-tone="2"] {
+    --paper-light: #ffe6db;
+    --paper-base: #ffcbb9;
+    --paper-fold: #e99b80;
+    --paper-ink: #5c3022;
+}
+.sticky-paper[data-tone="3"] {
+    --paper-light: #eee8ff;
+    --paper-base: #dacdfa;
+    --paper-fold: #b298df;
+    --paper-ink: #3e2c5a;
+}
+.sticky-paper[data-tone="4"] {
+    --paper-light: #def2ff;
+    --paper-base: #bcdff7;
+    --paper-fold: #84b6da;
+    --paper-ink: #1e4059;
+}
+.sticky-paper[data-tone="5"] {
+    --paper-light: #fee5ef;
+    --paper-base: #f8cadd;
+    --paper-fold: #de95b3;
+    --paper-ink: #57253d;
+}
+.sticky-paper::before,
+.sticky-paper::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+}
+.sticky-paper::before {
+    top: -7px;
+    width: 58px;
+    height: 16px;
+    left: 50%;
+    transform: translateX(-50%) rotate(-4deg);
+    background: var(--paper-fold);
+    opacity: 0.56;
+    clip-path: polygon(
+        2% 0,
+        100% 0,
+        97% 33%,
+        100% 50%,
+        97% 72%,
+        100% 100%,
+        0 100%,
+        3% 67%,
+        0 50%,
+        3% 30%
+    );
+}
+.sticky-paper::after {
+    inset: 0;
+    z-index: -1;
+    border-radius: 3px;
+    background:
+        linear-gradient(to bottom right, var(--paper-light), var(--paper-fold)) bottom right /
+        var(--fold) var(--fold) no-repeat,
+        linear-gradient(164deg, var(--paper-light), var(--paper-base));
+    clip-path: polygon(
+        0 0,
+        100% 0,
+        100% calc(100% - var(--fold)),
+        calc(100% - var(--fold)) 100%,
+        0 100%
+    );
+}
+#column-deferred .card:has(.sticky-note) {
+    margin-top: 13px;
+}
+#board .sticky-note {
+    --fold: 15px;
+    background: none;
+    color: var(--paper-ink);
+    border: 0;
+    border-radius: 3px;
+    width: calc(100% + 10px);
+    margin: -18px -5px 12px;
+    padding: 16px 12px 13px;
+    text-align: start;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.55;
+    justify-content: space-between;
+    align-items: flex-start;
+    transform: rotate(-0.65deg);
+    touch-action: pan-y;
+    user-select: none;
+    opacity: 1;
+}
+#board .card:nth-child(even) .sticky-note {
+    transform: rotate(0.5deg);
+}
+#board .sticky-empty {
+    font-size: 14px;
+    font-weight: 500;
+}
+@media (prefers-color-scheme: dark) {
+    #board .sticky-note {
+        filter: brightness(0.92) drop-shadow(0 3px 3px #0003);
+    }
+}
+.sticky-note span {
+    min-width: 0;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    text-wrap: pretty;
+}
+.sticky-note svg {
+    flex: none;
+    opacity: 0.74;
+    margin-top: 4px;
+}
+.sticky-note[data-lifted] {
+    visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sticky-note {
+        transition: translate 140ms ease-out;
+    }
+    .sticky-note:enabled:hover {
+        translate: 0 -2px;
+    }
+}
+dialog.sticky-dialog {
+    width: min(86dvw, 350px, 78dvh);
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+dialog.sticky-dialog::backdrop {
+    background: #17191663;
+    backdrop-filter: blur(2px);
+}
+.sticky-sheet {
+    --fold: 31px;
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: 1.06;
+    padding: 9% 8% 6%;
+    transform: rotate(-1.35deg);
+    filter: drop-shadow(2px 15px 17px #21170332) drop-shadow(0 3px 2px #21170320);
+}
+.sticky-sheet::before {
+    width: 31%;
+    height: 26px;
+    top: -11px;
+    transform: translateX(-50%) rotate(5deg);
+    background: repeating-linear-gradient(95deg, #ffffff16 0 1px, transparent 1px 3px), #e8d9b6d9;
+    opacity: 0.92;
+}
+.sticky-sheet textarea {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    resize: none;
+    background: none;
+    font-family: inherit;
+    font-size: clamp(16px, 5.5vw, 21px);
+    font-weight: 500;
+    line-height: 1.58;
+    color: inherit;
+    scrollbar-width: thin;
+}
+.sticky-sheet textarea:focus-visible {
+    outline: none;
+}
+.sticky-sheet textarea::placeholder {
+    color: color-mix(in srgb, var(--paper-ink) 72%, transparent);
+}
+.sticky-sheet button:focus-visible {
+    outline-color: var(--paper-ink);
+}
+.sticky-message {
+    overflow: auto;
+    max-height: 30%;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.sticky-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 5px 0 0;
+    gap: 9px;
+}
+.sticky-actions button {
+    color: var(--paper-ink);
+    background: none;
+    border-radius: 20px;
+    border: 0;
+    font-size: 14px;
+    padding: 6px 14px;
+}
+.sticky-actions #save {
+    color: var(--paper-light);
+    background: var(--paper-ink);
+}
+.sticky-actions button:enabled:hover {
+    box-shadow: 0 0 0 1px var(--paper-ink);
+}
+.card .note-entry {
+    border: 0;
+    background: transparent;
+    width: 100%;
+    padding: 0;
+    text-align: start;
+    justify-content: flex-start;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-radius: 3px;
+}
+.card .note-entry:enabled:hover {
+    background: var(--subtle);
+    color: var(--ink);
+}
+.card .rename-title {
+    flex: 0 0 22px;
+    padding: 0;
+    height: 26px;
+}
+.card .manual-state {
+    color: var(--purple);
+    background: color-mix(in srgb, var(--purple) 9%, var(--bg));
+    font-size: 11px;
+    padding: 1px 5px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+}
+.card .manual-state:enabled:hover {
+    border-color: currentColor;
+}
+@media (hover: hover) {
+    .card:not(:hover, :focus-within) :is(.note-add, .rename-title) {
+        opacity: 0;
+        pointer-events: none;
+    }
+}
