@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
+import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import { settleArchiveOperation } from "./archive.js";
 import type { ArchiveOperation, ArchiveReply } from "./desktop/archive-operation.js";
 import {
@@ -2265,7 +2266,7 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(blocked.version, running.version);
     assert.equal(blocked.canDefer, false);
     assert.ok(blocked?.canArchive);
-    assert.match(blocked.codexStatus ?? "", /中断/);
+    assert.equal(blocked.codexStatus, serviceHistoryIssue.interrupted);
 
     const defer = () =>
         service.update({
@@ -2428,9 +2429,9 @@ for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
         assert.equal(card.state, "blocked");
         assert.equal(card.canDefer, false);
         assert.equal(card.titleFromPreview, true);
-        assert.match(
-            card.codexStatus ?? "",
-            flag === "waitingOnApproval" ? /等待批准/ : /等待输入/,
+        assert.equal(
+            card.codexStatus,
+            flag === "waitingOnApproval" ? serviceHistoryIssue.approval : serviceHistoryIssue.input,
         );
         assert.equal(card.canArchive, true);
         await assert.rejects(

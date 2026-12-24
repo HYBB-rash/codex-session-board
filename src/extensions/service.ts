@@ -1,4 +1,5 @@
 import { errorText } from "../error-text.js";
+import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
@@ -255,15 +256,15 @@ interface HistoryRead extends ObservedInput {
 }
 
 const indexReasons: Record<IndexResult, string> = {
-    ready: "官方索引核对后仍未返回历史轮次",
-    threadUnsupported: "此会话不支持历史索引补建",
-    disabled: "当前连接未启用官方历史索引能力",
-    unsupported: "当前宿主不支持历史索引补建",
-    rejected: "宿主拒绝了此会话的历史索引补建请求",
-    pending: "官方索引仍在处理，稍后自动核对",
-    failed: "历史索引请求失败，稍后自动核对",
-    timeout: "历史索引请求超时，稍后自动核对",
-    invalid: "官方索引回执无效，稍后自动核对",
+    ready: serviceHistoryIssue.ready,
+    threadUnsupported: serviceHistoryIssue.threadUnsupported,
+    disabled: serviceHistoryIssue.disabled,
+    unsupported: serviceHistoryIssue.unsupported,
+    rejected: serviceHistoryIssue.rejected,
+    pending: serviceHistoryIssue.pending,
+    failed: serviceHistoryIssue.failed,
+    timeout: serviceHistoryIssue.timeout,
+    invalid: serviceHistoryIssue.invalid,
 };
 
 function historyHead(turn?: Turn) {
@@ -284,8 +285,8 @@ function sameTurn(a?: Turn, b?: Turn) {
 function historyReason(read?: HistoryRead) {
     if (read?.gap) return `${read.gap.reason}。等待会话变化，或点击「重新核对」。`;
     if (read?.indexResult) return indexReasons[read.indexResult];
-    if (read?.identityConflict) return "会话身份不一致，请在官方客户端核对";
-    return "会话执行状态待核对";
+    if (read?.identityConflict) return serviceHistoryIssue.identity;
+    return serviceHistoryIssue.phase;
 }
 
 function historicalGap(
@@ -302,17 +303,17 @@ function historicalGap(
     )
         return;
     if (!latest) {
-        if (!actual.preview?.trim()) return "尚无可核对的首轮";
-        if (actual.historyMode !== "paginated") return "未读到历史轮次，当前历史格式不能自动补建";
+        if (!actual.preview?.trim()) return serviceHistoryIssue.noTurn;
+        if (actual.historyMode !== "paginated") return serviceHistoryIssue.format;
         return;
     }
     if (latest.itemsView !== "summary" && latest.itemsView !== "full") return;
-    if (missingEnd && latest.status === "interrupted") return "历史轮次缺少同轮终止记录";
+    if (missingEnd && latest.status === "interrupted") return serviceHistoryIssue.noEnd;
     if (
         !latest.items.some((item) => item.type === "userMessage") &&
         ["completed", "failed", "interrupted"].includes(latest.status)
     )
-        return "历史轮次缺少同轮用户输入";
+        return serviceHistoryIssue.noInput;
     return;
 }
 
@@ -551,7 +552,7 @@ function initialTurnCheck(
     const { status, source } = thread;
     const read = page.data[0];
     if (!read && (known || page.nextCursor || thread.turns?.length))
-        throw new Error("宿主未返回已知的最新轮次，请重新核对");
+        throw new Error(serviceHistoryIssue.latest);
     if (source === "exec" || current.execution) return "verify";
     if (!read)
         return status.type === "idle" || status.type === "notLoaded" ? "history" : "uncertain";
@@ -707,16 +708,15 @@ function deferralBlock(
     status: Thread["status"],
     latest?: Turn,
     termination?: Phase["termination"],
-): string | undefined {
-    if (latest?.status === "inProgress") return "最新轮次正在执行";
-    if (status.activeFlags?.includes("waitingOnApproval")) return "会话正在等待批准";
-    if (status.activeFlags?.includes("waitingOnUserInput")) return "会话正在等待输入";
-    if (status.type === "active") return "会话正在执行";
-    if (status.type === "systemError")
-        return termination === "failed" ? undefined : "宿主尚未确认会话已终止";
+): keyof typeof serviceHistoryIssue | undefined {
+    if (latest?.status === "inProgress") return "runningTurn";
+    if (status.activeFlags?.includes("waitingOnApproval")) return "approval";
+    if (status.activeFlags?.includes("waitingOnUserInput")) return "input";
+    if (status.type === "active") return "running";
+    if (status.type === "systemError") return termination === "failed" ? undefined : "unconfirmed";
     if (status.type === "idle" || status.type === "notLoaded")
-        return termination && termination !== "interrupted" ? undefined : "宿主尚未确认会话已终止";
-    return "宿主当前无法确认会话执行状态";
+        return termination && termination !== "interrupted" ? undefined : "unconfirmed";
+    return "unknown";
 }
 
 function executionAccess(
@@ -730,28 +730,32 @@ function executionAccess(
     const archiveReason = !live
         ? offlineCardAccess.archiveReason
         : !writable
-          ? "此会话当前只读"
+          ? serviceHistoryIssue.readOnly
           : undefined;
     return {
         ...(phase && {
             automaticState: phase.state,
             codexStatus: executionStatus(status, termination),
         }),
-        canDefer: !archiveReason && deferralBlock(status, undefined, termination) === undefined,
-        canArchive: archiveReason === undefined,
+        canDefer: live && writable && deferralBlock(status, undefined, termination) === undefined,
+        canArchive: live && writable,
         ...(archiveReason && { archiveReason }),
     };
 }
 
 function executionStatus(status: Thread["status"], termination?: Phase["termination"]) {
-    if (status.type === "active") return deferralBlock(status);
-    if (status.type === "systemError" && termination !== "failed") return "执行遇到系统异常";
+    if (status.type === "active") {
+        const key = deferralBlock(status);
+        return key && serviceHistoryIssue[key];
+    }
+    if (status.type === "systemError" && termination !== "failed")
+        return serviceHistoryIssue.system;
     if (!termination) return;
     return {
-        completed: "本轮已结束",
-        failed: "本轮执行失败",
-        interrupted: "本轮已中断，原因待确认",
-        "user-stop": "已确认用户停止",
+        completed: serviceHistoryIssue.completed,
+        failed: serviceHistoryIssue.turnFailed,
+        interrupted: serviceHistoryIssue.interrupted,
+        "user-stop": serviceHistoryIssue.stopped,
     }[termination];
 }
 
@@ -2173,7 +2177,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const retry = turnRetry(connection, thread);
         if (!retry) return;
         if (retry.after <= Date.now()) return "now";
-        host.runtimeError ??= "部分会话等待重新核对";
+        host.runtimeError ??= serviceHistoryIssue.checking;
         return "skip";
     }
 
@@ -2434,7 +2438,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function checkIndexTarget(original: Thread, current: Thread | undefined) {
         if (!current || current.id !== original.id || !sameBranchIdentity(original, current))
-            throw threadIdentityError("历史会话的所属身份已变化");
+            throw threadIdentityError(serviceHistoryIssue.ownership);
         if (
             !indexCandidate(current) ||
             current.updatedAt !== original.updatedAt ||
@@ -2461,11 +2465,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 runtime.runtimeDirty.get(connection.hostId)?.ids.has(thread.id) ||
                 activeForArchive(connection, thread)
             )
-                throw new Error("历史会话的访问或执行状态已变化");
+                throw new Error(serviceHistoryIssue.access);
         }
         const left = () => {
             const ms = Math.floor(deadline - performance.now());
-            if (ms < 1) throw new Error("历史核对超时");
+            if (ms < 1) throw new Error(serviceHistoryIssue.historyTimeout);
             return ms;
         };
         async function confirm() {
@@ -3038,7 +3042,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             canDefer: false,
             canArchive: false,
             sectionVersion: null,
-            archiveReason: "正在核对最新执行阶段",
+            archiveReason: serviceHistoryIssue.checkingPhase,
         };
     }
 
@@ -3932,7 +3936,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         destination: LogicalSectionId,
         stage: "board-archive-section-move",
     ) {
-        if (!supportsTaskWrites(connection.hostId)) throw new Error("此会话当前只读");
+        if (!supportsTaskWrites(connection.hostId)) throw new Error(serviceHistoryIssue.readOnly);
         checkRouteBeforeWrite(connection, before.id);
         await desktop.move(connection, context, before.id, from, destination);
         const { hostId } = connection;
@@ -5101,7 +5105,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             );
             if (card.archivePending || card.archiveRestorePending)
                 throw new Error("会话已有操作待核对，请稍后再试");
-            if (!card.canArchive) throw new Error(card.archiveReason ?? "此会话当前只读");
+            if (!card.canArchive)
+                throw new Error(card.archiveReason ?? serviceHistoryIssue.readOnly);
             return { card, connection, owner, sectionVersion };
         } catch (error) {
             throw new ArchivePreconditionError(errorText(error));
