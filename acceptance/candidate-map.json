@@ -903,7 +903,7 @@
             ],
             "remaining": "从全新安装与旧补丁升级后的双入口验回普通输入、编辑、附件、原生批准、停止、快捷键、单次首发、通知和工作树。"
         },
-        "chat-work": {
+        "work": {
             "status": "partial",
             "evidence": [
                 "source-identity",

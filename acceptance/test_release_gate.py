@@ -293,7 +293,7 @@ class ReleaseGateTests(unittest.TestCase):
     def test_current_gate_uses_execution_withdrawal_and_retirement_regressions(self):
         goals, tests = release_gate.acceptance_scope_at(release_gate.ROOT)
         self.assertTrue({"session-lifecycle", "execution-observation", "client-withdrawal",
-                         "retired-data", "native-composer", "chat-work"} <= set(goals))
+                         "retired-data", "native-composer", "work"} <= set(goals))
         self.assertTrue({"weak-observer", "terminal-failure", "session-publication", "event-lifetime",
                          "priority-receipt", "withdraw-preview", "session-only-assets", "session-only-api",
                          "historical-v2", "historical-v7", "historical-v8", "published-0", "published-3"} <= tests.keys())
