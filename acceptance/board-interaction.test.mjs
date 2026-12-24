@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build as bundle } from "esbuild";
 import { build } from "vite";
 
+import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
 
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
@@ -484,9 +485,9 @@ async function checkNavigation({ title, pointerClick, find, drag }, { calls, cur
     await sleep(65);
     requireInBrowser(stillClosed(), "post-drag click opened the card");
     await sleep(450);
-    find('article.card button[data-action="adjust"]').click();
-    await until(() => find("#editor[open]"), "adjust control did not open its form");
-    requireInBrowser(stillClosed(), "adjust action also opened preview");
+    find('article.card button[data-action="edit-note"]').click();
+    await until(() => find("#editor[open]"), "note control did not open its form");
+    requireInBrowser(stillClosed(), "note action also opened preview");
     find("#cancel").click();
     await until(() => !find("#editor[open]"), "cancel did not close the form");
     pointerClick(title());
@@ -591,7 +592,11 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
         field.value = value;
         field.dispatchEvent(new child.Event("input", { bubbles: true }));
     };
-    requireInBrowser(dialog.querySelector("#state").dataset.value === "deferred", "wrong target");
+    requireInBrowser(
+        !dialog.querySelector("#state") &&
+            dialog.querySelector("#editor-heading").textContent === "移入待处理",
+        "drop opened a second state selector",
+    );
     requireInBrowser(dialog.querySelector("#note").value === initial.note, "lost the saved note");
     requireInBrowser(dialog.querySelector("form").checkValidity(), "empty reason is rejected");
     requireInBrowser(column() === initial.state, "unsaved card moved");
@@ -609,7 +614,9 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     assertSavedCard(calls[0], initial);
     await until(() => column() === "deferred", "saved card did not move");
     requireInBrowser(
-        find("article.card").textContent.includes("搁置原因：等回复"),
+        find('article.card > [data-action="edit-defer-reason"]')?.textContent.trim() === "等回复" &&
+            !find('article.card [data-action="adjust"]') &&
+            !find("article.card").textContent.includes("搁置原因："),
         "reason absent",
     );
     drag(title(), "dragstart");
@@ -653,7 +660,7 @@ function requireQuietPlacement(find) {
 }
 
 async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
-    find('article.card [data-action="adjust"]').click();
+    find('article.card [data-action="edit-note"]').click();
     const dialog = await until(() => find("#editor[open]"), "editor did not open");
     const note = dialog.querySelector("#note");
     const draft = "尚待核对的备注草稿";
@@ -676,7 +683,7 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
             !find(".card").textContent.includes(draft),
         "failed edit did not restore its note",
     );
-    find('article.card [data-action="adjust"]').click();
+    find('article.card [data-action="edit-note"]').click();
     const reopened = await until(() => find("#editor[open]"), "failed draft could not be reopened");
     requireInBrowser(reopened.querySelector("#note").value === draft, "editor replaced the draft");
     requireQuietPlacement(find);
@@ -709,7 +716,7 @@ async function checkPlacement(controls, host) {
             () =>
                 current().state === to &&
                 column() === to &&
-                find('article.card [data-action="adjust"]:enabled'),
+                find('article.card [data-action="edit-note"]:enabled'),
             "confirmed move did not settle",
         );
         requireQuietPlacement(find);
@@ -1746,9 +1753,9 @@ test("an offline snapshot retires the open editor and preserves its account-boun
         const output = document.querySelector("output");
         frame.src = "/board";
         const { child, find } = pageControls(frame);
-        const adjust = () => find('article.card [data-action="adjust"]');
+        const editNote = () => find('article.card [data-action="edit-note"]');
         try {
-            (await until(adjust, "board did not load")).click();
+            (await until(editNote, "board did not load")).click();
             const input = await until(() => find("#editor[open] #note"), "editor did not open");
             input.value = "离线前的备注草稿";
             input.dispatchEvent(new child.Event("input", { bubbles: true }));
@@ -1756,7 +1763,7 @@ test("an offline snapshot retires the open editor and preserves its account-boun
             await until(() => !find("article.card"), "offline session was retained", 165);
             requireInBrowser(!find("#editor[open]"), "offline editor stayed visible");
             await fetch("/stage/online");
-            (await until(adjust, "reconnected board did not load", 165)).click();
+            (await until(editNote, "reconnected board did not load", 165)).click();
             const reopened = await until(
                 () => find("#editor[open] #note"),
                 "editor did not reopen",
@@ -1822,9 +1829,9 @@ test("a browser board clears sessions when its HTTP listener stops and reopens o
         const output = document.querySelector("output");
         frame.src = "/board";
         const { child, find } = pageControls(frame);
-        const adjust = () => find('article.card [data-action="adjust"]');
+        const editNote = () => find('article.card [data-action="edit-note"]');
         try {
-            (await until(adjust, "online board did not load")).click();
+            (await until(editNote, "online board did not load")).click();
             const note = await until(() => find("#editor[open] #note"), "editor did not open");
             note.value = "退出服务前的草稿";
             note.dispatchEvent(new child.Event("input", { bubbles: true }));
@@ -1840,7 +1847,7 @@ test("a browser board clears sessions when its HTTP listener stops and reopens o
                 "stopped listener did not report its status",
             );
             requireInBrowser((await fetch(`${control}/start`)).ok, "listener did not restart");
-            (await until(adjust, "restarted board did not load", 165)).click();
+            (await until(editNote, "restarted board did not load", 165)).click();
             const reopened = await until(
                 () => find("#editor[open] #note"),
                 "editor did not reopen",
@@ -2556,7 +2563,7 @@ async function pendingEditFixture(mount) {
     const root = panel.firstElementChild.shadowRoot;
     const find = (selector) => root.querySelector(selector);
     const open = async () => {
-        (await until(() => find('[data-action="adjust"]:enabled'), "adjust missing")).click();
+        (await until(() => find('[data-action="edit-note"]:enabled'), "note missing")).click();
         return until(() => find("#editor[open] #note"), "editor missing");
     };
     try {
@@ -2662,7 +2669,7 @@ async function retiredEditFixture(mount) {
         find("#refresh").click();
         await until(() => row(card), "missing reconnected card");
         requireInBrowser(
-            row(card).querySelector('[data-action="adjust"]').disabled,
+            row(card).querySelector('[data-action="edit-note"]').disabled,
             "unconfirmed write allowed a duplicate",
         );
         await edit(other, "恢复后");
@@ -2670,7 +2677,7 @@ async function retiredEditFixture(mount) {
         await until(() => writes[1], "second save missing");
         writes[0].reject(Error("迟到的失败"));
         await until(
-            () => !row(card)?.querySelector('[data-action="adjust"]')?.disabled,
+            () => !row(card)?.querySelector('[data-action="edit-note"]')?.disabled,
             "old write did not settle",
         );
         requireInBrowser(
@@ -2783,7 +2790,7 @@ async function disconnectedEditorFixture(mount) {
 
 async function openRemoteNote(root, title) {
     const card = await until(title, "SSH card missing");
-    card.closest("article").querySelector('[data-action="adjust"]').click();
+    card.closest("article").querySelector('[data-action="edit-note"]').click();
     return until(() => root.querySelector("#editor[open] #note"), "editor missing");
 }
 
@@ -2854,7 +2861,7 @@ async function retryRecoveryFixture(mount) {
         button.click();
         await until(() => button.ariaDisabled === "true", "refresh showed no progress");
         requireInBrowser(
-            root.querySelector('article.card [data-action="adjust"]:enabled'),
+            root.querySelector('article.card [data-action="edit-note"]:enabled'),
             "healthy session locked",
         );
         button.click();
@@ -3547,14 +3554,14 @@ async function cardFocusUsesRemoteIdentity(host) {
     find("#reply-close").click();
     await until(() => document.activeElement === title(), "preview did not focus the encoded card");
 
-    const adjust = title().closest(".card").querySelector('[data-action="adjust"]');
-    adjust.click();
+    const editNote = title().closest(".card").querySelector('[data-action="edit-note"]');
+    editNote.click();
     await until(
         () => find("#editor[open]")?.contains(document.activeElement),
         "edit did not take focus",
     );
     find("#cancel").click();
-    await until(() => document.activeElement === adjust, "editor did not focus the encoded card");
+    await until(() => document.activeElement === editNote, "editor did not focus the encoded card");
 
     title().click();
     await until(() => document.activeElement === find("#reply-close"), "preview did not reopen");
@@ -3777,7 +3784,7 @@ async function rateLimitedCloudNote(host) {
     find("#refresh").click();
     (
         await until(
-            () => find('.card [data-action="adjust"]:enabled'),
+            () => find('.card [data-action="edit-note"]:enabled'),
             "verification action was unavailable",
         )
     ).click();
@@ -3803,9 +3810,12 @@ async function confirmedCloudRename(host, receipt) {
         accountScope: host.account.scope,
         source: "cloud",
         cloudSource: "work",
+        cloudManaged: true,
         canRename: true,
     });
     const find = (selector) => document.querySelector(selector);
+    const draftKey = "cloud-note:" + JSON.stringify([host.account.scope, "work", host.card.id]);
+    sessionStorage.setItem(draftKey, noteDraft);
     const field = () => find("#editor[open] #cloud-title");
     const save = () => find("#editor[open] #cloud-rename");
     const notice = () => find("#editor[open] #notice").textContent;
@@ -3816,11 +3826,11 @@ async function confirmedCloudRename(host, receipt) {
     find("#refresh").click();
     await until(() => find(".card .project-tag"), "cloud card did not render");
     (
-        await until(() => find('.card [data-action="adjust"]:enabled'), "editor could not open")
+        await until(() => find('.card [data-action="rename"]:enabled'), "editor could not open")
     ).click();
     await until(field, "title field did not render");
     input(field(), desired);
-    input(find("#editor #note"), noteDraft);
+    requireInBrowser(!find("#editor #note"), "rename editor included unrelated note");
     await until(() => !save().disabled, "rename was unavailable");
     save().click();
     const request = await until(() => host.renames[0], "rename was not sent");
@@ -3843,7 +3853,10 @@ async function confirmedCloudRename(host, receipt) {
         () => find("#editor #dialog-title").textContent.trim() === desired,
         "editor missed the confirmed title",
     );
-    requireInBrowser(find("#editor #note").value === noteDraft, "readback replaced the note draft");
+    requireInBrowser(
+        sessionStorage.getItem(draftKey) === noteDraft,
+        "readback replaced the note draft",
+    );
     requireInBrowser(host.renames.length === 1, "readback repeated the rename");
     if (receipt === "disconnected") {
         requireInBrowser(field().value === laterDraft, "readback replaced a newer title draft");

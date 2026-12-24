@@ -588,7 +588,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
             return card?.checkVisibility() && !card.draggable &&
                 !!card.querySelector('.card-title:enabled') &&
                 !!card.querySelector('[data-action="archive"]:disabled') &&
-                !!card.querySelector('[data-action="adjust"]:disabled') &&
+                !card.querySelector('[data-action="edit-note"]:enabled, [data-action="edit-defer-reason"]:enabled') &&
                 !${boardRoot}.querySelector('#session-recovery, #session-scan');
         })()`),
         "verified read-only task remains visible without a recovery area",
@@ -612,7 +612,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
             client.evaluate(`(() => {
             const card = ${target};
             return card?.closest('.column')?.dataset.state === 'deferred' &&
-                !!card.querySelector('[data-action="adjust"]:enabled') &&
+                !!card.querySelector('[data-action="edit-note"]:enabled') &&
                 card.textContent.includes(${JSON.stringify(note)});
         })()`),
         "refresh restores task editing and the newer note",

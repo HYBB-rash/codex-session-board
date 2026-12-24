@@ -195,9 +195,20 @@ async function sessionReader(id) {
 }
 
 async function editNote(client, id, click, text) {
-    const adjust = `${root}?.querySelector('.card[data-id="${id}"] [data-action="adjust"]:enabled')`;
-    await until(() => client.evaluate(`Boolean(${adjust})`), "editable card");
-    await click(adjust);
+    const editButton = `${root}?.querySelector('.card[data-id="${id}"] [data-action="edit-note"]:enabled')`;
+    await until(() => client.evaluate(`Boolean(${editButton})`), "editable card");
+    const hover = await client.evaluate(`(() => {
+        const card = ${editButton}.closest(".card");
+        card.scrollIntoView({block: "nearest"});
+        const {x, y, width, height} = card.getBoundingClientRect();
+        return {x: x + width / 2, y: y + height / 2};
+    })()`);
+    await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...hover });
+    await until(
+        () => client.evaluate(`getComputedStyle(${editButton}).opacity === "1"`),
+        "hover reveals note",
+    );
+    await click(editButton);
     const note = control("note");
     await until(
         () => client.evaluate(`${control("editor")}.open && ${root}.activeElement === ${note}`),
