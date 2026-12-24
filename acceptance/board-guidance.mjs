@@ -432,6 +432,42 @@ export async function boardHelp(mount) {
     }
 }
 
+export async function lastSync(mount) {
+    const { data, calls, root, find, refresh, unmount } = guidanceBoard(mount);
+    try {
+        await until(() => find(".board-empty button"), "not ready");
+        const progress = { state: "read", count: 130, message: "目录已读至末页，跳过 891 条" };
+        data.cloudSync = progress;
+        refresh();
+        await until(() => find("#health-body").textContent.includes("891"), "missing report");
+        find("#health-more").click();
+        const report = find("#sync-scope");
+        requireInBrowser(
+            report && !report.open && report.querySelector("summary").textContent.includes("130"),
+            "read details crowded the connection summary or hid the count",
+        );
+        const summary = report.querySelector("summary");
+        summary.focus();
+        summary.click();
+        requireInBrowser(report.textContent.includes(progress.message), "coverage lost");
+        Object.assign(progress, { state: "paused", message: "网络中断" });
+        refresh();
+        await until(
+            () => find("#cloud-sync-status")?.textContent.includes("网络中断"),
+            "pause reason hidden",
+        );
+        requireInBrowser(
+            report.open &&
+                root.activeElement === summary &&
+                !report.textContent.includes("891") &&
+                !calls.some(([path]) => path === "/api/cloud-sync"),
+            "stale result, displaced focus, closed disclosure or extra history request",
+        );
+    } finally {
+        unmount();
+    }
+}
+
 export async function summarySearch(mount) {
     const { data, local, find, refresh, search, unmount } = guidanceBoard(mount);
     try {

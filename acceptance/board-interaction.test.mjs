@@ -27,6 +27,7 @@ import {
     guidanceHelpers,
     hostDetails,
     incomingMatch,
+    lastSync,
     scopedConnection,
     summarySearch,
     transientProjects,
@@ -2437,6 +2438,9 @@ test("connection rechecks retain focus and surface failure inside the active dia
 
 test("board help explains the four states without moving its trigger, fetching or resetting search", (context) =>
     desktopBoardCheck(context, boardHelp, guidanceHelpers));
+
+test("Work keeps sync counts visible, discloses coverage on demand and always explains pauses", (context) =>
+    desktopBoardCheck(context, lastSync, guidanceHelpers));
 
 async function desktopBoardCheck(context, fixture, helpers, budget) {
     const browser = browserFixture(context);

@@ -19,7 +19,7 @@
                     <button id="health-more" type="button" class="quiet" aria-haspopup="dialog"
                             :aria-label="connectionTitle" :title="connectionTitle"
                             aria-controls="health-details" @click="board?.health.openDetails()">
-                        <BoardIcon name="connection" />
+                        <BoardIcon :name="board?.health.view.unavailable ? 'disconnected' : 'connection'" />
                         <span v-if="notice" class="connection-notice" role="status">{{ notice }}</span>
                     </button>
                 </div>
@@ -169,10 +169,11 @@
                         <summary>部分会话尚未读取</summary>
                         <p v-for="(issue, i) in board.cloudIssues()" :key="i">{{ issue }}</p>
                     </details>
-                    <div v-if="conversation && board?.cloudWorkspace.progress()" id="cloud-sync-status" class="muted-caption" role="status">
-                        已获取 {{ board.cloudWorkspace.progress()?.count }} 条 · {{ board.cloudWorkspace.progress()?.message }}
-                        <button v-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="row-action"
-                                :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
+                    <div v-if="syncProgress && syncProgress.state !== 'read'" id="cloud-sync-status" class="muted-caption" role="status">
+                        已获取 {{ syncProgress.count }} 条 · {{ syncProgress.message }}
+                        <button v-if="syncProgress.state === 'paused' && board?.cloudWorkspace.enabled()" type="button" class="row-action"
+                                :disabled="board.cloudWorkspace.syncPending()" @keydown.enter="guardRepeat"
+                                @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
                     </div>
                     <label v-if="conversation && board?.cloudWorkspace.enabled() !== undefined">
                         <input id="cloud-workspace" type="checkbox"
@@ -181,8 +182,12 @@
                                @change="board?.cloudWorkspace.toggle($event)">
                         在看板中管理此工作区的会话
                     </label>
-                    <details v-if="conversation && board?.cloudWorkspace.enabled()" class="muted-caption">
-                        <summary>同步范围与保存位置</summary>
+                    <details v-if="conversation && (board?.cloudWorkspace.enabled() || syncProgress)" id="sync-scope" class="muted-caption">
+                        <summary>
+                            <template v-if="syncProgress?.state === 'read'">上次同步获取 {{ syncProgress.count }} 条 · 查看详情</template>
+                            <template v-else>同步范围与保存位置</template>
+                        </summary>
+                        <p v-if="syncProgress?.state === 'read'">{{ syncProgress.message }}</p>
                         <p>手动同步只读取当前工作区的会话列表、归档和项目，不加载会话正文。</p>
                         <p>管理状态保存在本机。执行状态尚未确认时，仍可移动卡片和编辑备注。要调整所属项目，请使用客户端的会话菜单。</p>
                     </details>
@@ -197,7 +202,7 @@
             <button id="health-help" type="button" class="quiet" @click="recovery?.showModal()">连接帮助</button>
             <button id="health-close" type="button" @click="closeDialog">关闭</button>
             <button id="health-recheck" type="button" :aria-disabled="board?.health.view.checking"
-                    @click="board?.health.recheck()">{{ board?.health.view.checking ? "检查中…" : "重新检查" }}</button>
+                    @keydown.enter="guardRepeat" @click="board?.health.recheck()">{{ board?.health.view.checking ? "检查中…" : "重新检查" }}</button>
         </div>
     </dialog>
     <SessionEditor ref="editor" :confirm-before-close="!!conversation" />
@@ -276,7 +281,7 @@
             <dd>确认可以连接到这台主机，再检查 Codex 的远程连接设置。</dd>
             <template v-if="conversation && showWork">
                 <dt>ChatGPT Work</dt>
-                <dd>确认账号和工作区是否正确。需要查找更早的会话时，可在「连接与同步」中手动同步历史会话。</dd>
+                <dd>确认账号和工作区是否正确。<template v-if="board?.cloudWorkspace.enabled()">查找更早的会话时，可在「连接与同步」中手动同步历史会话。</template></dd>
             </template>
             <dt>本机 Codex</dt>
             <dd>确认 Codex 正在运行。若需要重启，请先保存输入和备注，等任务结束后再从菜单或系统托盘退出，以免中断执行。仅关闭窗口可能不会退出 Codex。</dd>
@@ -289,6 +294,7 @@
                 class="primary"
                 type="button"
                 :aria-disabled="board?.health.view.checking"
+                @keydown.enter="guardRepeat"
                 @click="board?.health.recheck({ recovery })">
                 {{ board?.health.view.checking ? "正在检查连接…" : "重新检查连接" }}
             </button>
@@ -342,10 +348,11 @@ function revealBoardControl() {
 
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 const archiveHistory = useTemplateRef("archiveHistory");
+const syncProgress = computed(() => props.conversation ? board.value?.cloudWorkspace.progress() : undefined);
 const notice = computed(() => {
     const current = board.value;
     if (!current) return "正在读取…";
-    const progress = props.conversation && current.cloudWorkspace.progress();
+    const progress = syncProgress.value;
     const workIssue = current.cloudIssues()?.length ? "部分 Work 会话未读取" : "";
     const sync = progress && progress.state !== "read"
         ? progress.state === "running" ? "同步中" : "同步已暂停"
@@ -354,7 +361,7 @@ const notice = computed(() => {
     return [current.health.view.notice, workIssue, activity].filter(Boolean).join(" · ");
 });
 const syncAction = computed(() => {
-    const state = board.value?.cloudWorkspace.progress()?.state;
+    const state = syncProgress.value?.state;
     if (state === "running") return { label: "停止同步", mode: "stop" } as const;
     if (state === "paused") return { label: "继续同步", mode: "resume" } as const;
     return {
