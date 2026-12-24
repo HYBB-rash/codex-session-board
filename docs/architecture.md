@@ -48,6 +48,12 @@ All three UI choices share the [UI host](../src/runtime/host.ts) and main conver
 
 Native mount points and editor bindings depend on the actual desktop build. Static analysis identifies candidates. Placement, navigation, submission, and teardown need verification in a window running the target build. [Sidebar](subsystems/sidebar.md) · [Navigation](subsystems/navigation.md) · [Composer](subsystems/composer.md)
 
+## Language ownership
+
+The [presentation layer](../src/ui/language.ts) shares one language subscription across surfaces in a document. Switching must leave the session controller, visits and native subscriptions intact. Independent processes need local [resources](../src/i18n/core.ts) before a host connection exists. Keep persistent and protocol values independent of translations. Resolve long-lived feedback at display time, keeping names, model output and external details separate.
+
+In [isolated Fedora windows](../acceptance/live/run-languages.mjs), the official document language tracked client settings while the browser language tracked the system. Treat this as a property of tested builds. A new display language grants no authority to identify a native control. Verify [native compatibility](../src/runtime/mode-menu.ts) independently, including transitions with conflicting signals.
+
 ## Board state boundary
 
 The [session board](subsystems/session-board.md) verifies [session identity](../src/extensions/desktop/identity.ts) against the Codex host or ChatGPT workspace independently of window mode and execution environment. The [product ownership rules](product-principles.md#session-ownership) distinguish the owning Codex host from the installation-local management record for Work. The [edit](subsystems/board-edits.md) and [recovery](subsystems/recovery.md) contracts describe ordering constraints across these sources and the board's persistent state. See [source navigation](../src/README.md) for entry points and [acceptance](../acceptance/README.md) for native results.

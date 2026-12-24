@@ -48,6 +48,12 @@ flowchart TD
 
 原生挂载点和编辑器绑定依赖实际桌面构建。静态分析只能确定候选，需在目标构建的窗口中复验放置、导航、提交和卸载。[侧栏](subsystems/sidebar.zh.md) · [导航](subsystems/navigation.zh.md) · [Composer](subsystems/composer.zh.md)
 
+## 语言的归属
+
+同一文档的各增强界面共用一份[呈现层语言订阅](../src/ui/language.ts)。切换时保留会话控制器、访问身份和原生订阅。独立进程在连接宿主之前就需要[本地资源](../src/i18n/core.ts)。持久化数据与协议值独立于翻译。长期显示的反馈在呈现时求值，名称、模型原文和外部诊断详情单独保留。
+
+在[隔离的 Fedora 窗口](../acceptance/live/run-languages.mjs)里，官方文档语言反映客户端设置，浏览器语言跟随系统。这一观察仅适用于已验构建。新增界面语言不授予识别原生控件的资格。[原生适配](../src/runtime/mode-menu.ts)需独立核验，包括切换过程中不同信号互相冲突的情形。
+
 ## 看板状态的边界
 
 [会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
