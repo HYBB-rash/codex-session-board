@@ -3,7 +3,13 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { object } from "../../object.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
-import { type DesktopAccount, isUuid, hostId as parseHostId } from "./identity.js";
+import {
+    type DesktopAccount,
+    isThreadId,
+    isUuid,
+    localHostId,
+    hostId as parseHostId,
+} from "./identity.js";
 import { desktopWorldSource } from "./world-source.js";
 
 function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
@@ -209,6 +215,12 @@ function parseAuthenticatedCommand(command: DesktopFields) {
     if (!validHostId(hostId)) throw new Error("Invalid board host");
     const owner = { ...account, hostId };
     switch (kind) {
+        case "local-project-memberships": {
+            const { threadIds } = command;
+            if (hostId !== localHostId || !Array.isArray(threadIds) || !threadIds.every(isThreadId))
+                throw new Error("Invalid local project membership request");
+            return { kind: "local-project-memberships" as const, ...owner, threadIds };
+        }
         case "data-home":
             return { kind: "data-home" as const, ...owner };
         case "side-chat-links":
@@ -246,7 +258,16 @@ export type DesktopRequest =
 export type DesktopCommand = Exclude<DesktopRequest, { kind: "local-project-root" }>;
 export type DesktopNavigation = Exclude<
     DesktopCommand,
-    { kind: "context" | "cloud" | "move" | "project-registry" | "data-home" | "side-chat-links" }
+    {
+        kind:
+            | "context"
+            | "cloud"
+            | "move"
+            | "project-registry"
+            | "data-home"
+            | "side-chat-links"
+            | "local-project-memberships";
+    }
 >;
 
 type CloudWriteCommand = Extract<CloudCommand, { action: "change" }>;

@@ -47,6 +47,7 @@ import {
 } from "./conversation-route.js";
 import { dataHomePath } from "./host-path.js";
 import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
+import { type LocalProjectServices, readLocalMemberships } from "./local-projects.js";
 import type { DesktopCommand } from "./main.js";
 import {
     mainWatchAnchor,
@@ -124,7 +125,7 @@ interface NativeRemoteProject {
     remotePath: string;
 }
 
-interface NativeProjectServices {
+interface NativeProjectServices extends LocalProjectServices {
     projectCatalog?: {
         readLocalProjects?(): Promise<Record<string, NativeLocalProject> | undefined>;
         readRemoteProjects?(): Promise<NativeRemoteProject[] | undefined>;
@@ -1214,6 +1215,20 @@ export async function desktopWorld(command: DesktopCommand | CloudCommand): Prom
             return boundDraft(scope, command.draftId);
         case "project-registry":
             return nativeProjectRegistry(command, modules, scope);
+        case "local-project-memberships": {
+            const memberships = await readLocalMemberships(
+                nativeServices(modules).appServices,
+                () => executionDataHome(modules, command.hostId),
+                command.threadIds,
+            );
+            const current = appScope();
+            assertDesktopAccount(
+                command,
+                desktopAccount(modules, current),
+                () => current === scope,
+            );
+            return memberships;
+        }
         case "side-chat-links":
             return sideChatLinks(modules, scope, command.hostId);
         case "data-home": {

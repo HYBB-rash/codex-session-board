@@ -22,6 +22,7 @@ import {
     localHostId,
     type ThreadId,
 } from "./identity.js";
+import { localMembershipReply } from "./local-projects.js";
 import type { DesktopNavigation, DesktopRequest } from "./world.js";
 
 export {
@@ -291,7 +292,10 @@ export interface DesktopTransport {
 }
 
 type HostSidebarCommand<
-    Command = Extract<DesktopRequest, { kind: "side-chat-links" | "data-home" | "move" }>,
+    Command = Extract<
+        DesktopRequest,
+        { kind: "side-chat-links" | "data-home" | "move" | "local-project-memberships" }
+    >,
 > = Command extends DesktopRequest ? Omit<Command, "hostId"> : never;
 
 export function hostManagementError(host: HostId): string | undefined {
@@ -509,8 +513,14 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     ) {
         currentHost(connection);
         const scoped = { ...command, hostId: connection.hostId };
-        const reply = await (command.kind === "side-chat-links"
-            ? withTimeout(transport.sidebar(scoped), timeout, "Codex 侧边会话关系读取超时", signal)
+        const readTimeout = {
+            "side-chat-links": "Codex 侧边会话关系读取超时",
+            "local-project-memberships": "Codex 本机项目归属读取超时",
+            "data-home": null,
+            move: null,
+        }[command.kind];
+        const reply = await (readTimeout
+            ? withTimeout(transport.sidebar(scoped), timeout, readTimeout, signal)
             : sidebar(scoped));
         currentHost(connection);
         return readback(reply);
@@ -1056,6 +1066,18 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             })) as CloudReplies[Command["action"]];
         },
         sideChatLinks,
+        async localProjectMemberships(
+            connection: HostConnection,
+            { accountId, userId }: DesktopAccount,
+            threadIds: ThreadId[],
+        ) {
+            if (connection.hostId !== localHostId || !threadIds.length) return;
+            return hostSidebar(
+                connection,
+                { kind: "local-project-memberships", accountId, userId, threadIds },
+                (reply) => localMembershipReply(reply, threadIds),
+            );
+        },
         dataHome(connection: HostConnection, identity: DesktopAccount): Promise<string> {
             return hostSidebar(connection, { kind: "data-home", ...identity }, (home) => {
                 const path = dataHomePath(home);
