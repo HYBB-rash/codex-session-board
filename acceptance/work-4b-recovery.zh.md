@@ -11,9 +11,9 @@
 | 隔离 Linux 桌面副本，模拟账号和模型 | `bash acceptance/live/sidebar/run-native-runtime.sh` 五代各收到一个监听 ID，四次旧连接请求均被拒。加 `--restart` 后首次看板请求前已读回版本 3，未变记录仍为版本 2，已归档会话未回到活动列表。 |
 | 回环 OpenSSH 和桌面附带的 App Server | `bash acceptance/live/run-cross-route.sh` 六组通过，三次重放没有额外发布。两会话故障由夹具延迟目录、截留一次读取。 |
 | Electron 模拟桌面连接与输入框 | `electron acceptance/verify-preload-reentry.cjs <空白目录> --disconnect` 通过 31 项。另用空白目录去掉 `--disconnect` 通过 91 项。`node acceptance/verify-host-mount.mjs` 的 Chrome 宿主夹具通过。 |
-| 受控回执与模拟目录 | 4V 原始探针 12 项通过，3 项提前取样。按[健康会话自己的回执](#单条慢读与降频)取样后 15 项通过。4A 夹具副本的 Chat 和 Work 翻页断线与旧首发回调共 4 项通过。 |
+| 受控回执与模拟目录 | 4V 原始探针 12 项通过，3 项提前取样。按[健康会话自己的回执](#单条慢读与降频)取样后 15 项通过。4A 夹具副本的旧来源和 Work 翻页断线与旧首发回调共 4 项通过。 |
 
-单独运行 `node --test acceptance/verify-directory-overlap.mjs`，无重叠的对照通过，冷启动重叠、刷新重排后重叠和来源冲突三项失败。这是当时的基线结果，修复后见 [4A 重叠页复验](session-directory.zh.md#重叠页与来源隔离)。真实配对远控、跨机器 SSH、登录后的 Chat 和 Work、远端原生输入与附件保留均未验。
+单独运行 `node --test acceptance/verify-directory-overlap.mjs`，无重叠的对照通过，冷启动重叠、刷新重排后重叠和来源冲突三项失败。这是当时的基线结果，修复后见 [4A 重叠页复验](session-directory.zh.md#重叠页与来源隔离)。真实配对远控、跨机器 SSH、登录后的旧来源和 Work、远端原生输入与附件保留均未验。
 
 ## 隔离实测
 
@@ -43,13 +43,13 @@ node --test --test-name-pattern='Remote Control|SSH host|recovery|session placem
 
 合入 [4A 的 Codex 目录验证](session-directory.zh.md#codex-分页与多入口) `5798a2ff` 后，在 Remote Control 第一页返回、第二页未返回时断线。`379e70b0` 用 `accountScope` 和卡片 `id` 比对快照。断线后立即读取，只剩本机同 ID 的活动会话，远控显示离线，其活动、归档和恢复项均隐藏。旧第二页分别在新目录之前和之后到达，新快照均只保留当前远控标题和受限恢复入口，远控未写入。此处直接读取服务快照，订阅刷新和浮窗行为需另验。
 
-## Chat 和 Work 的恢复边界
+## 双来源恢复边界（历史）
 
-[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts) `3a6927a0` 从两条已确认会话开始。模拟离线后，客户端只报告离线，活动、恢复和归档列表为空，旧卡不能核对编辑资格。重连后 Chat 有客户端详情，Work 只有摘要。Chat 恢复正常，Work 留在恢复区并保留上次确认的状态和时间。详情恢复后两条回到正常列表，账本内容保持不变。
+[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts) `3a6927a0` 从两条已确认会话开始。模拟离线后，客户端只报告离线，活动、恢复和归档列表为空，旧卡不能核对编辑资格。重连后旧来源有客户端详情，Work 只有摘要。旧来源恢复正常，Work 留在恢复区并保留上次确认的状态和时间。详情恢复后两条回到正常列表，账本内容保持不变。
 
-另以 [4A 分页夹具](session-directory.mjs)的隔离副本替换在线信号，分别在 Chat、Work 第二页返回前断线。上述隔离结果可复现。在 `5c8f34f7` 的模拟中，旧访问的首发回调在重连后仍能登记一条恢复项。未使用真实账号或在线数据，分页重叠的缺口见[目录记录](session-directory.zh.md#单独复现的漏项)。
+另以 [4A 分页夹具](session-directory.mjs)的隔离副本替换在线信号，分别在旧来源、Work 第二页返回前断线。上述隔离结果可复现。在 `5c8f34f7` 的模拟中，旧访问的首发回调在重连后仍能登记一条恢复项。未使用真实账号或在线数据，分页重叠的缺口见[目录记录](session-directory.zh.md#单独复现的漏项)。
 
-[工作 3 的访问换代](runtime-isolation.zh.md) `e3eb9e6a` 合入后，4A 夹具副本的两项分页断线和两项旧首发回调均通过。`2197438f` 在版本、账号和会话都未改变时分别复验 Chat 与 Work。断线前的备注请求被拒，优先级编辑凭据已换代，新表单可以保存。另在隔离的 [preload](../src/runtime/preload.ts) 中代入模拟的云端访问和布局，SSH 断线不关闭云端浮窗，云端访问退役时调用关窗，原看板保留。该项只检查窗口调用，未验证登录后的原生输入框。
+[工作 3 的访问换代](runtime-isolation.zh.md) `e3eb9e6a` 合入后，4A 夹具副本的两项分页断线和两项旧首发回调均通过。`2197438f` 在版本、账号和会话都未改变时分别复验旧来源与 Work。断线前的备注请求被拒，优先级编辑凭据已换代，新表单可以保存。另在隔离的 [preload](../src/runtime/preload.ts) 中代入模拟的云端访问和布局，SSH 断线不关闭云端浮窗，云端访问退役时调用关窗，原看板保留。该项只检查窗口调用，未验证登录后的原生输入框。
 
 ## 断线时的窗口与订阅
 
@@ -93,4 +93,4 @@ node --test --test-name-pattern='manual recovery shows|session recovery shows|un
 
 ## 客户端单条核对的重试
 
-`197ee6b7` 的[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts)使用模拟时钟和内存账本。故障 Work 会话在八次后台检查中尝试保存八次，修复后尝试两次，显示下次重试时间。旁边的 Chat 会话始终可用。主动刷新、重连、新回合以及等待期后再检查均能恢复。客户端目录继续按原契约读取，没有发起独立云端历史扫描。未使用登录账号。
+`197ee6b7` 的[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts)使用模拟时钟和内存账本。故障 Work 会话在八次后台检查中尝试保存八次，修复后尝试两次，显示下次重试时间。旁边的旧来源会话始终可用。主动刷新、重连、新回合以及等待期后再检查均能恢复。客户端目录继续按原契约读取，没有发起独立云端历史扫描。未使用登录账号。

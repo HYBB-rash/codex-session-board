@@ -22,7 +22,7 @@
 ## 口径和证据索引
 
 - **[协议]** 来自[官方指南](https://developers.openai.com/codex/app-server/)和受验版生成类型。类型只能证明形状和可请求的方法。**[源码]** 来自[匹配标签](https://github.com/openai/codex/tree/39d015fba8c5c9c732be87450a28062a3d51ca1f/codex-rs/app-server)或本仓库受验提交。**[窗口]** 是在一次性隔离用户运行签名 RPM 与正式增强入口。**[隔离]** 是真实 App Server、CLI、回环 SSH 或模型进程的测量。**[夹具]** 含模拟身份、目录、时钟、网络响应或服务端口。**[推断 / 建议]** 是从这些证据得出的取舍。未测事项标为 **[未知]**。
-- 开工时 `main` 跟踪 `origin/codex-enhance-demo`，工作树与暂存区干净。`0055bf4076a0044090f550f7fa897f66cb15a062` 是 `1e7983ad11c1997ae015daef3436557dc3f6c71e` 后代，范围内 433 个提交，549 个文件变化。两次 `git archive` 独立构建。调查期间另有归档、Chat / Work 和现场资料提交，冻结样本不随工作区漂移。至 `5b888cdc`，下述 Codex 调度、连接、生命周期、账本和通知分派文件未变，`preload.ts` 变化在云端归档回执。未以新提交替换受验构建。
+- 开工时 `main` 跟踪 `origin/codex-enhance-demo`，工作树与暂存区干净。`0055bf4076a0044090f550f7fa897f66cb15a062` 是 `1e7983ad11c1997ae015daef3436557dc3f6c71e` 后代，范围内 433 个提交，549 个文件变化。两次 `git archive` 独立构建。调查期间另有归档、旧来源与 Work 和现场资料提交，冻结样本不随工作区漂移。至 `5b888cdc`，下述 Codex 调度、连接、生命周期、账本和通知分派文件未变，`preload.ts` 变化在云端归档回执。未以新提交替换受验构建。
 - Fedora 45 x86_64，Node 24.23.0，Python 3.15.2。日用安装只查包、类型和静态资源。`chatgpt-26.1209.21633-1.x86_64`、附带 `codex-cli 0.177.0-alpha.2.1` 与线索一致。独立 CLI 为 `0.177.4`。实测 RPM 下载件 SHA-256 以 `eab69576` 开头，OpenPGP 签名指纹 `3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4`，头、载荷和安装文件校验通过。窗口在无外网的 rootless Podman、Xvfb 和 D-Bus 内以普通测试用户运行，使用隔离启动器、完整原版应用沙箱、离线账号原子和回环 Responses 适配器。容器允许嵌套进程，未验宿主的 Wayland、SELinux 发布策略或日用登录。
 - [环境与源码摘要](../docs/research/codex-events-20261215/receipts/environment.json)和[协议、ASAR 检查](../docs/research/codex-events-20261215/receipts/inventory.json)固定证据。随包默认 TS 817 个文件与标签 `39d015fb` 的 schema 逐个相同。两只二进制生成的默认 817、实验 998 个文件分别完全相同。实验方法集合有客户端请求 197、服务端请求 10、通知 90。对照 CLI 标签 [`50c90d2e`](https://github.com/openai/codex/tree/50c90d2e9294930c2a5ee77eb106498f1e2a096e/codex-rs)，初始化、状态、Thread 处理、生命周期和代理五个 Rust 文件相同。不能推及所有构建参数或全部实现。
 - 核查了[上游 main 入口](https://github.com/openai/codex/tree/main/codex-rs/app-server)及[本次固定快照](https://github.com/openai/codex/blob/75771c9c8f73f83b354f6df60b4fbf64b8e16227/codex-rs/app-server/README.md)。后者描述重入后尽力补发未结束 Item 的开始信息，受验标签说明和本次样本不足以把它当作普通重连保证。本文不依赖后续版本行为。
@@ -270,7 +270,7 @@ S0 第二行在第一次暂停区间还捕获一次恢复数 **35** 的订阅发
 |快照与 UI [controller](../src/ui/controller.ts) `741–768`|可见看板 4 秒检查，健康已订阅且 12 秒内有观察就跳过。收起暂停该轮询，窗口后台仍工作。任务侧栏订阅并可显式刷新。桌面普通读取 `desktopSnapshot` 验访问并取投影，公开 `/api/sessions` 还可 `reconcile()`。|缺初始值、漏发布、重挂或离线时永久残留。|可靠版本订阅下取消独立视图轮询，首次、跳版、重开、错误、重连再取。无订阅客户端保留按需补拉。不能把两个 4 秒计时器算成两次全量扫描。|
 |失败重试与手动刷新|轮次失败或不确定第一次 `after=0`，下次合格唤醒可试，连续失败约 30 秒退避。版本读取异常也有 30 秒退避。状态、版本和新通知可提前核对。`/api/refresh` 还删除所有稳定标记。|一次失败变永久恢复，或反向让坏记录挤占健康历史。|分主机、会话、失败原因和观察代次退避。默认只重试失败项，明确全量刷新另行保留。成功后的抽检单独计量。|
 
-**共享机制。** 窗口观察还唤醒 Chat / Work 本地被动检查。合并定时器前要分开它的访问撤销、未决回执和缓存生命周期，不得增加云端详情拉取，也不把 Codex 的归列或 SSH 权威移植给它们。官方窗口心跳承担控制器失联退役，与业务轮询分开保留。
+**共享机制。** 窗口观察还唤醒旧来源与 Work 本地被动检查。合并定时器前要分开它的访问撤销、未决回执和缓存生命周期，不得增加云端详情拉取，也不把 Codex 的归列或 SSH 权威移植给它们。官方窗口心跳承担控制器失联退役，与业务轮询分开保留。
 
 ## 实验 C　怎样少读而不失真
 
@@ -300,7 +300,7 @@ S0 第二行在第一次暂停区间还捕获一次恢复数 **35** 的订阅发
 |---|---|
 |`poll`|旧版生产服务每 4 秒全刷，刻意不送通知，隔离旧扫描本身。|
 |`tick`|本版生产服务只留 4 秒 `reconcile(true)`，切断事件。|
-|`board`|本版实际 [observeBoardChanges](../src/runtime/board/observation.ts) 加 4 秒节拍，向它送原始 App Server 通知。没有模拟 RPM 的每个过滤器，也未计 UI、原生上下文桥或 Chat / Work 成本。|
+|`board`|本版实际 [observeBoardChanges](../src/runtime/board/observation.ts) 加 4 秒节拍，向它送原始 App Server 通知。没有模拟 RPM 的每个过滤器，也未计 UI、原生上下文桥或旧来源与 Work 成本。|
 |`slow`|同 `board`，只把节拍改为 30 秒，服务内部 12 秒目录到期逻辑不改。|
 |`events`|纯事件投影。按 Turn 和 active flags 更新，只有上轮 ID 时也套用状态。仅用来展示朴素方案的风险。|
 |`hybrid`|定向只读原型。65 ms 合并，Thread 前后读、最新摘要，终态加读一项时间线。12 秒查活动和归档目录，比较更新时间、状态和已读 revision，对未决目标再读。只覆盖该单页样本，无账本写、授权、分支纠正或完整工具尾项处理。|

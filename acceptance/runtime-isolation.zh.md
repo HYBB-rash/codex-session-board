@@ -48,6 +48,6 @@ bash acceptance/live/sidebar/run-native-runtime.sh --restart
 
 同步恢复区改动到 `48ebb095` 后，重跑类型检查、lint、构建和 409 项运行时定向测试，均通过。`node --test acceptance/*.test.mjs` 通过 82 项，含新增的手动恢复检查。打包重入、模拟 SSH 断线与浏览器挂载仍通过。本节原生窗口长循环和停机补核的受测点为 `b623da5f`。
 
-复现 [4B 的旧首发回调](work-4b-recovery.zh.md#chat-和-work-的恢复边界)。同一账号离线再接入后，旧回调能新建恢复项，已开始读取的旧确认也能改掉卡片显示的标题。[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts)模拟这两种时序，核对重连后旧首发、旧表单和旧确认失效，新提交仍能生效。记录身份不变。
+复现 [4B 的旧首发回调](work-4b-recovery.zh.md#双来源恢复边界历史)。同一账号离线再接入后，旧回调能新建恢复项，已开始读取的旧确认也能改掉卡片显示的标题。[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts)模拟这两种时序，核对重连后旧首发、旧表单和旧确认失效，新提交仍能生效。记录身份不变。
 
-[三模式](native-modes.zh.md)、[抽屉](native-drawer.zh.md)和[浮窗](native-interactions.zh.md)须在 UI 接入后再验。尤其是旧宽看板下两次 Escape 曾中断 Agent，正常开合结果不能覆盖该键盘路径。真实登录的 Chat、Work、跨设备 SSH、配对的 Remote Control、真实多窗口并发投递、macOS 和 Windows 均未验。目录和离线资格的独立缺口分别见 [4A](session-directory.zh.md) 与 [4B](work-4b-recovery.zh.md)。
+[三模式](native-modes.zh.md)、[抽屉](native-drawer.zh.md)和[浮窗](native-interactions.zh.md)须在 UI 接入后再验。尤其是旧宽看板下两次 Escape 曾中断 Agent，正常开合结果不能覆盖该键盘路径。真实登录的 Work、跨设备 SSH、配对的 Remote Control、真实多窗口并发投递、macOS 和 Windows 均未验。目录和离线资格的独立缺口分别见 [4A](session-directory.zh.md) 与 [4B](work-4b-recovery.zh.md)。

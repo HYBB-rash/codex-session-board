@@ -35,7 +35,7 @@ Fedora 45 x86_64，官方 RPM `26.1209.21633-1` 经 `rpm -V chatgpt` 核对。�
 | Codex 本机 | [旧看板导航](live/sidebar/native-navigation.mjs)核对正式会话、草稿首发接续同一浮窗和原生主动换页。重复关窗保留输入 | 下述轮次贯穿开合，原生回执确认完成 |
 | Codex SSH | 真实远端浮窗、专注、断线还焦和原生输入未验。模拟见下 | [回环 SSH](work-4b-recovery.zh.md#两条真实会话与受控回执)六组检查通过，单条读取失败期间另一条可编辑 |
 | Remote Control | 未验配对窗口、断线和重连。不能从目录读回推断可写或可打开原生只读浮窗 | [4B 目录交错](work-4b-recovery.zh.md)为模拟 |
-| Chat | 未验登录后打开、草稿和离线返回 | 未验真实执行连续性 |
+| 旧来源 | 未验登录后打开、草稿和离线返回 | 未验真实执行连续性 |
 | Work | [原生项目导航](cloud-client-probe-20261212.zh.md)有历史读回，未验本版浮窗与草稿 | 未验真实执行连续性 |
 
 ### 六次开合
@@ -65,12 +65,12 @@ Fedora 45 x86_64，官方 RPM `26.1209.21633-1` 经 `rpm -V chatgpt` 核对。�
 - [重入夹具](preload-reentry-fixture.cjs) 89 项通过，覆盖完整界面拆除和重新挂载。真实桌面生命周期证据另见[窗口运行时](runtime-isolation.zh.md)。
 
 - [宿主夹具](verify-host-mount.mjs) `d7ab187f` 使用 Chrome 和合成 Desktop 外壳。浮窗或专注中再次打开会话、操作底层看板开关或触发模式菜单均未生效。内部菜单、输入法组合和按键重复不会多退一层。六轮均保留卡片焦点、纵向偏移 135 像素与原生输入，路由订阅数从一增至二再回到一，收回后归零。
-- [看板回归](board-interaction.test.mjs)核对离线后按账号恢复备注草稿、恢复区隐藏写入口及 Remote Control 只读重试。[路由回归](../src/extensions/desktop/conversation-route.test.ts)覆盖主机身份、Chat 和 Work 草稿映射及迟到导航。上述结果不能证明远程原生输入仍在或所有原生写入口均已封锁。
-- [4B 客户端回归](work-4b-recovery.zh.md#chat-和-work-的恢复边界)确认重连后 Chat 可先恢复，缺详情的 Work 仍在恢复区。主机快照和单条重验的结论仅适用于各自的访问代次。
+- [看板回归](board-interaction.test.mjs)核对离线后按账号恢复备注草稿、恢复区隐藏写入口及 Remote Control 只读重试。[路由回归](../src/extensions/desktop/conversation-route.test.ts)覆盖主机身份、旧来源和 Work 草稿映射及迟到导航。上述结果不能证明远程原生输入仍在或所有原生写入口均已封锁。
+- [4B 客户端回归](work-4b-recovery.zh.md#双来源恢复边界历史)确认重连后旧来源可先恢复，缺详情的 Work 仍在恢复区。主机快照和单条重验的结论仅适用于各自的访问代次。
 
 ## 复验
 
-`d89ee081` 的构建、类型检查、lint、文档同步、宿主夹具、301 项定向测试和 50 项看板回归通过。云端探针在隔离窗口注入目录与缓存，拒绝已失效的访问，没有发起额外查询。不能据此认定已登录的 Chat 和 Work 可完成导航或发送。
+`d89ee081` 的构建、类型检查、lint、文档同步、宿主夹具、301 项定向测试和 50 项看板回归通过。云端探针在隔离窗口注入目录与缓存，拒绝已失效的访问，没有发起额外查询。不能据此认定已登录的旧来源和 Work 可完成导航或发送。
 
 实测日志在独立工作树的 `state/ui3/`，`d89ee081/` 保存命令、退出码、断线和重入回执。相邻的 `d89ee081-overlay.log`、`d89ee081-edit.log`、`d89ee081-standard.log` 和 `d89ee081-shortcuts.log` 记录各场窗口操作。归档超时的额外读回见 `d89ee081-probe2.log`，早期标题栏超时见 `0827823e-native.log`。
 

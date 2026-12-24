@@ -40,7 +40,7 @@ bash acceptance/live/sidebar/run-stock-modes.sh
 bash acceptance/live/sidebar/run-stock-modes.sh "$RPM_ROOT/usr/lib/chatgpt" 26.1209.32027
 ```
 
-本项未覆盖登录后 Chat 分支、外部模型、其他平台或增强入口的第三项。安装后桌面文件的无调试参数检查另见[双入口流程](live/composer/run-installed-composer.sh)。
+本项未覆盖登录后旧来源分支、外部模型、其他平台或增强入口的第三项。安装后桌面文件的无调试参数检查另见[双入口流程](live/composer/run-installed-composer.sh)。
 
 ## 安装后的入口
 

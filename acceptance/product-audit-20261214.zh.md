@@ -6,8 +6,8 @@
 
 ## 判定和阅读方法
 
-- 唯一规范为[产品原则](../docs/product-principles.zh.md)，§1 至 §8 表示原章节。逐节对读[英文版](../docs/product-principles.md)，含生命周期表、Chat / Work 特例、并发、离线和交互。操作性规则一致。§2 中文限定既有待办“本轮”未重新定义，英文写在定义之外，时间范围略不同。两版都未写本次明确的移除决定。按负责人本轮指令执行退役规划，实施时成对消除旧范围句。未改原则。
-- [基础路线图](https://chatgpt.com/library?file_id=libfile_fde3_f-897a0a72520c81918dcfb0c1ac1d408d_267c983cd98481919ae85b6c3039f7e6&account_id=personal) `codex-enhancer-foundation-roadmap.zh.md` 版本 0，逐项核对工作 0–4、UI-1–3。沿用依赖和证据要求。§1 的窗口三选项不用于识别来源，第 6 条不可移卡的限制按当前 §3 分源适用，Chat / Work 可人工选四态。§7 空进度表早于本轮证据。保留原件，增量状态见下文。
+- 唯一规范为[产品原则](../docs/product-principles.zh.md)，§1 至 §8 表示原章节。逐节对读[英文版](../docs/product-principles.md)，含生命周期表、旧来源与 Work 特例、并发、离线和交互。操作性规则一致。§2 中文限定既有待办“本轮”未重新定义，英文写在定义之外，时间范围略不同。两版都未写本次明确的移除决定。按负责人本轮指令执行退役规划，实施时成对消除旧范围句。未改原则。
+- [基础路线图](https://chatgpt.com/library?file_id=libfile_fde3_f-897a0a72520c81918dcfb0c1ac1d408d_267c983cd98481919ae85b6c3039f7e6&account_id=personal) `codex-enhancer-foundation-roadmap.zh.md` 版本 0，逐项核对工作 0–4、UI-1–3。沿用依赖和证据要求。§1 的窗口三选项不用于识别来源，第 6 条不可移卡的限制按当前 §3 分源适用，旧来源与 Work 可人工选四态。§7 空进度表早于本轮证据。保留原件，增量状态见下文。
 - 按入口、实际操作、判定权、可见结果、失败路径和退出路径分行。共享实现合并，不同权限或结果分列。功能表最后一栏给出**是否改动、主要依赖、证据**。改动栏“验”仅补证，“否”维持并回归。A–F 跨行依赖亦代表删除后受影响路径。问题号与后文一一对应。凡无对应现场记录的行为仅确认实现或夹具范围。
 - P0 按产品冲突计数，P1 按核心可靠性缺陷计数，同一根因的多处表现只计一次。未验证的越权、数据丢失和平台覆盖不计入确认数。P2 为简化或兼容债务，P3 为上线后可选项。全表是产品面审计，不能证明任意运行环境和任意输入都正确。
 
@@ -18,7 +18,7 @@
 |E1|[阶段](../src/extensions/activity.test.ts)、[发现与写入](../src/extensions/discovery.test.ts)、[意图和标题](../src/extensions/title-sync.test.ts)、[归档](../src/extensions/archive.test.ts)|[工作 1](work-1-session-lifecycle.zh.md) 真实停止、等待、重启及失败反例。[目录](session-directory.zh.md) 空草稿、首发和分页|
 |E2|[本机提交](local-host-commits.test.mjs)、[共享账本](shared-ledger.test.mjs)、[记录](shared-session-records.test.mjs)|[本机](local-host-commits.zh.md)与[跨路由](cross-route-authority.zh.md)实测限隔离 App Server 和回环 SSH，不能证明异机或真实 Remote Control|
 |E3|[经断线恢复](work-4b-recovery.zh.md)、[目录夹具](session-directory.test.mjs)、[断线夹具](preload-disconnect-fixture.cjs)|单条失败、旧回执、坏行及手动重试。真实跨机器关窗和阅读器不在这些通过项内|
-|E4|[目录同步](../src/runtime/board/authority/cloud-history-sync.test.ts)、[窗口](../src/runtime/board/authority/cloud-client-board.test.ts)、[账本](../src/runtime/board/authority/cloud-ledger.test.ts)、[操作](cloud-management.test.mjs)|[12 月 14 日 Chat / Work](cloud-management.zh.md) 登录只读测量和隔离写入分开。旧[覆盖调查](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-coverage-20261213.zh.md)只作对照|
+|E4|[目录同步](../src/runtime/board/authority/cloud-history-sync.test.ts)、[窗口](../src/runtime/board/authority/cloud-client-board.test.ts)、[账本](../src/runtime/board/authority/cloud-ledger.test.ts)、[操作](cloud-management.test.mjs)|[12 月 14 日旧来源与 Work](cloud-management.zh.md) 登录只读测量和隔离写入分开。旧[覆盖调查](https://github.com/HYBB-rash/codex-session-board/blob/116d2232a26a258b3871b9a401cb94f906d2b273/acceptance/chat-work-coverage-20261213.zh.md)只作对照|
 |E5|[交互边界](../src/navigation/interaction.test.ts)、[宿主夹具](verify-host-mount.mjs)、[交互回归](board-interaction.test.mjs)|[三模式](native-integration.zh.md)、[按键](interaction-boundary.zh.md)、[抽屉](native-drawer.zh.md)、[侧栏](task-sidebar.zh.md)主要为隔离官方 RPM，不能代替所有来源现场|
 |E6|[窗口转发](../src/runtime/board/broker.test.ts)、[重入](preload-reentry-fixture.cjs)、[连接](../src/extensions/desktop/connection.test.ts)|[运行时](runtime-isolation.zh.md)、[原生模式](native-modes.zh.md)，多窗口不同登录的组合另验|
 |E7|运行服务（`90495545:src/extensions/todo/service.test.ts`）、编辑器交接（`90495545:src/runtime/board/todo-composer.test.ts`）、选择（`90495545:src/extensions/todo/selection.test.ts`）、原生桥（`90495545:src/installer/todo-native-bridge.test.ts`）|[真实 Composer](composer-native-20261213.zh.md) 与[早期本机及 SSH 记录](README.md)。只证明旧功能行为，不能证明已安全下线|
@@ -59,11 +59,11 @@
 |A19 侧边会话活动|在根卡提示原生侧聊活动，按宿主取关系，独立活动不改变主卡归档资格|冻结|X/side-chat、side-chat-scan，U/shared/card/SideChatActivity.tsx|验 V3 · E1 侧聊组用例，无独立现场结论|
 |A20 近期结果|归档与恢复回执、跳转和气泡，最多 20 条，按窗口账号保留。撤销单来源未同步过滤|修正|U/archive/recent-results、pilot、RecentResults.vue，U/entry/desktop/mount:51|是 X4 · A12–14 · E5，Mac 默认见 C/storage:149|
 
-### B · ChatGPT Chat / Work
+### B · 旧来源与 Work
 
 |ID / 功能|用户价值与当前行为|决策|主要入口|改动 · 依赖 · 证据|
 |---|---|---|---|---|
-|B01 来源与身份|官方记录 `tpp` 映射 Work，空来源映射 Chat，其他待核。展示仍写“云端 Work”|修正|X/cloud-directory，C/cloud-board:155，U/session:46|是 X6 · A02 · E4|
+|B01 来源与身份|官方记录 `tpp` 映射 Work，空来源映射旧来源，其他待核。展示仍写“云端 Work”|修正|X/cloud-directory，C/cloud-board:155，U/session:46|是 X6 · A02 · E4|
 |B02 工作区启用|详情中按当前账号工作区选择，持久化偏好，停用撤销访问。启用与遍历分离|保留|U/BoardPage.vue:186，C/storage，C/cloud-host|否 · D08 · E4|
 |B03 同步历史|人工启动，活动与归档 offset、项目及各项目游标，支持停止续传、重同步、范围及失败提示|保留|D/cloud-history，C/cloud-history-sync，R/preload:606|否 · B02 · E4|
 |B04 分页、去重、撤回|页先合并再推进断点。重叠去重，冲突保守，不能从缺页推断删除。限流和损坏单独处理|保留|C/cloud-catalog-store，D/cloud-client-catalog，X/cloud-rate-limit|否 · B03 · E4|
@@ -76,7 +76,7 @@
 |B11 离线、切换与重连|撤销旧访问、重订阅、逐条复核，账本保留。附属阅读和结果视图有缺口|修正|R/preload:415–429，C/cloud-board.disconnectClient、projectSnapshot|是 X4 · B02/B08 · E3/4|
 |B12 项目调整|项目筛选和新建可选已有项目。改归属须回官方菜单。增强选择与移动旧分支仍在|简化|U/connection/project-assignment:68，C/cloud-board:227,1708，D/cloud-native-actions:99|是 Z2 · B07/B10 · [禁止预取与移动](../src/extensions/desktop/cloud-project-actions.test.ts)|
 
-**现场分母。** E4 的 `0.9.25` 登录样本首次 162 条均具本地管理资格，只有 1 条有执行证据。另一轮 16 次请求获取活动 158、归档 766，项目内 9 条重复，去重持久化 924。与本地活动 165 条只有 157 条相同，合并得 166 条（Chat 123，Work 43）。当次能打开 166、改名 164、核实执行 0、可归档 0。766 条有恢复入口、可读正文 0。这是两个时点的资格测量。受控 RPM 做过停续、限流、人工落位和重载。真实登录样本没有逐条实际改名、发送、归档或恢复。验收必须同时列出目录、正常管理、执行证据、动作资格和最终读回五种结果。目录差集保留待查。
+**现场分母。** E4 的 `0.9.25` 登录样本首次 162 条均具本地管理资格，只有 1 条有执行证据。另一轮 16 次请求获取活动 158、归档 766，项目内 9 条重复，去重持久化 924。与本地活动 165 条只有 157 条相同，合并得 166 条（旧来源 123，Work 43）。当次能打开 166、改名 164、核实执行 0、可归档 0。766 条有恢复入口、可读正文 0。这是两个时点的资格测量。受控 RPM 做过停续、限流、人工落位和重载。真实登录样本没有逐条实际改名、发送、归档或恢复。验收必须同时列出目录、正常管理、执行证据、动作资格和最终读回五种结果。目录差集保留待查。
 
 ### C · Codex 与宿主
 
@@ -186,7 +186,7 @@
 |X3 旧配置仍能形成另一套状态和身份路径，§2/3/6|C/storage:94–104 只初始化新目录，X/settings:24，X/placement:3–30，X/service:660,812,965–969,1865,2149,2355,2622。无 taskState 可展示五列或六列，原生分区决定位置、活动恢复绕过宿主核对，项目别名可作会话候选。旧路径只允许保存备注等有限行为，不等于任意状态可写|普通管理只用四态和核实的宿主身份。旧分区和缓存进入显式只读迁移。未证同源不得合卡。涵盖已有安装、兼容读面和 UI|B0→B2，E1 迁移、E2 路由及下方探针。禁止简单改默认值。保留原配置、记录和预览，逐宿主停用未完成写入，未证实真实串号|
 |X4 单客户端离线后附属视图仍可展示会话，§6|U/controller:398–411,511–517,666，U/preview/ReplyPreview.vue:95 用旧对象兜底，U/archive/ArchiveHistory.vue:7–23,181–197 保存 reading，近期结果按账号而非来源选择。下方组件实测空列表后预览仍在，归档迟到正文写回。E3/5 只证明部分关窗和表单|Web/MCP 预览、桌面及共享归档阅读、近期结果和气泡统一按当前访问及主机退场。断线立即清除呈现、使旧读取失效，保持同账号在线邻居，不因搜索过滤误关|B0→B3。刷新空窗与离线要分清，原生未发送输入要保留。无法安全显示就关闭受影响阅读器。未证明服务仍允许写入或跨账号泄露|
 |X5 独立 TODO 仍在运行，§1/2/7 及本次移除决定|T01–07。U/SessionColumns.vue:134 给进行中计入待交接 TODO，X/todo/service:601–749 有独立工作树、首发、放置和状态。E7 证实真实运行|当前产品只管理真实 Session。完整移除独立任务、接管、执行和后台。官方普通创建、发送、原生执行和项目能力保留|B0→B4→B5。先处理 Y3/Y4 和未决操作。回退保持退役记录只读，禁止旧版自动重放|
-|X6 来源被标成执行位置，§1/2/6|U/BoardPage.vue:321 和 U/session:48 直接标“云端 Work”，经 U/browse/filters.tsx:35、卡片、侧栏、归档和 C/cloud-board:350 复用。U/browse/project-choices:43 把 ChatGPT 项目主机名写为云端。E4/5 不能证明执行地点|统一 ChatGPT Work、ChatGPT Chat、Codex 来源，区分工作区和主机。原生菜单读回真实名称。错误提示按会话／目录／工作区表述。仅确指远端目录覆盖时保留“云端”|B3。此项是定义偏差，未发现据此授予文件或执行权限。保留持久键、原生值和请求字段。映射不明退回“来源待确认”|
+|X6 来源被标成执行位置，§1/2/6|U/BoardPage.vue:321 和 U/session:48 直接标“云端 Work”，经 U/browse/filters.tsx:35、卡片、侧栏、归档和 C/cloud-board:350 复用。U/browse/project-choices:43 把 ChatGPT 项目主机名写为云端。E4/5 不能证明执行地点|统一 ChatGPT Work、旧来源、Codex 来源，区分工作区和主机。原生菜单读回真实名称。错误提示按会话／目录／工作区表述。仅确指远端目录覆盖时保留“云端”|B3。此项是定义偏差，未发现据此授予文件或执行权限。保留持久键、原生值和请求字段。映射不明退回“来源待确认”|
 
 ### P1 · 已确认 4 项
 
@@ -194,7 +194,7 @@
 |---|---|---|---|
 |Y1 正常复核发布临时恢复态，§4/6/7|X/service:1339–1382 先替换主机并写待核对，:1816–1824 先记 unverified，:939,1587,2739 可发布。E10 board.jsonl:7–10 同一轮正常／恢复为 33/0 → 2/31 → 29/4 → 33/0|同一有效连接内暂存核对中间值，按会话发布最终结果。真断线、失权、故障立即生效，写操作始终重新核对。服务反例已确认，不能推断任意录像均同因|B1→B3，涉及侧栏、看板和恢复区。回退保守资格及有界复核，禁止跨代保留旧卡|
 |Y2 可读的真实会话因来源枚举漏列，§2/6|D/connection:42,237–245,826 双层过滤。E10 desktop.jsonl:197–200，独立 exec 的 t13 可读、已完成，互动过滤为 0，指定 exec 为 1|将可发现性和可管理性分开。先核对非临时、所属范围和身份，满足条件才纳入。原生打开、写、归档逐项取证。影响实际覆盖分母|B1→B3。只确认样本漏列，未证全部 exec 可管理。回退到明确范围及安全摘要，禁止放开全部内部或临时线程|
-|Y3 无关 Session 优先级受 TODO 阻塞，§2/4/6|H/priority:46–96,146–193,232–255。任一 preparing 使无映射 sessionKey 返回空，读取失败使该主机缺少优先级资格，编辑又读 TODO。complete 可继续指向旧键。E7、U/session-changes:65–75|独立 Session 优先级以核实宿主及线程为键。先无损转换，冲突隔离到单条，保留版本和显式清空，Chat / Work 继续用安装内字段|B4 先于 B5。直接删旧键会丢显示值。回退读取已验证映射和封存版本，暂停冲突写。未假定已有用户值丢失|
+|Y3 无关 Session 优先级受 TODO 阻塞，§2/4/6|H/priority:46–96,146–193,232–255。任一 preparing 使无映射 sessionKey 返回空，读取失败使该主机缺少优先级资格，编辑又读 TODO。complete 可继续指向旧键。E7、U/session-changes:65–75|独立 Session 优先级以核实宿主及线程为键。先无损转换，冲突隔离到单条，保留版本和显式清空，旧来源与 Work 继续用安装内字段|B4 先于 B5。直接删旧键会丢显示值。回退读取已验证映射和封存版本，暂停冲突写。未假定已有用户值丢失|
 |Y4 隐藏写入口仍传 TODO 内容，§1/2/6|X/todo/service:85–114 把 input.text 放入 preview。X/service:2199–2201,4434 快照与刷新均返回。K/server:150–154 仅对 Snapshot 置 false，Refresh 原样过。K/mcp:71–84，U/todos:166–187 在支持标记为 false 时仍可建列。公开 Sort 接收 todo，E8 现有测试明确写入|对 Snapshot、Refresh、scan、MCP 文本和结构化结果删除专有字段及旧排序写入。只传各入口可用的管理数据。未发现公开 TODO 执行工具，未证明数据已外传|B4 保全后 B5 一并退役。兼容旧端应明示需更新，服务拒绝旧写。回退到受限读或暂停该接口，不能恢复传正文|
 
 ### P2 · 维护成本及职责重叠
@@ -205,7 +205,7 @@
 |Z2 不可达的移动项目流程，§1/6|C/cloud-board:227 写死 false，:1469,1708 仍留请求。U/connection/project-assignment:68,123,208，D/cloud-native-actions:99 拒绝移动。B12 测试已防预取|B3 移除增强端入口、调用和无消费者类型，保留官方菜单、已有项目筛选和对旧未决写的解码。发现旧意图不可解释则恢复只读解码，禁止重发|
 |Z3 兼容操作描述与效果不符，§1/4/6|K/operation-registry 的 SshSetup 接受 preview/apply/restore 等，X/service:4285–4290 均只打开原生设置却回 applied。Open 标只读而 X/service:4323–4326 导航并关页。K/mcp:51–61 复用提示。Update 声明 cloudState 但转发到 X/session-intent.readSessionIntent 会拒绝。E8|B5 同步 UI、登记、MCP 提示及请求方，区分打开设置、已连接和变更成功，按实际可调用范围声明。保留旧解析并明确降级，不另造 SSH 配置器。破坏旧端时回退协议版本，失败不报已应用|
 |Z4 无效开关与旧枚举，§2/3/7|X/settings、C/storage:149、X/service:2194 仍校验、默认和输出 taskSidebar。当前模式决策在 D/product-mode 与 R/mode-menu。K/operation-registry:29,72 从旧 labels 展开排序枚举。E5/8|B2/B5 旧输入容读并提示迁移，停止发出失效字段。确认对外兼容期后退役。保留 recentResults、recentReplySort、项目开关与分页等有效选项，保留原配置副本|
-|Z5 现行说明与候选目标过时，§1/3/6/8|[README](../README.md) 网页节仍写可返旧快照，K/board-availability.offlineSnapshot 及 U/entry/standalone/sw 返回空或重连页。candidate-map.json:443 仍要求离线只读，另有 native-section-move。M/README.zh.md 说应用标题待办，M/session-placement:12–13 实际丢弃。验收入口旧模型段对无归因中断概括过宽，U/BoardPage.vue:153 暗示任意拖动，TaskSidebar.vue:30 仍称任务。E1/5/8|对应批次同步双语正文与当前门槛，B6 总核。旧分区只在兼容组，离线改验空结果，标题归用户，说明 Codex 与 Chat / Work 可移范围。保留历史原文和版本，错误对照可回退文案，不能恢复旧要求|
+|Z5 现行说明与候选目标过时，§1/3/6/8|[README](../README.md) 网页节仍写可返旧快照，K/board-availability.offlineSnapshot 及 U/entry/standalone/sw 返回空或重连页。candidate-map.json:443 仍要求离线只读，另有 native-section-move。M/README.zh.md 说应用标题待办，M/session-placement:12–13 实际丢弃。验收入口旧模型段对无归因中断概括过宽，U/BoardPage.vue:153 暗示任意拖动，TaskSidebar.vue:30 仍称任务。E1/5/8|对应批次同步双语正文与当前门槛，B6 总核。旧分区只在兼容组，离线改验空结果，标题归用户，说明 Codex 与旧来源与 Work 可移范围。保留历史原文和版本，错误对照可回退文案，不能恢复旧要求|
 
 ### P3 · 可推迟
 
@@ -220,7 +220,7 @@
 |V1 停止归因，§3|X/activity:67 不接受操作者证据。E1 的 Stop 读回无发起者。X/cloud-activity:191–245 将 server_error 与其他中断区分，后者可无 phase。[中断测试](../src/extensions/cloud-activity.test.ts) 对 client_stopped 也保守。不能据文字、Esc 或观察者推断已确认用户停止|B1 用自有隔离会话对照本人明确停止、他端停止、崩溃、普通失败。将“终止已证”与“谁停止”分两项。确认本人停止待审阅，已证终止但原因不明已阻塞。无可证终止则按来源降级，保留旧决定|
 |V2 标签和历史来源，§2/3|§3 写“已有标签”。A08 只找到派生标记和可编辑属性，未找到通用标签模型。D/identity.encodeCloudCardId 不单独含 origin，C/cloud-board:319,597 校验记录来源，旧行可能无该字段。缺字段本身不能证明已串号|B2/B3 核对旧样本、账号／工作区回切和相反来源同 ID。来源冲突隔离并保留原件，不按标题关联，不顺带新增标签系统|
 |V3 独立会话边界，§2|D/connection:237 排除 ephemeral。X/side-chat-scan:255 仅在主卡汇总原生关联活动。E1 证实不替代主卡生命周期。未证所有侧聊均可单独管理|B3 用可持久访问和临时样本分别读 ID、来源、权限。可独立管理者单独核对，临时活动保持提示，禁止建立跨会话工作对象|
-|V4 实际客户端能力，§5–8|E2/E4/E5/E8/E9 缺异机 SSH、配对 Remote Control、登录 Chat/Work 各原生写入及跨源切换、macOS 签名与 Windows 端口、系统级 PWA 同候选证据。E5 曾见 archive-fallback 超时，复跑通过，原因未定|B6 分来源记录支持范围，按变更重验。未证路由维持限制，必要时退回已有只读方式或仅身份。不能用窗口能打开证明执行、资源权限或全部写入受限|
+|V4 实际客户端能力，§5–8|E2/E4/E5/E8/E9 缺异机 SSH、配对 Remote Control、登录旧来源与 Work 各原生写入及跨源切换、macOS 签名与 Windows 端口、系统级 PWA 同候选证据。E5 曾见 archive-fallback 超时，复跑通过，原因未定|B6 分来源记录支持范围，按变更重验。未证路由维持限制，必要时退回已有只读方式或仅身份。不能用窗口能打开证明执行、资源权限或全部写入受限|
 
 ### 路线图增量和复核记录
 
@@ -269,7 +269,7 @@ node --test --test-isolation=none --test-reporter=tap \
 |4 发现和恢复|B3 区分持久 exec、弱观察和单条失败|独立执行端缺少事件时不能保证可见每个阶段|
 |UI-1 模式与侧栏|保留官方模式和真实会话管理|真实跨源切换|
 |UI-2 抽屉|移除独立列，验证键盘、焦点、滚动和撤权|多主机登录实机|
-|UI-3 浮窗|隔离 Linux 窗口验证原生输入、首发、专注、正常离开|Mac 图形窗口及真实 Chat / Work|
+|UI-3 浮窗|隔离 Linux 窗口验证原生输入、首发、专注、正常离开|Mac 图形窗口及真实旧来源与 Work|
 
 下表沿用原功能编号。处置列说明当前代码和支持范围，平台通过条件另见[门槛](release-gate.md)。原表中的路径、行号和复现实验属于修正前基线。
 

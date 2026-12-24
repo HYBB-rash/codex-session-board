@@ -32,13 +32,13 @@ bash acceptance/live/run-cross-route.sh
 
 [工作 4B](work-4b-recovery.zh.md)可按快照的 `accountScope` 和卡片 `id` 比对身份。已核实的本机和 SSH 同时列出同一会话时用本机 ID，仅 SSH 列出时用 SSH 的路由键。前后两个路由键不能作为两个会话计数。目录收录不授予写入资格。
 
-## Chat 与 Work 的当前客户端
+## 双来源时期的客户端
 
-[窗口数据边界](../docs/subsystems/session-board.zh.md#client-data)和[登录窗口历史证据](cloud-client-probe-20261212.zh.md)仍适用。本次 `bash acceptance/live/cloud-probe.sh` 在同版本隔离桌面窗口中读到原生本机分页服务，合成账号没有挂接 Chat / Work 来源。注入客户端目录和查询缓存后，读取期间未见新增 `chatgpt-` 查询的 `fetch` 事件。没有访问日用账号，不能据此推断云端历史完整或线上分页必然重复。
+[窗口数据边界](../docs/subsystems/session-board.zh.md#client-data)和[登录窗口历史证据](cloud-client-probe-20261212.zh.md)仍适用。本次 `bash acceptance/live/cloud-probe.sh` 在同版本隔离桌面窗口中读到原生本机分页服务，合成账号没有挂接旧来源与 Work 来源。注入客户端目录和查询缓存后，读取期间未见新增 `chatgpt-` 查询的 `fetch` 事件。没有访问日用账号，不能据此推断云端历史完整或线上分页必然重复。
 
 [首轮六项模拟回归](session-directory.test.mjs)通过正式的窗口看板入口和客户端读取代码验证以下边界。
 
-- 两条 Codex 会话分别与 Chat 和 Work 使用相同原始 ID。两次颠倒页序均得到四个不同身份。项目缓存重复列出一条，另含目录未收录的条目，均不增加卡片。
+- 两条 Codex 会话分别与旧来源和 Work 使用相同原始 ID。两次颠倒页序均得到四个不同身份。项目缓存重复列出一条，另含目录未收录的条目，均不增加卡片。
 - 暂停账号 A 的第二页，换工作区、换用户、返回 A 并读完新目录，最后释放旧页。新目录保留当前标题和身份，旧访问没有写入。
 - 空草稿和未获服务端 ID 的回调均不发布会话。模拟正式 ID 回执后只见一个身份。重复回执和目录摘要均未触发进行中。客户端详情确认执行后两次刷新仍是一张进行中卡片，内存账本只保存一次。真实首发失败时原生客户端是否会先分配正式 ID 尚未验证。
 
@@ -50,10 +50,10 @@ bash acceptance/live/run-cross-route.sh
 | --- | --- |
 | 两页不重复 | 收录三个身份 |
 | 冷启动，页边界重复同一条 Work | 三个身份均未收录 |
-| 已有两个身份，刷新时重排并跨页重复一条 Chat | 只保留原有两个身份，新增的一条没有出现 |
+| 已有两个身份，刷新时重排并跨页重复一条旧来源 | 只保留原有两个身份，新增的一条没有出现 |
 | 同一客户端 ID 出现两种来源标记 | 另外两条无冲突身份也未出现 |
 
-[本机目录读取](../src/extensions/desktop/cloud-client-catalog.ts)当时遇到同一 `threadId` 再次出现即中止整批读取。[云端卡片键](../src/extensions/desktop/identity.ts)包含工作区范围和会话 ID，未按 Chat 与 Work 的来源标记另分键。看板刷新失败时沿用原目录，冷启动时没有旧目录。
+[本机目录读取](../src/extensions/desktop/cloud-client-catalog.ts)当时遇到同一 `threadId` 再次出现即中止整批读取。[云端卡片键](../src/extensions/desktop/identity.ts)包含工作区范围和会话 ID，未按旧来源与 Work 的来源标记另分键。看板刷新失败时沿用原目录，冷启动时没有旧目录。
 
 ### 重叠页与来源隔离
 
@@ -78,25 +78,25 @@ node --test acceptance/verify-directory-overlap.mjs
 
 ## 跨批次来源冲突
 
-`d177ef11` 的[看板回归](session-directory.test.mjs)先登记 Chat，再用同 ID、同一轮次和时间的 Work 替换。普通刷新、断线重连、工作区往返三种顺序下，原本会显示成 Work 的记录都已隔离。恢复原来源后版本未增加。另在首发正式 ID 回调后送达相反来源，未写入执行状态。
+`d177ef11` 的[看板回归](session-directory.test.mjs)先登记旧来源，再用同 ID、同一轮次和时间的 Work 替换。普通刷新、断线重连、工作区往返三种顺序下，原本会显示成 Work 的记录都已隔离。恢复原来源后版本未增加。另在首发正式 ID 回调后送达相反来源，未写入执行状态。
 
-[账本回归](../src/runtime/board/authority/cloud-ledger.test.ts)在临时安装目录写入 Work 备注，重建服务后同 ID 的 Chat 不能继承备注。重新打开 Work 读到原值。只改来源也会使原详情凭据失效。使用模拟目录、实际存储与凭据检查，未证明真实账号存在此种冲突。
+[账本回归](../src/runtime/board/authority/cloud-ledger.test.ts)在临时安装目录写入 Work 备注，重建服务后同 ID 的旧来源不能继承备注。重新打开 Work 读到原值。只改来源也会使原详情凭据失效。使用模拟目录、实际存储与凭据检查，未证明真实账号存在此种冲突。
 
 ## 翻页、回执与断线
 
 `e3283bf0` 在[窗口目录回归](session-directory.test.mjs)中保留第一页读取后收到的改名回执，第二页返回的另一条身份也可见。此前任何单条新回执都会导致整批刷新作废。
 
-Chat 与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐藏全部会话。重新连接后，重复项只有一张卡片，另一条缺少详情的会话保留上次确认状态。旧访问的分页和首发回调均未生效，恢复详情后没有额外保存。这里直接调用窗口的断线处理函数，未模拟真实网络。Electron 夹具另验[宿主断线与重入](work-4b-recovery.zh.md#断线时的窗口与订阅)。
+旧来源与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐藏全部会话。重新连接后，重复项只有一张卡片，另一条缺少详情的会话保留上次确认状态。旧访问的分页和首发回调均未生效，恢复详情后没有额外保存。这里直接调用窗口的断线处理函数，未模拟真实网络。Electron 夹具另验[宿主断线与重入](work-4b-recovery.zh.md#断线时的窗口与订阅)。
 
 ## 选中会话后的来源核对
 
-`9677c6e2` 的[桌面入口回归](../src/extensions/desktop/cloud-client-data.test.ts)模拟选中 Chat 后目录只返回同 ID 的 Work。修复前单条读取能返回该 Work，修复后读取、打开、归档正文和改名均未通过来源核对。请求携带 `expectedOrigin`，显式 `null` 表示 Chat，旧请求可省略该字段。新看板在已选中目标时传递它。原生动作发出后的并发变化仍由原生客户端裁定。
+`9677c6e2` 的[桌面入口回归](../src/extensions/desktop/cloud-client-data.test.ts)模拟选中旧来源后目录只返回同 ID 的 Work。修复前单条读取能返回该 Work，修复后读取、打开、归档正文和改名均未通过来源核对。请求携带 `expectedOrigin`，显式 `null` 表示旧来源，旧请求可省略该字段。新看板在已选中目标时传递它。原生动作发出后的并发变化仍由原生客户端裁定。
 
 ## 隔离桌面入口
 
-`0e6561b5` 扩展[断网窗口探针](live/cloud-probe.mjs)。在 Fedora 45 的桌面 RPM `26.1209.21633-1` 上执行 `bash acceptance/live/cloud-probe.sh`，真实 `readStatus` 和本机 `readPage` 返回主机数组、条目数组和游标字段。合成登录的 Chat 和 Work 来源仍为 `not-attached`。
+`0e6561b5` 扩展[断网窗口探针](live/cloud-probe.mjs)。在 Fedora 45 的桌面 RPM `26.1209.21633-1` 上执行 `bash acceptance/live/cloud-probe.sh`，真实 `readStatus` 和本机 `readPage` 返回主机数组、条目数组和游标字段。合成登录的旧来源和 Work 来源仍为 `not-attached`。
 
-随后在同一临时窗口替换目录返回值并注入查询缓存，通过打包后的桌面入口读取。重叠页有三个唯一身份，来源冲突只保留另外两条，重复游标保留三条并返回问题提示。使用 Chat 来源读取 Work 被拒。探查窗口未观察到新增 `chatgpt-` 查询 `fetch` 事件。这些输入由夹具控制，没有接触日用账号，不能证明线上实际分页分布或云端历史完整性。
+随后在同一临时窗口替换目录返回值并注入查询缓存，通过打包后的桌面入口读取。重叠页有三个唯一身份，来源冲突只保留另外两条，重复游标保留三条并返回问题提示。使用旧来源来源读取 Work 被拒。探查窗口未观察到新增 `chatgpt-` 查询 `fetch` 事件。这些输入由夹具控制，没有接触日用账号，不能证明线上实际分页分布或云端历史完整性。
 
 ## 常规回归与综合复验
 
@@ -104,4 +104,4 @@ Chat 与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐
 
 在已包含窗口交互更新 `0494172f` 的 `b9418a03` 上，`npm run typecheck`、`npm run lint`、`npm run build` 和文档同步通过，lint 与构建仍有警告。`npm test` 通过 775 项，跳过两项 macOS 和一项 Windows 专项。`node --test acceptance/*.test.mjs` 通过 103 项，单跑 `node --test acceptance/verify-directory-overlap.mjs` 通过 4 项。三组包含重复用例，不累加计数。
 
-用该提交重新构建后，三种页长的真实本机目录、回环 SSH 六组和隔离桌面窗口探针均通过。另用两个空白资料目录运行 `electron acceptance/verify-preload-reentry.cjs`，加 `--disconnect` 通过 31 项，普通重入通过 131 项。Electron 使用模拟连接和输入框。真实配对远控、跨机器 SSH、登录后的 Chat 与 Work 首发和断线重连未在本轮验证。
+用该提交重新构建后，三种页长的真实本机目录、回环 SSH 六组和隔离桌面窗口探针均通过。另用两个空白资料目录运行 `electron acceptance/verify-preload-reentry.cjs`，加 `--disconnect` 通过 31 项，普通重入通过 131 项。Electron 使用模拟连接和输入框。真实配对远控、跨机器 SSH、登录后的旧来源与 Work 首发和断线重连未在本轮验证。

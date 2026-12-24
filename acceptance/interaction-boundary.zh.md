@@ -47,7 +47,7 @@ done
 
 `024497da` 的生产测试通过 776 项，跳过两项 macOS 和一项 Windows 测试。验收测试通过 104 项，含[宿主事件回归](window-interaction.test.mjs)。Electron 重入和断线分场分别通过 131 和 34 项检查。工作树 `state/boundary/` 中 `baseline*`、`history2.log` 和 `menu-first-keyboard.log` 保存反例，`picker-*-keyboard.log` 对应上表，`latest-*`、`merged-runtime.log` 和 `final-*` 保存复验与自动检查。`latest-32027-contract.log`、`retry-32027-contract.log` 记录两次滚动偏差，`diagnose-scroll-*`、`scroll-fix-*` 记录附加诊断和联合试验。
 
-三模式使用合成管理账号，由本机离线测试身份发送消息。仍需联合复验真实登录的 Chat 和 Work、SSH 与 Remote Control 断线重连、其他桌面平台及系统输入法候选窗。这里的结果只覆盖上述交互，整包发布仍按[发布门槛](release-gate.md)判断。
+三模式使用合成管理账号，由本机离线测试身份发送消息。仍需联合复验真实登录的 Work、SSH 与 Remote Control 断线重连、其他桌面平台及系统输入法候选窗。这里的结果只覆盖上述交互，整包发布仍按[发布门槛](release-gate.md)判断。
 
 ## 提交索引
 

@@ -1,4 +1,4 @@
-# Chat 和 Work 客户端缓存探查
+# 旧来源和 Work 客户端缓存探查
 
 2026 年 12 月 12 日，Linux 版本 26.1209.21633 和 26.1209.22210 的隔离窗口通过 [只读探针](../src/extensions/desktop/cloud-client-probe.ts) 检查。初次验证只覆盖诊断命令。当时看板仍主动请求云端。下文另记正式读取路径接入后的复验。
 
@@ -23,7 +23,7 @@ bash acceptance/live/cloud-probe.sh "$OTHER_RPM_ROOT/usr/lib/chatgpt"
 | 检查 | 结果 |
 | --- | --- |
 | 原生目录服务 | 本地主机的分页返回条目数组和游标字段。合成账号没有对应的 ChatGPT 来源，探针报告 `not-attached` |
-| 冷启动 | Chat、Work、项目各有一个待加载查询，归档查询尚未出现 |
+| 冷启动 | 旧来源、Work、项目各有一个待加载查询，归档查询尚未出现 |
 | 手动填入测试缓存 | 识别 Work 的后续页、归档页和项目会话。统计的是查询中的行数，跨查询可能重叠 |
 | 两次探查之间及期间 | `chatgpt-` 前缀的查询没有新增 `fetch` 事件。该计数不覆盖所有网络传输 |
 | 恢复初始身份 | 窗口拒绝原合成账号的探针命令 |
@@ -42,11 +42,11 @@ bash acceptance/live/cloud-probe.sh "$OTHER_RPM_ROOT/usr/lib/chatgpt"
 
 首次探查时日用窗口由普通入口启动，探针无法连接。2026 年 12 月 12 日 23:41（上海时间）复验时，Linux 26.1209.21633 已通过增强入口启动。核对启动回执、进程和回环端口归属后复用该窗口。日用看板仍在运行 0.7.54，其读取路径包含主动查询。本次未重启、安装或切换工作区。
 
-运行 `node dist/bin/codex-enhancer.js official probe`，再在同一窗口用 `617361a9` 的[桌面读取入口](../src/extensions/desktop/world.ts)和[看板分列逻辑](../src/runtime/board/authority/ports/window.ts)复验。窗口当时没有打开 Chat 或 Work 详情。分列使用空的内存账本，仅接收轮次观察，桌面调用限于 `client-directory` 和 `read`。没有读取或写入日用账本。以下是该窗口的汇总，不能推断已安装看板的实际分列或全部云端历史。
+运行 `node dist/bin/codex-enhancer.js official probe`，再在同一窗口用 `617361a9` 的[桌面读取入口](../src/extensions/desktop/world.ts)和[看板分列逻辑](../src/runtime/board/authority/ports/window.ts)复验。窗口当时没有打开旧来源或 Work 详情。分列使用空的内存账本，仅接收轮次观察，桌面调用限于 `client-directory` 和 `read`。没有读取或写入日用账本。以下是该窗口的汇总，不能推断已安装看板的实际分列或全部云端历史。
 
 | 来源 | 本机活动会话 | 待审阅 | 恢复区 |
 | --- | ---: | ---: | ---: |
-| Chat（来源字段为空） | 124 | 2 | 122 |
+| 旧来源（来源字段为空） | 124 | 2 | 122 |
 | Work（`tpp`） | 39 | 0 | 39 |
 | 合计 | 163 | 2 | 161 |
 
