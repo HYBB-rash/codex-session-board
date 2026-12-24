@@ -35,7 +35,6 @@ function session(title, state, options = {}) {
         canArchive: true,
         canDefer: false,
         note: "原始备注",
-        priority: "high",
         sectionVersion: "first",
         version: 1,
         inputVersion: 1,

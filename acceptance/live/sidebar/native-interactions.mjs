@@ -8,7 +8,7 @@ import {
     until,
 } from "./native-composer-cdp.mjs";
 
-import { verifyTurnTraffic } from "./native-drawer.mjs";
+import { reverseReviewSort, verifyTurnTraffic } from "./native-drawer.mjs";
 
 const require = createRequire(import.meta.url);
 const { windowRpc } = require("./dist/runtime/window-rpc.js");
@@ -86,18 +86,15 @@ async function prepareBoard(client, id, click) {
     await click(control("filter-toggle"));
     await until(() => client.evaluate(`${root}.activeElement?.id === 'search'`), "board search");
     await client.send("Input.insertText", { text: query });
-    await click(control("priority-sort"));
-    await until(
-        () => client.evaluate(`${control("priority-sort")}.ariaPressed === "true" && !!${title}`),
-        "filtered priority sort",
-    );
+    const direction = await reverseReviewSort(client, root, click);
+    await until(() => client.evaluate(`!!${title}`), "filtered card");
     await client.evaluate(`void (window.interactionBoard = ${board})`);
     await client.evaluate(
         `${title}.scrollIntoView({block:"nearest",inline:"nearest"}); ${control("board-viewport")}.scrollBy(28, 0)`,
     );
     const offset = await client.evaluate(`${control("board-viewport")}.scrollLeft`);
     assert.ok(offset > 0, "board must scroll before opening the card");
-    return { title, query, offset };
+    return { title, query, offset, direction };
 }
 
 async function clickCard(client, title, click) {
@@ -127,7 +124,7 @@ async function clickCard(client, title, click) {
 }
 
 async function repeatOverlay(client, id, { click, pressEscape, visibleThread }) {
-    const { title, query, offset } = await prepareBoard(client, id, click);
+    const { title, query, offset, direction } = await prepareBoard(client, id, click);
     const expected = { boards: 1, overlays: 0, actions: 0, watches: 0, loading: 0 };
     assert.deepEqual(await client.call(resources), expected);
     for (const close of ["escape", "outside", "button", "escape", "outside", "button"]) {
@@ -158,10 +155,11 @@ async function repeatOverlay(client, id, { click, pressEscape, visibleThread }) 
             await client.evaluate(`({
                 sameBoard: window.interactionBoard === ${board},
                 focus: ${root}.activeElement === ${title},
-                query: ${control("search")}.value, priority: ${control("priority-sort")}.ariaPressed,
+                query: ${control("search")}.value,
+                direction: ${root}.querySelector('#column-review .column-sort').value,
                 offset: ${control("board-viewport")}.scrollLeft, draft: ${editor}.textContent
             })`),
-            { sameBoard: true, focus: true, query, priority: "true", offset, draft },
+            { sameBoard: true, focus: true, query, direction, offset, draft },
         );
         mark("session-return", { id, close, offset, ...expected });
     }

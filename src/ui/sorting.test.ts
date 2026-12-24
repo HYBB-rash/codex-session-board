@@ -4,23 +4,22 @@ import type { BoardSession } from "./session";
 import { groupSessionColumns } from "./sorting";
 
 const sample = [
-    ["Z", 20, "high"],
-    ["A", 20, "high"],
-    ["B", 10, "high"],
-    ["C", 15, "medium"],
-    ["D", 5, "low"],
-    ["E", 60, undefined],
+    ["Z", 20],
+    ["A", 20],
+    ["B", 10],
+    ["C", 15],
+    ["D", 5],
+    ["E", 60],
 ] as const;
 const ids = (cards: { id: string }[]) => cards.map(({ id }) => id).join(" ");
 
 function sessions(state: string | null): BoardSession[] {
-    return sample.map(([id, updatedAt, priority]) => ({
+    return sample.map(([id, createdAt]) => ({
         id,
         title: id,
         state,
-        createdAt: updatedAt,
-        updatedAt: 100 - updatedAt,
-        priority,
+        createdAt,
+        updatedAt: 100 - createdAt,
         version: 0,
         inputVersion: 0,
         sectionVersion: null,
@@ -28,18 +27,18 @@ function sessions(state: string | null): BoardSession[] {
     }));
 }
 
-test("priority sorting preserves the time direction and tie rules for every group", () => {
+test("columns preserve independent time directions and use the same tie rules", () => {
     const snapshot = {
         states: { review: "待审阅", in_progress: "进行中" },
         columnSorts: { in_progress: { direction: "asc", field: "updated_at", version: 0 } },
     } as const;
     const cards = [...sessions("review"), ...sessions("in_progress"), ...sessions(null)];
-    const order = (enabled: boolean) => {
-        const { columns, unplaced } = groupSessionColumns(snapshot, cards, enabled);
-        return [...columns.map(({ sessions }) => ids(sessions)), ids(unplaced)];
-    };
-    assert.deepEqual(order(true), ["A Z B C D E", "B A Z C D E", "A Z B C D E"]);
-    assert.deepEqual(order(false), ["E A Z C B D", "D B C A Z E", "E A Z C B D"]);
+    const { columns, unplaced } = groupSessionColumns(snapshot, cards);
+    assert.deepEqual(
+        columns.map(({ sessions }) => ids(sessions)),
+        ["E A Z C B D", "D B C A Z E"],
+    );
+    assert.equal(ids(unplaced), "E A Z C B D");
 });
 
 test("opening a card cannot change its created order in either direction", () => {

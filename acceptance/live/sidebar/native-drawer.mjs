@@ -146,24 +146,41 @@ function boardView(client, boardRoot) {
             client.evaluate(`(() => {
             const root = ${boardRoot};
             const column = root.querySelector('#column-review .cards');
-            if (column.querySelectorAll('.card').length < 4) return null;
+            if (column.querySelectorAll('.card').length < 6) return null;
             return {
                 mounted: root === window.drawerProbe.board,
                 query: root.getElementById('search').value,
-                priority: root.getElementById('priority-sort').ariaPressed,
+                direction: root.querySelector("#column-review .column-sort").value,
                 help: root.querySelector('.board-help').open,
                 scroll: root.getElementById('board-viewport').scrollLeft,
                 vertical: column.scrollTop,
                 focus: root.activeElement?.id ?? null,
             };
         })()`),
-        "four review cards present when measuring the drawer",
+        "six review cards present when measuring the drawer",
     );
+}
+
+export async function reverseReviewSort(client, root, click) {
+    const trigger = `${root}.querySelector('#column-review .column-sort')`;
+    const previous = await client.evaluate(`${trigger}.value`);
+    const direction = previous === "desc" ? "asc" : "desc";
+    await click(trigger);
+    const option = `${root}.querySelector('#sort-review:popover-open [data-direction="${direction}"]')`;
+    await until(() => client.evaluate(`!!${option}`), "review sort options");
+    await click(option);
+    await until(
+        () => client.evaluate(`!${trigger}.disabled && ${trigger}.value === "${direction}"`),
+        "changed review time order",
+    );
+    return direction;
 }
 
 async function changeView(client, { clickControl, boardRoot }) {
     const button = (id) => `${boardRoot}.getElementById('${id}')`;
-    await clickControl(client, button("priority-sort"));
+    const direction = await reverseReviewSort(client, boardRoot, (item) =>
+        clickControl(client, item),
+    );
     await clickControl(client, button("filter-toggle"));
     await until(
         () => client.evaluate(`${boardRoot}.activeElement?.id === 'search'`),
@@ -171,7 +188,7 @@ async function changeView(client, { clickControl, boardRoot }) {
     );
     await client.send("Input.insertText", { text: "Prepare" });
     await until(
-        () => client.evaluate(`${boardRoot}.querySelectorAll('#column-review .card').length >= 4`),
+        () => client.evaluate(`${boardRoot}.querySelectorAll('#column-review .card').length >= 6`),
         "scrollable review column",
     );
     await client.evaluate(`{
@@ -184,7 +201,7 @@ async function changeView(client, { clickControl, boardRoot }) {
     const view = await boardView(client, boardRoot);
     assert.equal(view.mounted, true);
     assert.equal(view.focus, "search");
-    assert.equal(view.priority, "true");
+    assert.equal(view.direction, direction);
     assert.equal(view.query, "Prepare");
     assert.ok(view.help && view.scroll > 0 && view.vertical > 0);
     return view;
@@ -442,6 +459,8 @@ async function prepareColumn() {
             "Prepare a release",
             "Prepare a review",
             "Prepare a new workspace",
+            "Prepare a test run",
+            "Prepare a deployment",
         ]) {
             const { thread } = await request("thread/start", { cwd: process.cwd() });
             await completeTurn(thread.id, title);

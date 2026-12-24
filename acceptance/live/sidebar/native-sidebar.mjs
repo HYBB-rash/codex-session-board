@@ -542,7 +542,6 @@ function readOnlyTask(snapshot, card) {
     assert.ok(row.canOpen && row.readOnly);
     assert.equal(row.canDefer, false);
     assert.equal(row.canArchive, false);
-    assert.equal(row.priorityRevision, undefined);
     assert(!snapshot.recoveringSessions.some(({ id }) => id === card.id));
     return row;
 }
