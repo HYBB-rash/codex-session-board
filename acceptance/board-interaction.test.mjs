@@ -8,6 +8,7 @@ import { build } from "vite";
 
 import "./board-sticky-drag.mjs";
 import { browserFixture } from "./board-browser.mjs";
+import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
@@ -3928,6 +3929,15 @@ async function searchableProjectIntent(host) {
 
 test("project search keeps identity through refresh, composition and account switch", (context) =>
     isolatedWebCheck(context, searchableProjectIntent));
+
+test("project navigation keeps global attention separate from scoped searches, view settings and visits", (context) =>
+    desktopBoardCheck(context, projectNavigation, []));
+
+test("late catalog pages, duplicate labels and withdrawals preserve open project targets", (context) =>
+    isolatedWebCheck(context, stableProjectTargets));
+
+test("scoped new sessions never silently substitute another project and withdrawn host options return focus", (context) =>
+    isolatedWebCheck(context, scopedNewSession));
 
 async function dropdownResourceLifetime(mount) {
     isolatedWebHost();
