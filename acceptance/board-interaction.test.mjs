@@ -46,6 +46,8 @@ import {
 import { projectNavigation, scopedNewSession, stableProjectTargets } from "./board-navigation.mjs";
 import { stickyBoard, stickyEdits, stickyRecovery, stickyWork } from "./board-sticky.mjs";
 
+import { suggestedTitles } from "./board-titles.mjs";
+
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
 const projectTools = Object.fromEntries(
     JSON.parse(
@@ -2471,7 +2473,16 @@ test("board help explains the four states without moving its trigger, fetching o
 test("Work keeps sync counts visible, discloses coverage on demand and always explains pauses", (context) =>
     desktopBoardCheck(context, lastSync, guidanceHelpers));
 
-async function desktopBoardCheck(context, fixture, helpers, budget) {
+test("AI title suggestions stay editable until explicitly confirmed", (context) =>
+    desktopBoardCheck(context, suggestedTitles, [], 14000, "acceptance/board-title-entry.mjs"));
+
+async function desktopBoardCheck(
+    context,
+    fixture,
+    helpers,
+    budget,
+    entry = "src/ui/entry/desktop/mount.ts",
+) {
     const browser = browserFixture(context);
     const built = await build({
         configFile: fileURLToPath(
@@ -2481,7 +2492,7 @@ async function desktopBoardCheck(context, fixture, helpers, budget) {
         logLevel: "error",
         build: {
             write: false,
-            lib: { entry: "src/ui/entry/desktop/mount.ts", formats: ["es"] },
+            lib: { entry, formats: ["es"] },
         },
     });
     const { output } = [built].flat().at(-1);
