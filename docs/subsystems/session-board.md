@@ -8,6 +8,8 @@ The same session ID can belong to different Codex journals. Project evidence ide
 
 Local and SSH journals for the same account may be independent copies with identical markers. When markers match, SSH must read fresh random content written locally before background observation or management writes. Proof binds both connection epochs. If either changes before publication, the SSH route pauses until the shared directory and previously confirmed revision contents are checked again. Hosts with different markers verify their own journals independently. A shared session found on both routes uses its local identity and still accepts verified SSH execution evidence. SSH-only sessions keep their SSH identity. Remote Control only reads existing markers and temporary probes from local or SSH journals. It reuses the verified route’s card only for sessions confirmed on both live routes. [Shared storage verification](../../src/extensions/session-authority/task-store.ts) · [Merge and isolation regression](../../src/extensions/discovery.test.ts)
 
+The [desktop board](../../src/runtime/board/authority/cloud-board.ts) may show a Codex [excerpt](../../src/extensions/preview.ts) from an already verified final answer. A review state alone cannot identify the current reply. Keep text in memory, outside the ledger, shared snapshots and sidebar. Losing write access invalidates the text even when the directory stays unchanged. Restoring access waits for the next normal verification. [Isolation tests](../../src/extensions/review-excerpt.test.ts)
+
 <a id="client-data"></a>
 
 ## Work client data

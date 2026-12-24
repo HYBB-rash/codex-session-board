@@ -8,6 +8,8 @@
 
 本机与 SSH 在同一账号下仍可能持有相同标识的独立副本。标识相同时，SSH 必须在后台观察和管理写入前读回本机刚写入的随机内容。证明绑定两端的连接代次。发布前任一端换代时，暂停该 SSH 路由，重新核对共享目录和已确认版本的内容。不同标识的宿主各自核对。两端都发现的同源会话采用本机身份，仍接收已核实 SSH 路由的执行事实。只有 SSH 发现的会话仍由 SSH 管理。Remote Control 只读取已存在的标识和本机或 SSH 的临时探针。只有当前两端均确认的同源会话才复用已核实路径的卡片。[共享账本证明](../../src/extensions/session-authority/task-store.ts) · [合并与隔离回归](../../src/extensions/discovery.test.ts)
 
+仅凭待审阅状态无法确定当前答复。[桌面看板](../../src/runtime/board/authority/cloud-board.ts)可从已核实的原生最终答复中取出 Codex [节选](../../src/extensions/preview.ts)。原文只留在内存，不进入账本、共享快照或侧栏。即使目录未变，失去写权限时也要清除节选。恢复权限后等下一次正常核对。[隔离回归](../../src/extensions/review-excerpt.test.ts)
+
 <a id="client-data"></a>
 
 ## Work 的客户端数据

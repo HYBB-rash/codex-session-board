@@ -10,7 +10,7 @@ Account changes, service loss and browser history restoration [remount](mount.ts
 
 The [controller](controller.ts) uses unfiltered active and archived visits. Revocation or same-ID reconnection clears editors, previews, transcripts, links, [results](archive/recent-results.ts), pending reads and notices. Draft ownership survives. Sorting copies published preferences and ignores superseded receipts.
 
-One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
+Leave empty columns blank. One [health reading](health/banner.tsx) drives error hints, summary and open details.
 
 Theme variables cannot cross between board and sidebar roots. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx).
 
@@ -20,7 +20,7 @@ Theme variables cannot cross between board and sidebar roots. Register scoped st
 
 The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Searching [host and directory facts](browse/project-choices.ts) supplied by callers never grants eligibility. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
 
-For a new session, [target selection](connection/new/target.ts) asks the official client to open its composer. The user sends the first message there. Recovery reuses the original operation or request ID. The remote connection button only opens Codex settings. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
+[Target selection](connection/new/target.ts) opens native Composer. Users send there. Recovery reuses the operation or request ID. Remote connection opens Codex settings. Closing the [project panel](projects/ProjectManager.vue) discards pending reads. Returning restores list focus.
 
 ## Edit drafts
 
@@ -42,4 +42,4 @@ The editor, previews and board layout use one [card ID selector](session.ts) for
 
 [Browser cases](../../acceptance/board-interaction.test.mjs) exercise empty replies, retries and stale receipts. [Route tests](../extensions/desktop/conversation-route.test.ts) cover returning to a conversation. The [mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after DOM replacement. A simultaneous account or connection change still needs verification on a real desktop.
 
-[Archive controls](archive/controls.ts) share attempts across cards and sidebar. Keep the pressed target through refresh and explain failures.
+[Archive controls](archive/controls.ts) share attempts across board and sidebar. Preserve pressed targets through refresh and explain failures. Only explicit archival advances [focus](layout.ts) to the next card’s archive button when enabled, otherwise its title.

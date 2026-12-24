@@ -10,7 +10,7 @@
 
 [控制器](controller.ts)按未筛选的活动与归档快照核对会话身份和本次访问。撤权或同 ID 换代时，撤下编辑器、预览、归档正文、复制链接与[近期结果](archive/recent-results.ts)，废弃旧读取和提示。保留按身份隔离的草稿。排序预览使用本地副本，新快照取代预览后，旧回执不能回写。
 
-空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
+正常空列留白。读取异常时，看板提示、连接摘要和已打开的详情共用一份[连接状态](health/banner.tsx)。
 
 看板与侧栏的主题变量无法跨根节点继承。局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记。
 
@@ -42,4 +42,4 @@
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)覆盖空答复、重试和旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)核对离开目标后再返回的情形。[挂载夹具](../../acceptance/verify-host-mount.mjs)检查卡片 DOM 替换后的还焦。真实桌面在此期间切换账号或重连的组合仍需现场核对。
 
-[归档控制](archive/controls.ts)在卡片和侧栏共用尝试。刷新不能替换按下时的目标。拦截或失败时说明原因。
+[归档控制](archive/controls.ts)在卡片和侧栏共用尝试。刷新不能替换按下时的目标。拦截或失败时说明原因。只有主动归档才把[焦点](layout.ts)交给下一张卡片的归档按钮。按钮不可用时落到标题。
