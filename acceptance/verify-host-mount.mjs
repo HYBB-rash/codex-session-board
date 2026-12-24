@@ -563,7 +563,8 @@ const fixture = `<!doctype html>
     const previewTab = rightTabs.querySelector("button");
     let sideRatio = 0.4;
     function sizeNativePanes() {
-      const workspaceWidth = workspace.closest("[data-app-shell-workspace-row]").clientWidth;
+      const row = workspace.closest("[data-app-shell-workspace-row]");
+      const workspaceWidth = row.clientWidth - (row.querySelector(":scope > aside")?.offsetWidth ?? 0);
       const sideWidth = Math.round(workspaceWidth * sideRatio);
       sidePanel.style.width = sideWidth + "px";
       sideInner.style.width = sideWidth + "px";
@@ -1178,6 +1179,9 @@ const fixture = `<!doctype html>
     nativeRow.removeAttribute("data-app-shell-workspace-row");
     workspace.setAttribute("data-app-shell-workspace-row", "");
     workspace.prepend(left);
+    content.parentElement.removeAttribute("data-app-shell-main-content-layout");
+    content.parentElement.setAttribute("data-app-shell-main-pane", "");
+    rightHeader.removeAttribute("data-app-shell-header-slot");
     titlebar.style.left = left.style.width;
     const nativePage = document.createElement("div");
     nativePage.setAttribute("data-app-shell-page-surface", "");
@@ -1349,6 +1353,28 @@ const fixture = `<!doctype html>
     const styles = document.querySelectorAll("style").length;
     const escapeFrom = (target, options = {}) => target.dispatchEvent(
       new KeyboardEvent("keydown", {key: "Escape", bubbles: true, composed: true, cancelable: true, ...options}));
+    dock.style.flexShrink = "0";
+    sidePanel.before(dock);
+    summary.setAttribute("aria-pressed", "true");
+    if (!await openWideConversation({openCard: async () => archiveTarget}, origin))
+      throw new Error("the card with a pinned summary did not open");
+    const pinned = conversation.getBoundingClientRect();
+    content.style.width = (workspace.clientWidth - left.offsetWidth - dock.offsetWidth) + "px";
+    await settle();
+    if (!fixedMargins(pinned, covered.getBoundingClientRect()) || !isClickable(summary) ||
+        !near(content.getBoundingClientRect().left, pinned.left) ||
+        !near(content.getBoundingClientRect().right, dock.getBoundingClientRect().left) ||
+        !isClickable(threadInput))
+      throw new Error("opening a card with a pinned summary clipped the main conversation");
+    dock.remove();
+    summary.setAttribute("aria-pressed", "false");
+    toggleSideChat.click();
+    await settle();
+    checkNativeSplit("opening a detail pane without the legacy layout marker");
+    if (!fixedMargins(conversation.getBoundingClientRect(), covered.getBoundingClientRect()))
+      throw new Error("opening a detail pane moved the frame");
+    toggleSideChat.click();
+    covered.querySelector(scrim).click();
     for (const dismissal of ["Escape", "button", "outside", "Escape", "button", "outside"]) {
       origin.focus({preventScroll:true});
       const opening = openWideConversation({openCard: async () => archiveTarget}, origin);
@@ -1484,6 +1510,11 @@ const fixture = `<!doctype html>
       document.head.append(style);
       return () => style.remove();
     }, "Escape", true);
+    await verifyReturn(style => {
+      style.textContent = "[data-codex-enhancer-page]:not([inert]){clip-path:none!important}";
+      document.head.append(style);
+      return () => style.remove();
+    }, "Escape");
     const canSwitch = () => document.documentElement.dispatchEvent(
       new Event("codex-enhancer:can-switch-mode", {cancelable:true}));
     const editorDialog = document.createElement("dialog");
