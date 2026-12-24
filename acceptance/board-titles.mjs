@@ -24,8 +24,9 @@ export async function suggestedTitles(mount) {
             };
         if (path === "/api/cloud-rename") {
             cloud.push(body);
-            if (cloud.length === 2 || cloud.length === 3) {
-                card.confirmedCloudTitle = card.title;
+            if (cloud.length === 2 || cloud.length === 3 || card.titleMissing) {
+                card.confirmedCloudTitle = card.titleMissing ? null : card.title;
+                delete card.titleMissing;
                 card.title = body.title;
                 card.canRename = false;
                 return { status: "pending" };
@@ -91,6 +92,39 @@ export async function suggestedTitles(mount) {
     function type(value) {
         input().value = value;
         input().dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    async function verifyMissingTitle() {
+        const missing = "未命名会话";
+        refresh({
+            title: missing,
+            titleMissing: true,
+            canRename: false,
+            cloudWriteRetry: undefined,
+        });
+        await until(() => !start(), "old title controls stayed active");
+        refresh({ canRename: true });
+        await until(start, "an unnamed Work conversation lost its title action");
+        start().click();
+        await until(input, "missing title editor");
+        suggestions.at(-1).resolve(missing);
+        await until(() => input()?.value === missing, "missing literal suggestion");
+        confirm().click();
+        await until(
+            () => cloud.length === 5 && input()?.readOnly && !cancel().disabled,
+            "placeholder falsely acknowledged a literal rename",
+        );
+        await changeLanguage("zh-CN");
+        requireInBrowser(
+            input()?.readOnly && cloud[4].title === missing,
+            "same-name write changed during localization",
+        );
+        refresh({ confirmedCloudTitle: undefined, canRename: true });
+        await until(() => !input() && start(), "literal title readback did not close the draft");
+        await changeLanguage("en-US");
+        requireInBrowser(
+            title() === missing && cloud.length === 5,
+            "explicit user title was translated or submitted twice",
+        );
     }
     try {
         await until(start, "missing AI title action");
@@ -253,6 +287,7 @@ export async function suggestedTitles(mount) {
                 cloud[3].previousTitle === cloud[2].previousTitle,
             "Work retry changed the request",
         );
+        await verifyMissingTitle();
         start().click();
         await until(input, "missing draft before timeout");
         await changeLanguage("zh-CN");

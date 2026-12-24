@@ -7,7 +7,9 @@ import type { BoardPageOptions } from "../mount";
 import {
     type BoardSession,
     cardSelector,
+    confirmedSessionTitle,
     isCurrentBoardSession,
+    userSessionTitle,
     withSessionTitle,
 } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
@@ -32,10 +34,6 @@ function titleError(error: unknown, timeout: "generateTimeout" | "saveTimeout"):
     return error instanceof Error && error.name === "TimeoutError"
         ? () => titleText(timeout)
         : diagnosticText(error);
-}
-
-function confirmedTitle(card: BoardSession) {
-    return card.confirmedCloudTitle ?? card.title;
 }
 
 function submittedTitle(card: BoardSession, text: string) {
@@ -80,7 +78,11 @@ export function createTitleEdits(
     function offered(card: BoardSession) {
         if (!authorized(card) || services.available?.(card) === false) return false;
         if (card.source === "cloud")
-            return !!(ports.cloud && card.canRename && confirmedTitle(card) === card.title);
+            return !!(
+                ports.cloud &&
+                card.canRename &&
+                confirmedSessionTitle(card) === userSessionTitle(card)
+            );
         return card.source === "codex" && !card.titleFromPreview && card.canRename !== false;
     }
 
@@ -117,7 +119,7 @@ export function createTitleEdits(
                 const live = current(draft.card);
                 if (
                     !live ||
-                    (draft.phase === "waiting" && confirmedTitle(live) === draft.text.trim())
+                    (draft.phase === "waiting" && confirmedSessionTitle(live) === draft.text.trim())
                 )
                     close(draft);
             }
@@ -138,7 +140,7 @@ export function createTitleEdits(
         const live = current(card);
         if (
             !live ||
-            live.title !== card.title ||
+            userSessionTitle(live) !== userSessionTitle(card) ||
             !offered(live) ||
             !ports.canEdit(live) ||
             drafts.has(card.id)
@@ -174,7 +176,8 @@ export function createTitleEdits(
         const { card, text, phase } = draft;
         if (phase === "saving" || phase === "generating") return;
         const live = current(card);
-        if (!live || confirmedTitle(live) !== card.title) return { kind: "changed" };
+        if (!live || confirmedSessionTitle(live) !== userSessionTitle(card))
+            return { kind: "changed" };
         if (phase === "waiting" && !ports.cloud?.canRetry(live)) return { kind: "waiting" };
         if (!offered(live) || !ports.canEdit(live)) return { kind: "unavailable" };
         return lengthIssue(card, text);
@@ -186,8 +189,10 @@ export function createTitleEdits(
         try {
             await services.rename(card, title);
             const live = current(card);
-            if (live?.title === card.title) ports.accept(withSessionTitle(live, title));
-            else if (live?.title !== title) throw localizedError(() => titleText("conflict"));
+            if (live && userSessionTitle(live) === userSessionTitle(card))
+                ports.accept(withSessionTitle(live, title));
+            else if (userSessionTitle(live) !== title)
+                throw localizedError(() => titleText("conflict"));
         } finally {
             ports.invalidateSnapshot();
             done();
@@ -201,7 +206,7 @@ export function createTitleEdits(
         }
         const result = await ports.cloud?.submit(card, title);
         const live = current(card);
-        return result === title || (live && confirmedTitle(live) === title);
+        return result === title || (live && confirmedSessionTitle(live) === title);
     }
 
     async function submit(draft: TitleDraft) {
@@ -217,7 +222,7 @@ export function createTitleEdits(
             return;
         const live = current(card);
         if (!live) return;
-        if (title === live.title) return close(draft);
+        if (title === userSessionTitle(live)) return close(draft);
         field(live)?.focus({ preventScroll: true });
         draft.phase = "saving";
         draft.error = "";

@@ -10,7 +10,9 @@ import {
     canChooseSessionState,
     canResumeCloud,
     cardSelector,
+    confirmedSessionTitle,
     sessionRevision,
+    userSessionTitle,
     withSessionTitle,
 } from "../session";
 import {
@@ -250,10 +252,6 @@ async function saveReason(ports: EditsPorts, session: BoardSession, reason: stri
     confirmedReason?.();
 }
 
-function confirmedTitle(card?: BoardSession) {
-    return card?.confirmedCloudTitle ?? card?.title;
-}
-
 function canEditField(session: BoardSession, field: CardField) {
     switch (field) {
         case "edit-note":
@@ -293,14 +291,14 @@ export function createBoardEdits(
     function acceptTitle(session: BoardSession, title: string) {
         const current = currentSession(session);
         if (!current) return;
-        const confirmed = confirmedTitle(current);
-        if (confirmed !== session.title) return confirmed === title ? title : undefined;
+        const confirmed = confirmedSessionTitle(current);
+        if (confirmed !== userSessionTitle(session)) return confirmed === title ? title : undefined;
         ports.accept({ ...withSessionTitle(current, title), confirmedCloudTitle: title });
         return title;
     }
     async function readBackTitle(session: BoardSession, desired: string) {
         await ports.load();
-        if (confirmedTitle(currentSession(session)) === desired) return desired;
+        if (confirmedSessionTitle(currentSession(session)) === desired) return desired;
         return undefined;
     }
     function renameIsPending(session: BoardSession, desired: string) {
@@ -321,7 +319,8 @@ export function createBoardEdits(
             if (confirmed !== undefined || renameIsPending(session, desired)) return confirmed;
             throw error;
         }
-        if (receipt.status === "confirmed") return acceptTitle(session, receipt.row.title);
+        if (receipt.status === "confirmed" && !receipt.row.titleMissing)
+            return acceptTitle(session, receipt.row.title);
         if (receipt.status === "rejected") throw new Error(receipt.message);
         return readBackTitle(session, desired);
     }
@@ -343,7 +342,7 @@ export function createBoardEdits(
         present: (session) =>
             ports.snapshot().sessions.some((row) => !row.archived && matchesSession(session, row)),
         rename: {
-            confirmedTitle: (session) => confirmedTitle(currentSession(session)),
+            confirmedTitle: (session) => confirmedSessionTitle(currentSession(session)),
             canRetry: (session) => currentSession(session)?.cloudWriteRetry === true,
             async submit(session, title) {
                 if (ports.busy()) throw localizedError(() => editIssue("busyRename"));

@@ -4342,10 +4342,10 @@ test("a cached cloud card stays read-only when verification encounters a limit",
     isolatedWebCheck(context, rateLimitedCloudNote));
 
 async function confirmedCloudRename(host, receipt) {
-    if (receipt === "pending")
+    if (receipt !== "disconnected")
         Object.assign(host.card, { titleMissing: true, title: "未命名会话" });
     const original = host.card.title;
-    const desired = "提交的标题";
+    const desired = receipt === "same-name" ? original : "提交的标题";
     const laterDraft = "后来输入的草稿";
     const noteDraft = "尚未提交的备注";
     Object.assign(host.card, {
@@ -4411,7 +4411,11 @@ async function confirmedCloudRename(host, receipt) {
     await language("en-US");
     requireInBrowser(!saved() && field().readOnly, "rename confirmation was bypassed");
     delete host.card.titleMissing;
-    Object.assign(host.card, { title: desired, confirmedCloudTitle: original, canRename: false });
+    Object.assign(host.card, {
+        title: desired,
+        confirmedCloudTitle: receipt === "disconnected" ? original : null,
+        canRename: false,
+    });
     if (receipt === "disconnected") request.reject(new Error("App 回执连接已断开"));
     else request.resolve({ status: "pending" });
     await until(() => !field().readOnly, "the title field stayed locked");
@@ -4424,7 +4428,10 @@ async function confirmedCloudRename(host, receipt) {
     host.card.canRename = true;
     find("#refresh").click();
     await until(
-        () => find("#editor #dialog-title").textContent.trim() === desired,
+        () =>
+            receipt === "disconnected"
+                ? find("#editor #dialog-title").textContent.trim() === desired
+                : saved(),
         "editor missed the confirmed title",
     );
     requireInBrowser(
@@ -4435,8 +4442,10 @@ async function confirmedCloudRename(host, receipt) {
     if (receipt === "disconnected") {
         requireInBrowser(field().value === laterDraft, "readback replaced a newer title draft");
         requireInBrowser(!saved() && !save().disabled, "newer draft was treated as saved");
-    } else {
-        requireInBrowser(saved(), "editor did not confirm the saved title");
+    } else await verifyConfirmedTitle();
+
+    async function verifyConfirmedTitle() {
+        requireInBrowser(saved() && save().disabled, "editor did not confirm the saved title");
         const notice = find("#editor[open] #notice");
         requireInBrowser(
             notice.textContent.trim() === "会话标题已保存。",
@@ -4444,13 +4453,18 @@ async function confirmedCloudRename(host, receipt) {
         );
         await language("en-US");
         requireInBrowser(
-            saved() && notice.textContent.trim() === "Session title saved.",
+            saved() &&
+                notice.textContent.trim() === "Session title saved." &&
+                find("#editor #dialog-title").textContent.trim() === desired &&
+                field().value === desired &&
+                save().disabled &&
+                host.renames.length === 1,
             "existing confirmation did not switch language",
         );
     }
 }
 
-for (const receipt of ["pending", "disconnected"])
+for (const receipt of ["pending", "disconnected", "same-name"])
     test(`Work rename with a ${receipt} receipt stays unconfirmed until the title is read back`, (context) =>
         isolatedWebCheck(context, confirmedCloudRename, receipt));
 

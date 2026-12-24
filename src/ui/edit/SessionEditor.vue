@@ -29,7 +29,7 @@
                 id="cloud-rename"
                 type="button"
                 class="quiet"
-                :disabled="busy || renameLocked || !title.trim() || title.trim() === session?.title"
+                :disabled="busy || renameLocked || !title.trim() || title.trim() === userSessionTitle(session)"
                 @click="rename">
                 {{ titleText("save") }}
             </button>
@@ -66,7 +66,7 @@ import { type LiveText, readText } from "../../i18n/core";
 import { diagnosticText } from "../../i18n/diagnostics";
 import { editorNotice, editorText } from "../../i18n/edit";
 import { titleText } from "../../i18n/edit-title";
-import { type BoardSession, sessionHost, sessionTitle, withSessionTitle } from "../session";
+import { type BoardSession, sessionHost, sessionTitle, userSessionTitle, withSessionTitle } from "../session";
 import { readDraft, titleDraft, writeDraft } from "./drafts";
 import type { CardField, EditorPorts } from "./edits";
 import StickyEditor from "./StickyEditor.vue";
@@ -104,7 +104,7 @@ function inform(id: Notice) {
 }
 
 function originalTitle(card: BoardSession) {
-    return card.titleMissing ? "" : card.title;
+    return userSessionTitle(card) ?? "";
 }
 
 async function open(card: BoardSession, ports: EditorPorts, field: CardField) {

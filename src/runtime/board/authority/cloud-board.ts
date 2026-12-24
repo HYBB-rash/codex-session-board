@@ -174,7 +174,7 @@ function cloudSource(origin: CloudConversation["origin"]): keyof typeof cloudSou
 
 function projectTitle(row: CloudConversation, change?: CloudChange) {
     return change?.kind === "rename"
-        ? { title: change.title, confirmedCloudTitle: row.title }
+        ? { title: change.title, confirmedCloudTitle: row.titleMissing ? null : row.title }
         : { title: row.title, ...(row.titleMissing && { titleMissing: true as const }) };
 }
 

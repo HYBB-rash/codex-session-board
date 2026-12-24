@@ -847,3 +847,21 @@ test("projecting an explicitly missing session and project title preserves a lat
     assert.equal(Object.hasOwn(after, "titleMissing"), false);
     assert.equal(Object.hasOwn(after, "cloudProjectMissing"), false);
 });
+
+test("a pending same-name rename settles only after reading a literal title", async () => {
+    const missing = { ...complete, titleMissing: true as const, title: "未命名会话" };
+    const change = { kind: "rename" as const, title: missing.title, previousTitle: missing.title };
+    const { rows, snapshot } = fixture(undefined, undefined, async () => [
+        { id: missing.id, change, retryAt: Date.now() + 15000 },
+    ]);
+    rows(missing);
+    const waiting = await snapshot();
+    assert.equal(waiting.sessions.length, 0);
+    assert.equal(waiting.recoveringSessions[0]?.titleMissing, true);
+    rows({ ...complete, title: missing.title });
+    const settled = await snapshot();
+    assert.equal(settled.sessions.length, 1);
+    assert.equal(settled.sessions[0]?.title, missing.title);
+    assert.equal(settled.sessions[0]?.titleMissing, undefined);
+    assert.equal(settled.recoveringSessions.length, 0);
+});

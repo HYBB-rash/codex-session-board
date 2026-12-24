@@ -112,7 +112,7 @@ export interface BoardSession
     cloudStatus?: string | undefined;
     cloudExecution?: "in_progress" | "review" | "blocked";
     cloudArchiveTurn?: CloudArchiveSelection;
-    confirmedCloudTitle?: string;
+    confirmedCloudTitle?: string | null;
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;
     canRename?: boolean;
@@ -128,6 +128,15 @@ export const cloudSourceLabels = {
         return common("unknownSource");
     },
 };
+
+export function userSessionTitle(session?: Pick<Card, "title" | "titleMissing">) {
+    return session?.titleMissing ? undefined : session?.title;
+}
+
+export function confirmedSessionTitle(session?: BoardSession) {
+    if (session?.confirmedCloudTitle === undefined) return userSessionTitle(session);
+    return session.confirmedCloudTitle ?? undefined;
+}
 
 export function withSessionTitle(session: BoardSession, title: string): BoardSession {
     const { titleMissing: _old, ...facts } = session;
