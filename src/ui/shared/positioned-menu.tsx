@@ -2,12 +2,19 @@ import { onBeforeUnmount, onUpdated, type Ref, ref, type SetupContext } from "vu
 
 type MenuElement = Readonly<Ref<HTMLElement | null | undefined>>;
 
+export interface RadioOption<Value extends string = string> {
+    id: Value;
+    name: string;
+    direction?: string;
+    lang?: string;
+}
+
 interface RadioMenuProps<Value extends string> {
     bindings: ReturnType<typeof usePositionedMenu>["menuBindings"];
     id: string;
     label: string;
     title?: string | undefined;
-    options: readonly { id: Value; name: string; direction?: string }[];
+    options: readonly RadioOption<Value>[];
     selected: Value;
     choose(value: Value): void;
 }
@@ -70,7 +77,7 @@ export function RadioOptions<Value extends string>({
     return (
         <fieldset class="dropdown-group" id={groupId} data-value={groupId ? selected : undefined}>
             {title && <legend class="dropdown-group-label">{title}</legend>}
-            {options.map(({ id, name, direction }) => (
+            {options.map(({ id, name, direction, lang }) => (
                 <button
                     key={id}
                     class="dropdown-option"
@@ -79,6 +86,7 @@ export function RadioOptions<Value extends string>({
                     tabindex={-1}
                     role="menuitemradio"
                     data-option-id={id}
+                    lang={lang}
                     data-direction={direction}
                     aria-checked={selected === id}
                     aria-label={name}

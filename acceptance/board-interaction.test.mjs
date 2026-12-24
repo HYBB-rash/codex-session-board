@@ -1984,6 +1984,13 @@ async function checkNarrowVisibility(frame, find) {
             () => toggle.checkVisibility() && choices.checkVisibility(),
             "visibility or language options missing",
         );
+        for (const option of choices.querySelectorAll("[data-option-id]")) {
+            const id = option.dataset.optionId;
+            requireInBrowser(
+                option.closest("[lang]")?.lang === (id === "auto" ? find(".board-page").lang : id),
+                "language name has the wrong reading language for " + id,
+            );
+        }
         for (const control of [toggle, ...choices.querySelectorAll("[data-option-id]")]) {
             const bounds = control.getBoundingClientRect();
             requireInBrowser(

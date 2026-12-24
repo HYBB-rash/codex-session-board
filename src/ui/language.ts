@@ -36,7 +36,7 @@ export function languageGroup(): MenuGroup {
         selected: preference.value,
         options: [
             { id: "auto", name: common("automatic") },
-            ...locales.map((id) => ({ id, name: languages[id] })),
+            ...locales.map((id) => ({ id, name: languages[id], lang: id })),
         ],
         choose: select,
     };
@@ -45,6 +45,31 @@ export function languageGroup(): MenuGroup {
 export function setMcpLocale(value: string | undefined) {
     mcpLocale = value;
     active?.refresh();
+}
+
+function observeClientLanguage(refresh: () => void, signal: AbortSignal) {
+    const observer = new MutationObserver(refresh);
+    function observeRoot() {
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ["lang"],
+        });
+        refresh();
+    }
+    if (document.documentElement) observeRoot();
+    else document.addEventListener("DOMContentLoaded", observeRoot, { once: true, signal });
+    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+}
+
+function localizePage(surface: Exclude<Surface, "desktop">, signal: AbortSignal) {
+    const title = () => {
+        document.title = common("board");
+        const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+        if (surface === "web" && manifest)
+            manifest.href = `/manifest.webmanifest?lang=${getLocale()}`;
+    };
+    title();
+    onLocale(title, signal);
 }
 
 function observeLanguage(surface: Surface) {
@@ -80,28 +105,8 @@ function observeLanguage(surface: Surface) {
         },
         { signal },
     );
-    if (surface === "desktop") {
-        const observer = new MutationObserver(refresh);
-        function observeRoot() {
-            observer.observe(document.documentElement, {
-                attributes: true,
-                attributeFilter: ["lang"],
-            });
-            refresh();
-        }
-        if (document.documentElement) observeRoot();
-        else document.addEventListener("DOMContentLoaded", observeRoot, { once: true, signal });
-        signal.addEventListener("abort", () => observer.disconnect(), { once: true });
-    } else {
-        const title = () => {
-            document.title = common("board");
-            const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-            if (surface === "web" && manifest)
-                manifest.href = `/manifest.webmanifest?lang=${getLocale()}`;
-        };
-        title();
-        onLocale(title, signal);
-    }
+    if (surface === "desktop") observeClientLanguage(refresh, signal);
+    else localizePage(surface, signal);
     return { refresh, dispose: () => lifetime.abort() };
 }
 

@@ -1,5 +1,10 @@
 import { defineComponent, onBeforeUpdate, ref, type SetupContext, useId, watch } from "vue";
-import { DropdownPanel, RadioOptions, usePositionedMenu } from "./positioned-menu";
+import {
+    DropdownPanel,
+    type RadioOption,
+    RadioOptions,
+    usePositionedMenu,
+} from "./positioned-menu";
 
 export interface Command {
     id: string;
@@ -98,7 +103,7 @@ export const CommandMenu = defineComponent(
 export interface MenuGroup {
     id: string;
     label: string;
-    options: readonly { id: string; name: string }[];
+    options: readonly RadioOption[];
     selected: string;
     choose(value: string): void;
 }
