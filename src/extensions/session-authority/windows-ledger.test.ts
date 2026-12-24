@@ -61,7 +61,7 @@ function fixture() {
             }
             return { exitCode: 0, stdout: `${action.nonce}:${state.id}:${state.sid}\r\n` };
         };
-        const store = createHostStore(desktop, "enhancer-tasks-v2", (value: string) => value);
+        const store = createHostStore(desktop, (value: string) => value);
         return { store, desktop, open: () => store.open(connection, scope, account) };
     }
     return { state, files, controller };

@@ -66,29 +66,24 @@ Write-Output 'pass'`;
     assert.equal(stdout.trim(), "pass");
 });
 
-test("native Windows NTFS and PowerShell preserve exactly one competing revision in each ledger", {
+test("native Windows NTFS and PowerShell preserve exactly one competing revision in the task ledger", {
     skip,
 }, async (t) => {
     const home = await prepare(t);
-    for (const namespace of ["enhancer-tasks-v2", "enhancer-priorities-v2"] as const) {
-        const left = await controller(home, namespace);
-        const right = await controller(home, namespace);
-        assert.equal(left.target.id, right.target.id);
-        const key = (namespace === "enhancer-tasks-v2" ? "" : "session.") + crypto.randomUUID();
-        const writes = [left, right].map(({ store, target }, index) =>
-            store.revision(target, key, 1, `内容 ${index}`),
-        );
-        const results = await Promise.allSettled(writes);
-        const winner = results.find((result) => result.status === "fulfilled");
-        const loser = results.find((result) => result.status === "rejected");
-        assert.ok(winner && loser && isTaskConflict(loser.reason));
-        assert.equal(await left.store.revision(left.target, key, 1), winner.value);
-        assert.equal(await right.store.revision(right.target, key, 1), winner.value);
-        assert.deepEqual(
-            (await readdir(left.directory)).sort(),
-            [`${key}.1.json`, "identity"].sort(),
-        );
-    }
+    const left = await controller(home);
+    const right = await controller(home);
+    assert.equal(left.target.id, right.target.id);
+    const key = crypto.randomUUID();
+    const writes = [left, right].map(({ store, target }, index) =>
+        store.revision(target, key, 1, `内容 ${index}`),
+    );
+    const results = await Promise.allSettled(writes);
+    const winner = results.find((result) => result.status === "fulfilled");
+    const loser = results.find((result) => result.status === "rejected");
+    assert.ok(winner && loser && isTaskConflict(loser.reason));
+    assert.equal(await left.store.revision(left.target, key, 1), winner.value);
+    assert.equal(await right.store.revision(right.target, key, 1), winner.value);
+    assert.deepEqual((await readdir(left.directory)).sort(), [`${key}.1.json`, "identity"].sort());
 });
 
 test("native Windows rejects replaced ledger identity and inherited permissions without changing them", {

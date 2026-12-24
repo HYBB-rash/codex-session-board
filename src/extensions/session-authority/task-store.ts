@@ -1,4 +1,4 @@
-import { readCardRecord } from "../../migration/session-placement.js";
+import { hasRetiredCardFields, readCardRecord } from "../../migration/session-placement.js";
 import { sameJsonValue } from "../../object.js";
 import { emptyRecord, isExecutionPhase } from "../activity.js";
 import type {
@@ -56,7 +56,7 @@ interface HostStoreDirectory {
     id?: string;
 }
 
-export interface HostStoreTarget extends HostStoreDirectory {
+interface HostStoreTarget extends HostStoreDirectory {
     id: string;
     scope: string;
 }
@@ -209,12 +209,11 @@ export function journalFileName(key: string, version: number) {
     return `${key}.${version}.json`;
 }
 
-function journalHeads(fileNames: Iterable<string>, kind: "revision" | "claim", prefix = "") {
+function journalHeads(fileNames: Iterable<string>, kind: "revision" | "claim") {
     const heads = new Map<string, { name: string; sequence: number }>();
     const pattern = kind === "revision" ? revisionName : claimName;
     for (const name of fileNames) {
-        if (!name.startsWith(prefix)) continue;
-        const [, id, digits] = pattern.exec(name.slice(prefix.length)) ?? [];
+        const [, id, digits] = pattern.exec(name) ?? [];
         const sequence = Number(digits);
         if (
             !id ||
@@ -226,13 +225,9 @@ function journalHeads(fileNames: Iterable<string>, kind: "revision" | "claim", p
     return heads;
 }
 
-export function journalVersions(fileNames: Iterable<string>, prefix = "") {
-    return journalHeads(fileNames, "revision", prefix);
-}
-
-export function cacheHostTarget<Current>(
+function cacheHostTarget<Current>(
     open: (connection: HostConnection, scope: string, owner: SidebarContext) => Promise<Current>,
-    release?: (connection: HostConnection, target: Current) => Promise<unknown>,
+    release: (connection: HostConnection, target: Current) => Promise<unknown>,
 ) {
     const targets = new Map<
         HostId,
@@ -243,10 +238,9 @@ export function cacheHostTarget<Current>(
         const previous = targets.get(hostId);
         if (previous?.epoch === epoch) {
             if (previous.scope === scope) return previous.ready;
-            if (release)
-                void previous.ready
-                    .then((target) => release(connection, target))
-                    .catch(() => undefined);
+            void previous.ready
+                .then((target) => release(connection, target))
+                .catch(() => undefined);
         }
         const ready = open(connection, scope, owner).catch((error: unknown) => {
             if (targets.get(hostId)?.ready === ready) targets.delete(hostId);
@@ -299,15 +293,10 @@ function parseRevision(
     return { record: readCardRecord(record), operation: value.operation };
 }
 
-export type HostStoreNamespace = "enhancer-tasks-v2" | "enhancer-priorities-v2";
-
 export function createHostStore<Stored, Observed>(
     desktop: DesktopConnection,
-    namespace: HostStoreNamespace,
     decode: (value: Stored, version: number, target: HostStoreTarget, key: string) => Observed,
 ) {
-    if (namespace !== "enhancer-tasks-v2" && namespace !== "enhancer-priorities-v2")
-        throw new Error("目标主机账本名称无效");
     const files = desktop.taskFiles;
 
     async function fileNames({ connection, directory, windows }: HostStoreDirectory) {
@@ -396,7 +385,12 @@ export function createHostStore<Stored, Observed>(
     ) {
         if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error("任务账号标识无效");
         const home = await desktop.dataHome(connection, identity);
-        return { home, directory: ledgerPath(home, `${namespace}-${scope}`), connection, scope };
+        return {
+            home,
+            directory: ledgerPath(home, `enhancer-tasks-v2-${scope}`),
+            connection,
+            scope,
+        };
     }
 
     async function open(
@@ -444,7 +438,7 @@ export function createHostStore<Stored, Observed>(
 
 export function createTaskStore(desktop: DesktopConnection) {
     const files = desktop.taskFiles;
-    const journal = createHostStore(desktop, "enhancer-tasks-v2", parseRevision);
+    const journal = createHostStore(desktop, parseRevision);
 
     async function watch(connection: HostConnection, scope: string, identity: SidebarContext) {
         const target = await journal.open(connection, scope, identity);
@@ -496,7 +490,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         const claims = new Map<string, ArchiveClaim>();
         for (const [id, head] of journalHeads(names, "claim"))
             claims.set(id, { ...head, settled: names.has(`${head.name}${settledClaimSuffix}`) });
-        return { versions: journalVersions(names), claims };
+        return { versions: journalHeads(names, "revision"), claims };
     }
 
     async function read(current: Target, thread: string, version: number) {
@@ -511,7 +505,8 @@ export function createTaskStore(desktop: DesktopConnection) {
     ) {
         requireOperation(current, operation);
         const { thread, version } = operation;
-        const head = journalVersions(await verifiedNames(current)).get(thread)?.sequence ?? 0;
+        const head =
+            journalHeads(await verifiedNames(current), "revision").get(thread)?.sequence ?? 0;
         if (head === version - 1) return;
         if (head < version) throw taskConflict();
         const saved = await journal.revision(current, thread, version);
@@ -526,7 +521,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     }
 
     async function verify(current: Target, thread: string, previous?: CardRecord) {
-        const versions = journalVersions(await verifiedNames(current));
+        const versions = journalHeads(await verifiedNames(current), "revision");
         const head = versions.get(thread)?.sequence ?? 0;
         if (head !== (previous?.version ?? 0)) throw taskConflict();
         if (head && !sameJsonValue(await read(current, thread, head), previous))
@@ -572,11 +567,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
         verifyObservation(current, thread, lifecycle);
         const projected = decideHostWrite(previous ?? emptyRecord, lifecycle);
-        if (
-            Object.hasOwn(record, "state") ||
-            Object.hasOwn(record, "title") ||
-            !sameLifecycle(projected, record)
-        )
+        if (hasRetiredCardFields(record) || !sameLifecycle(projected, record))
             throw new Error("无效的会话生命周期提交");
         if (
             edit?.intent === "edit-defer-reason" &&

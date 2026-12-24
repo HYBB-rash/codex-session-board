@@ -220,10 +220,7 @@ async function publish(
     const temporary = ledgerPath(directory, draft);
     const destination = name ?? `.probe-${crypto.randomUUID()}`;
     const path = ledgerPath(directory, destination);
-    if (
-        name !== undefined &&
-        !/^(?:session\.)?[a-f0-9-]{36}\.[0-9]+\.(?:json|archive(?:\.settled)?)$/.test(name)
-    )
+    if (name !== undefined && !/^[a-f0-9-]{36}\.[0-9]+\.(?:json|archive(?:\.settled)?)$/.test(name))
         throw new Error("Windows 账本修订名无效");
     const digest = await sha256Hex(data);
     await inspect(location, identity);
@@ -270,7 +267,7 @@ export async function openWindowsLedger(location: Location) {
         !/^[a-z]:\\/i.test(home) ||
         dataHomePath(home) !== home ||
         !directory.startsWith(`${home}\\`) ||
-        !/^enhancer-(?:tasks|priorities)-v2-[a-f0-9]{64}$/.test(directory.slice(home.length + 1))
+        !/^enhancer-tasks-v2-[a-f0-9]{64}$/.test(directory.slice(home.length + 1))
     )
         throw new Error("Windows 账本需要可核验的本机固定磁盘");
     const target = { ...location, owner: { accountId: owner.accountId, userId: owner.userId } };

@@ -102,7 +102,7 @@ test("an extension cannot reach the host journals through its directory membersh
     const path = "src/extensions/new-presentation.ts";
     const imports = [
         "import './session-authority/task-store.js'",
-        "export * from './session-authority/priority.js'",
+        "export * from './session-authority/windows-ledger.js'",
         "import('./session-authority/todo-store.js')",
         "import './session-authority/ports/todo.js'",
         "import './session-authority/new-internal.js'",

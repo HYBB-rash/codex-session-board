@@ -5,17 +5,14 @@ import { readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createDesktopConnection, localHostId } from "../desktop/connection.js";
-import { createHostStore, type HostStoreNamespace, isTaskConflict } from "./task-store.js";
+import { createHostStore, isTaskConflict } from "./task-store.js";
 
 export const powershell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const exec = promisify(execFile);
 const account = { accountId: "a", userId: "u" };
 const scope = "a".repeat(64);
 
-export async function controller(
-    home: string,
-    namespace: HostStoreNamespace = "enhancer-tasks-v2",
-) {
+export async function controller(home: string) {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId] }),
         async sidebar() {
@@ -27,7 +24,7 @@ export async function controller(
     });
     desktop.knownHosts();
     const connection = desktop.capture(localHostId);
-    const directory = join(home, `${namespace}-${scope}`);
+    const directory = join(home, `enhancer-tasks-v2-${scope}`);
     function inside(path: string) {
         assert.ok(path.startsWith(`${directory}\\`) && !path.includes(".."));
         return path;
@@ -47,7 +44,7 @@ export async function controller(
             return { exitCode: code };
         }
     };
-    const store = createHostStore(desktop, namespace, (value: string) => value);
+    const store = createHostStore(desktop, (value: string) => value);
     const target = await store.open(connection, scope, account);
     return { directory, target, store, desktop };
 }
