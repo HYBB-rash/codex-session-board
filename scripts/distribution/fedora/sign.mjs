@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { distributionIssue, distributionText } from "../../../dist/i18n/command/distribution.js";
 import { sha256File } from "../../../dist/installer/file-hash.js";
 import { fedoraTool } from "./tools.mjs";
 
@@ -16,13 +17,13 @@ export function projectSigner(
         info.mode & 0o077 ||
         realpathSync.native(directory) !== directory
     )
-        throw new Error("Unsafe RPM signing directory");
+        throw distributionIssue("signatureDirectory");
     const file = join(directory, "fingerprint");
     const pin = lstatSync(file);
     if (!pin.isFile() || pin.nlink !== 1 || pin.uid !== info.uid || pin.mode & 0o022)
-        throw new Error("Unsafe RPM fingerprint file");
+        throw distributionIssue("fingerprintFile");
     const fingerprint = readFileSync(file, "utf8").trim().toUpperCase();
-    if (!/^[A-F0-9]{40}$/.test(fingerprint)) throw new Error("Invalid RPM signing fingerprint");
+    if (!/^[A-F0-9]{40}$/.test(fingerprint)) throw distributionIssue("fingerprint");
     return { home: directory, fingerprint };
 }
 
@@ -59,10 +60,9 @@ export function signTrial(rpm, work) {
         const fingerprint = signer?.fingerprint ?? createKey(gpg);
         const publicKey = gpg("--armor", "--export", `${fingerprint}!`);
         if (!publicKey.startsWith("-----BEGIN PGP PUBLIC KEY BLOCK-----"))
-            throw new Error("RPM signing key not found");
+            throw distributionIssue("key");
         writeFileSync(key, publicKey, { flag: "wx" });
-        if (signer)
-            console.log(`正在使用项目密钥签署 RPM。请在 GnuPG 窗口解锁。公钥指纹 ${fingerprint}`);
+        if (signer) console.log(distributionText("signing", { fingerprint }));
         run(program, [
             "--define",
             "_openpgp_sign gpg",
@@ -75,10 +75,10 @@ export function signTrial(rpm, work) {
         run("rpmkeys", [...database, "--import", key]);
         const proof = run("rpmkeys", [...database, "--checksig", "--verbose", rpm]);
         if (!proof.includes(`key fingerprint: ${fingerprint.toLowerCase()}: OK`))
-            throw new Error("No verified trial signature");
+            throw distributionIssue("noSignature");
         const reference = { file: basename(key), fingerprint, sha256: sha256File(key) };
         if (signer) return { rpmSigningKey: reference };
-        console.log(`一次性 RPM 测试签名，仅供隔离虚拟机核验。公钥指纹 ${fingerprint}`);
+        console.log(distributionText("temporary", { fingerprint }));
         return { testKey: reference };
     } finally {
         if (!signer) run("gpgconf", ["--homedir", home, "--kill", "gpg-agent"]);
@@ -102,6 +102,6 @@ function createKey(gpg) {
         .find((line) => line.startsWith("fpr:"))
         ?.split(":")[9];
     if (!fingerprint || !/^[A-F0-9]{40}$/.test(fingerprint))
-        throw new Error("Missing trial fingerprint");
+        throw distributionIssue("noFingerprint");
     return fingerprint;
 }

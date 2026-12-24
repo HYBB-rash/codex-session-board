@@ -11,6 +11,8 @@ const runNode = (...args) => execFileSync(process.execPath, args, { stdio: "inhe
 runNode("scripts/check-locales.mjs");
 runNode("node_modules/vue-tsc/bin/vue-tsc.js", "-p", "tsconfig.json");
 runNode("scripts/emit-node.mjs");
+await import("../dist/i18n/command/initialize.js");
+const { distributionIssue } = await import("../dist/i18n/command/distribution.js");
 const { CODEX_ENHANCER_MAC_LISTENER: listenerInput } = process.env;
 const { listenerTool, listenerDigest } = createRequire(import.meta.url)(
     "../dist/installer/official/mac-listener.js",
@@ -18,7 +20,7 @@ const { listenerTool, listenerDigest } = createRequire(import.meta.url)(
 function checkedListener(file) {
     const bytes = readFileSync(file);
     if (createHash("sha256").update(bytes).digest("hex") !== listenerDigest)
-        throw new Error("Mac listener proof binary does not match this source revision");
+        throw distributionIssue("macBinary");
     return bytes;
 }
 if (existsSync(listenerTool)) checkedListener(listenerTool);

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
+import { distributionIssue } from "../../../dist/i18n/command/distribution.js";
 
 import { fedoraTool } from "../fedora/tools.mjs";
 
@@ -16,14 +17,14 @@ function checkSetup(file) {
             bytes.readUInt32LE(pe) !== 0x4550 ||
             bytes.readUInt16LE(pe + 4) !== 0x8664
         )
-            throw new Error("NSIS did not generate an x64 installer");
+            throw distributionIssue("windows");
     } finally {
         closeSync(descriptor);
     }
 }
 
 export function windowsPackage(payload, version, output, work) {
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid Windows package version");
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw distributionIssue("windowsVersion");
     const flag = process.platform === "win32" ? "/" : "-";
     const args = [
         "WX",

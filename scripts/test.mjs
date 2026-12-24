@@ -23,7 +23,9 @@ const tests = spawnSync(
             ? [
                   "acceptance/history/*.test.mjs",
                   "scripts/check-locales.test.mjs",
+                  "scripts/install-message.test.mjs",
                   "scripts/distribution/*.test.mjs",
+                  "scripts/distribution/macos/*.test.mjs",
                   "scripts/distribution/windows/*.test.mjs",
                   "acceptance/live/composer/native-composer-proof.test.mjs",
                   "acceptance/live/compatibility/*.test.mjs",

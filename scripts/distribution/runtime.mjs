@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { distributionIssue } from "../../dist/i18n/command/distribution.js";
 import { sha256File } from "../../dist/installer/file-hash.js";
 import { nodeVersion, verifyPrivateNode } from "../../dist/installer/release/desktop.js";
 
@@ -36,14 +37,14 @@ const archives = {
 
 function verify(file, digest) {
     if (!lstatSync(file).isFile() || sha256File(file) !== digest)
-        throw new Error(`Unverified Node distribution file: ${file}`);
+        throw distributionIssue("archive", { file });
 }
 
 function archive(name, digest, cache) {
     const file = join(cache, name);
     if (!existsSync(file)) {
         if (process.env.npm_config_offline === "true" || process.env.CODEX_ENHANCER_NODE_CACHE)
-            throw new Error(`Missing offline Node archive: ${file}`);
+            throw distributionIssue("offline", { file });
         mkdirSync(cache, { recursive: true, mode: 0o700 });
         const stage = mkdtempSync(join(cache, "fetch-"));
         try {

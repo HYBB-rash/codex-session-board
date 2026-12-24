@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, closeSync, openSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { distributionIssue } from "../../../dist/i18n/command/distribution.js";
 import { sha256File } from "../../../dist/installer/file-hash.js";
 import { preparePayload } from "../payload.mjs";
 
@@ -25,8 +26,7 @@ const options = [
 ];
 
 export function requireBuilder(host) {
-    if (!host || !/^[a-z0-9][\w.-]{0,127}$/i.test(host))
-        throw new Error("Set CODEX_ENHANCER_MAC_BUILDER to a trusted Apple Silicon SSH alias");
+    if (!host || !/^[a-z0-9][\w.-]{0,127}$/i.test(host)) throw distributionIssue("macBuilder");
     return host;
 }
 
@@ -51,13 +51,13 @@ function remoteWorkspace(host) {
         "set -eu; umask 077; test \"$(uname -sm)\" = 'Darwin arm64'; /usr/bin/mktemp -d /private/tmp/codex-enhancer.XXXXXXXXXX",
     );
     if (!/^\/private\/tmp\/codex-enhancer\.[a-zA-Z0-9]{10}$/.test(path))
-        throw new Error("Unexpected Mac workspace path");
+        throw distributionIssue("macPath");
     const run = (script, input, output) =>
         ssh(host, `set -eu; umask 077; cd ${path}; ${script}`, input, output);
     function upload(archive, directory, files) {
         for (const file of files) {
             const source = resolve(directory, file);
-            if (source !== realpathSync.native(source)) throw new Error("Refusing linked input");
+            if (source !== realpathSync.native(source)) throw distributionIssue("macLinked");
         }
         execFileSync("tar", ["-czf", archive, "-C", directory, ...files]);
         run("/usr/bin/tar -xzf -", archive);
@@ -86,8 +86,7 @@ async function remotePackage(work, version, output, alias) {
             `/bin/sh scripts/distribution/macos/build.sh "$PWD/payload" ${version} "$PWD/output.pkg" >&2; /usr/bin/shasum -a 256 output.pkg`,
         );
         remote.run("/bin/cat output.pkg", undefined, output);
-        if (digest !== `${sha256File(output)}  output.pkg`)
-            throw new Error("Mac transfer failed verification");
+        if (digest !== `${sha256File(output)}  output.pkg`) throw distributionIssue("macTransfer");
         return manifest;
     } finally {
         remote.close();
@@ -95,7 +94,7 @@ async function remotePackage(work, version, output, alias) {
 }
 
 export async function macPackage(work, version, output, alias) {
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid macOS package version");
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw distributionIssue("macPackage");
     if (alias) return remotePackage(work, version, output, requireBuilder(alias));
     const payload = join(work, "payload");
     execFileSync("/bin/sh", [macSources[0], work], { stdio: "inherit" });

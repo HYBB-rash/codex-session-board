@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
+import { distributionIssue } from "../../dist/i18n/command/distribution.js";
 import { sha256File } from "../../dist/installer/file-hash.js";
 import { listenerDigest } from "../../dist/installer/official/mac-listener.js";
 import { desktopAssets, verifyDesktopFiles } from "../../dist/installer/release/desktop.js";
@@ -75,7 +76,7 @@ async function runtimeFiles() {
             name.startsWith("/") ||
             /(?:^|\/)(?:fixture|node_modules|acceptance|scripts)(?:\/|$)|-fixture\.js$/.test(name)
         )
-            throw new Error(`Unexpected launcher dependency: ${name}`);
+            throw distributionIssue("dependency", { name });
     }
     return [
         ...files,
@@ -88,7 +89,7 @@ async function runtimeFiles() {
 
 function copyRegular(file, destination) {
     if (!lstatSync(file).isFile() || realpathSync.native(file) !== resolve(file))
-        throw new Error(`Refusing linked or non-regular file: ${file}`);
+        throw distributionIssue("file", { file });
     mkdirSync(dirname(destination), { recursive: true, mode: 0o755 });
     copyFileSync(file, destination, constants.COPYFILE_EXCL);
     chmodSync(destination, 0o644);
@@ -104,19 +105,19 @@ export async function stageDesktopCode(directory) {
 }
 
 export async function preparePayload(directory, platform, helper) {
-    if (!releasePlatforms.includes(platform)) throw new Error("Unsupported installer target");
+    if (!releasePlatforms.includes(platform)) throw distributionIssue("platform");
     const version = JSON.parse(utf8("package.json")).version;
     if (utf8("dist/board-assets/version.txt").trim() !== version)
-        throw new Error("Rebuild before packaging");
+        throw distributionIssue("rebuild");
     if (platform === "macos-arm64" && (!helper || sha256File(helper) !== listenerDigest))
-        throw new Error("Build the pinned mac-listener-arm64 on a Mac before packaging");
+        throw distributionIssue("listener");
     mkdirSync(directory);
     const dist = await stageDesktopCode(directory);
     if (platform === "macos-arm64") {
         const tool = join(dist, "installer/official/mac-listener-arm64");
         copyRegular(helper, tool);
         chmodSync(tool, 0o755);
-        if (sha256File(tool) !== listenerDigest) throw new Error("macOS helper changed");
+        if (sha256File(tool) !== listenerDigest) throw distributionIssue("helper");
     }
     mkdirSync(join(directory, "runtime"));
     mkdirSync(join(directory, "licenses"));

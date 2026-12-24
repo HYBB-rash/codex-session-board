@@ -1,3 +1,4 @@
+import "../../dist/i18n/command/initialize.js";
 import { execFileSync } from "node:child_process";
 import {
     mkdirSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { distributionIssue, distributionText } from "../../dist/i18n/command/distribution.js";
 import { sha256File } from "../../dist/installer/file-hash.js";
 import {
     releaseManifestName,
@@ -41,8 +43,8 @@ function sourceState() {
 export function targetPlan(mode, local, host) {
     if (mode === "core") return [];
     if (mode === "local") return [local];
-    if (!["all", "stage"].includes(mode)) throw new Error("Expected local, all, core or stage");
-    if (local !== "linux-x86_64") throw new Error("Start the combined build from Fedora x86_64");
+    if (!["all", "stage"].includes(mode)) throw distributionIssue("target");
+    if (local !== "linux-x86_64") throw distributionIssue("fedora");
     if (mode === "stage") return releasePlatforms.filter((p) => p !== "macos-arm64");
     requireBuilder(host);
     return releasePlatforms;
@@ -55,7 +57,7 @@ async function buildOne(platform, version, directory) {
         const output = join(directory, file);
         const payload = join(work, "payload");
         let signature;
-        console.log(`Preparing ${file}`);
+        console.log(distributionText("preparing", { file }));
         if (platform === "macos-arm64") {
             const builder =
                 process.platform === "darwin"
@@ -106,23 +108,22 @@ export async function assemble(mode) {
     const list = targetPlan(mode, releasePlatform(), process.env.CODEX_ENHANCER_MAC_BUILDER);
     const source = sourceState();
     const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected version X.Y.Z");
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw distributionIssue("version");
     const directory = resolve("state/installers");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    if (realpathSync.native(directory) !== directory)
-        throw new Error("Refusing a linked installer directory");
+    if (realpathSync.native(directory) !== directory) throw distributionIssue("linked");
     const stage = mkdtempSync(join(directory, ".build-"));
     try {
         const macInput = mode === "stage" ? await prepareMac(stage, version) : undefined;
         const installers = [];
         for (const platform of list) installers.push(await buildOne(platform, version, stage));
         if (JSON.stringify(source) !== JSON.stringify(sourceState()))
-            throw new Error("Source changed during packaging");
+            throw distributionIssue("changed");
         saveReport(stage, version, source, installers, macInput);
         const destination = join(directory, `${version}-${basename(stage).slice(7)}`);
         renameSync(stage, destination);
-        if (macInput) console.log("Mac 离线制包材料已就绪，仍需在 Apple Silicon Mac 上生成 PKG。");
-        console.log(`内部试装包已生成，尚未通过正式发布验收。\n${destination}`);
+        if (macInput) console.log(distributionText("ready"));
+        console.log(distributionText("built", { destination }));
         return destination;
     } finally {
         rmSync(stage, { recursive: true, force: true });
@@ -132,6 +133,6 @@ export async function assemble(mode) {
 if (import.meta.main) {
     const args = process.argv.slice(2);
     if (args.length > 1 || (args.length && !["--local", "--all", "--stage"].includes(args[0])))
-        throw new Error("Expected --local, --all or --stage");
+        throw distributionIssue("arguments");
     await assemble(args[0]?.slice(2) ?? process.env.CODEX_ENHANCER_BUILD ?? "local");
 }

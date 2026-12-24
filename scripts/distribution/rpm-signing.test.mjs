@@ -31,7 +31,7 @@ test("only an absent project signing directory permits disposable RPM signing", 
     assert.throws(() => projectSigner(home), { code: "ENOENT" });
     for (const invalid of ["", key.slice(-16), `${key}\n${key}`, `${key}!%{name}`]) {
         writeFileSync(pin, invalid, { mode: 0o600 });
-        assert.throws(() => projectSigner(home), /Invalid RPM signing fingerprint/);
+        assert.throws(() => projectSigner(home), { issue: "fingerprint" });
     }
     writeFileSync(pin, `${key}\n`);
     assert.deepEqual(projectSigner(home), { home, fingerprint: key.toUpperCase() });
@@ -42,16 +42,16 @@ test("RPM signing rejects shared or redirected key locations", linux, (t) => {
     mkdirSync(home, { mode: 0o700 });
     writeFileSync(pin, key, { mode: 0o600 });
     symlinkSync(home, `${home}-alias`);
-    assert.throws(() => projectSigner(`${home}-alias`), /Unsafe RPM signing directory/);
+    assert.throws(() => projectSigner(`${home}-alias`), { issue: "signatureDirectory" });
     chmodSync(home, 0o755);
-    assert.throws(() => projectSigner(home), /Unsafe RPM signing directory/);
+    assert.throws(() => projectSigner(home), { issue: "signatureDirectory" });
     chmodSync(home, 0o700);
     chmodSync(pin, 0o666);
-    assert.throws(() => projectSigner(home), /Unsafe RPM fingerprint file/);
+    assert.throws(() => projectSigner(home), { issue: "fingerprintFile" });
     chmodSync(pin, 0o600);
     linkSync(pin, `${pin}-duplicate`);
-    assert.throws(() => projectSigner(home), /Unsafe RPM fingerprint file/);
+    assert.throws(() => projectSigner(home), { issue: "fingerprintFile" });
     rmSync(pin);
     symlinkSync(`${pin}-duplicate`, pin);
-    assert.throws(() => projectSigner(home), /Unsafe RPM fingerprint file/);
+    assert.throws(() => projectSigner(home), { issue: "fingerprintFile" });
 });

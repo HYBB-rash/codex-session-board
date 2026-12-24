@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { distributionIssue } from "../../../dist/i18n/command/distribution.js";
 import { sha256 } from "../../../dist/installer/file-hash.js";
 
 const packages = {
@@ -27,7 +28,7 @@ export function fedoraTool(name, work) {
     mkdirSync(root);
     for (const [file, digest] of rpms) {
         const input = readFileSync(join(cache, file));
-        if (sha256(input) !== digest) throw new Error(`Unverified build dependency: ${file}`);
+        if (sha256(input) !== digest) throw distributionIssue("buildDependency", { file });
         execFileSync("/usr/bin/rpmkeys", ["--checksig", "-"], { input });
         execFileSync("/usr/bin/bsdtar", ["-xf", "-", "-C", root], { input });
     }

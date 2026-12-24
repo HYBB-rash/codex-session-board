@@ -12,6 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { distributionIssue } from "../../../dist/i18n/command/distribution.js";
 import { sha256File } from "../../../dist/installer/file-hash.js";
 import { listenerTool } from "../../../dist/installer/official/mac-listener.js";
 import { releaseManifestName } from "../../../dist/installer/release/manifest.js";
@@ -20,7 +21,7 @@ import { macSources } from "./package.mjs";
 
 function appendTools(root) {
     for (const source of [...macSources, "scripts/distribution/macos/Build.command"]) {
-        if (!lstatSync(source).isFile()) throw new Error("Unexpected Mac source");
+        if (!lstatSync(source).isFile()) throw distributionIssue("macSource");
         const to = join(root, source.endsWith(".command") ? "Build.command" : source);
         mkdirSync(dirname(to), { recursive: true });
         copyFileSync(source, to, constants.COPYFILE_EXCL);
@@ -30,18 +31,15 @@ function appendTools(root) {
     for (const name of readdirSync(root, { recursive: true }).sort()) {
         const info = lstatSync(join(root, name));
         if (info.isDirectory()) continue;
-        if (!info.isFile() || !/^[\w./-]+$/.test(name)) throw new Error("Unexpected Mac input");
+        if (!info.isFile() || !/^[\w./-]+$/.test(name)) throw distributionIssue("macInput");
         sums.push(`${sha256File(join(root, name))}  ${name}\n`);
     }
     writeFileSync(join(root, "CONTENTS.sha256"), sums.join(""));
 }
 
 export async function prepareMac(directory, version) {
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid Mac preparation version");
-    if (!existsSync(listenerTool))
-        throw new Error(
-            "Set CODEX_ENHANCER_MAC_LISTENER to a verified Mac build of mac-listener-arm64",
-        );
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw distributionIssue("macPreparation");
+    if (!existsSync(listenerTool)) throw distributionIssue("macEnv");
     const name = `codex-enhancer-${version}-macos-arm64-build-input`;
     const work = mkdtempSync(join(directory, ".preparation-"));
     const root = join(work, name);
@@ -51,7 +49,7 @@ export async function prepareMac(directory, version) {
         mkdirSync(root);
         const payload = join(root, "payload");
         const manifest = await preparePayload(payload, "macos-arm64", listenerTool);
-        if (manifest.version !== version) throw new Error("Mac input version mismatch");
+        if (manifest.version !== version) throw distributionIssue("macVersion");
         appendTools(root);
         execFileSync("tar", ["-czf", archive, "-C", work, name]);
         return {
