@@ -168,6 +168,7 @@ export function createArchiveActions(ports: ActionPorts) {
             readOnly,
             spinning,
             progressCode,
+            archiveDiagnostic: archiveMessage,
             get progress() {
                 return progressCode && archiveText(progressCode);
             },

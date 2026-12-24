@@ -99,6 +99,7 @@ test("archive eligibility and write counts stay fixed while labels follow the se
         setLocale(locale);
         assert.equal(busy.progressCode, "archiving");
         assert.equal(work.progressCode, "pending");
+        assert.equal(work.archiveDiagnostic, cloudIssue.archiveUndone);
         assert.equal(busy.progress, locale === "en-US" ? "Archiving" : "归档中");
         assert.equal(work.progress, locale === "en-US" ? "Pending check" : "待核对");
         assert.equal(
