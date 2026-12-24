@@ -477,6 +477,11 @@ async function qualify() {
                 const { nativeLanguages, manualLanguages } = await import("./language-window.mjs");
                 const controls = { button, menu, items, tasks };
                 await ui.wait(`!!${editor} && !!${button} && !!${tasks}`, "native surfaces");
+                if (probe === "restart") {
+                    const { restartSelection } = await import("./language-selection.mjs");
+                    await restartSelection(ui, tasks);
+                    return { status: "pass", probe };
+                }
                 if (probe === "native") {
                     await nativeLanguages(ui, controls);
                     return { status: "pass", probe };

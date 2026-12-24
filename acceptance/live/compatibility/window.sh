@@ -12,6 +12,7 @@ if [[ $# != 4 ]]; then
     case "$5" in
         --project-draft) ;;
         --language-manual) probe=(--setenv LANGUAGE_PROBE manual) ;;
+        --language-restart) probe=(--setenv LANGUAGE_PROBE restart) ;;
         --language-native) probe=(--setenv LANGUAGE_PROBE native) ;;
         --sticky) probe+=(--setenv BOARD_STICKY 1) ;;
         *) exit 2 ;;
@@ -79,24 +80,47 @@ CONFIG
         }
         trap retain_failure EXIT
         openbox --sm-disable >openbox.log 2>&1 &
-        setsid /usr/lib/chatgpt/ChatGPT --lang="$SYSTEM_LOCALE" --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
-            --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
-            --user-data-dir="$HOME/profile" >app.log 2>&1 &
-        export APP_PID=$!
-        for i in {1..120}; do
-            [[ -s profile/DevToolsActivePort ]] && break
-            kill -0 "$APP_PID"
-            sleep 0.25
-        done
-        APP_CDP_PORT=$(head -1 profile/DevToolsActivePort)
-        [[ $APP_CDP_PORT =~ ^[1-9][0-9]{0,4}$ && $APP_CDP_PORT -le 65535 ]]
-        export APP_CDP_PORT
-        cd /project
-        phase=window
-        if [[ ${PROJECT_DRAFT:-} == 1 ]]; then
-            node acceptance/live/board-project-draft.mjs
+        launch() {
+            phase=startup
+            cd "$HOME"
+            setsid /usr/lib/chatgpt/ChatGPT --lang="$SYSTEM_LOCALE" --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
+                --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
+                --user-data-dir="$HOME/profile" >app.log 2>&1 &
+            export APP_PID=$!
+            for i in {1..120}; do
+                [[ -s profile/DevToolsActivePort ]] && break
+                kill -0 "$APP_PID"
+                sleep 0.25
+            done
+            APP_CDP_PORT=$(head -1 profile/DevToolsActivePort)
+            [[ $APP_CDP_PORT =~ ^[1-9][0-9]{0,4}$ && $APP_CDP_PORT -le 65535 ]]
+            export APP_CDP_PORT
+            cd /project
+            phase=window
+            if [[ ${PROJECT_DRAFT:-} == 1 ]]; then
+                node acceptance/live/board-project-draft.mjs
+            else
+                node acceptance/live/compatibility/window.mjs
+            fi
+        }
+        if [[ ${LANGUAGE_PROBE:-} == restart ]]; then
+            [[ $HOME == /home/tester && $XDG_DATA_HOME == "$HOME/data" && ! -e $XDG_DATA_HOME/keyrings ]]
+            head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            export LANGUAGE_BOOT
+            for LANGUAGE_BOOT in 1 2 3; do
+                launch
+                if [[ $LANGUAGE_BOOT != 3 ]]; then
+                    win=$(xdotool search --onlyvisible --all --pid "$APP_PID" --name 'ChatGPT|Codex')
+                    [[ $win =~ ^[1-9][0-9]*$ ]]
+                    xdotool windowactivate --sync "$win"
+                    [[ $(xdotool getactivewindow) == "$win" ]]
+                    xdotool key --clearmodifiers ctrl+q
+                    wait "$APP_PID"
+                    rm -f "$HOME/profile/DevToolsActivePort"
+                fi
+            done
         else
-            node acceptance/live/compatibility/window.mjs
+            launch
         fi
 START
 ISOLATED

@@ -141,3 +141,42 @@ export async function switchPreference(ui, tasks, threadId, from, to) {
         "refocused drawer handle",
     );
 }
+
+export async function restartSelection(ui, tasks) {
+    const boot = Number(process.env.LANGUAGE_BOOT);
+    const other = process.env.SYSTEM_LOCALE;
+    assert.notEqual(other, process.env.APP_LOCALE);
+    const before = boot === 2 ? other : "auto";
+    const after = boot === 1 ? other : "auto";
+    async function verify(expected) {
+        const sample = await ui.ev(`({
+            native: document.documentElement.lang,
+            storage: localStorage.getItem("codex-enhancer.language"),
+            selected: ${group}?.querySelector('[aria-checked=true]')?.dataset.optionId,
+            board: ${board}?.querySelector(".board-page")?.lang,
+            sidebar: ${tasks}?.shadowRoot?.querySelector(".tasks")?.lang,
+            view: ${view}?.ariaLabel
+        })`);
+        record("language-preference", { boot, ...sample });
+        const code = locale(expected);
+        assert.deepEqual(sample, {
+            native: process.env.APP_LOCALE,
+            storage: boot === 1 && expected === "auto" ? null : expected,
+            selected: expected,
+            board: code,
+            sidebar: code,
+            view: labels[code][0],
+        });
+    }
+    await openDrawer(ui.client);
+    await ui.wait(`${view}?.checkVisibility() && !${view}.disabled`, "View menu");
+    await ui.next();
+    await verify(before);
+    if (before !== after) {
+        await choose(ui, `${group}.querySelector('[data-option-id="${after}"]')`);
+        await ui.wait(`${group}?.dataset.value==="${after}"`, "saved preference");
+        await ui.next();
+        await verify(after);
+    }
+    await ui.screenshot(`launch-${boot}`);
+}

@@ -85,16 +85,49 @@ function verify(stdout, spec, probe) {
         .filter((line) => line.startsWith('{"phase":'))
         .map((line) => JSON.parse(line));
     assert(!events.some((e) => ["failure", "ownership-lost", "monitor-failed"].includes(e.phase)));
+    const receipts = (phase) => events.filter((e) => e.phase === phase).map((e) => e.value);
+    assert.deepEqual(receipts("runtime-rpm"), [spec.rpm]);
+    const boots = probe === "restart" ? 3 : 1;
+    for (const [phase, field] of [
+        ["official-host", "pid"],
+        ["committed-document", "context"],
+    ]) {
+        const entries = receipts(phase);
+        assert.equal(entries.length, boots, phase);
+        assert(
+            entries.every((item) => item[field]),
+            field,
+        );
+        assert.equal(new Set(entries.map((item) => item[field])).size, boots, field);
+    }
+    for (let boot = 1; boot <= boots; boot++) {
+        const last = events.findIndex((e) => e.phase === "result");
+        assert(last >= 0, "missing launch result");
+        verifyBoot(events.splice(0, last + 1), spec, probe, boot);
+    }
+    assert.equal(events.length, 0);
+}
+
+function verifyBoot(events, spec, probe, boot) {
     function observed(key) {
         const records = events.filter((e) => e.phase === key);
         assert.equal(records.length, 1, key);
         return records[0].value;
     }
-    assert.deepEqual(observed("runtime-rpm"), spec.rpm);
     verifyRpcCache(spec.rpc, observed("rpc-cache"));
     const fixture = observed("language-fixture");
     assert(fixture.sameUser && fixture.enabled && fixture.success);
-    assert.equal(events.filter((e) => e.phase === "language-menu").length, 3);
+    if (probe === "restart") {
+        const samples = events.filter((e) => e.phase === "language-preference").map((e) => e.value);
+        const other = spec.systemLocale;
+        const choices = boot === 1 ? ["auto", other] : boot === 2 ? [other, "auto"] : ["auto"];
+        assert.deepEqual(
+            samples.map((s) => [s.boot, s.selected]),
+            choices.map((c) => [boot, c]),
+        );
+    } else {
+        assert.equal(events.filter((e) => e.phase === "language-menu").length, 3);
+    }
     const result = observed("result");
     assert.equal(result.nonce, spec.nonce);
     assert.equal(result.probe, probe);
@@ -149,6 +182,8 @@ function exercise(app, dir, spec, probe) {
 
 assert(process.getuid?.() > 0);
 const inputs = process.argv.slice(2);
+const restart = inputs[0] === "--restart";
+if (restart) inputs.shift();
 for (const input of inputs.length ? inputs : [undefined]) {
     const dir = mkdtempSync(join(tmpdir(), "enhancer-languages-"));
     const temp = mkdtempSync(join(dir, "private-"));
@@ -165,6 +200,10 @@ for (const input of inputs.length ? inputs : [undefined]) {
                     locale,
                     localeFixture: "offline-native-catalog",
                 };
+                if (restart) {
+                    if (systemLocale !== locale) exercise(target.app, dir, spec, "restart");
+                    continue;
+                }
                 exercise(target.app, dir, spec, "native");
                 if (systemLocale !== locale)
                     exercise(target.app, dir, { ...spec, nonce: randomUUID() }, "manual");
