@@ -1,11 +1,10 @@
 import type { ObjectDirective } from "vue";
-import type { SessionAccess } from "../../session";
+import { type SessionAccess, sessionPreferenceKey } from "../../session.js";
 import {
     loadStickyChoices,
     rememberChoice,
     saveStickyChoices,
     stickyHash,
-    stickyIdentity,
 } from "./sticky-preferences.js";
 
 const tones = [0, 1, 2, 3, 4, 5] as const;
@@ -117,7 +116,7 @@ function bind(button: HTMLElement, card: SessionAccess) {
     if (!root) return;
     const column = columns.get(root) ?? observeColumn(root);
     columns.set(root, column);
-    column.attach(button, stickyIdentity(card));
+    column.attach(button, sessionPreferenceKey(card));
 }
 
 export const stickyColor: ObjectDirective<HTMLElement, SessionAccess> = {
@@ -125,7 +124,8 @@ export const stickyColor: ObjectDirective<HTMLElement, SessionAccess> = {
         bind(button, value);
     },
     updated(button, { value, oldValue }) {
-        if (!oldValue || stickyIdentity(value) !== stickyIdentity(oldValue)) bind(button, value);
+        if (!oldValue || sessionPreferenceKey(value) !== sessionPreferenceKey(oldValue))
+            bind(button, value);
     },
     beforeUnmount(button) {
         const root = button.closest<HTMLElement>(".cards");

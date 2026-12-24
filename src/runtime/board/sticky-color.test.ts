@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sessionPreferenceKey } from "../../ui/session.js";
 import { createStickyPalette } from "../../ui/shared/card/sticky-color.js";
-import { stickyIdentity } from "../../ui/shared/card/sticky-preferences.js";
 
-test("sticky identity survives an edit and reconnect but separates authorities", () => {
+test("local session preference identity survives an edit and reconnect but separates authorities", () => {
     const card = {
         accountScope: "alice",
         hostId: "local",
@@ -14,7 +14,7 @@ test("sticky identity survives an edit and reconnect but separates authorities",
         deferReason: "old",
     };
     const next = { ...card, accessId: "second", deferReason: "new" };
-    assert.equal(stickyIdentity(card), stickyIdentity(next));
+    assert.equal(sessionPreferenceKey(card), sessionPreferenceKey(next));
     for (const change of [
         { accountScope: "bob" },
         { hostId: "ssh" },
@@ -23,7 +23,7 @@ test("sticky identity survives an edit and reconnect but separates authorities",
         { threadId: "other" },
         { id: "other" },
     ]) {
-        assert.notEqual(stickyIdentity(card), stickyIdentity({ ...card, ...change }));
+        assert.notEqual(sessionPreferenceKey(card), sessionPreferenceKey({ ...card, ...change }));
     }
 });
 

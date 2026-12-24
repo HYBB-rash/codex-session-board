@@ -290,8 +290,16 @@ details[open] > .task-disclosure::before {
     color: var(--blue);
     white-space: nowrap;
 }
+.task-pin svg {
+    transform: rotate(32deg);
+}
+
+.tasks .task-row .task-pin[aria-pressed="true"] {
+    color: var(--task-muted);
+}
+
 @media not (pointer: coarse) {
-    .task-row:not(:hover, :has(:focus-visible)) .task-action {
+    .task-row:not(:hover, :has(:focus-visible)) .task-action:not([aria-pressed="true"]) {
         position: absolute;
         inset-inline-end: var(--task-inset);
         pointer-events: none;
