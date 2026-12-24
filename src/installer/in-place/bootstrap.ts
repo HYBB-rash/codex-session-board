@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { App } from "electron";
+import { rpmCheckIssue, rpmCheckText } from "../../i18n/command/rpmCheck.js";
 import { sha256File } from "../asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
@@ -24,23 +25,27 @@ export function readRuntimeFile(): string {
     const store = inPlaceReleaseStore();
     assertSystemPath(path.join(store, "active.json"), false);
     const pointer = releasePointer(store);
-    if (!pointer) throw new Error("缺少系统看板版本指针");
+    if (!pointer) throw rpmCheckIssue("pointer");
     const release = path.join(store, pointer.current);
     assertSystemPath(path.join(release, releaseManifestName), false);
-    verifyRelease(release, "in-place", pointer.current, "系统看板版本指纹已变化");
+    verifyRelease(release, "in-place", pointer.current, () => rpmCheckIssue("fingerprint"));
     const runtime = path.join(release, "dist/runtime/main.js");
     assertSystemPath(runtime, false);
     return runtime;
 }
 
 export function notifyInPlace(message: string): void {
-    execFileSync("/usr/bin/notify-send", ["--app-name=Codex Enhancer", "Codex 会话看板", message], {
-        stdio: "ignore",
-        timeout: 8000,
-    });
+    execFileSync(
+        "/usr/bin/notify-send",
+        ["--app-name=Codex Enhancer", rpmCheckText("title"), message],
+        {
+            stdio: "ignore",
+            timeout: 8000,
+        },
+    );
 }
 
-function showDisabled(version: string, error: unknown): void {
+function showDisabled(version: string | undefined, error: unknown): void {
     const reason = error instanceof Error ? error.message : String(error);
     console.error("Codex Enhancer disabled", version, reason);
     const notice = incompatibleBuild(version, error);
@@ -58,7 +63,7 @@ function showDisabled(version: string, error: unknown): void {
 }
 
 export function startInPlace(): void {
-    let version = "未知";
+    let version: string | undefined;
     try {
         if (
             process.platform !== "linux" ||
@@ -66,16 +71,16 @@ export function startInPlace(): void {
             fs.realpathSync(process.execPath) !== path.join(IN_PLACE_APP, "ChatGPT") ||
             process.resourcesPath !== path.join(IN_PLACE_APP, "resources")
         )
-            throw new Error("当前窗口不是已登记的 Fedora Codex");
+            throw rpmCheckIssue("window");
         version = readInPlaceBuildVersion();
         const installation = readInPlaceInstallation();
-        if (installation?.phase !== "installed") throw new Error("安装记录缺失或尚未提交");
+        if (installation?.phase !== "installed") throw rpmCheckIssue("missing");
         if (installation.version !== version)
-            throw new Error(`客户端已经替换已登记的 ${installation.version} 构建`);
+            throw rpmCheckIssue("replaced", { version: installation.version });
         assertCompatibleExecutables(process.execPath, version);
         const digest = archiveDigest(path.join(IN_PLACE_APP, IN_PLACE_ARCHIVE));
         if (digest !== installation.patched.sha256 && digest !== installation.nextPatched?.sha256)
-            throw new Error("客户端启动归档已变化");
+            throw rpmCheckIssue("startup");
         const electron = require("electron") as {
             app?: App;
             session?: { defaultSession?: unknown };
@@ -85,7 +90,7 @@ export function startInPlace(): void {
             typeof electron.app.on !== "function" ||
             !electron.session
         )
-            throw new Error("Codex 当前窗口缺少所需的 Electron 接口");
+            throw rpmCheckIssue("api");
         require(readRuntimeFile());
     } catch (error) {
         showDisabled(version, error);

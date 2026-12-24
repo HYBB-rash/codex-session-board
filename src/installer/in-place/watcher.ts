@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { hostCheckIssue } from "../../i18n/command/hostCheck.js";
 import { commandCause } from "../../i18n/command/issues.js";
+import { rpmCheckText } from "../../i18n/command/rpmCheck.js";
 import { sha256 } from "../file-hash.js";
 import { rejectedVersion, safeFault } from "../official/proof.js";
 import { atomicWrite } from "../system-files.js";
@@ -100,12 +101,15 @@ export function watchCause(error: unknown) {
     return error instanceof Error ? error.message : String(error);
 }
 
-export function incompatibleBuild(version: string, error: unknown): InPlaceUpgradeNotice {
+export function incompatibleBuild(
+    version: string | undefined,
+    error: unknown,
+): InPlaceUpgradeNotice {
     const reason = error instanceof Error ? error.message : String(error);
     return {
         kind: "incompatible",
         fingerprint: sha256(`${version}\n${watchCause(error)}`),
-        message: `Codex ${version} 的会话看板已停用。${reason}。请安装兼容版看板或卸载原地安装。`,
+        message: rpmCheckText("disabled", { version: version ?? rpmCheckText("unknown"), reason }),
     };
 }
 

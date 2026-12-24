@@ -101,10 +101,13 @@ export function versionManifest(
     return manifest;
 }
 
-export function readReleaseManifest(file: string, id?: string, mismatch?: string): ReleaseManifest {
+export function readReleaseManifest(
+    file: string,
+    id?: string,
+    mismatch: () => Error = () => releaseIssue("identity"),
+): ReleaseManifest {
     const bytes = readFileSync(file);
-    if (id !== undefined && sha256(bytes) !== id)
-        throw mismatch === undefined ? releaseIssue("identity") : new Error(mismatch);
+    if (id !== undefined && sha256(bytes) !== id) throw mismatch();
     const value: unknown = JSON.parse(bytes.toString("utf8"));
     if (typeof value !== "object" || value === null) throw releaseIssue("manifest");
     const manifest = value as Partial<ReleaseManifest>;
@@ -129,7 +132,7 @@ function verifiedContents(
     packageRoot: string,
     target: ReleasePlatform | "in-place" | "linux-official" = releasePlatform(),
     id?: string,
-    mismatch?: string,
+    mismatch?: () => Error,
 ): ReleaseManifest {
     const manifest = readReleaseManifest(releaseManifestPath(packageRoot), id, mismatch);
     const platform = target === "in-place" || target === "linux-official" ? "linux-x86_64" : target;

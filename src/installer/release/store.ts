@@ -15,7 +15,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import * as path from "node:path";
-import { releaseIssue, releaseText } from "../../i18n/command/release.js";
+import { releaseIssue } from "../../i18n/command/release.js";
 import { isSha256, sha256File } from "../file-hash.js";
 import { assertSystemPath } from "../in-place/target.js";
 import {
@@ -103,7 +103,7 @@ export function publishRelease(
     const copyManifest = kind === "control" ? copyFileSync : cpSync;
     copyManifest(releaseManifestPath(source), releaseManifestPath(stage));
     const platform = system ? "in-place" : undefined;
-    verifyRelease(stage, platform, id, releaseText("staged"));
+    verifyRelease(stage, platform, id, () => releaseIssue("staged"));
     if (system) setSystemReleasePermissions(stage, kind === "control");
     renameSync(stage, target);
 }

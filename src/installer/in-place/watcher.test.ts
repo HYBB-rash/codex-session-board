@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { releaseIssue } from "../../i18n/command/release.js";
+import { rpmCheckIssue } from "../../i18n/command/rpmCheck.js";
 import { getLocale, setLocale } from "../../i18n/core.js";
 import { requireCompatibleBuild } from "../official-rpm.js";
 import {
@@ -83,6 +84,8 @@ test("language changes do not produce a new upgrade notice or overwrite a receip
     };
     for (const failure of [
         () => reject("user/file"),
+        () => incompatibleBuild(undefined, rpmCheckIssue("window")),
+        () => incompatibleBuild(version, rpmCheckIssue("fingerprint")),
         unlisted(version),
         unlisted("unknown_build"),
     ]) {
@@ -94,7 +97,9 @@ test("language changes do not produce a new upgrade notice or overwrite a receip
         const inode = statSync(receipt).ino;
         setLocale("en-US");
         const second = failure();
-        assert.notEqual(first.message, second.message);
+        assert.match(first.message, /会话看板已停用/);
+        assert.match(second.message, /session board .* is disabled/);
+        assert.doesNotMatch(second.message, /\p{Script=Han}/u);
         assert.equal(first.fingerprint, second.fingerprint);
         assert.equal(
             (await checkInPlaceUpgrade(root, failure, () => assert.fail("duplicate"))).notified,
