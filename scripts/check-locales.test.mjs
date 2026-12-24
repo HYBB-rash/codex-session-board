@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import ts from "typescript";
 import { checkCatalog } from "./check-locales.mjs";
 
 test("catalog validation rejects incomplete languages, parameters and plural forms", () => {
@@ -139,5 +140,51 @@ test("browser checks locate state independently from localized assertions or fix
         list.find(row=>row.dataset.id===title.id)?.click();
     `),
         [],
+    );
+});
+
+test("message signatures enforce real keys, complete arguments and numeric plural counts", () => {
+    const filename = ts.sys.resolvePath("translation-usage.ts");
+    const valid = [
+        'import { messages } from "./src/i18n/core.js";',
+        'import { common, stateName } from "./src/i18n/common.js";',
+        'import { browse } from "./src/i18n/browse.js";',
+        'stateName("in_progress");',
+        'common("count", {count: 0});',
+        'browse("clear", {name: "Demo", label: "Project"});',
+    ];
+    const invalid = [
+        'stateName("missing");',
+        'stateName("blocked", {count: 2});',
+        'common("count");',
+        'common("count", {count: "2"});',
+        'common("count", {count: 2, extra: 0});',
+        'browse("clear", {name: "Demo"});',
+        'browse("clear", {name: "Demo", label: null});',
+        'messages({incomplete: {"en-US":"Missing"}});',
+    ];
+    const source = [...valid, ...invalid].join("\n");
+    const options = {
+        strict: true,
+        skipLibCheck: true,
+        types: [],
+        target: ts.ScriptTarget.ES2023,
+        module: ts.ModuleKind.NodeNext,
+        noEmit: true,
+    };
+    const host = ts.createCompilerHost(options);
+    const load = host.getSourceFile;
+    host.getSourceFile = (path, version, ...rest) =>
+        path === filename
+            ? ts.createSourceFile(path, source, version, true)
+            : load(path, version, ...rest);
+    const program = ts.createProgram([filename], options, host);
+    const file = program.getSourceFile(filename);
+    const lines = program
+        .getSemanticDiagnostics(file)
+        .map(({ start }) => file.getLineAndCharacterOfPosition(start).line);
+    assert.deepEqual(
+        [...new Set(lines)],
+        invalid.map((_, i) => valid.length + i),
     );
 });
