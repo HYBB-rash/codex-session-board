@@ -31,6 +31,7 @@ export function matchLocale(raw: unknown): Locale | undefined {
                 .replace(/[.@].*$/, "")
                 .replaceAll("_", "-"),
         );
+        if (!tag.language || tag.language === "und") return;
         return isLocale(tag.baseName) ? tag.baseName : variants.get(languageScript(tag.baseName));
     } catch {
         return;
@@ -133,7 +134,7 @@ function render(entry: string | Forms | undefined, locale: Locale, values?: Valu
             : entry && typeof count === "number"
               ? (entry[plurals(locale).select(count)] ?? entry.other)
               : undefined;
-    if (typeof text !== "string" || !text.trim()) return;
+    if (typeof text !== "string" || !text.trim() || text.includes("\uFFFD")) return;
     if (!values && !/[{}]/.test(text)) return text;
     if (/[{}]/.test(text.replace(slot, ""))) return;
     let valid = true;

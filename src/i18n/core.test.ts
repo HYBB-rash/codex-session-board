@@ -18,7 +18,8 @@ test("client, system, manual preference and unsupported script matching are inde
             assert.equal(resolveLocale("auto", client, system), client);
             assert.equal(resolveLocale(system, client, "fr"), system);
         }
-        assert.equal(resolveLocale("auto", undefined, system), system);
+        for (const unavailable of [undefined, "", "und", "und-CN", "und-Latn-US", "und-Hans"])
+            assert.equal(resolveLocale("auto", unavailable, system), system);
         assert.equal(resolveLocale("__proto__", "fr-FR", ["es", system]), system);
     }
     assert.equal(resolveLocale("auto", "zh-Hant", "de"), "en-US");
@@ -63,11 +64,13 @@ test("offline typed resources use locale plurals, formats and single-pass interp
 test("missing and malformed translations fall back locally without exposing message keys", () => {
     const text = messages({
         empty: { "en-US": "Empty", "zh-CN": " " },
+        damaged: { "en-US": "Readable", "zh-CN": "损\uFFFD" },
         field: { "en-US": "Hi {name}", "zh-CN": "{wrong}" },
         lost: { "en-US": "Hello", "zh-CN": undefined as unknown as string },
     });
     setLocale("zh-CN");
     assert.equal(text("empty"), "Empty");
+    assert.equal(text("damaged"), "Readable");
     assert.equal(text("field", { name: "Jane" }), "Hi Jane");
     assert.equal(text("lost"), "Hello");
     assert.equal(text("missing" as "empty"), "—");
