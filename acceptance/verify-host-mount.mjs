@@ -1013,7 +1013,14 @@ const fixture = `<!doctype html>
     archive.click();
     if (operations.join() !== "codex://threads/thread,archive" || link.title !== "已复制会话链接")
       throw Error("floating session action failed");
+    navigator.clipboard.writeText = async () => { throw Error("denied"); };
+    link.click();
+    await settle();
+    const manual = capsule.querySelector("input");
+    if (!manual || manual.value !== "codex://threads/thread" || manual.selectionEnd !== manual.value.length)
+      throw Error("clipboard failure lost manual copy");
     updateTools({});
+    if (manual.isConnected) throw Error("revoked link remained visible");
     archive.click();
     link.click();
     if (operations.length !== 2 || !archive.disabled || !link.disabled)
@@ -1670,12 +1677,15 @@ const fixture = `<!doctype html>
     window.removeEventListener("keydown", beforeHost, true);
     expand.click();
     const archiveBoard = document.querySelector(page);
+    content.setAttribute("data-thread-find-target", "conversation");
     await settle();
+    if (!await openWideConversation({openCard: async () => archiveTarget}, origin))
+      throw Error("archive target failed to open");
     const release = protectWideArchive(archiveTarget);
     publishRoute({historyAction: "REPLACE", location: {pathname: "/", search: ""}});
     await settle();
     release();
-    if (document.querySelector(page) !== archiveBoard || !workspace.inert ||
+    if (document.querySelector(page) !== archiveBoard || archiveBoard.querySelector(scrim) || !workspace.inert ||
         getComputedStyle(rail).visibility !== "hidden")
       throw new Error("Codex returning home during archive closed the full board");
     const cloudThread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

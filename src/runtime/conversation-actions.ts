@@ -1,9 +1,14 @@
+import type { ConversationCommands } from "../navigation/contract.js";
+
 const actionsMarker = "data-codex-enhancer-conversation-actions";
 const gap = 20;
 const width = 36;
 export const conversationActionSpace = gap + width;
 
 const icons = {
+    link: "M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4",
+    copied: "m3 8 3 3 7-7",
+    archive: "M2 2.5h12v3H2z M3 5.5v7.8h10V5.5 M6.5 8h3",
     expand: "M 3 6 V 3 H 6 M 10 3 H 13 V 6 M 13 10 V 13 H 10 M 6 13 H 3 V 10",
     back: "M 7 3 L 2 8 L 7 13 M 2 8 H 14",
     restore: "M 3 6 H 6 V 3 M 10 3 V 6 H 13 M 13 10 H 10 V 13 M 6 13 V 10 H 3",
@@ -19,7 +24,7 @@ export function createShellIcon(): SVGSVGElement {
     return svg;
 }
 
-function action(name: "toggle" | "close", run: () => void) {
+function action(name: "toggle" | "close" | "link" | "archive", run: (event: MouseEvent) => void) {
     const button = document.createElement("button");
     const svg = createShellIcon();
     const path = document.createElementNS(svg.namespaceURI, "path");
@@ -66,12 +71,110 @@ const styles = `
             border-radius: 8px; font: inherit; font-size: 13px;
         }
         [${actionsMarker}][data-sidebar] button::after { content: attr(aria-label); }
+        [${actionsMarker}] button:disabled { opacity: .4; cursor: default; }
+        [${actionsMarker}]:not([data-floating]) [data-codex-enhancer-conversation-link],
+        [${actionsMarker}]:not([data-floating]) [data-codex-enhancer-conversation-archive],
         [${actionsMarker}] button[hidden] { display: none; }
         [${actionsMarker}] button:hover { background: light-dark(#2020200d, #ffffff18); }
         [${actionsMarker}] button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
     `;
 
-export function conversationActions(toggleLayout: () => void, closeOverlay: () => void) {
+function sessionButtons(group: HTMLElement, active: () => boolean) {
+    const alert = document.createElement("span");
+    alert.setAttribute("role", "alert");
+    alert.style.cssText =
+        "position:absolute;right:100%;bottom:0;width:max-content;max-width:min(320px,65vw);background:Canvas;color:CanvasText;padding:8px;border-radius:8px;font-size:13px;box-shadow:0 2px 8px #0002";
+    let hideAlert: number | undefined;
+    function showError(message?: string) {
+        window.clearTimeout(hideAlert);
+        alert.remove();
+        if (!message) return;
+        alert.textContent = message;
+        group.append(alert);
+        hideAlert = window.setTimeout(() => alert.remove(), 5000);
+    }
+    const field = document.createElement("input");
+    field.readOnly = true;
+    field.setAttribute("aria-label", "请手动复制会话链接");
+    field.style.cssText =
+        "position:absolute;right:100%;top:50%;width:min(360px,65vw);background:Canvas;color:CanvasText;padding:8px;border-radius:8px";
+    field.addEventListener("blur", () => field.remove());
+    let commands: ConversationCommands = {};
+    let pressed: ConversationCommands["archive"];
+    let feedback: number | undefined;
+    const link = action("link", () => void copy());
+    const archive = action("archive", (event: MouseEvent) => {
+        const submit = event.detail ? pressed : commands.archive;
+        pressed = undefined;
+        if (event.detail < 2 && active() && !archive.button.disabled) submit?.();
+    });
+    archive.icon.setAttribute("d", icons.archive);
+    archive.button.addEventListener("pointerdown", () => {
+        pressed = commands.archive;
+    });
+    archive.button.addEventListener("pointercancel", () => {
+        pressed = undefined;
+    });
+
+    function resetLink() {
+        field.blur();
+        field.remove();
+        field.value = "";
+        window.clearTimeout(feedback);
+        link.icon.setAttribute("d", icons.link);
+        labelShellButton(link.button, commands.url ? "复制会话链接" : "会话链接暂不可用");
+    }
+    async function copy() {
+        const { url } = commands;
+        if (!active() || !url) return;
+
+        try {
+            await navigator.clipboard.writeText(url);
+        } catch {
+            if (!active() || url !== commands.url || !group.isConnected) return;
+            resetLink();
+            showError();
+            field.value = url;
+            group.append(field);
+            field.select();
+            return;
+        }
+        if (!active() || url !== commands.url || !group.isConnected) return;
+        resetLink();
+
+        link.icon.setAttribute("d", icons.copied);
+        labelShellButton(link.button, "已复制会话链接");
+        feedback = window.setTimeout(resetLink, 2600);
+    }
+    link.button.hidden = archive.button.hidden = true;
+    group.append(link.button, archive.button);
+    return {
+        reset() {
+            resetLink();
+            showError();
+        },
+        update(next: ConversationCommands) {
+            const previous = commands;
+            commands = next;
+            if (previous.failure !== next.failure) showError(active() ? next.failure : undefined);
+            if (link.button.hidden || previous.url !== next.url) resetLink();
+            link.button.hidden = archive.button.hidden = false;
+            link.button.disabled = !next.url;
+            archive.button.disabled = !next.archive;
+            if (!next.archive) pressed = undefined;
+            labelShellButton(
+                archive.button,
+                next.archive ? "归档会话" : next.reason || "当前无法归档会话",
+            );
+        },
+    };
+}
+
+export function conversationActions(
+    active: () => boolean,
+    toggleLayout: () => void,
+    closeOverlay: () => void,
+) {
     const group = document.createElement("div");
     const style = document.createElement("style");
     const toggle = action("toggle", toggleLayout);
@@ -83,18 +186,21 @@ export function conversationActions(toggleLayout: () => void, closeOverlay: () =
     close.icon.setAttribute("d", icons.close);
     style.textContent = styles;
     group.append(style, close.button, toggle.button);
+    const tools = sessionButtons(group, active);
     let focused: boolean | undefined;
     function mount(parent: HTMLElement, expanded: boolean) {
         if (group.parentElement !== parent) parent.append(group);
         group.toggleAttribute("data-sidebar", parent !== document.body);
         if (focused === expanded) return;
         focused = expanded;
+        if (expanded) tools.reset();
         group.toggleAttribute("data-floating", !expanded);
         toggle.icon.setAttribute("d", expanded ? icons.restore : icons.expand);
         labelShellButton(toggle.button, expanded ? "还原到浮窗" : "展开会话");
         close.button.hidden = expanded;
     }
     return {
+        update: tools.update,
         float(frame: DOMRect) {
             mount(document.body, false);
             group.style.left = `${frame.right + gap}px`;
@@ -119,7 +225,10 @@ export function conversationActions(toggleLayout: () => void, closeOverlay: () =
             close.button.hidden = false;
         },
         contains: (target: Element) => group.contains(target),
-        remove: () => group.remove(),
+        remove() {
+            tools.reset();
+            group.remove();
+        },
         focus: () => toggle.button.focus({ preventScroll: true }),
     };
 }

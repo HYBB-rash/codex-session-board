@@ -50,6 +50,18 @@ export interface ConversationOpenAttempt {
     signal: AbortSignal;
 }
 
+export interface ConversationCommands {
+    failure?: string | undefined;
+    url?: string | undefined;
+    archive?: (() => void) | undefined;
+    reason?: string | undefined;
+}
+
+export type ConversationTools = (
+    target: ConversationRouteIdentity,
+    update: (commands: ConversationCommands) => void,
+) => () => void;
+
 export type OpenConversation = (
     navigate:
         | (() => Promise<void>)
@@ -58,7 +70,12 @@ export type OpenConversation = (
               findCardTrigger?(): HTMLElement | null;
           },
     origin?: HTMLElement,
-    options?: { draft?: "new"; closed?(): void; restoreFocus?(): void },
+    options?: {
+        tools?: ConversationTools | undefined;
+        draft?: "new";
+        closed?(): void;
+        restoreFocus?(): void;
+    },
 ) => Promise<ConversationOpenResult>;
 
 export interface NavigationLayout {

@@ -351,7 +351,7 @@ onMounted(() => {
         props.request,
         props.replaceAccount,
         props.snapshot,
-        props.conversation?.open,
+        props.conversation,
         props.entry,
         props.desktopResults,
         props.filterMemory,

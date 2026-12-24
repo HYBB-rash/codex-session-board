@@ -1,9 +1,10 @@
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch, watchEffect } from "vue";
 import { errorText } from "../error-text.js";
 import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { RecoveringSession, ScanningSession } from "../extensions/service.js";
+import type { ConversationTools } from "../navigation/contract";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
 import type { BoardFilterMemory } from "./browse/filters";
@@ -93,6 +94,7 @@ export interface BoardDialogPorts extends Pick<BoardWritePorts, "announce"> {
 }
 
 export interface BoardConversation {
+    bindTools?(factory: (id?: string) => ConversationTools): void;
     open(id: string, origin?: HTMLElement, restoreFocus?: () => void): Promise<boolean>;
     close(): void;
 }
@@ -110,12 +112,13 @@ export function startBoardPage(
     transport: BoardRequest,
     replaceAccount: (snapshot: BoardSnapshot) => void,
     initial?: BoardSnapshot,
-    openConversation?: BoardConversation["open"],
-    entry = openConversation ? "desktop" : "web",
+    conversation?: BoardConversation,
+    entry = conversation ? "desktop" : "web",
     desktopResults?: DesktopResults,
     filterMemory?: BoardFilterMemory,
     subscribedChanges?: SessionChanges,
 ) {
+    const openConversation = conversation?.open;
     const changes = subscribedChanges ?? createSessionChanges();
     const lifetime = new AbortController();
     const rootNode = root.getRootNode() as ShadowRoot | Document;
@@ -132,7 +135,7 @@ export function startBoardPage(
     const cloudSettingPending = ref(false);
     const syncPending = ref(false);
     const cloudSettingError = ref("");
-    let readError: string | null = null;
+    const readError = ref<string | null>(null);
     let observedAt = 0;
     let reading: { promise: Promise<void>; controller: AbortController } | undefined;
     let openingSession = false;
@@ -293,7 +296,7 @@ export function startBoardPage(
 
     function currentSessionLink(id: string) {
         const link = sessionById(id)?.sessionLink;
-        return !readError && link && "url" in link ? link.url : undefined;
+        return !readError.value && link && "url" in link ? link.url : undefined;
     }
 
     function mountColumns(): ReturnType<typeof mountBoard> {
@@ -407,7 +410,7 @@ export function startBoardPage(
                 return preview()?.selectedId;
             },
             savingSessionId: movingId(),
-            sessionLinksStale: readError !== null,
+            sessionLinksStale: readError.value !== null,
         };
     }
 
@@ -427,7 +430,7 @@ export function startBoardPage(
 
     function reportReadError(cause: unknown) {
         if (lifetime.signal.aborted) return;
-        readError = errorText(cause);
+        readError.value = errorText(cause);
         sessionLinks?.update();
         render();
     }
@@ -475,7 +478,7 @@ export function startBoardPage(
         const offlineChanged = (offline === true) !== (next.offline === true);
         const replaceBoard = accountChanged || offlineChanged;
         if (readsLocked() && !replaceBoard && !withdrawsSessions(next)) return;
-        readError = null;
+        readError.value = null;
         if (replaceBoard) replaceAccount(next);
         else applySnapshot(next);
     }
@@ -556,7 +559,7 @@ export function startBoardPage(
             await request("/api/refresh", {});
             await reload();
             if (lifetime.signal.aborted) return;
-            if (readError) announce("刷新失败，请稍后再试。", true);
+            if (readError.value) announce("刷新失败，请稍后再试。", true);
             await desktopResults?.retryLost();
         } catch (cause) {
             reportReadError(cause);
@@ -653,7 +656,7 @@ export function startBoardPage(
         selectedHostLabel: () => browse.filters.view.hostLabel,
         catalog: browse.catalog,
         date,
-        readState: () => ({ error: readError, loaded: accepted.value !== undefined }),
+        readState: () => ({ error: readError.value, loaded: accepted.value !== undefined }),
     });
     const nativeConnections = () => snapshot().health.nativeConnections === true;
     let openingConnectionSettings = false;
@@ -670,9 +673,14 @@ export function startBoardPage(
             void load();
         }
     }
+    const archiveFailure = shallowRef<{ card: BoardSession; message: string }>();
     const archive = createBoardArchive({
         windowRequest: transport,
         ...page,
+        announce(message, error, card) {
+            announce(message, error);
+            if (error && card) archiveFailure.value = { card, message };
+        },
         displaySnapshot,
         changes,
         project: browse.projectPresentation,
@@ -680,6 +688,60 @@ export function startBoardPage(
         dragActive,
         editorOpen,
         ...(desktopResults && { desktopResults }),
+    });
+    function sessionCommands(live: BoardSession) {
+        const status = archive.cardActions(live);
+        const failure = archiveFailure.value;
+        function submit() {
+            if (lifetime.signal.aborted || readError.value) return;
+            archiveFailure.value = undefined;
+            void archive.submitCard(live);
+        }
+        return {
+            url: currentSessionLink(live.id),
+            failure: failure && matchesSession(failure.card, live) ? failure.message : undefined,
+            reason: status.progress ?? status.archiveMessage ?? live.archiveReason,
+            archive: status.canSubmit ? submit : undefined,
+        };
+    }
+    function unavailable(card: BoardSession) {
+        return (
+            readError.value ||
+            snapshot().offline ||
+            card.archived ||
+            card.canOpen === false ||
+            lifetime.signal.aborted
+        );
+    }
+    conversation?.bindTools?.((id) => {
+        archiveFailure.value = undefined;
+        let selected = id ? sessionById(id) : undefined;
+        return (target, update) =>
+            watchEffect(
+                () => {
+                    const data = snapshot();
+                    const rows = data.sessions.filter(
+                        (row) =>
+                            (row.threadId ?? row.id) === target.threadId &&
+                            ("cloud" in target
+                                ? row.cloudSource === "work"
+                                : !row.cloudSource && (row.hostId ?? "local") === target.hostId),
+                    );
+                    const live = rows.length === 1 ? rows[0] : undefined;
+                    if (!id && !selected && live) selected = live;
+                    if (
+                        !live ||
+                        !selected ||
+                        !matchesSession(selected, live) ||
+                        unavailable(live)
+                    ) {
+                        update({});
+                        return;
+                    }
+                    update(sessionCommands(live));
+                },
+                { flush: "sync" },
+            );
     });
     function accept(session: BoardSession) {
         const data = snapshot();
@@ -750,7 +812,7 @@ export function startBoardPage(
             data?.accountScope &&
             !data.offline &&
             data.health.connected !== false &&
-            !readError &&
+            !readError.value &&
             performance.now() - observedAt < 12000
         )
             return;

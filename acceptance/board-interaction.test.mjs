@@ -5459,3 +5459,58 @@ test("sidebar reveals independent copy and archive actions and withdraws stale l
         8000,
         "acceptance/board-interaction-sidebar.mjs",
     ));
+
+async function floatingToolsFixture(mount) {
+    const panel = document.querySelector("main");
+    const card = { ...initialCard(), accountScope: "scope", accessId: "visit", canArchive: true };
+    const url = "codex://threads/" + card.id;
+    let current = { ...card, sessionLink: { url } };
+    const calls = [];
+    const request = async (path, body) => {
+        if (path === "/api/sessions")
+            return {
+                accountScope: "scope",
+                states: { review: "待审阅" },
+                sessions: [current],
+                health: { connected: true },
+                projectCatalog: { loaded: true, items: [] },
+            };
+        if (path === "/api/archive") {
+            calls.push(body);
+            current = { ...current, accessId: "replacement" };
+            return { item: { id: card.id, status: "rejected", message: "拒绝" } };
+        }
+        return {};
+    };
+    let tools;
+    const close = mount(panel, request, () => {}, {
+        bindTools(factory) {
+            tools = factory;
+        },
+        open() {},
+        close() {},
+    });
+    const root = panel.firstElementChild.shadowRoot;
+    await until(() => root.querySelector(".card"), "missing card");
+    const subscribe = tools(card.id);
+    let controls;
+    const update = (value) => {
+        controls = value;
+    };
+    const wrong = subscribe({ ...card, hostId: "other" }, update);
+    requireInBrowser(!controls.url && !controls.archive, "wrong target offered actions");
+    wrong();
+    const stop = subscribe(card, update);
+    requireInBrowser(controls.url === url && controls.archive, "missing session actions");
+    const submit = controls.archive;
+    submit();
+    requireInBrowser(!controls.archive, "duplicate archive enabled");
+    await until(() => !controls.url, "replaced session kept toolbar access");
+    submit();
+    requireInBrowser(calls.length === 1 && calls[0].id === card.id, "wrong archive");
+    stop();
+    close();
+}
+
+test("floating session actions recheck host and access before archive", (context) =>
+    desktopBoardCheck(context, floatingToolsFixture, []));

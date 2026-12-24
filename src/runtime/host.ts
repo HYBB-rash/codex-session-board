@@ -16,6 +16,7 @@ import {
 } from "../extensions/desktop/product-mode.js";
 import type {
     ConversationTarget,
+    ConversationTools,
     LocalConversationTarget,
     NavigationEnd,
     NavigationLayout,
@@ -108,6 +109,8 @@ interface ClampedReadingPosition {
 }
 
 interface ConversationOverlay {
+    tools?: ConversationTools;
+    stopTools?: () => void;
     style: HTMLStyleElement;
     scrim: HTMLButtonElement;
     frame: ReturnType<typeof conversationFrame>;
@@ -547,16 +550,28 @@ function syncCardRoute(host: HostState, conversation: ConversationOverlay): void
     }
     if (route === "current") {
         conversation.actions ??= conversationActions(
+            () =>
+                host.page?.conversation === conversation &&
+                conversation.mode === "floating" &&
+                conversation.scrim.getAttribute(routeStatus) === "current",
             () => setConversationExpanded(host, conversation),
             () => {
                 if (host.page?.conversation === conversation) dismissConversation(host);
             },
         );
     } else {
+        conversation.stopTools?.();
+        delete conversation.stopTools;
         conversation.actions?.remove();
         conversation.actions = null;
     }
     place(host);
+}
+
+function attachTools(overlay: ConversationOverlay, target: Parameters<ConversationTools>[0]) {
+    const actions = overlay.actions;
+    if (!actions || !overlay.tools || overlay.stopTools) return;
+    overlay.stopTools = overlay.tools(target, actions.update);
 }
 
 function watchNewConversation(
@@ -568,10 +583,13 @@ function watchNewConversation(
         if ("end" in event || page.conversation !== conversation) return;
         const draft = event.page.kind === "draft";
         const submitted = event.reason === "draft-submitted" && event.page.kind === "conversation";
+        if (event.reason === "archive-fallback") return closeConversation(host, true);
         if (event.reason === "native-navigation") return closePage(host, "target-changed");
         if (draft || submitted) {
             conversation.scrim.setAttribute(routeStatus, "current");
             syncCardRoute(host, conversation);
+            if (submitted && event.page.kind === "conversation")
+                attachTools(conversation, event.page.conversation);
         }
     });
 }
@@ -585,9 +603,22 @@ function watchCardRoute(
     const { scrim } = conversation;
     const id = scrim.getAttribute(routeAnchor);
     if (!watch || !id) return;
-    const observer = new MutationObserver(() => syncCardRoute(host, conversation));
+    function sync() {
+        syncCardRoute(host, conversation);
+        if (host.page?.conversation === conversation) attachTools(conversation, target);
+    }
+    const stopArchive = host.page?.workspace.navigation.subscribe((event) => {
+        if (
+            "reason" in event &&
+            event.reason === "archive-fallback" &&
+            host.page?.conversation === conversation
+        )
+            closeConversation(host, true);
+    });
+    const observer = new MutationObserver(sync);
     let stopCloudTurn: (() => void) | undefined;
     conversation.stopWatching = () => {
+        stopArchive?.();
         observer.disconnect();
         stopCloudTurn?.();
         scrim.removeAttribute(routeAnchor);
@@ -601,7 +632,7 @@ function watchCardRoute(
                 const page = renderedCloudPage(target.threadId, host.tasks?.container);
                 if (page) stopCloudTurn = host.options.watchCloudTurn?.(target, page);
             }
-            syncCardRoute(host, conversation);
+            sync();
         },
         (error: unknown) => {
             if (host.page?.conversation === conversation)
@@ -622,6 +653,7 @@ function closeConversation(
     conversation.end = end;
     conversation.opening?.abort();
     conversation.stopWatching?.();
+    conversation.stopTools?.();
     conversation.actions?.remove();
     conversation.style.remove();
     conversation.frame.release();
@@ -646,7 +678,7 @@ function mountConversation(
     page: HostedPage,
     loading: HTMLElement,
     returnFocus: () => void,
-    closed?: () => void,
+    options?: Parameters<OpenConversation>[2],
 ) {
     page.drawer?.stopSlide?.();
     const { panel } = page;
@@ -683,7 +715,8 @@ function mountConversation(
         loading,
         mode: "floating",
         actions: null,
-        ...(closed ? { closed } : {}),
+        ...(options?.closed && { closed: options.closed }),
+        ...(options?.tools && { tools: options.tools }),
     };
     page.conversation = conversation;
     if (background) background.inert = true;
@@ -809,7 +842,7 @@ async function openConversation(
     const start = origin?.getBoundingClientRect();
     const loading = loadingConversation();
     const returnFocus = returnFocusToTrigger(panel, navigate, origin, options?.restoreFocus);
-    const conversation = mountConversation(host, page, loading, returnFocus, options?.closed);
+    const conversation = mountConversation(host, page, loading, returnFocus, options);
     if (options?.draft === "new") conversation.scrim.setAttribute(boardNewConversation, "");
     conversation.scrim.focus({ preventScroll: true });
     try {
