@@ -28,6 +28,7 @@ export function interactionState(
     } else {
         const dialog = root?.querySelector("dialog[open]");
         if (dialog) state.edit = dialog.ariaBusy === "true" ? "saving" : "editor";
+        else if (root?.activeElement?.closest("[data-card-title-editor]")) state.edit = "editor";
     }
     const popup = event?.key === "Escape" ? openPopup : `${openPopup}:not([role=tooltip])`;
     if (root?.querySelector(popup)) state.popup = "board-popup";

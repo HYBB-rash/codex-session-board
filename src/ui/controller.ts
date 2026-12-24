@@ -13,8 +13,10 @@ import { createBoardNewTarget } from "./connection/new/target";
 import { createProjectAssignment } from "./connection/project-assignment";
 import { createBoardDictation, type OpenDictation } from "./edit/board-voice";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
+import { createTitleEdits } from "./edit/title-edits";
 import { createBoardHealth } from "./health/banner";
 import type { BoardHealth } from "./health/report";
+import type { BoardPageOptions } from "./mount";
 import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
 import type { ProjectProjection } from "./projects/optimistic";
@@ -115,6 +117,7 @@ export function startBoardPage(
     filterMemory?: BoardFilterMemory,
     subscribedChanges?: SessionChanges,
     openDictation?: OpenDictation,
+    assistance: { titles?: BoardPageOptions["titles"] } = {},
 ) {
     const openConversation = conversation?.open;
     const changes = subscribedChanges ?? createSessionChanges();
@@ -274,6 +277,7 @@ export function startBoardPage(
                     else if (!creatingNow())
                         void openSession(current.id, () => openConversation(current.id, origin));
                 },
+                titles,
                 reason: edits.reason,
                 edit: edits.open,
                 assign: assignment.open,
@@ -747,6 +751,21 @@ export function startBoardPage(
             archive.cardActions(session).canAdjust &&
             !changes.busy(snapshot().accountScope, session),
     });
+    const titles =
+        openConversation && assistance.titles
+            ? createTitleEdits(root, lifetime.signal, assistance.titles, {
+                  ...page,
+                  accept,
+                  changes,
+                  cloud: edits.rename,
+                  canEdit: (card) =>
+                      !readError.value &&
+                      !editorOpen() &&
+                      !dragActive() &&
+                      archive.cardActions(card).canOpenEditor &&
+                      !snapshot().recoveringSessions?.some((row) => row.id === card.id),
+              })
+            : undefined;
     const newTarget = createBoardNewTarget(byId("new-target"), byId("draft-recovery"), {
         ...dialog,
         browse,

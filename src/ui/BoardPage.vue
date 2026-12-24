@@ -424,6 +424,7 @@ onMounted(() => {
         props.filterMemory,
         props.changes,
         props.dictation,
+        props,
     );
     if (props.visible) watch(props.visible, board.value.setVisible, { immediate: true, flush: "sync" });
 });

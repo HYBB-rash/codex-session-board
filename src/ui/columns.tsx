@@ -2,6 +2,7 @@ import { render } from "vue";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import type { CardField, EditorPorts } from "./edit/edits";
+import type { createTitleEdits } from "./edit/title-edits";
 import { type BoardElements, createBoardLayout } from "./layout";
 import { createReadingOrder } from "./reading-order";
 import BoardColumns from "./SessionColumns.vue";
@@ -44,6 +45,7 @@ export interface BoardDependencies {
     sessionLinkCopied?: (id: string, url: string) => boolean;
     openCard: (session: BoardSession, focus?: boolean, origin?: HTMLElement) => void;
     reason: EditorPorts["reason"];
+    titles?: ReturnType<typeof createTitleEdits> | undefined;
     edit: (session: BoardSession, field: CardField) => void;
     assign: (session: BoardSession) => void;
     archive: ReturnType<typeof createBoardArchive>["click"];

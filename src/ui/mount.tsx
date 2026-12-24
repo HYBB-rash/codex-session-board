@@ -8,6 +8,7 @@ import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controlle
 import type { OpenDictation } from "./edit/board-voice";
 import type { BoardInstall } from "./install";
 import sharedStyles from "./page.css?inline";
+import type { BoardSession } from "./session";
 import type { SessionChanges } from "./session-changes";
 import stickyStyles from "./shared/card/sticky.css?inline";
 
@@ -24,6 +25,11 @@ const boardStyles = [
 ].join("\n");
 
 export interface BoardPageOptions {
+    titles?: {
+        available?(session: BoardSession): boolean;
+        suggest(session: BoardSession, signal: AbortSignal): Promise<string | null>;
+        rename(session: BoardSession, title: string): Promise<void>;
+    };
     dictation?: OpenDictation;
     visible?: Readonly<Ref<boolean>>;
     floatingResults?: () => HTMLElement | undefined;

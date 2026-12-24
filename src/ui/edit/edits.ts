@@ -381,6 +381,7 @@ export function createBoardEdits(
     };
     return {
         reason: editor.reason,
+        rename: editor.rename,
         async open(card: BoardSession, field: CardField) {
             if (ports.busy() || verifyingEdit) return;
             const selected = currentSession(card);

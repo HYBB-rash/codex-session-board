@@ -2,6 +2,7 @@ import { withDirectives } from "vue";
 import { BoardIcon } from "./browse/icon";
 import { CardMenu, type SessionCardActions, type SessionCardProps } from "./card-menu";
 import { microphoneKey } from "./edit/board-voice";
+import { TitleDraftEditor } from "./edit/TitleDraftEditor";
 import {
     type BoardSession,
     canResumeCloud,
@@ -251,8 +252,28 @@ function RunningTitle({ title }: { title: string }) {
     );
 }
 
+function SuggestTitle({ session, dependencies, model, actions }: SessionCardActions) {
+    const { titles } = dependencies;
+    if (!titles?.offered(session) || model.stale || model.recovering.has(session.id)) return null;
+    return (
+        <button
+            type="button"
+            class="quiet"
+            data-action="suggest-title"
+            aria-label="AI 建议标题"
+            title="根据最近对话生成标题"
+            disabled={!actions.canOpenEditor}
+            onClick={() => void titles.start(session)}>
+            <BoardIcon name="wand" />
+        </button>
+    );
+}
+
 function CardTitle(props: SessionCardActions) {
     const { session, model, dependencies, actions } = props;
+    const { titles } = dependencies;
+    const draft = titles?.draft(session);
+    if (draft && titles) return <TitleDraftEditor draft={draft} edits={titles} />;
     const running = confirmedRunning(props);
     const preview = !dependencies.nativeConversation;
     const archiveLabel =
@@ -280,6 +301,7 @@ function CardTitle(props: SessionCardActions) {
                 {running ? <RunningTitle title={session.title} /> : session.title}
             </button>
             <div class="card-actions" draggable={true}>
+                <SuggestTitle {...props} />
                 <CardSessionLink session={session} model={model} dependencies={dependencies} />
                 <button
                     type="button"
@@ -317,6 +339,7 @@ function openFromCard({ session, model, dependencies }: SessionCardProps, event:
 export default function SessionCard(props: SessionCardProps) {
     const { session, dependencies } = props;
     const actions = dependencies.actions(session);
+    const editing = dependencies.titles?.draft(session);
     const activity = session.sideChatActivity;
     const showActivity =
         session.state !== "in_progress" || activity?.items.some((item) => item.state !== "running");
@@ -325,8 +348,9 @@ export default function SessionCard(props: SessionCardProps) {
             if (event.target instanceof HTMLButtonElement && event.repeat && event.key === "Enter")
                 event.preventDefault();
         },
-        onClick: (event: MouseEvent) => openFromCard(props, event),
-        onDragstart: (event: DragEvent) => dependencies.drag.start(session, event),
+        onClick: (event: MouseEvent) => !editing && openFromCard(props, event),
+        onDragstart: (event: DragEvent) =>
+            editing ? event.preventDefault() : dependencies.drag.start(session, event),
         onDragend: dependencies.drag.cancel,
     };
     return (
@@ -341,7 +365,7 @@ export default function SessionCard(props: SessionCardProps) {
             data-id={session.id}
             data-side-chat-host=""
             aria-label={session.title}
-            draggable={actions.canAdjust}
+            draggable={actions.canAdjust && !editing}
             {...gestures}>
             {session.state === "deferred" && <StickyNote {...props} actions={actions} />}
             <CardTitle {...props} actions={actions} />

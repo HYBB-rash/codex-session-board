@@ -1,0 +1,225 @@
+import { nextTick, shallowReactive, watch } from "vue";
+import { errorText } from "../../error-text.js";
+import type { BoardWritePorts } from "../controller";
+import type { BoardPageOptions } from "../mount";
+import { type BoardSession, cardSelector, isCurrentBoardSession } from "../session";
+import { matchesSession, type SessionChanges } from "../session-changes";
+import type { EditorPorts } from "./edits";
+
+interface TitlePorts extends BoardWritePorts {
+    changes: SessionChanges;
+    cloud: EditorPorts["rename"];
+    canEdit(session: BoardSession): boolean;
+    accept(session: BoardSession): void;
+}
+
+export interface TitleDraft {
+    readonly card: BoardSession;
+    readonly controller: AbortController;
+    phase: "generating" | "editing" | "saving" | "waiting";
+    text: string;
+    error: string;
+}
+
+function confirmedTitle(card: BoardSession) {
+    return card.confirmedCloudTitle ?? card.title;
+}
+
+function lengthIssue(card: BoardSession, text: string) {
+    const limit = card.source === "cloud" ? 200 : 60;
+    return text.trim().length > limit ? `标题过长，请精简至 ${limit} 字以内。` : "";
+}
+
+function authorized(card: BoardSession) {
+    return (
+        card.accountScope &&
+        card.accessId &&
+        card.threadId &&
+        !card.archived &&
+        !card.archivePending &&
+        !card.archiveRestorePending &&
+        card.readOnly === false &&
+        card.canOpen !== false &&
+        isCurrentBoardSession(card)
+    );
+}
+
+export function createTitleEdits(
+    root: HTMLElement,
+    signal: AbortSignal,
+    services: NonNullable<BoardPageOptions["titles"]>,
+    ports: TitlePorts,
+) {
+    const drafts = shallowReactive(new Map<string, TitleDraft>());
+    const field = (card: BoardSession) =>
+        root.querySelector<HTMLInputElement>(
+            `${cardSelector(card.id)} [data-action="title-draft"]`,
+        );
+
+    function offered(card: BoardSession) {
+        if (!authorized(card) || services.available?.(card) === false) return false;
+        if (card.source === "cloud")
+            return !!(ports.cloud && card.canRename && confirmedTitle(card) === card.title);
+        return card.source === "codex" && !card.titleFromPreview && card.canRename !== false;
+    }
+
+    function current(card: BoardSession) {
+        const snapshot = ports.snapshot();
+        if (signal.aborted || snapshot.offline || snapshot.accountScope !== card.accountScope)
+            return;
+        const live = snapshot.sessions.find((row) => matchesSession(card, row));
+        return live && authorized(live) ? live : undefined;
+    }
+
+    function close(draft: TitleDraft) {
+        const { card } = draft;
+        if (drafts.get(card.id) !== draft) return;
+        drafts.delete(card.id);
+        draft.controller.abort();
+        const selector = cardSelector(card.id);
+        const focused = (root.getRootNode() as Document | ShadowRoot).activeElement;
+        if (!focused?.closest(`${selector} [data-card-title-editor]`)) return;
+        void nextTick().then(() => {
+            if (!current(card)) return;
+            const row = root.querySelector(selector);
+            const target =
+                row?.querySelector<HTMLButtonElement>('[data-action="suggest-title"]:enabled') ??
+                row?.querySelector<HTMLButtonElement>(".card-title:enabled");
+            target?.focus({ preventScroll: true });
+        });
+    }
+
+    const stop = watch(
+        ports.snapshot,
+        () => {
+            for (const draft of drafts.values()) {
+                const live = current(draft.card);
+                if (
+                    !live ||
+                    (draft.phase === "waiting" && confirmedTitle(live) === draft.text.trim())
+                )
+                    close(draft);
+            }
+        },
+        { flush: "sync" },
+    );
+    signal.addEventListener(
+        "abort",
+        () => {
+            stop();
+            for (const draft of drafts.values()) draft.controller.abort();
+            drafts.clear();
+        },
+        { once: true },
+    );
+
+    async function start(card: BoardSession) {
+        const live = current(card);
+        if (
+            !live ||
+            live.title !== card.title ||
+            !offered(live) ||
+            !ports.canEdit(live) ||
+            drafts.has(card.id)
+        )
+            return;
+        const draft = shallowReactive<TitleDraft>({
+            card: live,
+            controller: new AbortController(),
+            phase: "generating",
+            text: "",
+            error: "",
+        });
+        drafts.set(card.id, draft);
+        void nextTick().then(() => field(card)?.focus({ preventScroll: true }));
+        try {
+            const suggestion = await services.suggest(live, draft.controller.signal);
+            const text = suggestion?.trim().replace(/[\r\n]+/g, " ");
+            if (draft.controller.signal.aborted) return;
+            if (!text) throw new Error("最近对话没有明确主题，已保留原标题。");
+            draft.text = text;
+            draft.phase = "editing";
+            await nextTick();
+            if (!draft.controller.signal.aborted && field(card)?.matches(":focus"))
+                field(card)?.select();
+        } catch (error) {
+            if (draft.controller.signal.aborted) return;
+            close(draft);
+            ports.announce(errorText(error), true);
+        }
+    }
+
+    function issue(draft: TitleDraft) {
+        const { card, text, phase } = draft;
+        if (phase === "saving" || phase === "generating") return "";
+        const live = current(card);
+        if (!live || confirmedTitle(live) !== card.title)
+            return "原标题已变化，请复制草稿后取消并重新核对。";
+        if (phase === "waiting" && !ports.cloud?.canRetry(live)) return "正在等候 Work 确认改名。";
+        if (!offered(live) || !ports.canEdit(live)) return "暂时无法改名，请稍后重试。";
+        return lengthIssue(card, text);
+    }
+
+    async function renameCodex(card: BoardSession, title: string) {
+        const done = ports.changes.patch(card.accountScope, card, { title });
+        ports.invalidateSnapshot();
+        try {
+            await services.rename(card, title);
+            const live = current(card);
+            if (live?.title === card.title) ports.accept({ ...live, title });
+            else if (live?.title !== title) throw new Error("原标题已变化，请重新核对。");
+        } finally {
+            ports.invalidateSnapshot();
+            done();
+        }
+    }
+
+    async function save(card: BoardSession, title: string) {
+        if (card.source === "codex") {
+            await renameCodex(card, title);
+            return true;
+        }
+        const result = await ports.cloud?.submit(card, title);
+        const live = current(card);
+        return result === title || (live && confirmedTitle(live) === title);
+    }
+
+    async function submit(draft: TitleDraft) {
+        const { card, phase } = draft;
+        const title = draft.text.trim();
+        if (
+            !title ||
+            phase === "saving" ||
+            phase === "generating" ||
+            draft.controller.signal.aborted ||
+            issue(draft)
+        )
+            return;
+        const live = current(card);
+        if (!live) return;
+        if (title === live.title) return close(draft);
+        field(live)?.focus({ preventScroll: true });
+        draft.phase = "saving";
+        draft.error = "";
+        try {
+            if (await save(live, title)) close(draft);
+            else draft.phase = "waiting";
+        } catch (error) {
+            if (draft.controller.signal.aborted) return;
+            draft.phase = phase;
+            draft.error = errorText(error);
+        }
+    }
+
+    return {
+        offered,
+        start,
+        submit,
+        issue,
+        close,
+        draft(card: BoardSession) {
+            const edit = drafts.get(card.id);
+            return edit && matchesSession(card, edit.card) ? edit : undefined;
+        },
+    };
+}

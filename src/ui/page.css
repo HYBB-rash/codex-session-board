@@ -402,6 +402,34 @@ dialog textarea,
     white-space: nowrap;
     align-self: center;
 }
+.title-draft-row {
+    display: flex;
+    gap: 2px;
+}
+.title-draft-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 7px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--bg);
+    user-select: text;
+}
+.title-draft-row button {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+}
+.title-draft-row button[data-action="save-title"]:enabled {
+    color: var(--blue);
+}
+@media (hover: none), (any-pointer: coarse) {
+    .title-draft-row button {
+        width: 40px;
+        height: 40px;
+    }
+}
 .card-title-row {
     position: relative;
 }
