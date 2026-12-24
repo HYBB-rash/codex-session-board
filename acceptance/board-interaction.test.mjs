@@ -4701,35 +4701,49 @@ async function explicitSyncFixture(mount) {
     );
     try {
         const root = panel.firstElementChild.shadowRoot;
-        const button = async (label) =>
+        const button = (mode) =>
             until(
-                () =>
-                    [...root.querySelectorAll("button")].find(
-                        (item) => item.textContent.trim() === label && !item.disabled,
-                    ),
-                label,
+                () => root.querySelector(`[data-sync-action="${mode}"]:not([aria-disabled=true])`),
+                "sync action missing: " + mode,
             );
-        const start = await button("同步历史会话");
+        const start = await button("start");
         requireInBrowser(!start.getClientRects().length, "sync controls crowd the board");
         root.querySelector("#health-more").click();
         requireInBrowser(start.getClientRects().length, "sync controls unreachable");
         requireInBrowser(!calls.length, "mount requested history");
         start.click();
-        const stop = await button("停止同步");
+        const stop = await button("stop");
         requireInBrowser(
             root.querySelector("#cloud-sync-status").textContent.includes("22"),
             "no progress",
         );
         stop.click();
-        const resume = await button("继续同步");
+        const resume = await button("resume");
+        resume.focus();
+        document.documentElement.lang = "en-US";
+        await until(
+            () => root.querySelector(".board-page").lang === "en-US",
+            "sync locale missing",
+        );
+        requireInBrowser(
+            resume === (await button("resume")) &&
+                root.activeElement === resume &&
+                resume.textContent.trim() === "Resume sync" &&
+                root
+                    .querySelector("#cloud-sync-status")
+                    .textContent.includes("22 sessions loaded") &&
+                root.querySelector("#health-more").textContent.includes("Sync paused") &&
+                calls.join() === "start,stop",
+            "switching locale changed the active sync or missed progress",
+        );
         root.querySelector("#health-close").click();
         requireInBrowser(
-            root.querySelector("#health-more").textContent.includes("同步已暂停"),
+            root.querySelector("#health-more").dataset.syncState === "paused",
             "paused sync missing from header",
         );
         root.querySelector("#health-more").click();
         resume.click();
-        await button("停止同步");
+        await button("stop");
         requireInBrowser(calls.join() === "start,stop,resume", "unexpected sync commands");
     } finally {
         unmount();
