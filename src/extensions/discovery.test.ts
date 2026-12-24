@@ -6230,22 +6230,7 @@ test("ordinary session priorities and lifecycle survive removal of the entire re
         assert(row);
         return row;
     };
-    const priorities = join(home, `enhancer-priorities-v2-${scope}`);
     assert.equal(card().priorityRevision?.recordKey, `session.${second}`);
-    const guard = join(priorities, "migration-v1.json");
-    const marker = {
-        schema: 1,
-        scope,
-        storeId: await readFile(join(priorities, "identity"), "utf8"),
-        digest: "0".repeat(64),
-        blocked: [first],
-    };
-    await writeFile(guard, JSON.stringify(marker));
-    await writeFile(
-        join(priorities, `todo.${crypto.randomUUID()}.9.json`),
-        JSON.stringify({ operation: crypto.randomUUID(), version: 9, value: "high" }),
-    );
-    await service.refresh();
     const edit = (value: string | null) => ({
         ...card().priorityRevision,
         accountScope: scope,
@@ -6263,11 +6248,11 @@ test("ordinary session priorities and lifecycle survive removal of the entire re
     }
     assert.equal(card().priorityRevision?.version, 4);
     const stale = edit("high");
-    await writeFile(guard, JSON.stringify({ ...marker, blocked: [second] }));
+    await service.request("/api/priority", edit("low"));
     await assert.rejects(service.request("/api/priority", stale));
     await service.refresh();
-    assert.equal(card().priorityRevision, undefined);
-    assert.equal(card().priority, undefined);
+    assert.equal(card().priorityRevision?.version, 5);
+    assert.equal(card().priority, "low");
     for (const endpoint of ["open", "options", "run", "delete", "delete-status", "reconcile"])
         await assert.rejects(service.request(`/api/todo/${endpoint}`, {}), /退役|不兼容/);
     await assert.rejects(service.request("/api/priority", { ...stale, kind: "todo" }));

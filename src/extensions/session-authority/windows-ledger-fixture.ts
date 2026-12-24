@@ -5,14 +5,17 @@ import { readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createDesktopConnection, localHostId } from "../desktop/connection.js";
-import { createHostStore, isTaskConflict } from "./task-store.js";
+import { createHostStore, type HostStoreNamespace, isTaskConflict } from "./task-store.js";
 
 export const powershell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const exec = promisify(execFile);
 const account = { accountId: "a", userId: "u" };
 const scope = "a".repeat(64);
 
-export async function controller(home: string, namespace = "enhancer-tasks-v2") {
+export async function controller(
+    home: string,
+    namespace: HostStoreNamespace = "enhancer-tasks-v2",
+) {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId] }),
         async sidebar() {

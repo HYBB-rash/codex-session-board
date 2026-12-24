@@ -70,7 +70,7 @@ test("native Windows NTFS and PowerShell preserve exactly one competing revision
     skip,
 }, async (t) => {
     const home = await prepare(t);
-    for (const namespace of ["enhancer-tasks-v2", "enhancer-priorities-v2"]) {
+    for (const namespace of ["enhancer-tasks-v2", "enhancer-priorities-v2"] as const) {
         const left = await controller(home, namespace);
         const right = await controller(home, namespace);
         assert.equal(left.target.id, right.target.id);

@@ -54,8 +54,6 @@ function Assert-Private($entry, [bool]$checkHome = $false) {
     if (!$granted) { throw 'permission' }
 }
 $dir = [IO.DirectoryInfo]::new($request.directory)
-$old = $dir.Name.Replace('-v2-', '-v1-')
-if ($dir.Parent.GetFileSystemInfos($old).Length -ne 0) { throw 'legacy ledger requires independent recovery' }
 if ($request.mode -eq 'open') {
     Assert-Private $cwd $true
     if ($dir.Parent.FullName -cne $cwd.FullName) { throw 'parent' }

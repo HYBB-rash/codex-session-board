@@ -1,8 +1,3 @@
-import {
-    needsPriorityMigration,
-    priorityGuardFile,
-    readPriorityBlocks,
-} from "../../migration/retirement-guard.js";
 import { serialQueue } from "../../runtime/requests.js";
 import {
     type DesktopConnection,
@@ -30,7 +25,6 @@ type Key = `session.${string}`;
 type StoredPriority = { version: number; value: Priority; operation: string };
 type HostPriorities = {
     target: HostStoreTarget;
-    blocked: Set<string>;
     values: Map<Key, StoredPriority>;
 };
 const unavailable = "会话优先级暂不可修改，请刷新看板";
@@ -76,19 +70,13 @@ export function createPriorities(
         online.clear();
     }
 
-    async function blocks(target: HostStoreTarget, names: string[]) {
+    async function verifyIdentity(target: HostStoreTarget) {
         if ((await journal.read(target, "identity")) !== target.id) throw new Error(unavailable);
-        if (names.includes(priorityGuardFile)) {
-            const guard = JSON.parse(await journal.read(target, priorityGuardFile));
-            return readPriorityBlocks(guard, target.scope, target.id);
-        }
-        if (needsPriorityMigration(names)) throw new Error("优先级旧库尚未核对");
-        return new Set<string>();
     }
 
     async function load(target: HostStoreTarget) {
         const names = await journal.fileNames(target);
-        const blocked = await blocks(target, names);
+        await verifyIdentity(target);
         const previous = hosts.get(target.connection.hostId);
         const cached = previous?.target === target ? previous.values : undefined;
         const entries = [...journalVersions(names, "session.")].map(
@@ -108,7 +96,7 @@ export function createPriorities(
             ),
         );
         desktop.assertCurrent(target.connection);
-        return { target, values, blocked };
+        return { target, values };
     }
 
     function refresh(account: string, owner: SidebarContext, routes: HostId[]) {
@@ -147,8 +135,7 @@ export function createPriorities(
         return {
             ...(row?.value && { priority: row.value }),
             ...(editable &&
-                visit &&
-                !observed.blocked.has(id) && {
+                visit && {
                     priorityRevision: {
                         editScope: editScope(observed.target, visit),
                         recordKey: key,
@@ -174,8 +161,8 @@ export function createPriorities(
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
         const record = alreadyPublished ? undefined : { version: next, operation, value };
         await verify();
-        if ((await blocks(target, await journal.fileNames(target))).has(edit.id))
-            throw new Error(unavailable);
+        await target.windows?.inspect();
+        await verifyIdentity(target);
         const actual = await journal.revision(target, key, next, record, beforeCommit);
         if (actual.operation !== operation || actual.value !== value) throw new Error(conflict);
     }
@@ -205,7 +192,6 @@ export function createPriorities(
             if (
                 observed?.target !== target ||
                 !online.has(connection.hostId) ||
-                observed.blocked.has(edit.id) ||
                 editScope(target, expected.visit) !== edit.editScope ||
                 key !== edit.recordKey
             )

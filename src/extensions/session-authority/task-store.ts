@@ -29,7 +29,6 @@ const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
 const claimName = /^([0-9a-f-]{36})\.(\d+)\.archive$/;
 const settledClaimSuffix = ".settled";
 const ensurePrivateDirectory =
-    'if [ -e "$2" ] || [ -L "$2" ]; then exit 74; fi; ' +
     'umask 077; if [ ! -e "$1" ]; then /bin/mkdir -m 700 "$1" || [ -d "$1" ] || exit; fi; ' +
     '[ ! -L "$1" ] && [ -d "$1" ] && [ -O "$1" ] && /bin/chmod 700 "$1"';
 const ledgerIdentityChangedExit = 73;
@@ -298,13 +297,15 @@ function parseRevision(
     return { record: readCardRecord(record), operation: value.operation };
 }
 
+export type HostStoreNamespace = "enhancer-tasks-v2" | "enhancer-priorities-v2";
+
 export function createHostStore<Stored, Observed>(
     desktop: DesktopConnection,
-    namespace: string,
+    namespace: HostStoreNamespace,
     decode: (value: Stored, version: number, target: HostStoreTarget, key: string) => Observed,
 ) {
     if (namespace !== "enhancer-tasks-v2" && namespace !== "enhancer-priorities-v2")
-        throw new Error("旧版账本只能使用独立恢复工具保全");
+        throw new Error("目标主机账本名称无效");
     const files = desktop.taskFiles;
 
     async function fileNames({ connection, directory, windows }: HostStoreDirectory) {
@@ -418,12 +419,7 @@ export function createHostStore<Stored, Observed>(
             ensurePrivateDirectory,
             "enhancer-task-directory",
             target.directory,
-            ledgerPath(home, `${namespace.replace("-v2", "-v1")}-${scope}`),
         ]);
-        if (result.exitCode === 74)
-            throw new Error(
-                "发现同账号旧版账本，已停止写入。请使用独立恢复工具核对旧写入端和数据。",
-            );
         if (result.exitCode !== 0) throw new Error("目标主机无法准备私有任务目录");
         const id = (await fileNames(target)).includes("identity")
             ? await read(target, "identity")
