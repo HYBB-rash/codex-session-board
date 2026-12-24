@@ -6,7 +6,7 @@ This bilingual contract alone defines target behavior for architecture, developm
 
 ## 1. Product boundaries
 
-**Give users their attention back. Work delegated to an agent should run quietly. Only ask for attention when users need to decide, provide input or review results.**
+**Give users their attention back. Delegated work runs quietly. An extra alert costs less than missing a decision, approval, question, failure or result requiring review.**
 
 Make running work unobtrusive, recognizable and inspectable on demand. Show titles alone. Only confirmed native execution permits a slow, steadily rotating light gray ring, static under reduced motion.
 
@@ -18,7 +18,7 @@ Start at **All sessions**. Remember deliberate project visits per window and acc
 
 - Codex and ChatGPT Work are distinct products with separate work environments.
 - Enhancer preserves official Codex Desktop, adding optional cross-source session management. It provides neither a team platform nor an independent task system.
-- Only the enhanced launcher loads Enhancer. No separate server. Live updates alone cannot justify post-exit observation.
+- Only the enhanced launcher loads Enhancer. Preserve native entry and connections. No separate server or post-exit observer for freshness.
 - The official client owns execution. Modes affect presentation only. Mode and board changes preserve execution, session identity and both ownership scopes.
 - Match each source client’s eligibility, semantics, confirmations and side effects. Preserve safeguards. Add no business restrictions or management-state gates. When uncertain, reuse the official action or direct users to its native controls.
 - Reuse official sessions and existing features. Preserve unrelated behavior. Sidebar, board, overlay, focus and other redesigns require approval.
@@ -27,21 +27,21 @@ Start at **All sessions**. Remember deliberate project visits per window and acc
 
 ## 2. Session identity and management ownership
 
-- Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Keep retired to-dos solely for [preservation, verification and recovery](../scripts/session-retirement.md).
-- Verify Work and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
-- For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
-- The owning host stores Codex decisions. The local host works independently. Verify ownership before local, SSH or Remote Control routes share decisions or allow the corresponding writes.
-- Work uses one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
-- Include every eligible accessible unarchived session per operation regardless of origin, project, age or prior viewing. Filters affect presentation only.
-- Discover every in-scope Codex session. Automatically manage eligible history, including sessions predating installation. Prefer official capabilities without requiring users to choose a range, open sessions or send messages. Apply the same rules to existing, native and Enhancer-created sessions. Never duplicate cards or state.
+- Cards represent real sessions. Related sessions retain distinct identities, facts and lifecycles. Retired to-dos allow only [preservation, verification and recovery](../scripts/session-retirement.md).
+- Verify source and ownership against official records. Entry and mode cannot establish identity. Identity is independent of environment and permissions.
+- Share authoritative identity and state across sidebar, board, native lists, archives and verified routes. Separate sources, accounts, spaces and hosts. Titles and unverified IDs never suffice.
+- Owning hosts store Codex decisions. Local management works independently. Verify ownership before sharing or writing decisions across local, SSH and Remote Control routes.
+- Work persists one directory and management record per installation, user, account, workspace, origin and canonical session. Official clients supply execution facts. No cross-device consistency guarantee or infrastructure for manual decisions.
+- Within authorized, verified scope, include all eligible accessible unarchived sessions regardless of origin, project, age or prior viewing. Filters only affect display.
+- Discover all in-scope Codex sessions. Manage eligible sessions automatically, including preinstallation history. Prefer native capabilities. Require no range selection, opening or sending. Treat existing, native and Enhancer-created sessions alike without duplicate cards or state.
 
 <a id="3-a-single-lifecycle-state"></a>
 
 ## 3. Session management and execution facts
 
-Model management state separately from execution facts. Facts describe actual turns and phases. Neither an environment’s capabilities nor a card’s state proves that execution started or ended.
+Separate management from execution. Capabilities and placement cannot establish actual turns, phases or completion.
 
-The sidebar and board classify each Codex session once using current native facts about the main thread.
+Classify each Codex session once per surface using current native main-thread facts. Never let running work or old deferrals hide required attention. Notifications prompt verification. Recheck on opening without depending on it. Avoid guesses, extra states and repeated alerts.
 
 | Fact | State | Deferrable |
 |---|---|---|
@@ -83,22 +83,30 @@ The sidebar and board classify each Codex session once using current native fact
 - Recheck target, access and concurrent changes before dispatch. Preserve native confirmations, execution and descendant handling, schedules, worktrees, navigation, drafts and undo. Cancellation sends nothing. Direct users to native controls when confirmation is unavailable. Verify archive and restore outcomes.
 - Checks and dispatch are separate. Native systems resolve external races. Verify our outcomes without inferring intent, arbitrating or compensating for external changes.
 - Board and sidebar share eligibility and one archive attempt. Respond immediately. Keep sidebar progress visible. Verify uncertain outcomes before retrying. Explain unavailable actions, failures and next steps.
-- Retain identity, prior state and restoration data. History unifies safely discoverable archives.
+- Retain identity, prior state and restoration data. Unify safely discoverable in-scope archives.
 - Archived sessions allow viewing only. Restore before continuing or managing them. Preserve prior valid state where current evidence and newer decisions permit.
 
 <a id="connectivity-and-recovery"></a>
 
 ## 6. Capabilities, connectivity, and recovery
 
-- Sessions from the same source can differ in execution environment and resource permissions. Work can use a cloud environment. Depending on its environment and authorization, Work may also read files, write files, or run programs within restricted local directories. Neither source nor window mode establishes the environment or permissions.
-- File reads, file writes, program execution, and execution monitoring are independent capabilities, each with a defined resource scope. Permissions never transfer automatically between sessions. Enhancer does not automatically inherit Work’s local access.
-- Respect management ownership. Enhancer may offer operations only after verifying its own current authorization and capability per session, source, route, operation, and target resource. Insufficient evidence means the capability is unknown. Absence requires confirmation, as does loss of a previously valid capability.
-- Routes without management writes may retain existing non-management uses. Discoverability is independent of normal management eligibility. Show sessions with missing prerequisites only at the level their verified capabilities support, without presenting them as fully managed.
-- Isolate temporary failures to the smallest possible scope. When permissions change or capabilities degrade, suspend affected operations, preserve data, and recheck eligibility before resuming. Other operations and hosts continue operating.
-- Offline, show only client status. Hide its sessions, disallow edits and drafts, and preserve authoritative state and history. Connectivity alone cannot establish availability.
-- On reconnection, verify authoritative records and current facts, reconcile unresolved operations and restore each session independently.
-- Online, show each safely identifiable session with its permitted native actions. Unknown execution permits native archive. Unverified target or access blocks writes.
-- Prioritize running and waiting sessions in the background. Preserve decisions, notes and unresolved operations. Back off on temporary failures. Omit recovery panels, extra states and technical progress. Explain problems only on affected actions.
+Local Codex management stays enabled by default despite individual independent runtimes. Apply identical local and remote standards for current turns, execution, pending approvals, input, failures, interruptions and completion.
+
+Remote Codex management defaults off. Ask once on explicit opt-in. Remember consent. Skip first-launch prompts. After upgrade, prompt existing users once upon encountering a connected remote. Preserve data regardless of consent.
+
+Verify coverage per device. Prefer official shared execution, including headless CLI without remote Enhancer. Connectivity, history and service availability cannot prove coverage. Refuse remote management when necessary changes are declined, fail or are incompatible, or coverage remains unverified. Preserve native functionality.
+
+Explain post-exit execution, account and workspace switching effects, and reversal. Obtain separate per-device consent before local or remote execution changes. Limit changes to authorized enhanced launches. Preserve original configuration. Never silently install services, restart or interrupt work. Disable management immediately, retain data and remove launch changes on next normal startup.
+
+- Work may run remotely or read, write and execute within authorized local directories. Source and mode establish neither environment nor rights.
+- Scope reads, writes, execution and observation independently. Sessions and Enhancer inherit no permissions automatically.
+- Verify current authority and capability per owner, session, source, route, action and resource. Uncertainty proves neither absence nor loss.
+- Discovery alone cannot authorize management. Preserve verified non-management uses. Present sessions only within proven capabilities.
+- Isolate transient faults and automatically recheck. Suspend affected actions on degradation. Confirmed loss of essential capability suspends that device’s management. Explain in device settings, retain data and automatically resume after verification. Reuse valid consent unless changes require new approval.
+- Offline, show status alone. Hide sessions, prohibit edits and drafts, preserve records and history.
+- Reconcile authoritative records, current facts and pending operations on reconnect. Restore sessions independently.
+- Online, preserve safe in-scope visibility and native actions including eligible archives despite unknown execution. Unverified targets or access block writes.
+- Prioritize running and waiting sessions. Preserve decisions, notes and pending receipts. Back off retries. Omit recovery panels, extra states and technical progress. Explain action failures in place.
 - If verified history lacks facts after compatibility checks, stop repeated reads and alerts. Recheck on relevant events, catalog or execution changes, opening, continuation, refresh, permission changes or restart. Never infer termination or borrow child input.
 - Optional native read-only overlays require verified restrictions on all writes, including sends, edits and archive. Otherwise show safe history or identity alone. Successful verification automatically restores placement and lifts restrictions in place.
 - Recheck native changes after restart. Persistence alone cannot prove current facts. Mode changes and drawer toggles preserve observation and management without duplicate registration or interrupting agents.
@@ -121,4 +129,4 @@ The sidebar and board classify each Codex session once using current native fact
 - Limit coverage to reliably supported sources.
 - Distinguish requirements, proposals, implementation and verification. Verify capabilities before claiming support. Never weaken invariants to match code.
 - Encode enforceable rules in types, checks, tests and runtime constraints. Keep product semantics and tradeoffs here. Prompts alone cannot enforce these rules.
-- Determine file layout, tables, frameworks, retry counts, timeouts, and internal algorithms through investigation and acceptance checks. When product goals conflict, present the evidence and options for the product owner to decide. Do not revise the product semantics without approval.
+- Determine file layout, tables, frameworks, retry counts, timeouts, and internal algorithms through investigation and acceptance checks. Present conflicts, evidence and options to the product owner. Product changes require approval.
