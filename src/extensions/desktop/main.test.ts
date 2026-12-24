@@ -4,6 +4,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { getLocale, readText, setLocale } from "../../i18n/core.js";
+import { diagnosticText } from "../../i18n/diagnostics.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
+import { desktopRequestIssue } from "../../i18n/wire/desktopRequest.js";
 import { boardDesktopRequest, matchesLocalProjectRoot } from "./main.js";
 
 test("disabling a workspace stops new cloud reads and drafts before App dispatch", async () => {
@@ -15,7 +19,7 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
     const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const disabledCloud = {
         read() {
-            throw new Error("此工作区的云端看板已停用");
+            throw new Error(cloudIssue.disabled);
         },
         change: async () => assert.fail("unexpected cloud mutation"),
     };
@@ -24,10 +28,9 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
         { action: "read", id },
         { action: "new", mode: "work", projectId: "g-p-project", pageId: id, generation: id },
     ]) {
-        assert.throws(
-            () => boardDesktopRequest(execute, { ...owner, ...request }, disabledCloud),
-            /云端看板已停用/,
-        );
+        assert.throws(() => boardDesktopRequest(execute, { ...owner, ...request }, disabledCloud), {
+            message: cloudIssue.disabled,
+        });
     }
     assert.equal(sent, 0);
     await boardDesktopRequest(execute, { kind: "context" }, disabledCloud);
@@ -52,7 +55,7 @@ test("untrusted callers cannot dispatch sync pages or supply directory checkpoin
                     userId: "user",
                     checkpoint: { stage: "projects", rows: [] },
                 }),
-            /Invalid App/,
+            { message: cloudIssue.invalidId },
         );
     }
 });
@@ -87,4 +90,39 @@ test("draft projects accept a linked Git worktree only with both sides of the re
     assert.equal(await matchesLocalProjectRoot(other, [root]), false);
     await writeFile(join(root, ".git", "worktrees", "linked", "commondir"), "../../../..");
     assert.equal(await matchesLocalProjectRoot(worktree, [root]), false);
+});
+
+test("desktop request rejections switch language without dispatching or mutating the request", (t) => {
+    const before = getLocale();
+    t.after(() => setLocale(before));
+    const input = Object.freeze({
+        kind: "open",
+        accountId: "workspace",
+        userId: "user",
+        hostId: "invalid",
+        threadId: crypto.randomUUID(),
+    });
+    let calls = 0;
+    const invoke = async () => {
+        calls++;
+    };
+    const read = () => boardDesktopRequest(invoke, input);
+    let error: Error | undefined;
+    assert.throws(read, (value: unknown) => {
+        assert.ok(value instanceof Error);
+        error = value;
+        return true;
+    });
+    assert.ok(error);
+    const feedback = diagnosticText(error);
+    for (const [locale, message] of [
+        ["zh-CN", "看板主机无效。"],
+        ["en-US", "The board host is invalid."],
+    ] as const) {
+        setLocale(locale);
+        assert.equal(error.message, desktopRequestIssue.host);
+        assert.equal(readText(feedback), message);
+        assert.throws(read, { message: desktopRequestIssue.host });
+    }
+    assert.equal(calls, 0);
 });

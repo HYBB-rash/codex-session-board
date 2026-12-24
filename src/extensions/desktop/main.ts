@@ -1,5 +1,6 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { desktopRequestIssue } from "../../i18n/wire/desktopRequest.js";
 import { object } from "../../object.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
@@ -44,7 +45,7 @@ function absolutePath(value: unknown): value is string {
 
 function parseLocalProjectRoot(cwd: unknown, roots: unknown) {
     if (!absolutePath(cwd) || !rootsMatch(roots, isAbsolute))
-        throw new Error("Invalid local project directory");
+        throw new Error(desktopRequestIssue.local);
     return { kind: "local-project-root" as const, cwd, roots };
 }
 
@@ -105,7 +106,7 @@ interface ConversationWatch {
 
 function parseBoardRoute({ boardRoute }: DesktopFields): { boardRoute?: string } {
     if (boardRoute === undefined) return {};
-    if (!isUuid(boardRoute)) throw new Error("Invalid board navigation owner");
+    if (!isUuid(boardRoute)) throw new Error(desktopRequestIssue.route);
     return { boardRoute };
 }
 
@@ -117,7 +118,7 @@ function parseProjectChange(name: unknown, roots: unknown) {
         !roots.length ||
         new Set(roots).size !== roots.length
     )
-        throw new Error("Invalid native project details");
+        throw new Error(desktopRequestIssue.project);
     return { name, roots };
 }
 
@@ -126,7 +127,7 @@ function projectAction(command: DesktopFields) {
     if (action === "list") return { action: "list" as const };
     if (action === "create") {
         if (typeof operationId !== "string" || !operationId)
-            throw new Error("Invalid native project operation ID");
+            throw new Error(desktopRequestIssue.operationId);
         return { action: "create" as const, operationId, ...parseProjectChange(name, roots) };
     }
     if (
@@ -138,7 +139,7 @@ function projectAction(command: DesktopFields) {
         !("name" in expected) ||
         !("roots" in expected)
     )
-        throw new Error("Invalid native project operation");
+        throw new Error(desktopRequestIssue.operation);
     const before = { projectId, expected: parseProjectChange(expected.name, expected.roots) };
     if (action === "remove") return { action: "remove" as const, ...before };
     return { action: "update" as const, ...before, ...parseProjectChange(name, roots) };
@@ -150,8 +151,7 @@ export type NativeProjectRegistryRequest = {
 } & ReturnType<typeof projectAction>;
 
 export function parseDesktopCommand(value: unknown) {
-    if (typeof value !== "object" || value === null)
-        throw new Error("Invalid board desktop request");
+    if (typeof value !== "object" || value === null) throw new Error(desktopRequestIssue.request);
     const command = value as DesktopFields;
     const { kind, id, target, cwd, roots, retireOnNavigation } = command;
     switch (kind) {
@@ -162,10 +162,10 @@ export function parseDesktopCommand(value: unknown) {
         case "watch-conversation":
             return parseConversationWatch(id, target);
         case "watch-main-conversation":
-            if (!isUuid(id)) throw new Error("Invalid main conversation watch");
+            if (!isUuid(id)) throw new Error(desktopRequestIssue.watchMain);
             return { kind: "watch-main-conversation" as const, id };
         case "watch-workspace":
-            if (!isUuid(id)) throw new Error("Invalid workspace watch");
+            if (!isUuid(id)) throw new Error(desktopRequestIssue.workspace);
             return {
                 kind: "watch-workspace" as const,
                 id,
@@ -178,9 +178,9 @@ export function parseDesktopCommand(value: unknown) {
 
 function parseConversationWatch(id: unknown, value: unknown): ConversationWatch {
     if (!validThreadId(id) || typeof value !== "object" || value === null)
-        throw new Error("Invalid conversation watch");
+        throw new Error(desktopRequestIssue.watch);
     const { accountId, userId, hostId, threadId, cloud, projectId } = value as DesktopFields;
-    const error = "Invalid conversation watch target";
+    const error = desktopRequestIssue.target;
     const account = parseAccount(accountId, userId, error);
     if (!validThreadId(threadId)) throw new Error(error);
     if (cloud === true) {
@@ -199,7 +199,7 @@ function parseConversationWatch(id: unknown, value: unknown): ConversationWatch 
 function parseAuthenticatedCommand(command: DesktopFields) {
     const { kind, accountId, userId, hostId, threadId, from, to, projectId, roots, besideBoard } =
         command;
-    const account = parseAccount(accountId, userId, "Invalid board account");
+    const account = parseAccount(accountId, userId, desktopRequestIssue.account);
     switch (kind) {
         case "cloud":
             return { kind, ...account, ...parseCloudRequest(command) } satisfies CloudCommand;
@@ -208,17 +208,17 @@ function parseAuthenticatedCommand(command: DesktopFields) {
         case "draft": {
             const { draftId } = command;
             if (typeof draftId !== "string" || !/^client-new-thread:[\da-f-]{36}$/i.test(draftId))
-                throw new Error("Invalid board draft ID");
+                throw new Error(desktopRequestIssue.draft);
             return { kind: "draft" as const, ...account, draftId };
         }
     }
-    if (!validHostId(hostId)) throw new Error("Invalid board host");
+    if (!validHostId(hostId)) throw new Error(desktopRequestIssue.host);
     const owner = { ...account, hostId };
     switch (kind) {
         case "local-project-memberships": {
             const { threadIds } = command;
             if (hostId !== localHostId || !Array.isArray(threadIds) || !threadIds.every(isThreadId))
-                throw new Error("Invalid local project membership request");
+                throw new Error(desktopRequestIssue.memberships);
             return { kind: "local-project-memberships" as const, ...owner, threadIds };
         }
         case "data-home":
@@ -231,11 +231,11 @@ function parseAuthenticatedCommand(command: DesktopFields) {
             return {
                 kind: "new" as const,
                 ...owner,
-                ...parseNewTarget(projectId, roots, "Invalid project target"),
+                ...parseNewTarget(projectId, roots, desktopRequestIssue.destination),
                 ...parseBoardRoute(command),
             };
     }
-    if (!validThreadId(threadId)) throw new Error("Invalid thread ID");
+    if (!validThreadId(threadId)) throw new Error(desktopRequestIssue.thread);
     if (kind === "open") {
         return {
             kind: "open" as const,
@@ -246,7 +246,7 @@ function parseAuthenticatedCommand(command: DesktopFields) {
         };
     }
     if (kind !== "move" || (from !== null && typeof from !== "string") || typeof to !== "string")
-        throw new Error("Invalid board desktop request");
+        throw new Error(desktopRequestIssue.request);
     return { kind: "move" as const, ...owner, threadId, from, to };
 }
 
@@ -293,7 +293,7 @@ export function boardDesktopRequest(
     const send = () =>
         execute(desktopWorldSource(saved ? ({ ...command, saved } as DesktopCommand) : command));
     if (command.kind === "cloud" && command.action === "change") {
-        if (!cloud) throw new Error("此桌面运行时未开放云端写入");
+        if (!cloud) throw new Error(desktopRequestIssue.cloud);
         return cloud.change(command, (change, receipt) => {
             const bound = change.kind === "archive" ? { archiveReceipt: receipt } : {};
             return execute(
