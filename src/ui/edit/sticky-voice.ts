@@ -18,19 +18,15 @@ export function useStickyVoice(
         },
     });
 
-    function start(event: MouseEvent, shortcut?: Dictate) {
+    function start(event: MouseEvent) {
         const field = input.value;
-        if (!field?.closest("dialog")?.open || (shortcut && shortcut !== dictate.value)) return;
+        if (!field?.closest("dialog")?.open) return;
         const original = text.value;
-        const begin = shortcut ? original.length : field.selectionStart;
-        const end = shortcut ? original.length : field.selectionEnd;
+        const begin = field.selectionStart;
+        const end = field.selectionEnd;
         const before = original.slice(0, begin);
         const after = original.slice(end);
-        const insert = (part: string) => {
-            const separate =
-                shortcut && before.trim() && !before.endsWith("\n") && !part.startsWith("\n");
-            return before + (separate ? "\n" : "") + part + after;
-        };
+        const insert = (part: string) => before + part + after;
         let selection: [number, number] = [begin, end];
         return voice.start(event, {
             preview: (part) => {

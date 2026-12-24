@@ -37,7 +37,6 @@ import { motionEnabled } from "../session-motion";
 import { StickyMic } from "../shared/card/StickyMic";
 import { stickyTone } from "../shared/card/sticky-color";
 import { stickyPrompt } from "../shared/card/sticky-prompts";
-import type { DictationShortcut } from "./board-voice";
 import { reasonDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
 import { useStickyVoice } from "./sticky-voice";
@@ -97,11 +96,10 @@ function animate(back: boolean) {
     return animation.finished.catch(() => undefined);
 }
 
-function reveal(voice?: DictationShortcut) {
+function reveal() {
     source?.setAttribute("data-lifted", "");
     input.value?.focus({ preventScroll: true });
     animate(false);
-    if (voice) void start(voice.event, voice.run);
 }
 
 function lock(value: boolean) {

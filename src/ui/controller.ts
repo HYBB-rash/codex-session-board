@@ -276,7 +276,7 @@ export function startBoardPage(
                     else if (!creatingNow())
                         void openSession(current.id, () => openConversation(current.id, origin));
                 },
-                dictate,
+                reason: edits.reason,
                 edit: edits.open,
                 assign: assignment.open,
                 archive: archive.click,

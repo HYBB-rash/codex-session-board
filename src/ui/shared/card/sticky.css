@@ -41,13 +41,15 @@
 }
 .sticky-sheet::before,
 .sticky-note::before,
+.sticky-recorder::before,
 .sticky-paper::after {
     content: "";
     position: absolute;
     pointer-events: none;
 }
 .sticky-sheet::before,
-.sticky-note::before {
+.sticky-note::before,
+.sticky-recorder::before {
     top: -7px;
     width: 58px;
     height: 16px;
@@ -84,13 +86,15 @@
         0 100%
     );
 }
-#board .sticky-strip {
+#board .sticky-strip,
+#board .sticky-tools:has(.sticky-recorder, .sticky-feedback) {
     --fold: 15px;
     width: calc(100% + 10px);
     margin: -22px -5px 24px;
     transform: rotate(-0.65deg);
 }
-#board .sticky-strip :is(.sticky-note, .sticky-mic) {
+#board .sticky-strip :is(.sticky-note, .sticky-mic),
+#board .sticky-recorder :is(.sticky-cancel, .sticky-stop) {
     background: none;
     color: var(--paper-ink);
     border: 0;
@@ -112,10 +116,11 @@
     justify-content: space-between;
     align-items: flex-start;
 }
-#board .sticky-strip .sticky-note:has(+ .sticky-mic) {
+#board .sticky-strip .sticky-note:has(+ :is(.sticky-mic, .sticky-recorder)) {
     padding-right: calc(9px + var(--mic-size, 31px));
 }
-#board .sticky-strip .sticky-mic {
+#board .sticky-strip .sticky-mic,
+#board .sticky-recorder :is(.sticky-cancel, .sticky-stop) {
     position: absolute;
     top: calc(27px - var(--mic-size, 31px) / 2);
     right: 4px;
@@ -124,9 +129,78 @@
     padding: 0;
 }
 @media (any-pointer: coarse) {
-    .sticky-strip {
+    .sticky-paper {
         --mic-size: 40px;
     }
+}
+#board .sticky-note:has(+ .sticky-recorder) {
+    visibility: hidden;
+}
+.sticky-recorder {
+    border: none;
+    margin: 0;
+    min-width: 0;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px calc(13px + var(--mic-size, 31px) * 2) 0 13px;
+    user-select: none;
+    touch-action: pan-y;
+    font-size: 14px;
+}
+.sticky-recorder .voice-state {
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+#board .sticky-recorder .sticky-cancel {
+    right: calc(5px + var(--mic-size, 31px));
+    border-radius: 50%;
+}
+#board .sticky-recorder .sticky-cancel:hover {
+    background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
+}
+#board .sticky-recorder .sticky-stop {
+    background: #bd3438;
+    border-radius: 50%;
+}
+#board .sticky-recorder .sticky-stop:hover {
+    background: #a32229;
+}
+.sticky-stop::after {
+    content: "";
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    background: white;
+}
+.sticky-wave {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    height: 29px;
+    gap: 1px;
+    min-width: 0;
+}
+.sticky-wave i {
+    flex: 0 1 3px;
+    border-radius: 3px;
+    background: var(--paper-ink);
+    opacity: 0.78;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .sticky-wave i {
+        transition: height 60ms linear;
+    }
+}
+.sticky-feedback {
+    padding: 0 14px 10px;
+    font-size: 12px;
+    line-height: 1.4;
 }
 #board .card:nth-child(even) .sticky-strip {
     transform: rotate(0.5deg);
@@ -147,13 +221,35 @@
     -webkit-line-clamp: 3;
     text-wrap: pretty;
 }
+.card-title-row:has(.sticky-recorder, .sticky-feedback) {
+    display: flex;
+    flex-direction: column-reverse;
+}
+#board .card-actions:has(.sticky-recorder, .sticky-feedback) {
+    display: contents;
+    pointer-events: auto;
+}
+.card-actions:has(.sticky-recorder, .sticky-feedback) > :not(.sticky-tools) {
+    display: none;
+}
+.sticky-tools:has(.sticky-recorder, .sticky-feedback) {
+    min-height: 54px;
+    color: var(--paper-ink);
+    align-items: center;
+    cursor: default;
+}
+.sticky-tools .sticky-feedback {
+    order: -1;
+    flex: 1;
+    padding: 12px;
+}
 .sticky-tools {
     display: flex;
     filter: none;
     color: var(--muted);
     color-scheme: inherit;
 }
-.sticky-tools::after,
+.sticky-tools:not(:has(.sticky-recorder, .sticky-feedback))::after,
 .sticky-tools .sticky-note::before {
     content: none;
 }

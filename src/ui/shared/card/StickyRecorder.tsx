@@ -1,0 +1,179 @@
+import { defineComponent, nextTick, ref, shallowRef, watch } from "vue";
+import type { Dictate } from "../../../extensions/desktop/sticky-dictation";
+import type { BoardControls } from "../../columns";
+import { reasonDraft } from "../../edit/drafts";
+import { useVoiceSession } from "../../edit/voice-session";
+import type { BoardSession } from "../../session";
+import { StickyMic } from "./StickyMic";
+
+interface RecorderProps {
+    session: BoardSession;
+    dependencies: BoardControls;
+    run: Dictate;
+}
+
+function Wave({ levels, elapsed }: { levels: number[]; elapsed: number }) {
+    const clock = Math.floor(elapsed / 60) + ":" + String(elapsed % 60).padStart(2, "0");
+    return (
+        <>
+            <span class="voice-state voice-recording" role="status" aria-label="录音中">
+                <span aria-hidden="true">{clock}</span>
+            </span>
+            <span class="sticky-wave" aria-hidden="true">
+                {levels.map((level, index) => (
+                    <i key={index} style={{ height: `${3 + Math.round(level * 24)}px` }} />
+                ))}
+            </span>
+        </>
+    );
+}
+
+function useCardSpeech(props: RecorderProps) {
+    const { session, dependencies, run } = props;
+    const { reason } = dependencies;
+    const notice = ref("");
+    const levels = shallowRef<number[]>([]);
+    function available() {
+        if (!dependencies.currentMove(session) || dependencies.editorOpen()) return;
+        return reason.dictate(session)?.run === run ? run : undefined;
+    }
+    const voice = useVoiceSession(available, notice);
+
+    async function commit(part: string, stoppedByUser: boolean) {
+        const text = [session.deferReason?.trimEnd(), part.trim()].filter(Boolean).join("\n");
+        if (!stoppedByUser || text.length > 2000) {
+            reasonDraft(session, text);
+            notice.value =
+                text.length > 2000
+                    ? "超过 2000 字，已留作草稿。请点铅笔精简。"
+                    : "听写已自动结束，请点铅笔核对草稿。";
+            return;
+        }
+        try {
+            await reason.save(session, text);
+        } catch {
+            if (!dependencies.currentMove(session)) return;
+            if (reasonDraft(session) === undefined) reasonDraft(session, text);
+            notice.value = "保存失败，已保留草稿。请点铅笔核对。";
+        }
+    }
+    function start(event: MouseEvent) {
+        event.stopPropagation();
+        if (
+            !event.isTrusted ||
+            dependencies.drag.source ||
+            !dependencies.actions(session).canOpenEditor
+        )
+            return;
+        if (reasonDraft(session) !== undefined) {
+            notice.value = "有未保存的便签，请先点铅笔核对。";
+            return;
+        }
+        notice.value = "";
+        levels.value = Array(29).fill(0);
+        void voice.start(event, {
+            level: (value) => {
+                levels.value = [...levels.value.slice(1), value];
+            },
+            commit,
+            closed() {
+                levels.value = [];
+            },
+        });
+    }
+    return { ...voice, start, notice, levels };
+}
+
+export const StickyRecorder = defineComponent(
+    (props: RecorderProps) => {
+        const { phase, elapsed, levels, start, stop, cancel, notice } = useCardSpeech(props);
+        const mic = ref<HTMLButtonElement>();
+        const area = ref<HTMLElement>();
+        watch(phase, async (current, previous) => {
+            const restore = area.value?.matches(":focus-within");
+            await nextTick();
+            if (current && (!previous || (restore && current === "转录中")))
+                area.value?.focus({ preventScroll: true });
+            if (!current && restore) mic.value?.focus({ preventScroll: true });
+        });
+        function keydown(event: KeyboardEvent) {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            event.preventDefault();
+            cancel();
+        }
+        return () => {
+            const recording = phase.value === "录音中";
+            if (phase.value)
+                return (
+                    <fieldset
+                        ref={area}
+                        class="sticky-recorder"
+                        aria-label="便利贴听写"
+                        data-codex-escape-boundary=""
+                        tabindex={-1}
+                        onKeydown={keydown}>
+                        {recording ? (
+                            <Wave elapsed={elapsed.value} levels={levels.value} />
+                        ) : (
+                            <span role="status">
+                                {phase.value === "启动中" ? "正在准备中…" : "正在转录…"}
+                            </span>
+                        )}
+                        <button
+                            type="button"
+                            class="sticky-cancel"
+                            aria-label="取消听写"
+                            title="取消听写"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                cancel();
+                            }}>
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+                                <path
+                                    d="M4 4l8 8M4 12l8-8"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.7"
+                                    stroke-linecap="round"
+                                />
+                            </svg>
+                        </button>
+                        {recording && (
+                            <button
+                                type="button"
+                                class="sticky-stop"
+                                aria-label="停止并保存"
+                                title="停止并保存"
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    if (event.isTrusted) stop();
+                                }}
+                            />
+                        )}
+                    </fieldset>
+                );
+            return (
+                <>
+                    <button
+                        ref={mic}
+                        type="button"
+                        class="sticky-mic"
+                        data-action="dictate-defer-reason"
+                        aria-label={`听写搁置原因：${props.session.title}`}
+                        title="使用 Codex 听写，停止后直接保存到便利贴"
+                        disabled={!props.dependencies.actions(props.session).canOpenEditor}
+                        onClick={start}>
+                        <StickyMic />
+                    </button>
+                    {notice.value && (
+                        <div class="sticky-feedback" role="alert">
+                            {notice.value}
+                        </div>
+                    )}
+                </>
+            );
+        };
+    },
+    { props: ["session", "dependencies", "run"] },
+);

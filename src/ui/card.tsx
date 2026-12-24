@@ -5,7 +5,7 @@ import { microphoneKey } from "./edit/board-voice";
 import { type BoardSession, canResumeCloud, cloudSourceLabels } from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
-import { StickyMic } from "./shared/card/StickyMic";
+import { StickyRecorder } from "./shared/card/StickyRecorder";
 import { stickyColor } from "./shared/card/sticky-color";
 
 type CardActions = SessionCardActions["actions"];
@@ -59,12 +59,7 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
         editable &&
         !actions.readOnly &&
         !session.canVerifyCloudEdit &&
-        dependencies.dictate(session);
-    function dictate(event: MouseEvent) {
-        event.stopPropagation();
-        if (event.isTrusted && grant && !dependencies.drag.source)
-            dependencies.edit(session, "edit-defer-reason", { event, run: grant.run });
-    }
+        dependencies.reason.dictate(session);
     return withDirectives(
         <div class={["sticky-paper", text ? "sticky-strip" : "sticky-tools"]}>
             <button
@@ -80,18 +75,12 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
                 {editable && <Pencil />}
             </button>
             {grant && (
-                <button
+                <StickyRecorder
                     key={microphoneKey(session, grant)}
-                    type="button"
-                    class="sticky-mic"
-                    data-action="dictate-defer-reason"
-                    aria-label={`听写搁置原因：${session.title}`}
-                    aria-haspopup="dialog"
-                    title="听写搁置原因，录音将交由 Codex 官方服务转录"
-                    disabled={!actions.canOpenEditor}
-                    onClick={dictate}>
-                    <StickyMic />
-                </button>
+                    session={session}
+                    dependencies={dependencies}
+                    run={grant.run}
+                />
             )}
         </div>,
         [[stickyColor, session]],
@@ -272,7 +261,7 @@ function openFromCard({ session, model, dependencies }: SessionCardProps, event:
     if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
     const origin = event.currentTarget as HTMLElement;
     const control = event.target.closest(
-        "button,a,input,select,textarea,details,dialog,[popover],.card-actions,.side-chat-activity",
+        "button,a,input,select,textarea,details,dialog,[popover],.card-actions,.side-chat-activity,.sticky-paper",
     );
     const title = control?.matches("button.card-title") === true;
     if (title || !origin.contains(control))

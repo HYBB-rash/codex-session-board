@@ -2,8 +2,7 @@ import { ref, shallowRef } from "vue";
 import type { BoardDependencies } from "./columns";
 import { type BoardSession, canChooseSessionState } from "./session";
 
-const stickySelector =
-    'button[data-action="edit-defer-reason"], button[data-action="dictate-defer-reason"]';
+const stickySelector = ".sticky-strip button, .sticky-strip";
 
 function leftSticky(button: HTMLElement, start: PointerEvent, event: PointerEvent) {
     const { clientX: x, clientY: y } = event;
@@ -16,14 +15,14 @@ function leftSticky(button: HTMLElement, start: PointerEvent, event: PointerEven
 }
 
 function guardStickyPress(viewport: HTMLElement, signal: AbortSignal) {
-    let press: { button: HTMLButtonElement; start: PointerEvent } | undefined;
+    let press: { button: HTMLElement; start: PointerEvent } | undefined;
     let blocked: number | undefined;
 
     function begin(event: PointerEvent) {
         blocked = undefined;
         press = undefined;
         if (event.button !== 0 || !(event.target instanceof Element)) return;
-        const button = event.target.closest<HTMLButtonElement>(stickySelector);
+        const button = event.target.closest<HTMLElement>(stickySelector);
         if (!button) return;
         press = { button, start: event };
         if (event.isTrusted) button.setPointerCapture(event.pointerId);

@@ -3,11 +3,6 @@ import type { Dictate, desktopDictation } from "../../extensions/desktop/sticky-
 import { type BoardSession, sessionRevision } from "../session";
 import { stickyIdentity } from "../shared/card/sticky-preferences";
 
-export interface DictationShortcut {
-    readonly event: MouseEvent;
-    readonly run: Dictate;
-}
-
 export type OpenDictation = typeof desktopDictation;
 interface Grant {
     readonly number: number;

@@ -64,7 +64,9 @@ function observeColumn(root: HTMLElement) {
             a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
         );
         if (!rows.length) return;
-        const lifted = rows.find(([button]) => button.hasAttribute("data-lifted"));
+        const lifted = rows.find(([button]) =>
+            button.matches("[data-lifted], :has(.sticky-recorder)"),
+        );
         const pinned = lifted && { key: lifted[1], tone: stickyTone(lifted[0]) };
         const colors = palette(
             rows.map(([, key]) => key),
