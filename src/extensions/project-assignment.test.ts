@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import { storageIssue } from "../i18n/wire/storage.js";
 import { boardStorageChannels } from "../runtime/board/authority/storage.js";
 import {
@@ -275,7 +277,8 @@ async function retryConflict(operation: () => Promise<unknown>) {
     try {
         await operation();
     } catch (error) {
-        assert.match(String(error), /账本已变更/);
+        assert.ok(error instanceof Error);
+        assert.equal(error.message, serviceEditIssue.ledger);
         await operation();
     }
 }
@@ -336,7 +339,9 @@ test("project assignment verifies a lost native acknowledgment and rejects the w
         const confirmation = assignmentRequest(service);
         const assign = (projectId: string) =>
             service.request("/api/project/assign", { ...confirmation, projectId });
-        await assert.rejects(assign("local-project"), /主机或工作目录不一致/);
+        await assert.rejects(assign("local-project"), {
+            message: serviceHostIssue.projectMismatch,
+        });
         assert.deepEqual(writes, []);
         assert.deepEqual(await assign(confirmation.projectId), { ok: true });
         assert.deepEqual(await assign(confirmation.projectId), { ok: true });
@@ -358,7 +363,9 @@ test("project assignment rechecks activity before sending a native write", async
     await service.refresh();
     const confirmation = assignmentRequest(service);
     transport.archiveExternally();
-    await assert.rejects(service.request("/api/project/assign", confirmation), /已归档/);
+    await assert.rejects(service.request("/api/project/assign", confirmation), {
+        message: serviceEditIssue.archived,
+    });
     assert.deepEqual(writes, []);
 });
 
@@ -377,7 +384,9 @@ test("project assignment rejects a confirmation from a retired connection", asyn
             state,
         });
     await service.refresh();
-    await assert.rejects(service.request("/api/project/assign", previous), /项目分配确认已失效/);
+    await assert.rejects(service.request("/api/project/assign", previous), {
+        message: serviceEditIssue.confirmation,
+    });
     assert.deepEqual(writes, []);
     assert.deepEqual(await service.request("/api/project/assign", assignmentRequest(service)), {
         ok: true,
@@ -397,7 +406,9 @@ test("project assignment rejects a confirmation from a previous visit to the sam
         transport.setAccount(account);
         await service.refresh();
     }
-    await assert.rejects(service.request("/api/project/assign", previous), /项目分配确认已失效/);
+    await assert.rejects(service.request("/api/project/assign", previous), {
+        message: serviceEditIssue.confirmation,
+    });
     assert.deepEqual(writes, []);
     assert.deepEqual(await service.request("/api/project/assign", assignmentRequest(service)), {
         ok: true,
@@ -410,12 +421,12 @@ for (const [name, change, error] of [
         "a concurrent project assignment",
         (host: ReturnType<typeof transportFixture>) =>
             host.assignExternallyDuringPreflight("other-project"),
-        /项目归属已变更/,
+        { message: serviceEditIssue.assignment },
     ],
     [
         "a changed project root",
         (host: ReturnType<typeof transportFixture>) => host.replaceProjectRoot("/somewhere/else"),
-        /主机或工作目录不一致/,
+        { message: serviceHostIssue.projectMismatch },
     ],
 ] as const) {
     test(`project assignment preserves ${name} after confirmation`, async (context) => {
@@ -492,7 +503,9 @@ test("manual confirmation cannot write after archival during the native project 
     const { id, projectAssignmentRevision: revision } = await fixture.card();
     fixture.set(undefined, fixture.archiveExternally);
     const input = { id, revision, confirmed: true, projectId: localAssignment.projectId };
-    await assert.rejects(fixture.service.request("/api/project/assign", input), /已归档/);
+    await assert.rejects(fixture.service.request("/api/project/assign", input), {
+        message: serviceEditIssue.archived,
+    });
     assert.deepEqual(fixture.writes, []);
 });
 
@@ -560,7 +573,9 @@ test("manual assignment rechecks the native selection after confirmation", async
     assert.ok(revision);
     fixture.set({ kind: "project", projectId: "another" });
     const input = { id, revision, confirmed: true, projectId: localAssignment.projectId };
-    await assert.rejects(fixture.service.request("/api/project/assign", input), /归属已变更/);
+    await assert.rejects(fixture.service.request("/api/project/assign", input), {
+        message: serviceEditIssue.assignment,
+    });
     assert.deepEqual(fixture.writes, []);
 });
 
@@ -570,7 +585,9 @@ test("an explicit projectless choice invalidates a previous manual assignment co
     assert.ok(revision);
     fixture.set({ kind: "projectless" });
     const input = { id, revision, confirmed: true, projectId: localAssignment.projectId };
-    await assert.rejects(fixture.service.request("/api/project/assign", input), /确认已失效/);
+    await assert.rejects(fixture.service.request("/api/project/assign", input), {
+        message: serviceEditIssue.confirmation,
+    });
     assert.deepEqual(fixture.writes, []);
     const next = await fixture.card();
     assert.ok(next.projectAssignmentRevision);
@@ -781,7 +798,7 @@ async function verifyOpenedDraftReplay(
     const request = (hostId: string) =>
         service.request("/api/new", { projectId, operationId, hostId });
     assert.deepEqual(await request(remote), { ok: true, operationId });
-    await assert.rejects(request(localHostId), /连接不可用/);
+    await assert.rejects(request(localHostId), { message: serviceHostIssue.connection });
     desktop.receive({
         type: "codex-app-server-connection-changed",
         hostId: remote,
@@ -793,7 +810,7 @@ async function verifyOpenedDraftReplay(
         false,
     );
     assert.deepEqual(await request(remote), { ok: true, operationId });
-    await assert.rejects(request(localHostId), /连接不可用/);
+    await assert.rejects(request(localHostId), { message: serviceHostIssue.connection });
 }
 
 test("overlapping requests share one native draft open and can resume after registration", {
@@ -813,14 +830,20 @@ test("overlapping requests share one native draft open and can resume after regi
         const operationId = "00000000-0000-4000-8000-000000000025";
         const request = (projectId = target.id, hostId = remote) =>
             service.request("/api/new", { projectId, operationId, hostId });
-        await assert.rejects(request(target.id, localHostId), /连接不可用/);
+        await assert.rejects(request(target.id, localHostId), {
+            message: serviceHostIssue.connection,
+        });
         assert.deepEqual(stages, []);
         const first = request();
         await registration.entered.promise;
         const duplicate = request();
         try {
-            await assert.rejects(request("local-project", localHostId), /已用于其他项目/);
-            await assert.rejects(request(target.id, localHostId), /连接不可用/);
+            await assert.rejects(request("local-project", localHostId), {
+                message: serviceEditIssue.reused,
+            });
+            await assert.rejects(request(target.id, localHostId), {
+                message: serviceHostIssue.connection,
+            });
             assert.deepEqual(calls, [project.id]);
             assert.deepEqual(stages, ["starting"]);
         } finally {
