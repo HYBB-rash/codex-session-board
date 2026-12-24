@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { sha256Hex } from "../encoding.js";
 import { accountKey } from "./identity.js";
 import type { DesktopModules } from "./native-modules.js";
@@ -45,6 +45,7 @@ async function fixture(version = build, scopeOverride?: string) {
         bound: true,
         firstFrame: Promise.resolve(),
         ambiguous: false,
+        stream: { getTracks: () => [] },
     };
     let requestStop: () => void;
 
@@ -70,7 +71,7 @@ async function fixture(version = build, scopeOverride?: string) {
         },
         async start() {
             calls.push("start");
-            return { getTracks: () => [] };
+            return state.stream;
         },
         async finish(options?: { finalizePendingCapture?: boolean }) {
             calls.push(options?.finalizePendingCapture ? "flush" : "finish");
@@ -155,10 +156,10 @@ async function fixture(version = build, scopeOverride?: string) {
         loader,
         state,
         open,
-        begin() {
+        begin(level?: (value: number) => void) {
             const listen = open();
             assert.ok(listen);
-            return listen(input);
+            return listen(level ? { ...input, level } : input);
         },
         input,
         change,
@@ -328,4 +329,125 @@ test("an account grant cannot outlive the visible board or be reused on reauthor
     await turn();
     assert.equal(f.open(), undefined);
     assert.equal(f.watchers.size, 0);
+});
+
+function audioProbe(t: TestContext) {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const previous = globalThis.AudioContext;
+    const graph = {
+        streams: [] as MediaStream[],
+        connections: [] as unknown[],
+        closed: 0,
+        disconnected: 0,
+        sample: 0,
+        fail: "",
+    };
+    const analyser = {
+        fftSize: 2048,
+        getFloatTimeDomainData(frame: Float32Array) {
+            if (graph.fail === "read") throw new Error("device lost");
+            frame.fill(graph.sample);
+        },
+        disconnect: () => graph.disconnected++,
+    };
+    function Context() {
+        return {
+            createMediaStreamSource(stream: MediaStream) {
+                graph.streams.push(stream);
+                if (graph.fail === "source") throw new Error("source unavailable");
+                return {
+                    connect: (target: unknown) => graph.connections.push(target),
+                    disconnect: () => graph.disconnected++,
+                };
+            },
+            createAnalyser: () => analyser,
+            async close() {
+                graph.closed++;
+            },
+        };
+    }
+    Reflect.set(globalThis, "AudioContext", Context);
+    t.after(() => Reflect.set(globalThis, "AudioContext", previous));
+    return { graph, analyser };
+}
+
+function listenWithLevels(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
+    const levels: number[] = [];
+    const result = f.begin((level) => levels.push(level));
+    t.after(async () => {
+        f.controller.abort();
+        await result.catch(() => undefined);
+    });
+    return { levels, result };
+}
+
+test("only a requested meter samples the existing stream after startup and until stop", async (t) => {
+    const { graph, analyser } = audioProbe(t);
+    const unmetered = await fixture();
+    const done = unmetered.begin();
+    await turn();
+    unmetered.stop();
+    await done;
+    const f = await fixture();
+    let ready!: () => void;
+    f.state.firstFrame = new Promise<void>((resolve) => {
+        ready = resolve;
+    });
+    const { levels, result } = listenWithLevels(t, f);
+    await turn();
+    assert.equal(graph.streams.length, 0);
+    ready();
+    await turn();
+    assert.equal(graph.streams.length, 1);
+    assert.equal(graph.streams[0], f.state.stream);
+    assert.deepEqual(graph.connections, [analyser]);
+    for (const sample of [0, 0.001, 0.01, 0.08, 1]) {
+        graph.sample = sample;
+        t.mock.timers.tick(40);
+    }
+    assert.deepEqual(levels.slice(0, 2), [0, 0]);
+    assert.ok((levels[2] ?? 0) > 0 && (levels[2] ?? 1) < (levels[3] ?? 0));
+    assert.equal(levels[4], 1);
+    f.stop();
+    assert.equal(graph.disconnected, 2);
+    assert.equal(graph.closed, 1);
+    t.mock.timers.tick(200);
+    assert.equal(levels.length, 5);
+    assert.equal(await result, "等周五");
+    assert.equal(graph.closed, 1);
+});
+
+test("cancellation and withdrawn access stop metering synchronously", async (t) => {
+    const { graph } = audioProbe(t);
+    for (const cause of ["cancel", "window", "account", "board"]) {
+        const f = await fixture();
+        const started = graph.closed;
+        const { levels, result } = listenWithLevels(t, f);
+        await turn();
+        if (cause === "cancel") f.controller.abort();
+        if (cause === "window") f.binding.abortController.abort();
+        if (cause === "account") f.change("account", "other");
+        if (cause === "board") f.board.abort();
+        assert.equal(graph.closed, started + 1);
+        await assert.rejects(result);
+        t.mock.timers.tick(80);
+        assert.equal(levels.length, 0);
+    }
+});
+
+test("meter setup and sample errors release only the meter", async (t) => {
+    const { graph } = audioProbe(t);
+    for (const cause of ["source", "read"]) {
+        const f = await fixture();
+        const started = graph.closed;
+        graph.fail = cause;
+        const { levels, result } = listenWithLevels(t, f);
+        await turn();
+        t.mock.timers.tick(80);
+        assert.equal(levels.length, 0);
+        assert.equal(graph.closed, started + 1);
+        f.stop();
+        assert.equal(await result, "等周五");
+        assert.equal(graph.closed, started + 1);
+    }
 });

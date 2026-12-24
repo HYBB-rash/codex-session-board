@@ -40,6 +40,7 @@ type Recorder = new (
 
 interface VoiceInput {
     signal: AbortSignal;
+    level?(value: number): void;
     recording(stop: () => void): void;
     stopping(): void;
     preview(text: string): void;
@@ -278,6 +279,48 @@ async function record(native: Native, input: VoiceInput) {
     }
 }
 
+function speechLevel(samples: Float32Array) {
+    let power = 0;
+    for (const sample of samples) power += sample * sample;
+    const decibels = 10 * Math.log10(power / samples.length);
+    return decibels > -50 ? Math.min(1, (decibels + 50) / 40) : 0;
+}
+
+function monitorLevel(stream: MediaStream, update: (level: number) => void) {
+    let context: AudioContext | undefined;
+    let source: MediaStreamAudioSourceNode | undefined;
+    let analyser: AnalyserNode | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function close() {
+        if (!context) return;
+        clearInterval(timer);
+        source?.disconnect();
+        analyser?.disconnect();
+        void context.close().catch(() => undefined);
+        context = undefined;
+    }
+    try {
+        context = new AudioContext();
+        source = context.createMediaStreamSource(stream);
+        analyser = context.createAnalyser();
+        source.connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        if (context.state === "suspended") void context.resume().catch(close);
+        timer = setInterval(() => {
+            if (!context || !analyser) return;
+            try {
+                analyser.getFloatTimeDomainData(samples);
+                update(speechLevel(samples));
+            } catch {
+                close();
+            }
+        }, 40);
+    } catch {
+        close();
+    }
+    return close;
+}
+
 async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceInput) {
     const { scope, abortController } = binding;
     const signal = AbortSignal.any([input.signal, abortController.signal]);
@@ -291,10 +334,12 @@ async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceIn
     let retired = false;
     let prepared = false;
     let finishing = false;
+    let stopMeter: (() => void) | undefined;
     const listeners = new AbortController();
     function fail(reason?: unknown) {
         if (retired) return;
         retired = true;
+        stopMeter?.();
         reject(reason instanceof Error ? reason : new Error("听写已中断"));
     }
     const abort = () => fail();
@@ -318,6 +363,7 @@ async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceIn
         if (finishing || !current()) return;
         if (!prepared) return abort();
         finishing = true;
+        stopMeter?.();
         input.stopping();
         if (current()) {
             try {
@@ -353,6 +399,11 @@ async function captureSpeech({ binding, Capture, valid }: Native, input: VoiceIn
         if (!capture.streamingStart) return abort();
         await capture.streamingStart;
         if (!current() || finishing) return;
+        if (input.level) {
+            stopMeter = monitorLevel(stream, (level) => {
+                if (current()) input.level?.(level);
+            });
+        }
         input.recording(stop);
     }
     try {
