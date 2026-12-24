@@ -406,6 +406,9 @@ const fixture = `<!doctype html>
   .text-conversation-title { font-size: 13px; }
   [class~="font-[510]"] { font-weight: 510; }
   .leading-5 { line-height: 20px; }
+  [data-app-shell-surface-backing]::after {
+    content:"";position:absolute;inset:0 auto 0 0;width:1px;z-index:45;pointer-events:auto;
+  }
   [data-app-shell-main-content-layout]:has(> aside:not([hidden]) > [data-pip-obstacle="thread-summary-panel"])
     > [data-request-input-activity-root] { padding-inline-end: 316px; }
 </style>
@@ -436,6 +439,7 @@ const fixture = `<!doctype html>
     </header>
   </div>
   <div data-app-shell-workspace style="position:relative;isolation:isolate;display:flex;height:600px;width:1464px;overflow:hidden">
+    <div data-app-shell-surface-backing aria-hidden="true" style="position:absolute;inset:0 0 0 260px;pointer-events:none"></div>
     <main data-app-shell-main-surface tabindex="-1" style="flex:1;min-width:0;padding-top:36px;box-sizing:border-box">
     <div style="display:flex;height:100%">
       <div data-app-shell-main-content-layout="thread-edge-scroll" style="position:relative;display:flex;flex-direction:column;flex:1;min-width:0;overflow:hidden">
@@ -664,6 +668,10 @@ const fixture = `<!doctype html>
     if (!near(narrowDraft.top, narrowTitlebar.top) || narrowDraft.left < narrowBoard.left ||
         narrowDraft.right + 20 + 36 > narrowBoard.right)
       throw new Error("the draft popup did not leave room for the controls on resize");
+    const backing = workspace.querySelector("[data-app-shell-surface-backing]");
+    const line = backing.getBoundingClientRect().left + 0.5;
+    if (!conversation.contains(document.elementFromPoint(line, narrowDraft.top + 120)))
+      throw new Error("the native background border overlaps the floating conversation");
     checkNativeSplit("resizing with the side chat open");
     backdrop.click();
     if (openPage.querySelector(scrim) || input.parentElement.inert || document.activeElement !== card ||
@@ -678,7 +686,7 @@ const fixture = `<!doctype html>
     if (!sidePanel.getClientRects().length || !rightTabs.getClientRects().length ||
         sidePanel.querySelector("input").value !== "side chat draft" ||
         getComputedStyle(content).width !== content.style.width ||
-        getComputedStyle(titlebar).position === "fixed")
+        getComputedStyle(titlebar).position === "fixed" || getComputedStyle(backing).isolation !== "auto")
       throw new Error("dismissing the popup did not restore the existing native tab layout");
     toggleSideChat.click();
     draftEditor.remove();

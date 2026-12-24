@@ -400,6 +400,7 @@ function floatingConversationRules(
 ) {
     return `
         [${PAGE}] { will-change: opacity; }
+        ${WORKSPACE} [data-app-shell-surface-backing][aria-hidden="true"] { isolation: isolate; }
         ${WORKSPACE} [data-app-shell-page-surface]:not([data-app-shell-active-page="false"] *) > :has(> ${MAIN_SURFACE}) {
             clip-path: none !important;
         }
