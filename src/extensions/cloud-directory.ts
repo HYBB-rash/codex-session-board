@@ -1,3 +1,4 @@
+import { cloudIssue } from "../i18n/wire/cloud.js";
 import { object } from "../object.js";
 import {
     type CloudActivity,
@@ -124,13 +125,13 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
     >(value);
     const id = raw?.[exact ? "conversation_id" : "id"];
     if (!raw || !isThreadId(id) || typeof raw.is_archived !== "boolean")
-        throw new Error("App 云端会话回执不完整");
+        throw new Error(cloudIssue.incompleteReply);
     if (
         raw.gizmo_id != null &&
         (typeof raw.gizmo_id !== "string" || !/^g-[\da-z-]{1,100}$/i.test(raw.gizmo_id))
     )
-        throw new Error("App 云端 Gizmo ID 无效");
-    if (raw.conversation_origin !== "tpp") throw new Error("App 云端会话来源无效");
+        throw new Error(cloudIssue.projectId);
+    if (raw.conversation_origin !== "tpp") throw new Error(cloudIssue.originMissing);
     return {
         id,
         title: typeof raw.title === "string" && raw.title.trim() ? raw.title : "未命名会话",

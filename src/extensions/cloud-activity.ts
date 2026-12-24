@@ -1,3 +1,4 @@
+import { cloudIssue } from "../i18n/wire/cloud.js";
 import { object } from "../object.js";
 import { type Phase, runtimePhase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
@@ -11,7 +12,7 @@ import {
 import { isUuid } from "./desktop/identity.js";
 import { type RecentMessage, recentMessage } from "./recent-message.js";
 
-export const expiredCloudEvidenceMessage = "云端会话缺少当前原生轮次证据，请重新核对";
+export const expiredCloudEvidenceMessage = cloudIssue.expiredEvidence;
 export type CloudRecordEvidence = { id: string; since: number; at: number };
 
 export interface CloudRetry {
@@ -238,7 +239,7 @@ function archiveText(entry: Message): ArchiveTextMessage | undefined {
 
 export function cloudArchiveTranscript(detail: unknown): ArchiveTranscript {
     const branch = selectedMessages(detail);
-    if (!branch) throw new Error("App 未返回可核对的会话记录");
+    if (!branch) throw new Error(cloudIssue.missingRecord);
     const turns: ArchiveTranscript["turns"] = [];
     let turn: ArchiveTranscript["turns"][number] | undefined;
     for (const entry of branch.reverse()) {
@@ -405,7 +406,7 @@ export function cloudActivity(
     const current = handoff ? { ...activity, handoff: true as const } : activity;
     if (request) {
         const { waiting } = request;
-        const reason = waiting === "approval" ? "等待你批准" : "等待你回复";
+        const reason = waiting === "approval" ? cloudIssue.approval : cloudIssue.answer;
         return {
             ...current,
             waiting,
@@ -488,7 +489,7 @@ export function receiptStoppedCloudActivity(
         terminal: true as const,
         at: promptAt,
         termination: "user-stop" as const,
-        reason: "已确认你停止了本轮执行。",
+        reason: cloudIssue.stopped,
         key: JSON.stringify([turnId, "review", ["terminal", "user-stop"]]),
     };
     return {

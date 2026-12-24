@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { cloudRouteMarkers } from "./cloud.js";
 import {
     activeConversationMarkers,
@@ -160,7 +161,7 @@ export function cloudOperation(modules: DesktopModules, markers: string[], requi
     for (const method of ["Ad", "Nw", "iG", "tx", "Vv", "eZ", "mv"]) {
         if (Object.hasOwn(resolved, method) && typeof resolved[method] !== "function") {
             if (!required) return {};
-            throw new Error("客户端会话操作接口异常");
+            throw new Error(cloudIssue.invalidActions);
         }
     }
     return resolved;

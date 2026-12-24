@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { cloudConversation } from "../cloud-directory.js";
 import { cloudWorld, parseCloudRequest } from "./cloud.js";
 
@@ -20,7 +21,7 @@ test("project selection never prefetches permissions or dispatches a move", asyn
     const lookup = { ...owner, action: "project-targets" };
     await assert.rejects(
         cloudWorld(lookup as unknown as Parameters<typeof cloudWorld>[0], ...ports),
-        /客户端原生菜单/,
+        { message: cloudIssue.nativeOnly },
     );
     assert.throws(() => parseCloudRequest(lookup));
     const request = {
@@ -31,10 +32,10 @@ test("project selection never prefetches permissions or dispatches a move", asyn
         retryPending: true,
         change: { kind: "project", projectId: null, previousProjectId: work.projectId },
     };
-    assert.throws(() => parseCloudRequest(request), /客户端原生菜单/);
+    assert.throws(() => parseCloudRequest(request), { message: cloudIssue.nativeProject });
     const result = await cloudWorld(
         request as unknown as Parameters<typeof cloudWorld>[0],
         ...ports,
     );
-    assert.deepEqual(result, { status: "rejected", message: "请在客户端原生菜单中调整会话项目" });
+    assert.deepEqual(result, { status: "rejected", message: cloudIssue.nativeProject });
 });

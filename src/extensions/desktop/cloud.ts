@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
 import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
@@ -69,7 +70,7 @@ export interface CloudReplies {
 function parseLoadedTurnHint(value: unknown): CloudTurnHint {
     const hint = object<"turnId" | "terminal">(value);
     if (!isUuid(hint?.turnId) || typeof hint?.terminal !== "boolean")
-        throw new Error("Invalid App cloud turn hint");
+        throw new Error(cloudIssue.turnHint);
     return { turnId: hint.turnId, terminal: hint.terminal };
 }
 
@@ -88,7 +89,7 @@ function parseCloudRead(
     id: ThreadId,
     { observe, evidence, archiveVisit }: Record<string, unknown>,
 ): CloudRequest {
-    if (archiveVisit !== undefined && !isUuid(archiveVisit)) throw Error("Invalid archive visit");
+    if (archiveVisit !== undefined && !isUuid(archiveVisit)) throw Error(cloudIssue.archiveVisit);
     return {
         action: "read",
         id,
@@ -101,12 +102,12 @@ function parseCloudRead(
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { sidebarArchive, action } = value;
     if (sidebarArchive !== undefined && action !== "change")
-        throw new Error("Invalid sidebar archive operation");
+        throw new Error(cloudIssue.sidebarChange);
     const request = parseAction(value);
     if (request.action === "change" && request.sidebarArchive !== undefined) return request;
     const { expectedOrigin } = value;
     if (expectedOrigin === undefined) return request;
-    if (expectedOrigin !== "tpp") throw new Error("Invalid App cloud conversation origin");
+    if (expectedOrigin !== "tpp") throw new Error(cloudIssue.invalidOrigin);
     switch (request.action) {
         case "read":
         case "open":
@@ -127,7 +128,7 @@ function clientDirectoryRequest(batch: unknown, watch: unknown): CloudRequest {
 }
 
 function observedBlocker(id: ThreadId, watch: unknown): CloudRequest {
-    if (!isUuid(watch)) throw new Error("Invalid App cloud observer");
+    if (!isUuid(watch)) throw new Error(cloudIssue.observer);
     return { action: "observed-blocker", id, watch };
 }
 
@@ -141,7 +142,7 @@ function parseAction(value: Record<string, unknown>): CloudRequest {
         case "new":
             return parseCloudDraft(value);
     }
-    if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
+    if (!isThreadId(id)) throw new Error(cloudIssue.invalidId);
     if (action === "observed-blocker") return observedBlocker(id, watch);
     if (action === "read") return parseCloudRead(id, value);
     if (action === "archive-transcript") return { action, id };
@@ -154,7 +155,7 @@ function parseAction(value: Record<string, unknown>): CloudRequest {
         (boardRoute !== undefined && !isThreadId(boardRoute)) ||
         (openAttempt !== undefined && !isUuid(openAttempt))
     )
-        throw new Error("Invalid App cloud navigation");
+        throw new Error(cloudIssue.invalidRoute);
     return {
         action,
         id,
@@ -165,7 +166,7 @@ function parseAction(value: Record<string, unknown>): CloudRequest {
 }
 
 function parseLoadedDraft(value: unknown) {
-    if (!isLocalCloudDraftId(value)) throw new Error("Invalid App cloud draft ID");
+    if (!isLocalCloudDraftId(value)) throw new Error(cloudIssue.invalidDraft);
     return value;
 }
 
@@ -177,10 +178,10 @@ export function clientRoute(
     projectId: string | null,
 ) {
     const route = object<"mv">(module)?.mv;
-    if (typeof route !== "function") throw new Error("客户端会话路由不可用");
+    if (typeof route !== "function") throw new Error(cloudIssue.routeUnavailable);
     const path = route(id, projectId ? { gizmoId: projectId } : {});
     const expected = cloudConversationPath(id, projectId);
-    if (path !== expected) throw new Error("App 云端会话路由无效");
+    if (path !== expected) throw new Error(cloudIssue.routeMismatch);
     return expected;
 }
 
@@ -204,7 +205,7 @@ function readSelected(
         throw new Error(waitingForClient);
     if (!undo) return row;
     if (row.origin !== undo.origin || row.storedOnly || row.archived || row.nativeReadOnly)
-        throw Error("正在核对撤销后的会话状态");
+        throw Error(cloudIssue.undoPending);
     return { ...row, undoReceipt: undo.receipt };
 }
 
@@ -249,7 +250,7 @@ export async function cloudWorld(
             command.action,
         )
     )
-        throw new Error("此操作请使用客户端原生菜单");
+        throw new Error(cloudIssue.nativeOnly);
     const observe = (
         data: Awaited<ReturnType<typeof readClientData>>,
         observer: ReturnType<typeof watchClientCache>,

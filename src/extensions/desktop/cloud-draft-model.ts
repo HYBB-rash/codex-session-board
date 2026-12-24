@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import type { CloudDraftTarget } from "./cloud-composer.js";
 import { type DesktopModules, mappedExports } from "./native-modules.js";
@@ -6,7 +7,7 @@ import type { DesktopScope } from "./world.js";
 export type DraftModel = { preferWorkMode?: true };
 type Atom = { readonly value: unknown };
 
-const unavailable = "无法核对当前 Work 模式，请在官方新建页面选择模型或稍后重试";
+const unavailable = cloudIssue.modelUnavailable;
 
 export async function cloudDraftModel(
     modules: DesktopModules,

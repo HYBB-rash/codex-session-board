@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import {
     type CloudActivity,
@@ -325,7 +326,7 @@ export function resolveReply(
             at: null,
             state: "review",
             terminal: true,
-            reason: "本轮执行已结束，等待你审阅结果。",
+            reason: cloudIssue.finished,
         },
     };
 }

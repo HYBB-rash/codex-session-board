@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudIssue } from "../i18n/wire/cloud.js";
 import { cloudActivity, cloudArchiveTranscript } from "./cloud-activity.js";
 
 const prompt = (id: string, at: number) => ({ id, author: { role: "user" }, create_time: at });
@@ -54,10 +55,9 @@ test("an archive transcript exposes only visible text on the selected branch", (
             },
         ],
     });
-    assert.throws(
-        () => cloudArchiveTranscript({ current_node: "missing", mapping: {} }),
-        /未返回可核对/,
-    );
+    assert.throws(() => cloudArchiveTranscript({ current_node: "missing", mapping: {} }), {
+        message: cloudIssue.missingRecord,
+    });
 });
 
 test("only a selected and completed answer supplies the reply timestamp", () => {
@@ -136,7 +136,7 @@ test("a visible assistant server interruption blocks the current turn and keeps 
     };
     const failed = cloudActivity(detail, false);
     assert.equal(failed?.phase?.state, "blocked");
-    assert.equal(failed?.phase?.reason, "本轮请求失败，需要处理后重试。");
+    assert.equal(failed?.phase?.terminal, true);
     assert.equal(failed?.phase?.at, 45);
     assert.equal(failed?.replyAt, 20);
     detail.mapping.failure.message = { ...serverError, update_time: 0 };

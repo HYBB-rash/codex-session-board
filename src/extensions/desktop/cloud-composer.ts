@@ -1,3 +1,4 @@
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { object } from "../../object.js";
 import { type CloudActivity, isLoadedCloudActivity } from "../cloud-activity.js";
 import { isCloudProjectId } from "../cloud-directory.js";
@@ -34,7 +35,7 @@ type CloudDraftSubmission = SubmittedCloudDraft & { id: ThreadId; generation: st
 export function parseCloudDraftTarget(mode: unknown, projectId: unknown): CloudDraftTarget {
     if (mode === "work" && (projectId === null || isCloudProjectId(projectId)))
         return { mode, projectId };
-    throw new Error("云端会话的新建位置无效");
+    throw new Error(cloudIssue.draftDestination);
 }
 
 export function parseCloudDraft(input: Record<string, unknown>): CloudDraftRequest {
@@ -44,7 +45,7 @@ export function parseCloudDraft(input: Record<string, unknown>): CloudDraftReque
         !isThreadId(generation) ||
         (boardRoute !== undefined && !isThreadId(boardRoute))
     )
-        throw new Error("云端看板的新建请求已失效");
+        throw new Error(cloudIssue.draftExpired);
     return {
         action: "new",
         ...parseCloudDraftTarget(mode, projectId),
@@ -57,7 +58,7 @@ export function parseCloudDraft(input: Record<string, unknown>): CloudDraftReque
 export function requireCloudPage(pageId: string, generation: string): Element {
     const panel = document.querySelector(`[${cloudPage}="${pageId}"]`);
     if (panel?.getAttribute(cloudGeneration) !== generation)
-        throw new Error("云端看板已停用或工作区已变更");
+        throw new Error(cloudIssue.draftUnavailable);
     return panel;
 }
 
@@ -220,18 +221,18 @@ export async function openCloudComposer(
     selectModel: () => Promise<DraftModel>,
 ) {
     const { startNewConversation: start } = resolve(nativeNewConversationMarkers);
-    if (typeof start !== "function") throw new Error("此 App 构建未提供云端输入页入口");
+    if (typeof start !== "function") throw new Error(cloudIssue.composerMissing);
     current();
     const panel = requireCloudPage(draft.pageId, draft.generation);
     const popup = panel.querySelector(`[${boardNewConversation}]`);
-    if (!popup) throw new Error("原看板的新建会话浮层已关闭");
+    if (!popup) throw new Error(cloudIssue.draftClosed);
     const selection = await selectModel();
     current();
     if (
         requireCloudPage(draft.pageId, draft.generation) !== panel ||
         panel.querySelector(`[${boardNewConversation}]`) !== popup
     )
-        throw new Error("原看板的新建会话浮层已关闭");
+        throw new Error(cloudIssue.draftClosed);
     panel.dispatchEvent(new Event(stopCloudDraftWatch));
     return navigate(draft.boardRoute, () =>
         (start as NativeCloudComposer)(scope, {

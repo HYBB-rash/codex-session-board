@@ -107,6 +107,80 @@ const cloudReason = messages({
         "en-US": "Invalid App cloud conversation change",
         "zh-CN": "无效的云端会话操作",
     },
+    turnHint: { "en-US": "Invalid App cloud turn hint", "zh-CN": "无效的云端轮次提示" },
+    archiveVisit: { "en-US": "Invalid archive visit", "zh-CN": "归档访问已失效" },
+    sidebarChange: { "en-US": "Invalid sidebar archive operation", "zh-CN": "无效的侧栏归档操作" },
+    invalidOrigin: {
+        "en-US": "Invalid App cloud conversation origin",
+        "zh-CN": "无效的云端会话来源",
+    },
+    observer: { "en-US": "Invalid App cloud observer", "zh-CN": "无效的云端会话订阅" },
+    invalidId: { "en-US": "Invalid App cloud conversation ID", "zh-CN": "无效的云端会话 ID" },
+    invalidRoute: { "en-US": "Invalid App cloud navigation", "zh-CN": "无效的云端会话跳转" },
+    invalidDraft: { "en-US": "Invalid App cloud draft ID", "zh-CN": "无效的云端草稿 ID" },
+    routeUnavailable: {
+        "en-US": "The client can’t open session links right now.",
+        "zh-CN": "客户端会话路由不可用",
+    },
+    routeMismatch: { "en-US": "Invalid cloud session route.", "zh-CN": "App 云端会话路由无效" },
+    undoPending: {
+        "en-US": "Checking the session after undo",
+        "zh-CN": "正在核对撤销后的会话状态",
+    },
+    nativeOnly: {
+        "en-US": "Use the client’s own menu for this action.",
+        "zh-CN": "此操作请使用客户端原生菜单",
+    },
+    draftDestination: {
+        "en-US": "Invalid destination for the new cloud session.",
+        "zh-CN": "云端会话的新建位置无效",
+    },
+    draftExpired: {
+        "en-US": "The request to start a cloud session has expired.",
+        "zh-CN": "云端看板的新建请求已失效",
+    },
+    draftUnavailable: {
+        "en-US": "The cloud board is disabled or the workspace changed.",
+        "zh-CN": "云端看板已停用或工作区已变更",
+    },
+    composerMissing: {
+        "en-US": "This client build can’t open the cloud session composer.",
+        "zh-CN": "此 App 构建未提供云端输入页入口",
+    },
+    draftClosed: {
+        "en-US": "The original board’s new session window has closed.",
+        "zh-CN": "原看板的新建会话浮层已关闭",
+    },
+    modelUnavailable: {
+        "en-US":
+            "Can’t verify the current Work mode. Choose a model on the official new session page or try again later.",
+        "zh-CN": "无法核对当前 Work 模式，请在官方新建页面选择模型或稍后重试",
+    },
+    invalidActions: {
+        "en-US": "The client’s session controls are unavailable.",
+        "zh-CN": "客户端会话操作接口异常",
+    },
+    originMissing: { "en-US": "Invalid cloud session source.", "zh-CN": "App 云端会话来源无效" },
+    incompleteReply: {
+        "en-US": "The client returned incomplete cloud session details.",
+        "zh-CN": "App 云端会话回执不完整",
+    },
+    projectId: { "en-US": "Invalid cloud Gizmo ID.", "zh-CN": "App 云端 Gizmo ID 无效" },
+    expiredEvidence: {
+        "en-US": "The current turn couldn’t be verified in the client. Check this session again.",
+        "zh-CN": "云端会话缺少当前原生轮次证据，请重新核对",
+    },
+    missingRecord: {
+        "en-US": "The client didn’t return a verifiable session record.",
+        "zh-CN": "App 未返回可核对的会话记录",
+    },
+    approval: { "en-US": "Waiting for your approval", "zh-CN": "等待你批准" },
+    answer: { "en-US": "Waiting for your reply", "zh-CN": "等待你回复" },
+    stopped: { "en-US": "You stopped this turn.", "zh-CN": "已确认你停止了本轮执行。" },
+    finished: {
+        "en-US": "This turn has ended. Review the result.",
+        "zh-CN": "本轮执行已结束，等待你审阅结果。",
+    },
 });
 
 export const cloudDiagnostics = pairDiagnostics(cloudIssue, (key) => cloudReason(key));

@@ -173,7 +173,7 @@ test("a running turn can wait for explicit App failure without supplying a succe
     changed();
     const failure = await result;
     assert.equal(failure?.phase.state, "blocked");
-    assert.match(failure.phase.reason, /请求失败/);
+    assert.equal(failure.phase.terminal, true);
     assert.equal(failure.replyAt, null);
     assert.equal(watching(), false);
     Object.assign(atoms.Jv.value.reply.message, {

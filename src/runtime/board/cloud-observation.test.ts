@@ -180,7 +180,7 @@ test("an unattributed interruption leaves the ledger intact until a verifiable r
     assert.equal(observeCloudRecord(running, stopped, 20), undefined);
     const failed = observeCloudRecord(running, result("server_error", 45), 20);
     assert.equal(projected(failed), "blocked");
-    assert.equal(failed?.execution?.reason, "本轮请求失败，需要处理后重试。");
+    assert.equal(failed?.execution?.terminal, true);
     assert.equal(failed?.inputVersion, running?.inputVersion);
     assert.equal(observeCloudRecord(failed, result("server_error", 45), 20), undefined);
     const recovered = observeCloudRecord(failed, result("", 65), 20);
