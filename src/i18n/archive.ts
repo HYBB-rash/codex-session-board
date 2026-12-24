@@ -7,6 +7,55 @@ export const archiveText = messages({
     open: { "en-US": "Open", "zh-CN": "打开" },
     restore: { "en-US": "Restore", "zh-CN": "恢复" },
     restoring: { "en-US": "Restoring…", "zh-CN": "恢复中…" },
+    back: { "en-US": "Back to archived sessions", "zh-CN": "返回已归档会话" },
+    reading: { "en-US": "Loading session…", "zh-CN": "正在读取会话…" },
+    noText: { "en-US": "This session has no text messages.", "zh-CN": "此会话没有文本记录。" },
+    you: { "en-US": "You", "zh-CN": "你" },
+    incomplete: {
+        "en-US": "Work shows only archives already loaded in the client.",
+        "zh-CN": "Work 只显示客户端已加载的归档记录。",
+    },
+    checked: { "en-US": "Checked {date}", "zh-CN": "核对于 {date}" },
+    cached: {
+        "en-US": "Last confirmed state. Waiting for the client to verify.",
+        "zh-CN": "上次确认，客户端待核对",
+    },
+    clientUnavailable: {
+        "en-US": "The client hasn’t loaded this conversation yet.",
+        "zh-CN": "客户端尚未加载正文",
+    },
+    hostUnavailable: {
+        "en-US": "Last confirmed state. Host temporarily unavailable.",
+        "zh-CN": "上次确认，主机暂不可用",
+    },
+    pageLoading: { "en-US": "Loading ChatGPT archives…", "zh-CN": "正在读取 ChatGPT 归档…" },
+    more: { "en-US": "Load more ChatGPT archives", "zh-CN": "加载更多 ChatGPT 归档" },
+    loading: { "en-US": "Loading archived sessions…", "zh-CN": "正在读取归档会话…" },
+    partialSearch: {
+        "en-US": "No matches in the archived sessions loaded so far.",
+        "zh-CN": "已读取的归档会话中没有匹配结果。",
+    },
+    partialEmpty: {
+        "en-US": "No archived sessions loaded so far.",
+        "zh-CN": "已读取的记录中暂无归档会话。",
+    },
+    noMatches: { "en-US": "No matching sessions.", "zh-CN": "没有匹配的会话。" },
+    empty: { "en-US": "No archived sessions yet.", "zh-CN": "暂无已归档会话。" },
+    archivedAt: { "en-US": "Archived {date}", "zh-CN": "归档于 {date}" },
+    confirmedAt: { "en-US": "Archive confirmed {date}", "zh-CN": "确认归档于 {date}" },
+    unknownDate: { "en-US": "Archive date unknown", "zh-CN": "归档时间未知" },
+    finding: {
+        "en-US": "Looking up this archived session in the app…",
+        "zh-CN": "正在从 App 读取归档会话…",
+    },
+    active: {
+        "en-US": "The app shows that this session is no longer archived.",
+        "zh-CN": "App 显示此会话当前未归档。",
+    },
+    notListed: {
+        "en-US": "This session isn’t in the current archive list.",
+        "zh-CN": "当前归档列表中没有此会话。",
+    },
     recent: { "en-US": "Recent results", "zh-CN": "近期结果" },
     unread: {
         "en-US": {

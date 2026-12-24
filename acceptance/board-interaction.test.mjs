@@ -989,23 +989,23 @@ async function checkArchive({ find }, { calls, current, holdArchive, holdRestore
     search.value = current().title.slice(0, 3);
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await until(() => find(`${row} button:enabled`), "archive search didn't find the same card");
-    find(`${row} button:first-child`).click();
+    find(`${row} [data-action="open"]`).click();
     await until(
         () => find(".archive-transcript")?.textContent.includes("归档历史中的完整回复"),
         "archived content missing",
     );
-    find(".archive-history > button").click();
-    await until(() => find(`${row} button:last-child`), "return to archive list failed");
+    find('.archive-history [data-action="back"]').click();
+    await until(() => find(`${row} [data-action="restore"]`), "return to archive list failed");
     const releaseRestore = holdRestore();
-    find(`${row} button:last-child`).click();
+    find(`${row} [data-action="restore"]`).click();
     await until(() => !find(row) && find(".card"), "restoring card didn't return immediately");
     requireInBrowser(current().archived, "fixture restored the card ahead of its receipt");
     releaseRestore("rejected");
     await until(
-        () => find(`${row} button:last-child:enabled`) && !find(".card"),
+        () => find(`${row} [data-action="restore"]:enabled`) && !find(".card"),
         "rejected restore didn't roll back",
     );
-    find(`${row} button:last-child`).click();
+    find(`${row} [data-action="restore"]`).click();
     await until(
         () => !find(row) && find(".card") && !current().archived,
         "restored card didn't settle",
@@ -3195,10 +3195,7 @@ async function cloudArchiveReturnFixture(mount) {
         "archive history control missing",
     );
     const history = root.querySelector(".archive-history");
-    const back = () =>
-        Array.from(history.querySelectorAll("button")).find((item) =>
-            item.textContent.includes("返回已归档会话"),
-        );
+    const back = () => history.querySelector('[data-action="back"]');
     requireInBrowser(!reads.length, "the archive head was requested before opening history");
     openHistory.click();
     requireInBrowser(
@@ -3213,7 +3210,7 @@ async function cloudArchiveReturnFixture(mount) {
     };
     root.querySelector("#refresh").click();
     await until(
-        () => reads.length === 1 && history.textContent.includes("正在读取归档会话…"),
+        () => reads.length === 1 && history.querySelector('[data-archive-empty="loading"]'),
         "the open archive did not start reading when the workspace was confirmed",
     );
     requireInBrowser(
@@ -3232,8 +3229,8 @@ async function cloudArchiveReturnFixture(mount) {
     await verifyArchiveSearchLanguage({ root, history, search, cachedButton, reads });
     requireInBrowser(
         !cachedButton.disabled &&
-            cachedRow.querySelector("button:last-child").disabled &&
-            cachedRow.textContent.includes("客户端待核对"),
+            cachedRow.querySelector('[data-action="restore"]').disabled &&
+            cachedRow.dataset.presence === "cachedUnknown",
         "cached archived Work lost its read-only open action or its status",
     );
     cachedButton.click();
@@ -3262,10 +3259,8 @@ async function cloudArchiveReturnFixture(mount) {
     search.dispatchEvent(new Event("input", { bubbles: true }));
     const more = await until(
         () =>
-            history.textContent.includes("已读取的归档会话中没有匹配结果") &&
-            Array.from(history.querySelectorAll("button")).find((button) =>
-                button.textContent.includes("加载更多 ChatGPT 归档"),
-            ),
+            history.querySelector('[data-archive-empty="partialSearch"]') &&
+            history.querySelector('[data-action="more"]'),
         "partial archive search treated the first page as the full history",
     );
     more.focus();
@@ -3292,11 +3287,15 @@ async function cloudArchiveReturnFixture(mount) {
         turns: [
             {
                 id: "prompt",
-                messages: [{ id: "reply", role: "agentMessage", text: "Archived answer" }],
+                messages: [
+                    { id: "input", role: "userMessage", text: "归档问题 {user}" },
+                    { id: "reply", role: "agentMessage", text: "Archived answer".repeat(500) },
+                ],
             },
         ],
     });
     await until(() => history.textContent.includes("Archived answer"), "Work transcript missing");
+    await verifyArchiveReaderLanguage({ root, history, back, transcripts, reads });
     requireInBrowser(
         !history.querySelector("textarea,[contenteditable=true]") && opens.length === 0,
         "archive history mounted a writable conversation",
@@ -3322,8 +3321,8 @@ async function cloudArchiveReturnFixture(mount) {
         "the archive history did not show the confirmed Work archive first",
     );
     requireInBrowser(
-        confirmed().closest("[data-archive-id]").textContent.includes("确认归档于") &&
-            cached().closest("[data-archive-id]").textContent.includes("归档时间未知"),
+        confirmed().closest("[data-archive-id]").querySelector('[data-archive-time="confirmed"]') &&
+            cached().closest("[data-archive-id]").querySelector('[data-archive-time="unknown"]'),
         "the history did not distinguish confirmed archive timing from older App metadata",
     );
     confirmed().click();
@@ -3369,8 +3368,46 @@ async function verifyArchiveSearchLanguage({ root, history, search, cachedButton
     search.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+async function verifyArchiveReaderLanguage({ root, history, back, transcripts, reads }) {
+    const button = back();
+    const text = history.querySelector(".archive-transcript");
+    history.scrollTop = 48;
+    const scroll = history.scrollTop;
+    requireInBrowser(scroll > 0, "archive scroll fixture was too short");
+    for (const [lang, label, user] of [
+        ["en-US", "Back to archived sessions", "You"],
+        ["zh-CN", "返回已归档会话", "你"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(
+            () => root.querySelector(".board-page").lang === lang,
+            "reader language not updated",
+        );
+        requireInBrowser(
+            history.open &&
+                history.scrollTop === scroll &&
+                button === back() &&
+                root.activeElement === button &&
+                text.isConnected &&
+                reads.length === 2 &&
+                transcripts.length === 2,
+            "reader switch changed row, focus, scroll or request count",
+        );
+        requireInBrowser(
+            button.textContent.trim() === label &&
+                text.querySelector("strong").textContent === user &&
+                text.textContent.includes("归档问题 {user}") &&
+                text.textContent.includes("Archived answer".repeat(500)),
+            "archive language switch rewrote a conversation or missed its controls",
+        );
+    }
+}
+
 test("archived cloud conversations stay read only and return to the same search and row", (context) =>
-    desktopBoardCheck(context, cloudArchiveReturnFixture, [verifyArchiveSearchLanguage]));
+    desktopBoardCheck(context, cloudArchiveReturnFixture, [
+        verifyArchiveSearchLanguage,
+        verifyArchiveReaderLanguage,
+    ]));
 
 async function olderCloudSearchFixture(mount) {
     const scope = "a".repeat(64);
@@ -3598,11 +3635,16 @@ async function archivedWhileClosed(host, close) {
 async function pilotRestore(host) {
     const { find, primary, writes } = host;
     const row = `[data-archive-id="${primary.id}"]`;
-    const restore = find(`${row} button:last-child`);
+    const restore = find(`${row} [data-action="restore"]`);
     restore.click();
     writes[1].resolve({ restored: false, message: "明确拒绝恢复" });
     const feedback = () => find(".archive-feedback")?.textContent;
-    await until(() => feedback()?.includes("明确拒绝恢复"), "restore rejection missing inline");
+    await until(
+        () =>
+            find('.recent-row[data-result-kind="restore-rejected"]') &&
+            feedback()?.includes("明确拒绝恢复"),
+        "restore rejection missing inline",
+    );
     requireInBrowser(
         !find(".recent-bubble") && !find("#feedback").textContent,
         "inline restore rejection also appeared outside the dialog",
@@ -3610,7 +3652,12 @@ async function pilotRestore(host) {
     restore.click();
     Object.assign(primary, { archived: false, archiveRestorePending: true });
     writes[2].resolve({ restored: true, message: "已回活动目录，原分区无法写入" });
-    await until(() => feedback()?.includes("尚未归位"), "partial result missing");
+    await until(
+        () =>
+            find('.recent-row[data-result-kind="restore-partial"]') &&
+            feedback()?.includes("已回活动目录，原分区无法写入"),
+        "partial result missing",
+    );
     find(".archive-history").close();
     find("#recent-results-open").click();
     const action = await until(
@@ -5075,7 +5122,7 @@ async function withdrawnHistory(mount) {
                 history().textContent.includes(neighbor.title),
             "late archive crossed connection generations",
         );
-        const restore = () => find('[data-archive-id="remote"] button:last-child');
+        const restore = () => find('[data-archive-id="remote"] [data-action="restore"]');
         const old = restore();
         old.click();
         const pending = await until(() => restores[0], "missing archive restore");
@@ -5659,7 +5706,7 @@ async function lateWorkArchive(host, card) {
     requireInBrowser(
         lookup.body.id === id &&
             lookup.body.accountScope === "first" &&
-            find(".archive-feedback").textContent.includes("正在从 App 读取"),
+            find(".archive-feedback").textContent.trim(),
         "late archive looked up the wrong account or session",
     );
     missingArchives.delete(id);
@@ -5672,7 +5719,7 @@ async function lateWorkArchive(host, card) {
 
 async function pendingWorkRestore({ find, writes }, card) {
     find("#archive-history-open").click();
-    const selector = `[data-archive-id="${CSS.escape(card.id)}"] button:last-child`;
+    const selector = `[data-archive-id="${CSS.escape(card.id)}"] [data-action="restore"]`;
     (await until(() => find(selector), "missing Work restore action")).click();
     const restore = await until(() => writes[1], "missing Work restore request");
     requireInBrowser(
@@ -5681,9 +5728,21 @@ async function pendingWorkRestore({ find, writes }, card) {
     );
     restore.resolve({ pending: true });
     await until(
-        () => find(".archive-feedback").textContent.includes("恢复结果待核对"),
+        () => find(".archive-feedback").textContent.trim(),
         "pending Work restore was not shown in history",
     );
+    const pending = find(".archive-feedback");
+    for (const [lang, label] of [
+        ["en-US", "Restoring hasn’t been confirmed. Refresh to check."],
+        ["zh-CN", "恢复结果待核对，请刷新查看"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "pending restore locale ignored");
+        requireInBrowser(
+            pending.isConnected && pending.textContent.trim() === label && writes.length === 2,
+            "pending restore feedback was lost or repeated",
+        );
+    }
     requireInBrowser(
         !find("#feedback").textContent &&
             !find(".recent-bubble") &&

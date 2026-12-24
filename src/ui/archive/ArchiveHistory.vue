@@ -9,14 +9,14 @@
     </header>
     <p class="feedback archive-feedback" role="status">{{ displayDiagnostic(readText(message)) }}</p>
     <template v-if="reading">
-        <button ref="readerBack" type="button" class="quiet" data-side-chat-fallback @click="returnToHistory">返回已归档会话</button>
+        <button ref="readerBack" data-action="back" type="button" class="quiet" data-side-chat-fallback @click="returnToHistory">{{ archiveText("back") }}</button>
         <SideChatActivity v-if="selectedActivity" :activity="selectedActivity" />
-        <p v-if="reading.loading" role="status">正在读取会话…</p>
-        <p v-else-if="reading.turns && !reading.turns.some((turn) => turn.messages.length)">此会话没有文本记录。</p>
+        <p v-if="reading.loading" role="status">{{ archiveText("reading") }}</p>
+        <p v-else-if="reading.turns && !reading.turns.some((turn) => turn.messages.length)">{{ archiveText("noText") }}</p>
         <div v-else class="archive-transcript">
             <div v-for="turn in reading.turns" :key="turn.id">
                 <section v-for="item in turn.messages" :key="item.id">
-                    <strong>{{ item.role === "userMessage" ? "你" : readerAssistantLabel }}</strong>
+                    <strong>{{ item.role === "userMessage" ? archiveText("you") : readerAssistantLabel }}</strong>
                     <div>{{ item.text }}</div>
                 </section>
             </div>
@@ -24,21 +24,21 @@
     </template>
     <template v-else>
         <input v-model="query" type="search" :placeholder="archiveText('hint')" :aria-label="archiveText('search')">
-        <p v-if="cloudStatus() === 'incomplete'" class="meta">Work 只显示客户端已加载的归档记录。</p>
-        <p v-if="!matches.length">{{ emptyHistoryText }}</p>
+        <p v-if="cloudStatus() === 'incomplete'" class="meta">{{ archiveText("incomplete") }}</p>
+        <p v-if="!matches.length" :data-archive-empty="emptyReason">{{ archiveText(emptyReason) }}</p>
         <ul v-else class="archive-entries">
-            <li v-for="session in matches" :key="sessionVisitKey(session)" :data-archive-id="session.id" data-side-chat-host>
+            <li v-for="session in matches" :key="sessionVisitKey(session)" :data-archive-id="session.id" :data-presence="session.presence" data-side-chat-host>
                 <div>
                     <strong>{{ sessionTitle(session) }}</strong>
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
                     <div class="meta">{{ sessionHost(session) }} · {{ project(session) || session.cwd || scopeText("workspace") }}</div>
-                    <div class="meta">
+                    <div class="meta" :data-archive-time="archiveTime(session)">
                         {{ archiveDate(session) }}
-                        <span v-if="session.cloudSource && session.archivePending && session.archiveMessage"> · {{ session.archiveMessage }}</span>
-                        <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
-                        <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，客户端待核对</span>
-                        <span v-else-if="session.cloudSource && !session.canOpen"> · 客户端尚未加载正文</span>
-                        <span v-else-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
+                        <span v-if="session.cloudSource && session.archivePending && session.archiveMessage"> · {{ displayDiagnostic(session.archiveMessage) }}</span>
+                        <span v-if="session.checkedAt"> · {{ archiveText("checked", { date: date(session.checkedAt) }) }}</span>
+                        <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · {{ archiveText("cached") }}</span>
+                        <span v-else-if="session.cloudSource && !session.canOpen"> · {{ archiveText("clientUnavailable") }}</span>
+                        <span v-else-if="!session.canOpen"> · {{ archiveText("hostUnavailable") }}</span>
                     </div>
                 </div>
                 <div class="archive-entry-actions">
@@ -51,9 +51,9 @@
                 </div>
             </li>
         </ul>
-        <button v-if="cloudStatus() === 'more'" ref="moreButton" type="button" class="quiet"
+        <button v-if="cloudStatus() === 'more'" ref="moreButton" data-action="more" type="button" class="quiet"
                 :disabled="loadingArchive" @click="readCloudPage(true)">
-            {{ loadingArchive ? "正在读取 ChatGPT 归档…" : "加载更多 ChatGPT 归档" }}
+            {{ archiveText(loadingArchive ? "pageLoading" : "more") }}
         </button>
     </template>
 </dialog>
@@ -65,7 +65,7 @@ import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
 import { archiveText } from "../../i18n/archive";
 import { common } from "../../i18n/common";
 import { type LiveText, readText } from "../../i18n/core";
-import { displayDiagnostic } from "../../i18n/diagnostics";
+import { diagnosticText, displayDiagnostic } from "../../i18n/diagnostics";
 import { scopeText } from "../../i18n/scope";
 import { cloudDefaultTitle } from "../../i18n/wire/cloud";
 import { withInFlight } from "../../runtime/requests.js";
@@ -113,18 +113,25 @@ const readerAssistantLabel = computed(() => {
     return source ? cloudSourceLabels[source] : "Codex";
 });
 
-const emptyHistoryText = computed(() => {
+const emptyReason = computed(() => {
     const status = props.cloudStatus();
-    if (loadingArchive.value || status === "loading") return "正在读取归档会话…";
+    if (loadingArchive.value || status === "loading") return "loading";
     if (status === "more" || status === "incomplete")
-        return query.value ? "已读取的归档会话中没有匹配结果。" : "已读取的记录中暂无归档会话。";
-    return query.value ? "没有匹配的会话。" : "暂无已归档会话。";
+        return query.value ? "partialSearch" : "partialEmpty";
+    return query.value ? "noMatches" : "empty";
 });
 
+function archiveTime(session: BoardSession) {
+    if (session.archivedAt) return "archived";
+    return session.archiveConfirmedAt ? "confirmed" : "unknown";
+}
+
 function archiveDate(session: BoardSession) {
-    if (session.archivedAt) return `归档于 ${props.date(session.archivedAt)}`;
-    if (session.archiveConfirmedAt) return `确认归档于 ${props.date(session.archiveConfirmedAt)}`;
-    return "归档时间未知";
+    const source = archiveTime(session);
+    if (source === "unknown") return archiveText("unknownDate");
+    const archived = source === "archived";
+    const date = props.date(archived ? session.archivedAt : session.archiveConfirmedAt);
+    return archiveText(archived ? "archivedAt" : "confirmedAt", { date });
 }
 
 function archiveSortTime(session: BoardSession) {
@@ -183,7 +190,7 @@ async function readCloudPage(next: boolean) {
         await loading;
     } catch (error) {
         if (dialog.value?.open && visit === opened)
-            message.value = error instanceof Error ? error.message : String(error);
+            message.value = diagnosticText(error);
     } finally {
         loadingArchive.value = false;
         if (searchOnComplete && visit === opened) await restoreSearchFocus();
@@ -221,7 +228,7 @@ async function open(session: BoardSession) {
         if (reading.value === current && selected.value?.canOpen) current.turns = result.turns;
     } catch (error) {
         if (reading.value === current)
-            message.value = error instanceof Error ? error.message : String(error);
+            message.value = diagnosticText(error);
     } finally {
         current.loading = false;
     }
@@ -257,7 +264,7 @@ async function locateCloudEntry(history: HTMLDialogElement, id: string, pending:
     const current = () => history.isConnected && history.open && visit === opened;
     const root = history.getRootNode() as Document | ShadowRoot;
     const search = history.querySelector("input");
-    message.value = "正在从 App 读取归档会话…";
+    message.value = () => archiveText("finding");
     try {
         const status = await pending;
         await nextTick();
@@ -267,12 +274,10 @@ async function locateCloudEntry(history: HTMLDialogElement, id: string, pending:
             if (search && root.activeElement === search && !query.value) focusArchiveRow(history, id);
             message.value = "";
         } else {
-            message.value = status === "active"
-                ? "App 显示此会话当前未归档。"
-                : "当前归档列表中没有此会话。";
+            message.value = () => archiveText(status === "active" ? "active" : "notListed");
         }
     } catch (error) {
-        if (current()) message.value = error instanceof Error ? error.message : String(error);
+        if (current()) message.value = diagnosticText(error);
     }
 }
 
@@ -285,7 +290,7 @@ async function showSession({ id, cloudSource }: ResultTarget) {
     if (!history?.open || focusArchiveRow(history, id)) return;
     const pending = cloudSource && props.loadCloudEntry(id);
     if (pending) await locateCloudEntry(history, id, pending);
-    else message.value = "当前归档列表中没有此会话。";
+    else message.value = () => archiveText("notListed");
 }
 
 defineExpose({ showSession });
