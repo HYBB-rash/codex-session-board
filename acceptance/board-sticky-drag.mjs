@@ -10,7 +10,7 @@ import { build } from "vite";
 import { connect, evaluate } from "../dist/installer/official/attach.js";
 import { pollOfficial, readPort, targets } from "../dist/installer/official/launch.js";
 
-function session(accountScope, title, automaticState) {
+function session(accountScope, title, deferReason, automaticState) {
     const id = crypto.randomUUID();
     return {
         id,
@@ -23,7 +23,8 @@ function session(accountScope, title, automaticState) {
         automaticState,
         lifecycleManaged: true,
         canDefer: true,
-        deferReason: "等回复",
+        note: "保留备注",
+        deferReason,
         readOnly: false,
         canOpen: true,
         presence: "present",
@@ -35,8 +36,12 @@ function session(accountScope, title, automaticState) {
 
 function mount(mountEnhancerBoard, session) {
     const accountScope = "a".repeat(64);
-    const sessions = [session(accountScope, "可取消搁置", "review"), session(accountScope, "邻卡")];
+    const sessions = [
+        session(accountScope, "可取消搁置", "等回复", "review"),
+        session(accountScope, "邻卡", null),
+    ];
     const actions = [];
+    const writes = [];
     async function request(path, body) {
         if (path === "/api/sessions")
             return {
@@ -48,6 +53,7 @@ function mount(mountEnhancerBoard, session) {
             };
         if (path === "/api/state") {
             actions.push(body.intent);
+            writes.push(body);
             return new Promise(() => {});
         }
         return {};
@@ -58,7 +64,7 @@ function mount(mountEnhancerBoard, session) {
     root.addEventListener("dragstart", (event) => {
         if (!event.defaultPrevented) actions.push("drag");
     });
-    window.board = { root, actions };
+    window.board = { root, actions, writes, sessions };
 }
 
 async function writePage(folder, voice) {
@@ -193,14 +199,8 @@ function input(socket) {
     return { mouse, key };
 }
 
-test("sticky presses cannot move or open a card while title drags still work", async (context) => {
-    const socket = await start(context);
-    const { mouse, key } = input(socket);
-    const points = await pollOfficial(4000, () => evaluate(socket, `(${positions})()`));
-    assert.ok(points, "no editable sticky on the desktop board");
+async function checkStickyDrag({ mouse, points, report }) {
     const { note, title, review, neighbor } = points;
-    const editor = "board.root.querySelector('dialog[open]')?.className ?? false";
-    const report = () => evaluate(socket, `[...board.actions, ${editor}]`);
     const shift = { ...note, x: note.x + 16 };
     await mouse(points.tape, shift, review, review);
     assert.deepEqual(await report(), [false], "dragging from tape moved the session");
@@ -216,9 +216,21 @@ test("sticky presses cannot move or open a card while title drags still work", a
     assert.deepEqual(await report(), [false], "returning to the sticky opened it");
     await mouse(neighbor, note, neighbor);
     assert.deepEqual(await report(), [false], "dragging over a fixed card opened it");
+}
+
+test("sticky presses cannot move or open a card while title drags still work", async (context) => {
+    const socket = await start(context);
+    const { mouse, key } = input(socket);
+    const points = await pollOfficial(4000, () => evaluate(socket, `(${positions})()`));
+    assert.ok(points, "no editable sticky on the desktop board");
+    const { note, title, review } = points;
+    const editor = "board.root.querySelector('dialog[open]')?.className ?? false";
+    const report = () => evaluate(socket, `[...board.actions, ${editor}]`);
+    await checkStickyDrag({ mouse, points, report });
     await mouse(note, { ...note, x: note.x + 1 });
     assert.deepEqual(await report(), ["sticky-dialog"], "small pointer jitter prevented editing");
     assert.equal(await evaluate(socket, '!!board.root.querySelector(".voice-start")'), false);
+    assert.equal(await evaluate(socket, `!!board.root.querySelector('${microphone}')`), false);
     await key("Escape", 27);
     const restored = () => pollOfficial(2000, () => evaluate(socket, `(${restoredFocus})()`));
     assert.ok(await restored(), "closing the editor did not return focus to the sticky");
@@ -239,19 +251,21 @@ test("sticky presses cannot move or open a card while title drags still work", a
     assert.deepEqual(await report(), ["drag", "resume-automatic", false]);
 });
 
-async function openVoice(context) {
+const microphone = 'button[data-action="dictate-defer-reason"]';
+const shortcut = `.card[draggable=true] ${microphone}`;
+const blank = `.card:not([draggable=true]) ${microphone}`;
+
+async function voicePage(context) {
     const socket = await start(context, true);
     const { mouse, key } = input(socket);
     const run = (expression) => evaluate(socket, expression);
     const wait = (expression) =>
         pollOfficial(2000, async () => (await run(expression)) || undefined);
     const points = await pollOfficial(4000, () => run(`(${positions})()`));
-    await mouse(points.note);
-    await wait("!!board.root.querySelector('.voice-start')");
     await run(`window.find = selector => board.root.querySelector(selector);
-        window.field = find("#defer-reason");
-        window.latest = () => inputs.at(-1); true`);
-    const tap = async (selector) => {
+        window.latest = () => inputs.at(-1);
+        Object.defineProperty(window, "field", {get: () => find("#defer-reason")});true`);
+    const center = async (selector) => {
         const point = await wait(`(() => {
             const button = find('${selector}');
             if(!button || button.disabled || find('#editor').getAnimations().length) return;
@@ -259,9 +273,17 @@ async function openVoice(context) {
             return {x:x+width/2,y:y+height/2};
         })()`);
         assert.ok(point, selector);
-        await mouse(point);
+        return point;
     };
-    return { run, tap, key, wait };
+    const tap = async (selector) => mouse(await center(selector));
+    return { run, tap, key, wait, mouse, points, center };
+}
+
+async function openVoice(context) {
+    const page = await voicePage(context);
+    await page.mouse(page.points.note);
+    assert.ok(await page.wait("!!find('.voice-start')"));
+    return page;
 }
 
 test("sticky dictation previews only, restores cancelled text and requires confirmation", async (context) => {
@@ -314,6 +336,226 @@ test("sticky dictation keeps the draft on denial and ignores a result after dism
     await wait("!find('#editor')?.open");
     await tap(".card:not([draggable=true]) .sticky-note");
     await run("latest().resolve('不属于此卡');true");
-    assert.equal(await run("find('#defer-reason').value"), "等回复");
+    assert.equal(await run("find('#defer-reason').value"), "");
     assert.deepEqual(await run("board.actions"), []);
+});
+
+test("the card microphone accepts only a click starting on it and leaves title drags usable", async (context) => {
+    const { run, mouse, points, center, tap, wait } = await voicePage(context);
+    const mic = await center(shortcut);
+    const report = () => run('[inputs.length, !!find("#editor[open]"), board.actions]');
+    await run(`find('${shortcut}').click();true`);
+    assert.deepEqual(await report(), [0, false, []]);
+    const { note, title, review } = points;
+    await mouse(mic, { ...mic, x: mic.x + 6 });
+    await mouse(mic, note, mic);
+    await mouse(mic, title);
+    await mouse(mic, review, review);
+    await mouse(note, mic);
+    assert.deepEqual(await report(), [0, false, []]);
+    const pencil = await center('.card[draggable=true] [data-action="edit-defer-reason"] svg');
+    assert.ok(mic.x > pencil.x);
+    await mouse(pencil);
+    assert.ok(await wait("!!find('.voice-start')"));
+    assert.deepEqual(await report(), [0, true, []]);
+    await tap("#cancel");
+    assert.ok(await wait("!find('#editor[open]')"));
+    await mouse(title, mic, review, review);
+    assert.deepEqual(await report(), [0, false, ["drag", "resume-automatic"]]);
+});
+
+test("one trusted card microphone click appends speech and saves only the confirmed reason", async (context) => {
+    const { run, mouse, center, tap, wait } = await voicePage(context);
+    const mic = await center(shortcut);
+    const id = await run(`find('${shortcut}').closest(".card").dataset.id`);
+    await mouse(mic, { ...mic, x: mic.x + 1 });
+    assert.ok(await wait("!!find('#editor[open] .voice-stop')"));
+    assert.deepEqual(await run("[inputs.length, field.value, field.readOnly, board.actions]"), [
+        1,
+        "等回复",
+        true,
+        [],
+    ]);
+    await run("latest().preview('周');latest().preview('周五');true");
+    assert.equal(await run("field.value"), "等回复\n周五");
+    await tap(".voice-stop");
+    await run("latest().resolve('周五再问');true");
+    assert.ok(await wait("!!find('#save:enabled')"));
+    assert.deepEqual(await run("[inputs.length, field.value, board.actions]"), [
+        1,
+        "等回复\n周五再问",
+        [],
+    ]);
+    await tap("#save");
+    assert.deepEqual(await run("board.writes"), [
+        {
+            id,
+            intent: "edit-defer-reason",
+            deferReason: "等回复\n周五再问",
+            version: 1,
+            inputVersion: 1,
+            sectionVersion: "original",
+        },
+    ]);
+});
+
+test("keyboard dictation on a blank sticky leaves the reminder out of the draft and request", async (context) => {
+    const { run, center, key, tap, wait } = await voicePage(context);
+    await center(blank);
+    const hint = await run(`find('${blank}').focus();find(".sticky-empty").textContent`);
+    assert.ok(hint.trim());
+    await key("Enter", 13);
+    assert.ok(await wait("!!find('.voice-stop')"));
+    assert.deepEqual(await run("[inputs.length, field.value, field.placeholder]"), [1, "", hint]);
+    await run("latest().preview('等等');true");
+    await key("Escape", 27);
+    assert.ok(await wait("latest().signal.aborted && !!find('.voice-start')"));
+    assert.deepEqual(await run("[field.value, field.placeholder, board.actions]"), ["", hint, []]);
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    await run("inputs[0].resolve('已取消');latest().resolve('等周五');true");
+    assert.ok(await wait("field.value==='等周五' && !field.readOnly"));
+    await tap("#save");
+    assert.deepEqual(await run("[inputs.length, board.actions, board.writes[0].deferReason]"), [
+        2,
+        ["edit-defer-reason"],
+        "等周五",
+    ]);
+});
+
+test("a busy microphone or failed transcription leaves the original sticky editable for retry", async (context) => {
+    const { run, tap, wait } = await voicePage(context);
+    await tap(shortcut);
+    assert.ok(await wait("!!find('.voice-stop')"));
+    await run("latest().reject(new DOMException('busy','NotReadableError'));true");
+    assert.ok(
+        await wait("find('#sticky-feedback')?.textContent.includes('麦克风') && !field.readOnly"),
+    );
+    assert.equal(await run("field.value"), "等回复");
+    await tap(".voice-start");
+    await run("latest().preview('未确认');true");
+    await tap(".voice-stop");
+    await run("latest().reject(new Error('failed'));true");
+    assert.ok(await wait("!!find('.voice-start') && !field.readOnly"));
+    assert.deepEqual(await run("[inputs.length, field.value, board.actions]"), [2, "等回复", []]);
+    await tap("#cancel");
+    assert.ok(await wait("!find('#editor[open]')"));
+    await tap(shortcut);
+    assert.ok(await wait("inputs.length === 3 && !!find('.voice-stop')"));
+    await tap('[aria-label="取消听写"]');
+    assert.deepEqual(await run("[latest().signal.aborted,field.value,board.actions]"), [
+        true,
+        "等回复",
+        [],
+    ]);
+});
+
+test("Escape during startup and pagehide while stopping both discard late speech", async (context) => {
+    const { run, tap, key, wait } = await openVoice(context);
+    await run("window.holdStart=true;field.setSelectionRange(1,3);true");
+    await tap(".voice-start");
+    assert.ok(await wait("inputs.length===1 && !find('.voice-stop') && field.readOnly"));
+    await key("Escape", 27);
+    assert.ok(await wait("latest().signal.aborted && !!find('.voice-start')"));
+    await run(`window.holdStart=false;
+        latest().recording(()=>{});
+        latest().preview('中止');
+        latest().resolve('不应写入');true`);
+    assert.deepEqual(await run("[field.value, field.selectionStart, field.selectionEnd]"), [
+        "等回复",
+        1,
+        3,
+    ]);
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    await run("window.dispatchEvent(new PageTransitionEvent('pagehide'));true");
+    assert.ok(await wait("latest().signal.aborted"));
+    await run("latest().resolve('已经离开');true");
+    assert.deepEqual(await run("[inputs.length, field.value, board.actions]"), [2, "等回复", []]);
+});
+
+test("a revoked card discards speech previews but retains the typed draft without restarting", async (context) => {
+    const { run, tap, wait } = await openVoice(context);
+    await run(
+        `field.value="未确认原文";field.dispatchEvent(new Event("input",{bubbles:true}));true`,
+    );
+    await tap(".voice-start");
+    await run("latest().preview('识别预览');true");
+    assert.ok(await wait("field.value.includes('识别预览')"));
+    await run("board.sessions[0].accessId='reconnected';find('#refresh').click();true");
+    assert.ok(await wait("latest().signal.aborted && !find('#editor[open]')"));
+    await tap('.card[draggable=true] [data-action="edit-defer-reason"]');
+    assert.ok(await wait("!!find('.voice-start')"));
+    await run("latest().resolve('迟到');true");
+    assert.deepEqual(await run("[inputs.length, field.value, board.actions]"), [
+        1,
+        "未确认原文",
+        [],
+    ]);
+});
+
+test("closing or withdrawing access while the sticky opens invalidates the original gesture", async (context) => {
+    const { run, tap, wait } = await voicePage(context);
+    await run(
+        'find("#editor").addEventListener("focusin", () => find("#editor").close(), {once:true});true',
+    );
+    await tap(shortcut);
+    assert.ok(await wait("!find('#editor[open]') && !field"));
+    assert.equal(await run("inputs.length"), 0);
+    await run(
+        'find("#editor").addEventListener("focusin", () => {probes[0].revoke();probes[0].allow();}, {once:true});true',
+    );
+    await tap(shortcut);
+    assert.ok(await wait("!!find('#editor[open] .voice-start')"));
+    assert.deepEqual(await run("[probes.length, inputs.length,field.value]"), [1, 0, "等回复"]);
+    await tap("#cancel");
+    assert.ok(
+        await wait("!find('#editor[open]') && board.root.activeElement?.matches('.sticky-mic')"),
+    );
+    await tap(shortcut);
+    assert.ok(await wait("!!find('.voice-stop')"));
+    assert.equal(await run("inputs.length"), 1);
+});
+
+test("hiding the board during direct speech retires its grant and never resumes automatically", async (context) => {
+    const { run, tap, wait } = await voicePage(context);
+    await tap(shortcut);
+    assert.ok(await wait("!!find('.voice-stop')"));
+    await run("latest().preview('临时');document.querySelector('main').hidden=true;true");
+    assert.ok(await wait("latest().signal.aborted && probes[0].signal.aborted"));
+    await run("probes[0].allow();latest().resolve('迟到');true");
+    assert.deepEqual(await run("[!!find('.sticky-mic'), !!find('.voice-start'), field.value]"), [
+        false,
+        false,
+        "等回复",
+    ]);
+    await run("document.querySelector('main').hidden=false;true");
+    assert.ok(await wait("probes.length===2 && !!find('.voice-start')"));
+    await run("probes[0].revoke();true");
+    assert.deepEqual(
+        await run("[!!find('.voice-start'), inputs.length, field.value, board.actions]"),
+        [true, 1, "等回复", []],
+    );
+    await tap(".voice-start");
+    assert.ok(await wait("inputs.length===2 && !!find('.voice-stop')"));
+    await run("latest().preview('不保存');probes[1].revoke();true");
+    assert.ok(await wait("latest().signal.aborted && !field.readOnly && !find('.voice-start')"));
+    await run("latest().resolve('不得回填');true");
+    assert.deepEqual(await run("[field.value, !!find('.sticky-mic'), board.actions]"), [
+        "等回复",
+        false,
+        [],
+    ]);
+});
+
+test("direct speech only appears on currently editable cards in this account", async (context) => {
+    const { run, center, wait } = await voicePage(context);
+    await center(shortcut);
+    const mics = "board.root.querySelectorAll('.sticky-mic').length";
+    assert.equal(await run(mics), 2);
+    await run(
+        "board.sessions[0].readOnly=true;board.sessions[1].accountScope='b'.repeat(64);find('#refresh').click();true",
+    );
+    assert.ok(await wait(mics + "===0"));
+    assert.deepEqual(await run("[inputs.length, board.actions]"), [0, []]);
 });
