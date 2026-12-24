@@ -1,4 +1,7 @@
 import { nextTick, onBeforeUnmount, type ShallowRef, watch } from "vue";
+import type { LiveText } from "../../../i18n/core";
+import { localizedError } from "../../../i18n/diagnostics";
+import { sidebarArchive } from "../../../i18n/sidebar-archive";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import { attemptKey } from "../../archive/attempts";
 import { createArchiveActions } from "../../archive/controls";
@@ -13,27 +16,31 @@ interface SidebarPorts {
     snapshot(): BoardSnapshot;
     active(): boolean;
     dragging(): boolean;
-    feedback(card: BoardSession, message: string): void;
+    feedback(card: BoardSession, message: LiveText): void;
 }
 
-function credentialIssue(card: BoardSession) {
-    if (card.archiveRestorePending) return "恢复操作待核对";
-    if (card.cloudSource && card.archivePending) return card.archiveMessage ?? "归档结果待核对";
+function reason(issue: keyof typeof sidebarArchive.catalog) {
+    return () => sidebarArchive(issue);
+}
+
+function credentialIssue(card: BoardSession): LiveText | undefined {
+    if (card.archiveRestorePending) return reason("restoring");
+    if (card.cloudSource && card.archivePending) return card.archiveMessage ?? reason("pending");
     if (card.archiveReason) return card.archiveReason;
-    if (card.readOnly !== false) return "此会话当前只读";
+    if (card.readOnly !== false) return reason("readOnly");
     if (card.cloudSource)
         return card.cloudArchiveTurn && card.accessId && card.sectionVersion && card.canArchive
             ? undefined
-            : "等待核实云端归档凭据";
-    if (!card.accessId || !card.sectionVersion) return "等待核实归档目标";
-    if (!card.canArchive) return "请刷新后核对会话访问权限";
+            : reason("cloud");
+    if (!card.accessId || !card.sectionVersion) return reason("target");
+    if (!card.canArchive) return reason("access");
     return;
 }
 
 export function useTaskArchive(ports: SidebarPorts) {
     const { board, model, changes } = ports;
     let disposed = false;
-    function announce(text: string, error?: boolean, card?: BoardSession) {
+    function announce(text: LiveText, error?: boolean, card?: BoardSession) {
         if (error && card && !disposed && ports.active()) ports.feedback(card, text);
     }
     onBeforeUnmount(() => {
@@ -44,11 +51,11 @@ export function useTaskArchive(ports: SidebarPorts) {
             const card = ports
                 .snapshot()
                 .sessions.find((row) => row.id === body.id && !row.archived);
-            if (!card) throw new Error("当前会话已失效");
+            if (!card) throw localizedError(reason("expired"));
             return board.archive(body, card);
         }
         if (path === "/api/archive-batches") return board.receipts();
-        throw new Error("侧栏不支持此操作");
+        throw localizedError(reason("unsupported"));
     }
     const actions = createArchiveActions({
         changes,
@@ -83,13 +90,15 @@ export function useTaskArchive(ports: SidebarPorts) {
             },
         );
     function status(card: BoardSession) {
-        const { progress, canSubmit, archiveMessage } = actions.cardActions(card);
+        const action = actions.cardActions(card);
+        const { progressCode, canSubmit, archiveDiagnostic } = action;
+        const progress = progressCode ? () => action.progress ?? "" : undefined;
         const blocked =
-            archiveMessage ||
+            archiveDiagnostic ||
             progress ||
             credentialIssue(card) ||
-            (!canSubmit ? "当前有其他操作正在处理" : undefined);
-        return { progress, blocked };
+            (!canSubmit ? reason("busy") : undefined);
+        return { progressCode, progress, blocked };
     }
     const gestures = archiveGestures(
         async (card) => {
@@ -103,7 +112,7 @@ export function useTaskArchive(ports: SidebarPorts) {
             if (blocked) return announce(blocked, true, current);
             await actions.submitCard(card);
         },
-        (card) => announce("位置已变更，请移开指针后重新选择要归档的会话", true, card),
+        (card) => announce(reason("moved"), true, card),
     );
     return { status, update: actions.update, ...gestures };
 }

@@ -36,7 +36,7 @@
             <span>{{ group.state ? stateName(group.state) : common("unplaced") }}</span><small v-if="group.sessions.length" class="task-count" :aria-label="common('count', {count: group.sessions.length})">{{ formatNumber(group.sessions.length) }}</small>
         </summary>
         <ul v-if="group.sessions.length || layout.tracks(group.id)" class="task-list" :style="layout.tracks(group.id)">
-            <li v-for="{ card, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)"
+            <li v-for="{ card, progressCode, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)"
                 :style="layout.row(group.id, card)" data-side-chat-host>
                 <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.leave">
                     <button
@@ -46,7 +46,7 @@
                         :data-task-id="card.id"
                         :aria-current="currentSession?.id === card.id ? 'page' : undefined"
                         :draggable="canStart(card)"
-                        :disabled="!card.canOpen || !!progress"
+                        :disabled="!card.canOpen || !!progressCode"
                         @dragstart="startDrag(card, $event)"
                         @dragend="endDrag()"
                         @click="open(card)">
@@ -54,16 +54,16 @@
                         <span class="task-title-text">{{ sessionTitle(card) }}</span>
                         <SideChatFailure v-if="card.hasSideChatError" />
                     </button>
-                    <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
-                    <button v-if="touch && !dragged && !progress" type="button" class="task-action task-more"
+                    <small v-if="progressCode" class="task-progress" :data-archive-phase="progressCode" role="status">{{ progress?.() }}</small>
+                    <button v-if="touch && !dragged && !progressCode" type="button" class="task-action task-more"
                             :popovertarget="`task-options-${card.id}`"
                             @pointerdown="archive.move"
                             :aria-label="actionLabel('more', card)">
                         <BoardIcon name="more" />
                     </button>
                     <div class="task-options" :id="touch ? `task-options-${card.id}` : undefined"
-                         :popover="touch && showEnhancer && !progress && !dragged ? 'auto' : undefined">
-                        <button v-if="!progress && !dragged && taskLinkUrl(card)"
+                         :popover="touch && showEnhancer && !progressCode && !dragged ? 'auto' : undefined">
+                        <button v-if="!progressCode && !dragged && taskLinkUrl(card)"
                                 :key="taskLinkUrl(card)" class="task-action task-link" type="button"
                                 :title="shell('copy')" :aria-label="actionLabel('copy', card)"
                                 @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
@@ -72,7 +72,7 @@
                                 <path v-else d="M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4"/>
                             </svg>
                         </button>
-                        <button v-if="!progress && !blocked" class="task-action task-archive" type="button" :title="common('archive')"
+                        <button v-if="!progressCode && !blocked" class="task-action task-archive" type="button" :title="common('archive')"
                                 :aria-label="actionLabel('archive', card)"
                                 @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
                                 @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
@@ -89,7 +89,7 @@
                             </svg>
                         </button>
                     </div>
-                    <button v-if="pinnedAt !== undefined && !progress" class="task-action task-pin" type="button"
+                    <button v-if="pinnedAt !== undefined && !progressCode" class="task-action task-pin" type="button"
                             :aria-pressed="!!pinnedAt" :disabled="!!dragged"
                             :title="sidebarText(pinnedAt ? 'unpin' : 'pin')"
                             :aria-label="actionLabel('pin', card)"

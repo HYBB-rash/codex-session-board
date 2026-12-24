@@ -3,7 +3,7 @@ import type { BoardSession } from "../../session";
 import { matchesSession } from "../../session-changes";
 import { motionEnabled, settleRow } from "../../session-motion";
 
-type Item = { card: BoardSession; progress: string | undefined };
+type Item = { card: BoardSession; progressCode: string | undefined };
 type Groups = ReadonlyArray<{ sessions: Item[] }>;
 
 function movingSessions(groups: Groups, previous: Groups) {
@@ -12,9 +12,9 @@ function movingSessions(groups: Groups, previous: Groups) {
     );
     const matching = new Set<string>();
     let moved = false;
-    for (const { card, progress } of previous.flatMap((group) => group.sessions)) {
+    for (const { card, progressCode } of previous.flatMap((group) => group.sessions)) {
         const next = current.get(card.id);
-        if (!next && progress) moved = true;
+        if (!next && progressCode) moved = true;
         if (!next || !matchesSession(card, next)) continue;
         if (card.state !== next.state) moved = true;
         matching.add(card.id);

@@ -180,6 +180,34 @@ function mount(native, cloud) {
     };
 }
 
+async function checkArchiving(q, calls, writes) {
+    const indicator = q(".task-progress");
+    indicator.getRootNode().host.closest("aside").style.width = "210px";
+    const loading = calls.length;
+    for (const [language, label] of [
+        ["en-US", "Archiving"],
+        ["zh-CN", "归档中"],
+    ]) {
+        await sidebarLanguage(q, language);
+        check(
+            indicator === q('[data-archive-phase="archiving"]') &&
+                q(".task-title").disabled &&
+                !q(".task-archive") &&
+                calls.length === loading &&
+                writes.length === 1,
+            "pending archive changed target, became available or sent a request",
+        );
+        const row = indicator.closest(".task-row");
+        check(
+            indicator.textContent === label &&
+                row.scrollWidth <= row.clientWidth &&
+                indicator.getBoundingClientRect().left >=
+                    q(".task-title").getBoundingClientRect().right,
+            "archive status not localized or overlapping",
+        );
+    }
+}
+
 export async function exerciseCloud() {
     const { native, cloud, base, row, calls, writes } = fixture();
     await cloud.snapshot(base, true, true);
@@ -223,7 +251,7 @@ export async function exerciseCloud() {
             changes.project(data).sessions.length === 0 && q(".task-progress")?.checkVisibility(),
             "optimistic feedback not isolated",
         );
-        check(writes.length === 1, "duplicate native action");
+        await checkArchiving(q, calls, writes);
         pending.resolve("undone");
         await until(
             () =>
@@ -937,6 +965,22 @@ async function checkRemoteInfo(q, info, tip, calls, count) {
     }
 }
 
+async function checkMovedFeedback(q, notice, moved, calls, next) {
+    for (const [language, message] of [
+        [
+            "en-US",
+            "The list changed. Move the pointer away, then select the session to archive again.",
+        ],
+        ["zh-CN", "位置已变更，请移开指针后重新选择要归档的会话"],
+    ]) {
+        await sidebarLanguage(q, language);
+        check(
+            moved === notice() && moved.textContent === message && calls.length === next,
+            "reselect feedback did not update or retried a gesture",
+        );
+    }
+}
+
 export async function exerciseSidebar() {
     const { q, dispose, update, calls } = nativeFixture();
     const row = (id) => q(`[data-task-id="${id}"]`).parentElement;
@@ -1051,20 +1095,19 @@ export async function exerciseSidebar() {
         await wait(30);
         click(button);
         await wait(60);
-        check(
-            calls.length === count &&
-                q(".recent-bubble:popover-open")?.textContent.includes("变更"),
-            "old gesture submitted a new turn",
-        );
+        const notice = () => q(".recent-bubble:popover-open .recent-reason");
+        const stale = notice();
+        check(calls.length === count && stale, "old gesture submitted a new turn");
         await wait(600);
         point(button, "pointerdown");
         click(button);
         await wait(50);
+        const refused = notice();
         check(
-            calls[count]?.body?.turnId === "changed" &&
-                q(".recent-bubble:popover-open")?.textContent.includes("原生拒绝"),
+            calls[count]?.body?.turnId === "changed" && refused && !stale.isConnected,
             "a deliberate retry at the same point stayed blocked",
         );
+        check(refused.textContent.includes("原生拒绝"), "lost the original service error");
         const next = calls.length;
         remote.querySelector(".task-title").focus();
         await wait(80);
@@ -1072,11 +1115,12 @@ export async function exerciseSidebar() {
         point(replacement, "pointerdown");
         click(replacement);
         await wait(50);
+        const moved = notice();
         check(
-            calls.length === next &&
-                q(".recent-bubble:popover-open")?.textContent.includes("移开指针"),
+            calls.length === next && moved && !refused.isConnected,
             "replacement click was silent or submitted another target",
         );
+        await checkMovedFeedback(q, notice, moved, calls, next);
         title.focus();
         title.dispatchEvent(new DragEvent("dragstart", { dataTransfer: new DataTransfer() }));
         await wait(20);
@@ -1093,9 +1137,11 @@ export async function exerciseSidebar() {
         check(
             calls[next]?.path === "/api/archive" &&
                 calls[next].body.id === "ssh-session" &&
-                q(".recent-bubble:popover-open")?.textContent.includes("原生拒绝"),
+                notice() &&
+                !moved.isConnected,
             "wrong host or missing recovery",
         );
+        check(notice().textContent.includes("原生拒绝"), "lost the remote service error");
         check(!q(".task-toast,.task-error"), "duplicate inline error");
         const bubble = q(".recent-bubble");
         const root = bubble.getRootNode();

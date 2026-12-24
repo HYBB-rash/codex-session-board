@@ -97,7 +97,7 @@ async function archive(client, id, root) {
         const observer=new MutationObserver(()=>{
             const title=${row};
             if(!title)observer.disconnect();
-            else if(title.parentElement.querySelector('.task-progress')?.textContent==='归档中')window.pendingInList=true;
+            else if(title.parentElement.querySelector('[data-archive-phase=archiving]'))window.pendingInList=true;
         });
         observer.observe(${root},{childList:true,subtree:true});
     })()`);
