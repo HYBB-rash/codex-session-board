@@ -1,4 +1,5 @@
 import { shallowReactive } from "vue";
+import type { VoiceIssue } from "../../i18n/edit-voice.js";
 import { object } from "../../object.js";
 import type { BoardSession } from "../session";
 import { tryBrowserStorage } from "../shared/browser-storage";
@@ -86,7 +87,7 @@ interface ReasonDraft {
     version: number;
     inputVersion: number;
     text: string;
-    notice: string | undefined;
+    notice: VoiceIssue | undefined;
 }
 
 const reasonDrafts = shallowReactive(new Map<string, ReasonDraft>());
@@ -102,7 +103,7 @@ export function reasonDraftNotice(card: BoardSession) {
     return currentDraft(card)?.notice;
 }
 
-export function reasonDraft(card: BoardSession, text?: string | null, notice?: string) {
+export function reasonDraft(card: BoardSession, text?: string | null, notice?: VoiceIssue) {
     const key = draftKey(card);
     const { version, inputVersion } = card;
     if (text === null) {

@@ -5,33 +5,35 @@
         id="defer-reason"
         v-model="display"
         maxlength="2000"
-        aria-label="搁置原因"
+        :aria-label="voiceText('reason')"
         :placeholder="placeholder"
         :readonly="busy || changed || !!phase"
         :aria-describedby="message ? 'sticky-feedback' : undefined"
-        @input="notice = ''" />
-    <div v-if="message" id="sticky-feedback" class="sticky-message" role="alert">{{ message }}</div>
-    <div v-if="phase" class="sticky-actions">
-        <span class="voice-state" :class="{ 'voice-recording': phase === '录音中' }" role="status">
-            {{ phase }}<span v-if="phase === '录音中'" aria-hidden="true"> · {{ elapsed }} 秒</span>
+        @input="notice = undefined" />
+    <div v-if="message" id="sticky-feedback" :data-voice-issue="typeof notice === 'string' ? notice : undefined" class="sticky-message" role="alert">{{ message }}</div>
+    <div v-if="phase" class="sticky-actions" :data-voice-phase="phase">
+        <span class="voice-state" :class="{ 'voice-recording': phase === 'recording' }" role="status">
+            {{ voiceText(phase) }}<span v-if="phase === 'recording'" aria-hidden="true"> · {{ voiceText("seconds", { count: elapsed }) }}</span>
         </span>
-        <button type="button" aria-label="取消听写" @click="cancel">取消</button>
-        <button v-if="phase === '润色中'" type="button" class="voice-skip" aria-label="跳过润色，使用原文" @click="skip">用原文</button>
-        <button v-if="phase === '录音中'" type="button" class="voice-stop" @click="stop">停止</button>
+        <button type="button" class="voice-cancel" :aria-label="voiceText('cancel')" @click="cancel">{{ common("cancel") }}</button>
+        <button v-if="phase === 'polishing'" type="button" class="voice-skip" :aria-label="voiceText('skipLabel')" @click="skip">{{ voiceText("skip") }}</button>
+        <button v-if="phase === 'recording'" type="button" class="voice-stop" @click="stop">{{ voiceText("stop") }}</button>
     </div>
     <div v-else class="sticky-actions">
-        <button v-if="dictate" :key="grant?.number" type="button" class="voice-start" aria-label="开始听写"
-                title="使用 Codex 听写，录音将交由官方服务转录" :disabled="busy || changed" @mousedown.prevent @click="start">
+        <button v-if="dictate" :key="grant?.number" type="button" class="voice-start" :aria-label="voiceText('start')"
+                :title="voiceText('hint')" :disabled="busy || changed" @mousedown.prevent @click="start">
             <StickyMic />
         </button>
-        <button id="cancel" type="button" :disabled="busy" @click="finish">取消</button>
-        <button id="save" type="submit" :disabled="busy || changed || tooLong">确认</button>
+        <button id="cancel" type="button" :disabled="busy" @click="finish">{{ common("cancel") }}</button>
+        <button id="save" type="submit" :disabled="busy || changed || tooLong">{{ voiceText("confirm") }}</button>
     </div>
 </form>
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { errorText } from "../../error-text";
+import { common } from "../../i18n/common";
+import { voiceIssue, voiceText } from "../../i18n/edit-voice";
 import type { BoardSession } from "../session";
 import { matchesSessionMove } from "../session-changes";
 import { motionEnabled } from "../session-motion";
@@ -41,6 +43,7 @@ import { stickyPrompt } from "../shared/card/sticky-prompts";
 import { reasonDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
 import { useStickyVoice } from "./sticky-voice";
+import type { VoiceNotice } from "./voice-session";
 
 const props = defineProps<{ card: BoardSession; ports: EditorPorts["reason"] }>();
 const emit = defineEmits<{ busy: [value: boolean]; close: [] }>();
@@ -51,7 +54,7 @@ const original = card.deferReason ?? "";
 const draft = reasonDraft(card);
 const text = ref(draft ?? original);
 const busy = ref(false);
-const notice = ref(draft === undefined ? "" : "已恢复未保存的便签，请核对。");
+const notice = ref<VoiceNotice>(draft === undefined ? undefined : "restored");
 const changed = computed(() => !busy.value && !matchesSessionMove(card, ports.current(card)));
 const grant = computed(() => ports.dictate(card));
 const { polish } = ports;
@@ -65,9 +68,12 @@ const { phase, display, dictate, start, stop, skip, cancel, elapsed } = useStick
 );
 const tooLong = computed(() => text.value.length > 2000);
 const message = computed(() => {
-    if (changed.value) return "原搁置已变化。可复制文字，关闭后重新核对。";
+    if (changed.value) return voiceText("changed");
     if (phase.value) return "";
-    return tooLong.value ? "内容超过 2000 字，请精简后确认。" : notice.value;
+    if (tooLong.value) return voiceText("tooLong");
+    const feedback = notice.value;
+    if (!feedback) return "";
+    return typeof feedback === "string" ? voiceIssue(feedback) : feedback();
 });
 const source = ports.paper(card);
 const tone = source ? stickyTone(source) : 0;
@@ -125,7 +131,7 @@ function requestClose() {
     if (phase.value) return cancel();
     if (busy.value) return;
     if (text.value === original) return void finish();
-    notice.value = "修改尚未保存，请确认或取消。";
+    notice.value = "dirty";
     input.value?.focus();
 }
 
@@ -134,14 +140,14 @@ async function save() {
     const reason = text.value.trim();
     if (reason === original.trim()) return finish();
     lock(true);
-    notice.value = "";
+    notice.value = undefined;
     try {
         await ports.save(card, reason);
         if (!retired) await finish();
     } catch (error) {
         if (retired) return;
         lock(false);
-        notice.value = errorText(error);
+        notice.value = () => errorText(error);
         input.value?.focus();
     }
 }

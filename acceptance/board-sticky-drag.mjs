@@ -346,6 +346,41 @@ async function openVoice(context, voice = true) {
     return page;
 }
 
+test("language changes keep the same dictation, preview, selection and polish request", async (context) => {
+    const { run, tap, wait } = await openVoice(context, "polish");
+    async function change(lang, phase, label) {
+        await run(`document.documentElement.lang="${lang}";true`);
+        assert.ok(await wait(`find(".board-page").lang==="${lang}"`));
+        assert.deepEqual(
+            await run(`[field===activeField,field.value,field.readOnly,inputs.length,
+            latest().signal.aborted,find(".sticky-actions").dataset.voicePhase,
+            find(".voice-state").firstChild.textContent.trim(),board.actions]`),
+            [true, "等嗯明天", true, 1, false, phase, label, []],
+        );
+    }
+    await run("window.activeField=field;field.setSelectionRange(1,3);true");
+    await tap(".voice-start");
+    await run("latest().preview('嗯明天');true");
+    await change("zh-CN", "recording", "录音中");
+    await change("en-US", "recording", "Recording");
+    await tap(".voice-stop");
+    await change("zh-CN", "transcribing", "转录中");
+    await run("latest().resolve('嗯明天');true");
+    assert.ok(await wait("!!find('.voice-skip')"));
+    await change("en-US", "polishing", "Polishing");
+    assert.deepEqual(
+        await run("[polishes.length,polishes[0].signal.aborted,polishes[0].transcript]"),
+        [1, false, "嗯明天"],
+    );
+    await tap(".voice-skip");
+    assert.ok(await wait("!field.readOnly"));
+    assert.deepEqual(await run("[field.value,field.selectionStart,board.writes]"), [
+        "等嗯明天",
+        4,
+        [],
+    ]);
+});
+
 test("sticky dictation previews only, restores cancelled text and requires confirmation", async (context) => {
     const { run, tap, key, wait } = await openVoice(context);
     assert.equal(await run('find(".voice-start").click(); inputs.length'), 0);
@@ -387,11 +422,11 @@ test("sticky dictation keeps the draft on denial and ignores a result after dism
     const { run, tap, wait, hover, points } = await openVoice(context);
     await tap(".voice-start");
     await run("latest().reject(new DOMException('denied','NotAllowedError'));true");
-    assert.equal(await wait("find('#sticky-feedback')?.textContent.includes('麦克风')"), true);
+    assert.equal(await wait("find('#sticky-feedback')?.dataset.voiceIssue==='denied'"), true);
     assert.equal(await run("field.value"), "等回复");
     await tap(".voice-start");
     await tap(".voice-stop");
-    await tap('[aria-label="取消听写"]');
+    await tap(".voice-cancel");
     await tap("#cancel");
     await wait("!find('#editor')?.open");
     await hover(points.neighborTitle);
@@ -446,7 +481,7 @@ test("one trusted card click shows audio levels in place and stop alone saves th
     assert.deepEqual(await run("[inputs.length,editorOpened,board.actions]"), [1, false, []]);
     assert.ok(
         await wait(
-            "find('.sticky-recorder')?.textContent.includes('准备') && !find('.sticky-stop:enabled')",
+            "find('.sticky-recorder')?.dataset.voicePhase==='starting' && !find('.sticky-stop:enabled')",
         ),
     );
     await run(`latest().recording(() => latest().stopping());
@@ -462,7 +497,7 @@ test("one trusted card click shows audio levels in place and stop alone saves th
     assert.ok(await wait(`peak() < ${quiet + 1}`), "waveform kept moving during silence");
     await run("clearInterval(meter);latest().preview('周');latest().preview('周五');true");
     await tap(".sticky-stop");
-    assert.ok(await wait("find('.sticky-recorder')?.textContent.includes('转录')"));
+    assert.ok(await wait("find('.sticky-recorder')?.dataset.voicePhase==='transcribing'"));
     assert.deepEqual(
         await run("[inputs.length,editorOpened,board.actions,board.sessions[0].deferReason]"),
         [1, false, [], "等回复"],
@@ -493,7 +528,7 @@ test("stopping dictation from the keyboard keeps focus on the same card", async 
     assert.ok(await wait("!!find('.sticky-stop')"));
     await run("find('.sticky-stop').focus();true");
     await key("Enter", 13);
-    assert.ok(await wait("find('.sticky-recorder')?.textContent.includes('转录')"));
+    assert.ok(await wait("find('.sticky-recorder')?.dataset.voicePhase==='transcribing'"));
     await run("latest().resolve('明天确认');true");
     assert.ok(
         await wait("board.sessions[1].deferReason==='明天确认' && !find('.sticky-recorder')"),
@@ -527,7 +562,7 @@ async function startBlankDictation({ run, center, key, wait, hover, points }) {
     await hover(points.title);
     assert.ok(
         await wait(`visible(strip('.sticky-recorder [role=status]')) &&
-            strip('.sticky-recorder').textContent.includes('准备') && !find('.sticky-stop')`),
+            strip('.sticky-recorder').dataset.voicePhase==='starting' && !find('.sticky-stop')`),
     );
     await run("window.holdStart=false;latest().recording(() => latest().stopping());true");
     assert.ok(await wait("visible(strip('.sticky-wave')) && visible(strip('.voice-recording'))"));
@@ -555,7 +590,7 @@ test("keyboard dictation on a blank sticky cancels with Escape and never saves t
     ]);
     await tap(blank);
     await tap(".sticky-stop");
-    assert.ok(await wait("strip('.sticky-recorder')?.textContent.includes('转录')"));
+    assert.ok(await wait("strip('.sticky-recorder')?.dataset.voicePhase==='transcribing'"));
     assert.deepEqual(await run("[board.sessions[1].deferReason,board.writes]"), [null, []]);
     await run("inputs[0].resolve('已取消');latest().resolve('等周五');true");
     assert.ok(await wait("board.sessions[1].deferReason==='等周五' && !find('.sticky-empty')"));
@@ -644,7 +679,7 @@ test("a revoked card discards speech previews but retains the typed draft withou
     await run("board.sessions[0].accessId='reconnected';find('#refresh').click();true");
     assert.ok(await wait("latest().signal.aborted && !find('#editor[open]')"));
     await tap(shortcut);
-    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('未保存') && !field"));
+    assert.ok(await wait("find('.sticky-feedback')?.dataset.voiceIssue==='unsaved' && !field"));
     assert.equal(await run("inputs.length"), 1);
     await tap('.card[draggable=true] [data-action="edit-defer-reason"]');
     assert.ok(await wait("!!find('.voice-start')"));
@@ -664,7 +699,7 @@ test("stale startup and stop results cannot write to a replacement deferral", as
     assert.ok(await wait("latest().signal.aborted && !find('.sticky-recorder')"));
     await tap(shortcut);
     await run("inputs[0].recording(()=>{}); inputs[0].resolve('已取消'); true");
-    assert.ok(await wait("find('.sticky-recorder')?.textContent.includes('准备')"));
+    assert.ok(await wait("find('.sticky-recorder')?.dataset.voicePhase==='starting'"));
     await run("probes[0].revoke();probes[0].allow();true");
     assert.ok(await wait("latest().signal.aborted && !find('.sticky-recorder')"));
     await run("window.holdStart=false;latest().recording(()=>{});latest().resolve('迟到');true");
@@ -780,7 +815,7 @@ function shortenTimeouts(run) {
 test("inline timeouts release the mic and ignore results after the card retries", async (context) => {
     const { run, tap, wait } = await voicePage(context);
     const timedOut =
-        "latest()?.signal.aborted && find('.sticky-feedback')?.textContent.includes('超时') && !find('.sticky-recorder')";
+        "latest()?.signal.aborted && find('.sticky-feedback')?.dataset.voiceIssue==='timeout' && !find('.sticky-recorder')";
     await shortenTimeouts(run);
     await tap(shortcut);
     assert.ok(await wait(timedOut));
@@ -805,7 +840,7 @@ test("startup and finalization timeouts restore the draft and ignore late result
     await shortenTimeouts(run);
     await tap(".voice-start");
     const timedOut =
-        "latest()?.signal.aborted && find('#sticky-feedback')?.textContent.includes('超时') && !field.readOnly";
+        "latest()?.signal.aborted && find('#sticky-feedback')?.dataset.voiceIssue==='timeout' && !field.readOnly";
     assert.ok(await wait(timedOut));
     assert.equal(await run("field.value"), "等回复");
     await run("window.holdStart=false;field.setSelectionRange(1,3);true");
@@ -944,7 +979,7 @@ test("a rejected reason write restores the previous sticky and reports the failu
         ["等回复", false, ["edit-defer-reason"]],
     );
     await tap(shortcut);
-    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('未保存')"));
+    assert.ok(await wait("find('.sticky-feedback')?.dataset.voiceIssue==='unsaved'"));
     assert.equal(await run("inputs.length"), 1);
     await tap(".card[draggable=true] .sticky-note");
     assert.ok(await wait("field?.value==='等回复\\n周五再问'"));
@@ -965,7 +1000,7 @@ test("an empty sticky preserves speech and shows a retry path after a delayed wr
     assert.ok(await wait("find('.sticky-wave')?.checkVisibility({checkOpacity:true})"));
     await tap(".sticky-stop");
     await run("window.rejectReason=true;latest().resolve('等新版本');true");
-    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('草稿')"));
+    assert.ok(await wait("find('.sticky-feedback')?.dataset.voiceIssue==='saveFailed'"));
     assert.deepEqual(await run("[board.sessions[1].deferReason,editorOpened,board.actions]"), [
         null,
         false,
@@ -988,7 +1023,7 @@ test("permission feedback on an empty sticky cannot hide the other card actions"
     await tap(blank);
     await tap(".sticky-stop");
     await run("latest().reject(new Error('转录失败'));true");
-    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('原文已保留')"));
+    assert.ok(await wait("find('.sticky-feedback')?.dataset.voiceIssue==='failed'"));
     assert.deepEqual(
         await run("[find('.sticky-empty').textContent,board.sessions[1].deferReason,board.writes]"),
         [reminder, null, []],
@@ -996,7 +1031,7 @@ test("permission feedback on an empty sticky cannot hide the other card actions"
     await hover(points.neighborTitle);
     await tap(blank);
     await run("latest().reject(new DOMException('denied','NotAllowedError'));true");
-    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('麦克风')"));
+    assert.ok(await wait("find('.sticky-feedback')?.dataset.voiceIssue==='denied'"));
     const card = ".card:not([draggable=true])";
     assert.ok(
         await run(`['.card-more','.archive-check','.sticky-mic','.sticky-empty'].every(selector =>

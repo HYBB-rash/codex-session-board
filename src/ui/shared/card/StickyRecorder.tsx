@@ -1,8 +1,10 @@
 import { defineComponent, nextTick, ref, shallowRef, watch } from "vue";
 import type { Dictate } from "../../../extensions/desktop/sticky-dictation";
+import { formatNumber } from "../../../i18n/core";
+import { voiceIssue, voiceText } from "../../../i18n/edit-voice";
 import type { BoardControls } from "../../columns";
 import { reasonDraft, reasonDraftNotice } from "../../edit/drafts";
-import { useVoiceSession } from "../../edit/voice-session";
+import { useVoiceSession, type VoiceNotice, type VoicePhase } from "../../edit/voice-session";
 import type { BoardSession } from "../../session";
 import { StickyMic } from "./StickyMic";
 
@@ -13,10 +15,14 @@ interface RecorderProps {
 }
 
 function Wave({ levels, elapsed }: { levels: number[]; elapsed: number }) {
-    const clock = Math.floor(elapsed / 60) + ":" + String(elapsed % 60).padStart(2, "0");
+    const seconds = formatNumber(elapsed % 60).padStart(2, formatNumber(0));
+    const clock = `${formatNumber(Math.floor(elapsed / 60))}:${seconds}`;
     return (
         <>
-            <span class="voice-state voice-recording" role="status" aria-label="录音中">
+            <span
+                class="voice-state voice-recording"
+                role="status"
+                aria-label={voiceText("recording")}>
                 <span aria-hidden="true">{clock}</span>
             </span>
             <span class="sticky-wave" aria-hidden="true">
@@ -28,21 +34,23 @@ function Wave({ levels, elapsed }: { levels: number[]; elapsed: number }) {
     );
 }
 
-function Progress({ phase, preview }: { phase: string; preview: string }) {
-    if (phase === "润色中")
+function Progress({ phase, preview }: { phase: VoicePhase; preview: string }) {
+    if (phase === "polishing")
         return (
             <span class="sticky-polishing" role="status">
-                润色中
+                {voiceText("polishing")}
                 <span>{preview}</span>
             </span>
         );
-    return <span role="status">{phase === "启动中" ? "正在准备中…" : "正在转录…"}</span>;
+    return (
+        <span role="status">{voiceText(phase === "starting" ? "preparing" : "processing")}</span>
+    );
 }
 
 function useCardSpeech(props: RecorderProps) {
     const { session, dependencies, run } = props;
     const { reason } = dependencies;
-    const notice = ref("");
+    const notice = ref<VoiceNotice>();
     const levels = shallowRef<number[]>([]);
     function available() {
         if (!dependencies.currentMove(session) || dependencies.editorOpen()) return;
@@ -59,21 +67,14 @@ function useCardSpeech(props: RecorderProps) {
     function retainFailedDraft(text: string) {
         if (!dependencies.currentMove(session)) return;
         const draft = reasonDraft(session);
-        if (draft === undefined || draft === text)
-            reasonDraft(session, text, "保存失败，已保留草稿。请点铅笔核对。");
+        if (draft === undefined || draft === text) reasonDraft(session, text, "saveFailed");
     }
 
     async function commit(part: string, stoppedByUser: boolean) {
         if (reasonDraft(session) !== undefined) return;
         const text = [session.deferReason?.trimEnd(), part.trim()].filter(Boolean).join("\n");
         if (!stoppedByUser || text.length > 2000) {
-            reasonDraft(
-                session,
-                text,
-                text.length > 2000
-                    ? "超过 2000 字，已留作草稿。请点铅笔精简。"
-                    : "听写已自动结束，请点铅笔核对草稿。",
-            );
+            reasonDraft(session, text, text.length > 2000 ? "oversized" : "automatic");
             return;
         }
         try {
@@ -92,10 +93,10 @@ function useCardSpeech(props: RecorderProps) {
             return;
         const draft = reasonDraft(session);
         if (draft !== undefined) {
-            reasonDraft(session, draft, "有未保存的便签，请先点铅笔核对。");
+            reasonDraft(session, draft, "unsaved");
             return;
         }
-        notice.value = "";
+        notice.value = undefined;
         levels.value = Array(29).fill(0);
         void voice.start(event, {
             level: (value) => {
@@ -123,7 +124,7 @@ export const StickyRecorder = defineComponent(
         watch(notice, (message, _, cleanup) => {
             if (!message) return;
             const timer = window.setTimeout(() => {
-                notice.value = "";
+                notice.value = undefined;
             }, 6500);
             cleanup(() => window.clearTimeout(timer));
         });
@@ -152,7 +153,7 @@ export const StickyRecorder = defineComponent(
             await nextTick();
             if (
                 current &&
-                (!previous || (restore && (current === "转录中" || current === "润色中")))
+                (!previous || (restore && (current === "transcribing" || current === "polishing")))
             )
                 area.value?.focus({ preventScroll: true });
             if (!current && restore) mic.value?.focus({ preventScroll: true });
@@ -170,13 +171,14 @@ export const StickyRecorder = defineComponent(
             };
         }
         return () => {
-            const recording = phase.value === "录音中";
+            const recording = phase.value === "recording";
             if (phase.value)
                 return (
                     <fieldset
                         ref={area}
                         class="sticky-recorder"
-                        aria-label="便利贴听写"
+                        data-voice-phase={phase.value}
+                        aria-label={voiceText("heading")}
                         data-codex-escape-boundary=""
                         tabindex={-1}
                         onKeydown={keydown}>
@@ -188,8 +190,8 @@ export const StickyRecorder = defineComponent(
                         <button
                             type="button"
                             class="sticky-cancel"
-                            aria-label="取消听写"
-                            title="取消听写"
+                            aria-label={voiceText("cancel")}
+                            title={voiceText("cancel")}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 cancel();
@@ -204,27 +206,27 @@ export const StickyRecorder = defineComponent(
                                 />
                             </svg>
                         </button>
-                        {phase.value === "润色中" && (
+                        {phase.value === "polishing" && (
                             <button
                                 type="button"
                                 class="voice-skip"
-                                aria-label="跳过润色，使用原文"
+                                aria-label={voiceText("skipLabel")}
                                 onClick={trusted(skip)}>
-                                用原文
+                                {voiceText("skip")}
                             </button>
                         )}
                         {recording && (
                             <button
                                 type="button"
                                 class="sticky-stop"
-                                aria-label="停止并保存"
-                                title="停止并保存"
+                                aria-label={voiceText("stopSave")}
+                                title={voiceText("stopSave")}
                                 onClick={trusted(stop)}
                             />
                         )}
                     </fieldset>
                 );
-            const feedback = notice.value || reasonDraftNotice(props.session);
+            const feedback = notice.value ?? reasonDraftNotice(props.session);
             return (
                 <>
                     <button
@@ -232,15 +234,18 @@ export const StickyRecorder = defineComponent(
                         type="button"
                         class="sticky-mic"
                         data-action="dictate-defer-reason"
-                        aria-label={`听写搁置原因：${props.session.title}`}
-                        title="使用 Codex 听写，停止后直接保存到便利贴"
+                        aria-label={voiceText("dictate", { title: props.session.title })}
+                        title={voiceText("saveHint")}
                         disabled={!props.dependencies.actions(props.session).canOpenEditor}
                         onClick={start}>
                         <StickyMic />
                     </button>
                     {feedback && (
-                        <div class="sticky-feedback" role="alert">
-                            {feedback}
+                        <div
+                            class="sticky-feedback"
+                            role="alert"
+                            data-voice-issue={typeof feedback === "string" ? feedback : undefined}>
+                            {typeof feedback === "string" ? voiceIssue(feedback) : feedback()}
                         </div>
                     )}
                 </>

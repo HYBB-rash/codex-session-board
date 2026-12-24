@@ -1,11 +1,11 @@
 import { computed, nextTick, type Ref, ref } from "vue";
 import type { Dictate } from "../../extensions/desktop/sticky-dictation";
-import { useVoiceSession } from "./voice-session";
+import { useVoiceSession, type VoiceNotice } from "./voice-session";
 
 export function useStickyVoice(
     input: Ref<HTMLTextAreaElement | undefined>,
     text: Ref<string>,
-    notice: Ref<string>,
+    notice: Ref<VoiceNotice>,
     dictate: Readonly<Ref<Dictate | undefined>>,
     disabled: Ref<boolean>,
     polish?: (transcript: string, signal: AbortSignal) => Promise<string>,

@@ -1,17 +1,21 @@
 import { onBeforeUnmount, type Ref, ref, watch } from "vue";
 import type { Dictate } from "../../extensions/desktop/sticky-dictation";
+import type { VoiceIssue } from "../../i18n/edit-voice";
 
-function failure(error: unknown) {
+export type VoiceNotice = VoiceIssue | (() => string) | undefined;
+export type VoicePhase = "starting" | "recording" | "transcribing" | "polishing";
+
+function failure(error: unknown): VoiceIssue {
     switch (error instanceof Error ? error.name : "") {
         case "NotAllowedError":
         case "SecurityError":
-            return "请允许桌面客户端使用麦克风。";
+            return "denied";
         case "NotFoundError":
-            return "没有找到麦克风。";
+            return "missing";
         case "NotReadableError":
-            return "麦克风正忙或不可用，请稍后再试。";
+            return "unavailable";
         default:
-            return "听写未完成，原文已保留。可以重试或直接输入。";
+            return "failed";
     }
 }
 
@@ -47,10 +51,10 @@ async function clean(polish: Polish, raw: string, signal: AbortSignal) {
 
 export function useVoiceSession(
     available: () => Dictate | undefined,
-    notice: Ref<string>,
+    notice: Ref<VoiceNotice>,
     polish?: Polish,
 ) {
-    const phase = ref<"启动中" | "录音中" | "转录中" | "润色中">();
+    const phase = ref<VoicePhase>();
     let polishing: AbortController | undefined;
     const elapsed = ref(0);
     let active: AbortController | undefined;
@@ -68,7 +72,7 @@ export function useVoiceSession(
         const controller = new AbortController();
         const { signal } = controller;
         active = controller;
-        phase.value = "启动中";
+        phase.value = "starting";
         elapsed.value = 0;
         let ticking: number | undefined;
         let requested = false;
@@ -76,14 +80,14 @@ export function useVoiceSession(
         const recording = () => current() && !polishing;
         const timeout = () => {
             if (signal.aborted) return;
-            notice.value = "听写超时，原文已保留。";
+            notice.value = "timeout";
             controller.abort();
         };
         let timer = window.setTimeout(timeout, 20000);
         const unwatch = watch(
             available,
             () => {
-                notice.value = "听写已中断，原文已保留。";
+                notice.value = "interrupted";
                 controller.abort();
             },
             { flush: "sync" },
@@ -106,16 +110,16 @@ export function useVoiceSession(
         async function deliver(transcript: string) {
             if (!current()) return;
             if (!transcript.trim()) {
-                notice.value = "没听清，再说一次吧。";
+                notice.value = "empty";
                 return;
             }
-            notice.value = "";
+            notice.value = undefined;
             let text = transcript;
             if (polish) {
                 window.clearTimeout(timer);
                 window.clearInterval(ticking);
                 finish = undefined;
-                phase.value = "润色中";
+                phase.value = "polishing";
                 target.preview?.(transcript);
                 const task = new AbortController();
                 polishing = task;
@@ -130,8 +134,8 @@ export function useVoiceSession(
             const transcript = await run({
                 signal,
                 recording(stop) {
-                    if (!current() || phase.value !== "启动中") return;
-                    phase.value = "录音中";
+                    if (!current() || phase.value !== "starting") return;
+                    phase.value = "recording";
                     const since = performance.now();
                     ticking = window.setInterval(() => {
                         elapsed.value = Math.floor((performance.now() - since) / 1000);
@@ -144,10 +148,10 @@ export function useVoiceSession(
                     window.clearTimeout(timer);
                 },
                 stopping() {
-                    if (!recording() || phase.value === "转录中") return;
+                    if (!recording() || phase.value === "transcribing") return;
                     window.clearInterval(ticking);
                     window.clearTimeout(timer);
-                    phase.value = "转录中";
+                    phase.value = "transcribing";
                     finish = undefined;
                     timer = window.setTimeout(timeout, 30000);
                 },
