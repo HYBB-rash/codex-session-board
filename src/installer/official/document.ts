@@ -1,4 +1,5 @@
 import type { CdpConnection } from "./attach.js";
+import { launcherFault } from "./proof.js";
 import type { PageTrace } from "./trace.js";
 
 type Frame = { id?: string; loaderId?: string; parentId?: string; url?: string };
@@ -24,7 +25,7 @@ async function mainFrame(connection: CdpConnection, pageId: string) {
     const info = (target.result as { targetInfo?: { targetId: string; type: string; url: string } })
         ?.targetInfo;
     if (target.error || info?.targetId !== pageId || info.type !== "page" || !documentUrl(info.url))
-        throw new Error("官方窗口调试目标已更换");
+        throw launcherFault("document", "官方窗口调试目标已更换");
     const tree = await connection.call("Page.getFrameTree");
     const frame = (tree.result as { frameTree?: { frame?: Frame } })?.frameTree?.frame;
     if (
@@ -34,7 +35,7 @@ async function mainFrame(connection: CdpConnection, pageId: string) {
         frame.parentId !== undefined ||
         !documentUrl(frame.url)
     )
-        throw new Error("无法验证官方窗口主文档");
+        throw launcherFault("document", "无法验证官方窗口主文档");
     return { ...frame, id: frame.id, loaderId: frame.loaderId };
 }
 
@@ -107,7 +108,7 @@ export async function bindDocument(
         listeners.clear();
     }
     function check() {
-        if (closed) throw new Error("官方窗口主文档已失效");
+        if (closed) throw launcherFault("document", "官方窗口主文档已失效");
     }
     function acceptContext(method: string | null, next?: Context) {
         if (method !== "Runtime.executionContextCreated" || !next || !mainContext(next, frame))
@@ -130,7 +131,7 @@ export async function bindDocument(
     const current = await mainFrame(socket, pageId);
     check();
     if (enabled.error || !context || current.id !== frame.id || current.loaderId !== frame.loaderId)
-        throw new Error("无法确认官方窗口主执行上下文");
+        throw launcherFault("document", "无法确认官方窗口主执行上下文");
     const { id, uniqueId } = context;
     trace?.bound(frame.id, frame.loaderId, uniqueId);
     return {

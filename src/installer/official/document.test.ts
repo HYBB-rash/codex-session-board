@@ -84,8 +84,8 @@ test("only the main world receives bindings, and a document change invalidates i
         await connection.call("Runtime.addBinding", { name: "bridge" });
         const pending = connection.call("Runtime.evaluate", { expression: "true" });
         emit(method, event);
-        await assert.rejects(pending, /失效/);
-        await assert.rejects(connection.call("Runtime.evaluate"), /失效/);
+        await assert.rejects(pending, { reason: "document" });
+        await assert.rejects(connection.call("Runtime.evaluate"), { reason: "document" });
         emit("Runtime.bindingCalled", { executionContextId: 7 });
         assert.deepEqual(seen, ["Runtime.bindingCalled", null]);
         assert.deepEqual(commands, [

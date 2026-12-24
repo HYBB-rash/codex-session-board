@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PortCheck } from "./proof.js";
+import { launcherFault, type PortCheck, safeFault } from "./proof.js";
 import { boardTrace, controllerPort } from "./trace.js";
 
 test("the first termination check wins even if ownership has recovered before cleanup", () => {
@@ -37,4 +37,13 @@ test("a valid but changed port does not replace a running binding", () => {
     assert.equal(port("before-targets"), 22221);
     assert.equal(port("after-targets"), null);
     assert.equal(trace.reason, "port-changed");
+});
+
+test("only the launcher classifies its own connection failures", () => {
+    for (const reason of ["timeout", "document", "ownership", "disconnected"] as const) {
+        for (const message of ["主文档已断开", "Connection timed out", "进程归属已变更", "超时"]) {
+            assert.equal(safeFault(launcherFault(reason, message)), reason);
+            assert.equal(safeFault(new Error(message)), "other");
+        }
+    }
 });

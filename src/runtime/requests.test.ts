@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pendingRequests } from "./requests.js";
+import { pendingRequests, withTimeout } from "./requests.js";
 
 test("closing one host rejects its pending request and keeps replies for other hosts", async () => {
     const requests = pendingRequests<number, string, string>();
@@ -28,4 +28,22 @@ test("timed out and unsent requests discard late replies", async () => {
         /timeout/,
     );
     assert.equal(requests.take(2), undefined);
+});
+
+test("request errors preserve structured reasons and are created only on failure", async () => {
+    const requests = pendingRequests<number, string>();
+    let created = 0;
+    const timeout = () => Object.assign(new Error("localized"), { id: ++created });
+    const active = requests.request(1, undefined, 1000, timeout, () => {});
+    requests.take(1)?.resolve("ok");
+    assert.equal(await withTimeout(active, 1000, timeout), "ok");
+    assert.equal(created, 0);
+    const cancelled = requests.request(2, undefined, 1000, timeout, () => {});
+    requests.cancel(timeout);
+    await assert.rejects(cancelled, { id: 1 });
+    await assert.rejects(
+        requests.request(3, undefined, 0, timeout, () => {}),
+        { id: 2 },
+    );
+    await assert.rejects(withTimeout(new Promise(() => {}), 0, timeout), { id: 3 });
 });

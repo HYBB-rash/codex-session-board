@@ -12,7 +12,7 @@ import {
     probeOfficial,
     readLaunch,
 } from "./launch.js";
-import { safeFault } from "./proof.js";
+import { launcherFault, safeFault } from "./proof.js";
 import type { PageTrace } from "./trace.js";
 
 export interface CdpReply {
@@ -108,16 +108,18 @@ async function openSocket(
         socket.addEventListener("open", () => resolve(socket), options);
         socket.addEventListener(
             "error",
-            () => reject(new Error("连接 Codex 调试入口失败")),
+            () => reject(launcherFault("handshake", "连接 Codex 调试入口失败")),
             options,
         );
     });
     try {
-        await withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
+        await withTimeout(opened, timeoutMs, () =>
+            launcherFault("timeout", "连接 Codex 调试入口超时"),
+        );
         if (verify) {
             const local = clientPort;
             if (!local || !(await afterTargetReads(() => verify(local))))
-                throw new Error("官方 Codex 调试端口的进程归属已变更");
+                throw launcherFault("ownership", "官方 Codex 调试端口的进程归属已变更");
         }
         return { socket, closeSocket: () => closePageSocket(socket, transport, trace) };
     } catch (error) {
@@ -166,19 +168,24 @@ export async function connect(
         if (typeof reply.method !== "string") return;
         for (const listener of events) listener(reply.method, reply.params);
     });
+    const closed = () => launcherFault("disconnected", "Codex 调试入口已断开");
     function close(): void {
         if (disconnected) return;
         disconnected = true;
         closeSocket();
-        pending.cancel("Codex 调试入口已断开");
+        pending.cancel(closed);
         for (const listener of events) listener(null, undefined);
     }
     socket.addEventListener("close", close, { once: true });
     function call(method: string, params: object = {}, callTimeoutMs = 10000): Promise<CdpReply> {
-        if (disconnected) return Promise.reject(new Error("Codex 调试入口已断开"));
+        if (disconnected) return Promise.reject(closed());
         const id = ++sequence;
-        return pending.request(id, undefined, callTimeoutMs, `Codex 调试命令超时：${method}`, () =>
-            socket.send(JSON.stringify({ id, method, params })),
+        return pending.request(
+            id,
+            undefined,
+            callTimeoutMs,
+            () => launcherFault("timeout", `Codex 调试命令超时：${method}`),
+            () => socket.send(JSON.stringify({ id, method, params })),
         );
     }
     const onEvent: CdpConnection["onEvent"] = (listener) => {
@@ -273,7 +280,7 @@ export async function attachOfficial(
         trace?.stage("bind-document");
         const connection = await bindDocument(socket, page.id, trace);
         if (!(await afterTargetReads(current)))
-            throw new Error("官方 Codex 调试端口的进程归属已变更");
+            throw launcherFault("ownership", "官方 Codex 调试端口的进程归属已变更");
         return { connection, port, page, current };
     } catch (error) {
         trace?.end("document-bind-failed", { error: safeFault(error) });

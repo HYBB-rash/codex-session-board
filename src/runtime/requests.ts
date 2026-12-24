@@ -39,10 +39,16 @@ export function afterDelay(
     signal?.addEventListener("abort", cancel, { once: true });
 }
 
+type RequestFailure = string | (() => Error);
+
+function requestError(failure: RequestFailure) {
+    return typeof failure === "string" ? new Error(failure) : failure();
+}
+
 export async function withTimeout<Value>(
     work: Promise<Value>,
     milliseconds: number,
-    message: string,
+    message: RequestFailure,
     signal?: AbortSignal,
 ) {
     let cancel: (() => void) | undefined;
@@ -53,7 +59,7 @@ export async function withTimeout<Value>(
     };
     try {
         const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(message)), milliseconds);
+            timer = setTimeout(() => reject(requestError(message)), milliseconds);
             if (!signal) return;
             cancel = () => {
                 clear();
@@ -106,9 +112,15 @@ export function pendingRequests<Key, Value, Owner = undefined>(
         take(key)?.reject(error);
     }
 
-    function request(key: Key, owner: Owner, timeoutMs: number, timeout: string, send: () => void) {
+    function request(
+        key: Key,
+        owner: Owner,
+        timeoutMs: number,
+        timeout: RequestFailure,
+        send: () => void,
+    ) {
         return new Promise<Value>((resolve, rejectPromise) => {
-            const timer = setTimeout(() => reject(key, new Error(timeout)), timeoutMs);
+            const timer = setTimeout(() => reject(key, requestError(timeout)), timeoutMs);
             pending.set(key, { owner, timer, resolve, reject: rejectPromise });
             try {
                 send();
@@ -118,8 +130,9 @@ export function pendingRequests<Key, Value, Owner = undefined>(
         });
     }
 
-    function cancel(message: string, matches: (owner: Owner) => boolean = () => true) {
-        for (const [key, { owner }] of pending) if (matches(owner)) reject(key, new Error(message));
+    function cancel(message: RequestFailure, matches: (owner: Owner) => boolean = () => true) {
+        for (const [key, { owner }] of pending)
+            if (matches(owner)) reject(key, requestError(message));
     }
 
     return { request, take, reject, cancel };

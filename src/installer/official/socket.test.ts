@@ -32,7 +32,7 @@ test("the actual WebSocket client port must pair with the server, even with a se
     context.after(() => first.close());
     await assert.rejects(
         connect(endpoint, 2000, (local) => local === ports[0]),
-        /归属/,
+        { reason: "ownership" },
     );
     assert.notEqual(ports[0], ports[1]);
     if (process.platform === "linux") {
@@ -80,7 +80,7 @@ test("retiring a CDP socket bounds an unanswered close without closing another p
     assert.equal(new Set(ports).size, 2);
     assert.deepEqual([...ports].sort(), [...opened].sort());
     first.close();
-    await assert.rejects(first.call("Runtime.enable"), /断开/);
+    await assert.rejects(first.call("Runtime.enable"), { reason: "disconnected" });
     await t.waitFor(() => assert.equal(ended.size, 1), { timeout: 2300 });
     const [retired, active] = opened;
     assert.ok(retired && ended.has(retired));
@@ -91,7 +91,7 @@ test("retiring a CDP socket bounds an unanswered close without closing another p
             bad.push(p);
             return false;
         }),
-        /归属/,
+        { reason: "ownership" },
     );
     assert.equal(bad.length, 1);
     await t.waitFor(() => assert.ok(ended.has(bad[0] ?? -1)), { timeout: 2300 });

@@ -274,9 +274,7 @@ test("a late socket event cannot replace the first handshake result", async (con
             assert.ok((await connection.call("Runtime.enable")).result);
             connection.close();
         } else {
-            const message =
-                first === "timeout" ? "连接 Codex 调试入口超时" : "连接 Codex 调试入口失败";
-            await assert.rejects(result, { message });
+            await assert.rejects(result, { reason: first === "timeout" ? "timeout" : "handshake" });
         }
     }
     assert.deepEqual(socket.closed, Array(3).fill(appPage.webSocketDebuggerUrl));
@@ -298,8 +296,7 @@ test("handshake cleanup releases listeners and closes only undelivered sockets",
             connection.close();
         } else {
             await assert.rejects(result, {
-                message:
-                    first === "timeout" ? "连接 Codex 调试入口超时" : "连接 Codex 调试入口失败",
+                reason: first === "timeout" ? "timeout" : "handshake",
             });
             assert.equal(socket.listeners("open"), 0);
             assert.equal(socket.listeners("error"), 0);
@@ -558,7 +555,7 @@ test("a listener swap after discovery closes the connection before the first com
     app.owner.mock.mockImplementation(
         (_pid: number, _port: number, connected: boolean) => !connected,
     );
-    await assert.rejects(app.attachOfficial(), /归属/);
+    await assert.rejects(app.attachOfficial(), { reason: "ownership" });
     assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
     assert.deepEqual(socket.calls, []);
 });

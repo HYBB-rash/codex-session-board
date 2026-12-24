@@ -41,7 +41,14 @@ export function refused(report: ReportRejection | undefined, reason: OwnerReject
     return false;
 }
 
-type LauncherReason = "package" | "port-stale";
+type LauncherReason =
+    | "package"
+    | "port-stale"
+    | "timeout"
+    | "document"
+    | "ownership"
+    | "disconnected"
+    | "handshake";
 const marker = Symbol("launcher fault");
 
 export function launcherFault(reason: LauncherReason, message: string) {
@@ -82,10 +89,6 @@ export function safeFault(error: unknown) {
     if (error instanceof SyntaxError) return "parse";
     if (error instanceof TypeError) return "type";
     if (error.name === "TimeoutError" || error.name === "AbortError") return error.name;
-    if (/超时/.test(error.message)) return "timeout";
-    if (/进程归属已变更/.test(error.message)) return "ownership";
-    if (/主文档|主执行上下文|调试目标已更换/.test(error.message)) return "document";
-    if (/已断开/.test(error.message)) return "disconnected";
     return "other";
 }
 
