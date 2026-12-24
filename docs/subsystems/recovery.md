@@ -12,7 +12,7 @@ Codex keys sessions by [account and user](../../src/extensions/desktop/identity.
 
 ## Archive and readback
 
-[Reserve](../../src/extensions/archive.test.ts) before dispatch. [Rearchiving](../../src/extensions/discovery.test.ts) requires a new claim and ID. Reopen checks missing receipts against catalogs.
+Restore Codex cards on native failure. Rejection releases the [claim](../../src/extensions/archive.test.ts). Lost replies require background readback without replay. Clear unacknowledged attempts only after fresh active membership and archive absence on the original account and host. [Retries](../../src/extensions/discovery.test.ts) need new IDs and claims.
 
 A quick [native undo](../../src/runtime/window-archive.ts) can precede readback. Distinguish lag by matching that attempt’s undo receipt against both catalogs.
 
