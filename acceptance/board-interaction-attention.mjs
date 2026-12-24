@@ -207,18 +207,20 @@ function surface(ui, name) {
 
 async function deferralHint(view, card) {
     const row = view.row(card);
-    const button = row.querySelector(".card-actions .sticky-note.sticky-empty:enabled");
+    const button = row.querySelector(".sticky-strip .sticky-note.sticky-empty:enabled");
     check(
-        button?.ariaLabel && !button.textContent.trim() && !row.querySelector(".sticky-strip"),
-        "blank deferral lost its labeled toolbar action or still shows paper",
+        button?.ariaLabel &&
+            button.textContent.trim() &&
+            button.checkVisibility({ checkOpacity: true }),
+        "blank deferral lost its visible prompt",
     );
     button.click();
     const field = () => view.find("#editor[open] #defer-reason");
     await until(field, "blank deferral did not open");
     const hint = field().placeholder;
     check(
-        !field().value && hint.trim() && !row.textContent.includes(hint),
-        "blank deferral hint must stay in the editor placeholder",
+        !field().value && hint.trim() && button.textContent === hint,
+        "the visible reminder must remain a placeholder in the editor",
     );
     view.find("#editor #cancel").click();
     await until(() => {
@@ -368,10 +370,12 @@ function checkMove(write, card, target, intent) {
 }
 
 function checkReminder(row, note) {
-    const reminder = row.querySelector(".card-actions .sticky-empty:disabled");
+    const reminder = row.querySelector(".sticky-strip .sticky-empty:disabled");
     check(
-        reminder?.ariaLabel && !reminder.textContent.trim() && !row.querySelector(".sticky-strip"),
-        "pending deferral needs a disabled toolbar action without paper",
+        reminder?.ariaLabel &&
+            reminder.textContent.trim() &&
+            !row.querySelector(".card-actions .sticky-paper"),
+        "pending deferral needs a visible reminder before editing is enabled",
     );
     check(row.textContent.includes(note), "drop erased the note");
 }

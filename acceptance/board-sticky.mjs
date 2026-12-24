@@ -115,13 +115,13 @@ export async function stickyEdits(mount) {
             !writes.length && sticky().textContent.trim() === "等确认",
             "cancel or noop wrote",
         );
-        function showsReason(text) {
+        function showsReason(text, hint) {
             const button = sticky();
             if (text) return paper().matches(".sticky-strip") && button.textContent.trim() === text;
             return (
-                button.matches(".card-actions .sticky-note.sticky-empty:enabled") &&
-                !find(".card .sticky-strip") &&
-                !button.textContent.trim() &&
+                button.matches(".sticky-strip .sticky-note.sticky-empty:enabled") &&
+                paper() === view.card().firstElementChild &&
+                button.textContent === hint &&
                 button.ariaLabel.includes("补写搁置原因")
             );
         }
@@ -130,7 +130,7 @@ export async function stickyEdits(mount) {
             requireInBrowser(
                 input.value === (card.deferReason ?? "") &&
                     input.placeholder.trim() &&
-                    !view.card().textContent.includes(input.placeholder),
+                    (card.deferReason || sticky().textContent === input.placeholder),
                 "editor lost current reason",
             );
             set(input, "  " + text + "  ");
@@ -154,7 +154,7 @@ export async function stickyEdits(mount) {
             requireInBrowser(
                 paper().dataset.tone === tone &&
                     !paper().hasAttribute("data-lifted") &&
-                    showsReason(text) &&
+                    showsReason(text, input.placeholder) &&
                     view.root.activeElement === sticky() &&
                     sessionStorage.getItem(key) === "未提交备注",
                 "success lost the tone, focus, empty affordance or independent draft",

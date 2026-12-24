@@ -208,7 +208,10 @@ function checkContent(
     requireInBrowser(
         content(review, ".project-tag summary")?.includes(project.label) &&
             content(deferred, ".sticky-strip") === deferred.deferReason &&
-            root.querySelectorAll(".sticky-strip").length === 1 &&
+            root.querySelectorAll("#column-deferred .card > .sticky-strip:first-child").length ===
+                2 &&
+            find(".sticky-strip .sticky-empty span")?.textContent.trim() &&
+            !find(".column:not(#column-deferred) .sticky-paper") &&
             !find("article time") &&
             !find("article .card-note"),
         "missing origin or sticky, or extra placeholders",

@@ -392,8 +392,7 @@ dialog textarea,
     border-radius: 9px;
     background: var(--bg);
 }
-.card-actions > button,
-.card-actions .sticky-tools button {
+.card-actions > button {
     width: var(--action-size);
     height: var(--action-size);
     min-width: 0;

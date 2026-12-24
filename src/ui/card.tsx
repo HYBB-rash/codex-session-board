@@ -7,6 +7,7 @@ import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/car
 import SideChatActivity from "./shared/card/SideChatActivity";
 import { StickyRecorder } from "./shared/card/StickyRecorder";
 import { stickyColor } from "./shared/card/sticky-color";
+import { stickyPrompt } from "./shared/card/sticky-prompts";
 
 type CardActions = SessionCardActions["actions"];
 
@@ -53,7 +54,6 @@ function Pencil() {
 function StickyNote({ session, dependencies, actions }: SessionCardActions) {
     const editable = session.lifecycleManaged && (!actions.readOnly || session.canVerifyCloudEdit);
     const text = session.deferReason?.trim();
-    if (!editable && !text) return null;
     const label = text ? "编辑搁置原因" : "补写搁置原因";
     const grant =
         editable &&
@@ -61,17 +61,17 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
         !session.canVerifyCloudEdit &&
         dependencies.reason.dictate(session);
     return withDirectives(
-        <div class={["sticky-paper", text ? "sticky-strip" : "sticky-tools"]}>
+        <div class="sticky-paper sticky-strip">
             <button
                 class={["sticky-note", { "sticky-empty": !text }]}
                 type="button"
                 data-action="edit-defer-reason"
-                aria-label={`${editable ? label : "搁置原因"}：${session.deferReason || session.title}`}
-                aria-haspopup="dialog"
-                title={editable ? label : (session.deferReason ?? undefined)}
+                aria-label={`${editable ? label : "只读便签"}：${text || session.title}`}
+                aria-haspopup={editable ? "dialog" : undefined}
+                title={editable ? label : text || "只读便签"}
                 disabled={!editable || !actions.canOpenEditor}
                 onClick={() => dependencies.edit(session, "edit-defer-reason")}>
-                {text && <span>{text}</span>}
+                <span>{text || stickyPrompt(session)}</span>
                 {editable && <Pencil />}
             </button>
             {grant && (
@@ -229,9 +229,6 @@ function CardTitle(props: SessionCardActions) {
                 {session.title}
             </button>
             <div class="card-actions" draggable={true}>
-                {session.state === "deferred" && !session.deferReason?.trim() && (
-                    <StickyNote {...props} actions={actions} />
-                )}
                 <CardSessionLink session={session} model={model} dependencies={dependencies} />
                 <button
                     type="button"
@@ -295,9 +292,7 @@ export default function SessionCard(props: SessionCardProps) {
             aria-label={session.title}
             draggable={actions.canAdjust}
             {...gestures}>
-            {session.state === "deferred" && session.deferReason?.trim() && (
-                <StickyNote {...props} actions={actions} />
-            )}
+            {session.state === "deferred" && <StickyNote {...props} actions={actions} />}
             <CardTitle {...props} actions={actions} />
             <CardStatus {...props} actions={actions} />
             <div class="card-properties">

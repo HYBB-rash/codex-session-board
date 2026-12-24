@@ -124,7 +124,12 @@ function controls(client, { board, ui, id, refresh }) {
             assert.equal(card.state, "deferred");
             assert.match(await evaluate(`${sticky}.ariaLabel`), /补写搁置原因/);
             assert.equal(await evaluate(`${sticky}.classList.contains("sticky-empty")`), true);
-            assert.equal(card.sticky.trim(), "");
+            assert.ok(card.sticky.trim());
+            assert.equal(
+                await evaluate(`${sticky}.matches(".card > .sticky-strip:first-child .sticky-note") &&
+                ${sticky}.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})`),
+                true,
+            );
             return card;
         },
         async lift(tone) {
@@ -173,6 +178,7 @@ async function verifyDrop(view) {
     const { tone } = initial;
     assert.match(tone, /^[0-5]$/);
     const hint = await liftBlank(view, tone);
+    assert.equal(hint, initial.sticky);
     await view.screenshot("placeholder");
     await view.finish();
     assert.deepEqual(await view.revisions(), before);
@@ -219,7 +225,7 @@ async function verifyClear(view, noted, hint) {
     await view.finish();
     await view.refresh();
     const empty = await view.blank();
-    assert.deepEqual(empty, { ...noted, sticky: "" });
+    assert.deepEqual(empty, { ...noted, sticky: hint });
     assert.equal((await view.revisions()).at(-1).deferred, undefined);
     await view.screenshot("empty");
     assert.equal(await liftBlank(view, tone), hint);
@@ -259,6 +265,7 @@ async function verifySidebarDrop(client, { id, ui, board }, view, { initial, hin
     assert.equal(next.tone, initial.tone);
     assert.equal(next.note, "只改普通备注");
     const nextHint = await liftBlank(view, next.tone);
+    assert.equal(nextHint, next.sticky);
     assert.notEqual(nextHint, hint);
     await view.finish("cancel");
     const last = (await view.revisions()).at(-1);

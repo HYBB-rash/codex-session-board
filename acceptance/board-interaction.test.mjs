@@ -646,13 +646,13 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     requireInBrowser(calls.length === 1, "drop must write once");
     assertSavedCard(calls[0], initial);
     requireInBrowser(
-        !sticky().textContent.trim() &&
-            sticky().closest(".card-actions") &&
+        sticky().textContent.trim() &&
+            sticky().closest(".sticky-strip") === find("article.card").firstElementChild &&
             sticky().classList.contains("sticky-empty") &&
             !current().deferReason &&
             current().note === initial.note &&
             !find('article.card [data-action="adjust"]'),
-        "drop did not keep a blank sticky in the action tray",
+        "drop did not show a prompt above the card title",
     );
     const before = current();
     sticky().click();
@@ -662,7 +662,7 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     );
     const dialog = find("#editor");
     const placeholder = field.placeholder;
-    requireInBrowser(!field.value && placeholder.trim(), "hint became input");
+    requireInBrowser(!field.value && placeholder === sticky().textContent, "hint became input");
     field.value = " 重新核对后回复 ";
     field.dispatchEvent(new child.Event("input", { bubbles: true }));
     dialog.querySelector("#save").click();
@@ -697,7 +697,8 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     drop("deferred");
     await until(() => calls.length === 4 && sticky(), "second drop did not settle");
     requireInBrowser(
-        !sticky().textContent.trim() &&
+        sticky().textContent.trim() &&
+            sticky().textContent !== placeholder &&
             !current().deferReason &&
             !find("#editor[open]") &&
             current().note === initial.note,
@@ -706,7 +707,9 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     chooseCardCommand(find("article.card"), "edit-defer-reason");
     const next = await until(() => find("#editor[open] #defer-reason"), "missing second editor");
     requireInBrowser(
-        !next.value && next.placeholder.trim() && next.placeholder !== placeholder,
+        !next.value &&
+            next.placeholder === sticky().textContent &&
+            next.placeholder !== placeholder,
         "new deferral reused the previous prompt",
     );
     find("#editor #cancel").click();
@@ -781,9 +784,9 @@ async function checkPlacement(controls, host) {
             "card did not move immediately",
         );
         requireInBrowser(current().state === from, "fixture unexpectedly confirmed the move");
-        const hint = find(".sticky-empty")?.textContent;
+        const hint = find(".card > .sticky-strip .sticky-empty")?.textContent;
         requireInBrowser(
-            !find("#editor[open]") && (to !== "deferred" || hint === ""),
+            !find("#editor[open]") && (to === "deferred" ? hint?.trim() : !hint),
             "missing immediate sticky",
         );
         requireInBrowser(
@@ -2015,7 +2018,7 @@ test("dragging the card title suppresses preview and navigation without disablin
     check(context, "navigation"));
 test("cloud placement supports all four columns without execution authority", (context) =>
     check(context, "cloud-placement"));
-test("deferral moves without a form and opens the empty sticky only on demand", (context) =>
+test("deferral shows a fresh sticky on drop and opens its editor only on demand", (context) =>
     check(context, "deferral"));
 test("session placement updates immediately and reconciles without internal status feedback", (context) =>
     check(context, "placement"));
