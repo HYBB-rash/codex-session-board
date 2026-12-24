@@ -697,8 +697,18 @@ export async function lastSync(mount) {
 }
 
 async function checkCollapsedEntries({ data, find, refresh, local }) {
-    data.sessions = [{ ...initialCard(), state: null }];
-    data.recoveringSessions = [{ ...local, id: "work", title: "核对目录", cloudSource: "work" }];
+    data.sessions = [{ ...initialCard(), title: "未命名会话", state: null }];
+    data.recoveringSessions = [
+        {
+            ...local,
+            id: "work",
+            title: "未命名会话",
+            titleMissing: true,
+            cloudSource: "unknown",
+            cloudProject: "未命名项目",
+            cloudProjectMissing: true,
+        },
+    ];
     refresh();
     await until(() => find(".session-summary") && find("article"), "missing unplaced entries");
     const group = find("#unplaced");
@@ -712,6 +722,24 @@ async function checkCollapsedEntries({ data, find, refresh, local }) {
                 Node.DOCUMENT_POSITION_FOLLOWING,
         "unplaced sessions should be collapsed after the board",
     );
+    const row = find(".session-summary");
+    const card = group.querySelector("article");
+    for (const [lang, title, project] of [
+        ["en-US", "Untitled session", "Untitled project"],
+        ["zh-CN", "未命名会话", "未命名项目"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "summary language missing");
+        requireInBrowser(
+            row === find(".session-summary") &&
+                row.querySelector("strong").textContent === title &&
+                row.textContent.includes(project) &&
+                card === group.querySelector("article") &&
+                card.ariaLabel === "未命名会话" &&
+                !group.open,
+            "default label changed a user title, identity or fold state",
+        );
+    }
 }
 
 async function checkSearchLanguage({ find, calls, group, count }) {

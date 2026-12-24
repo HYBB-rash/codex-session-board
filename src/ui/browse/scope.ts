@@ -2,7 +2,7 @@ import type { LiveText } from "../../i18n/core.js";
 import { displayDiagnostic } from "../../i18n/diagnostics.js";
 import { scopeText } from "../../i18n/scope.js";
 import type { BoardSnapshot } from "../controller";
-import type { BoardSession } from "../session";
+import { type BoardSession, cloudProjectName } from "../session";
 import type { ProjectTag } from "../shared/card/details";
 import { type BoardFilterMemory, createBoardFilters } from "./filters";
 import { localProjectFacts } from "./project-choices";
@@ -151,7 +151,8 @@ function projectDetails(
 function presentCloudProject(session: BoardSession, loading: boolean): ProjectTag {
     const pending = Boolean(session.projectId && !session.cloudProject);
     const unknownProject = loading ? scopeText("loading") : scopeText("missing");
-    const label = session.cloudProject ?? (pending ? unknownProject : scopeText("defaultCloud"));
+    const label =
+        cloudProjectName(session) ?? (pending ? unknownProject : scopeText("defaultCloud"));
     return { label, summary: label, pending, info: [label] };
 }
 
@@ -164,7 +165,7 @@ function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: st
     const catalog = snapshot.projectCatalog;
     const item = catalog.items.find((candidate) => candidate.id === session.projectId);
     const pending = Boolean(
-        (session.projectIssue && displayDiagnostic(session.projectIssue)) ||
+        session.projectIssue ||
             (session.projectId && !item) ||
             (!session.remote && !catalog.loaded),
     );

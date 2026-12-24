@@ -9,6 +9,7 @@ import {
     canResumeCloud,
     cloudSourceLabels,
     isCurrentBoardSession,
+    sessionTitle,
 } from "./session";
 import { CardNote, CardProject, SideChatFailure, UnreadTurn } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
@@ -73,7 +74,7 @@ function StickyNote({ session, dependencies, actions }: SessionCardActions) {
                 class={["sticky-note", { "sticky-empty": !text }]}
                 type="button"
                 data-action="edit-defer-reason"
-                aria-label={`${editable ? label : "只读便签"}：${text || session.title}`}
+                aria-label={`${editable ? label : "只读便签"}：${text || sessionTitle(session)}`}
                 aria-haspopup={editable ? "dialog" : undefined}
                 title={editable ? label : text || "只读便签"}
                 disabled={!editable || !actions.canOpenEditor}
@@ -292,16 +293,16 @@ function CardTitle(props: SessionCardActions) {
             <button
                 class={["title card-title", { running }]}
                 type="button"
-                aria-label={running ? session.title : undefined}
+                aria-label={running ? sessionTitle(session) : undefined}
                 aria-description={running ? "进行中" : undefined}
                 data-action={preview ? "preview" : "open-conversation"}
                 data-side-chat-focus=""
                 disabled={model.savingSessionId === session.id}
-                title={`${preview ? "预览回复" : "打开会话"}：${session.title}`}
+                title={`${preview ? "预览回复" : "打开会话"}：${sessionTitle(session)}`}
                 aria-controls={preview ? "reply-reader" : undefined}
                 aria-expanded={preview ? model.selectedId === session.id : undefined}>
                 {session.state !== "in_progress" && session.hasUnreadTurn && <UnreadTurn />}
-                {running ? <RunningTitle title={session.title} /> : session.title}
+                {running ? <RunningTitle title={sessionTitle(session)} /> : sessionTitle(session)}
             </button>
             <div class="card-actions" draggable={true}>
                 <SuggestTitle {...props} />
@@ -367,7 +368,7 @@ export default function SessionCard(props: SessionCardProps) {
             ]}
             data-id={session.id}
             data-side-chat-host=""
-            aria-label={session.title}
+            aria-label={sessionTitle(session)}
             draggable={actions.canAdjust && !editing}
             {...gestures}>
             {session.state === "deferred" && <StickyNote {...props} actions={actions} />}
@@ -381,7 +382,7 @@ export default function SessionCard(props: SessionCardProps) {
                         class="manual-state"
                         data-action="resume-automatic"
                         title="点击恢复自动归列"
-                        aria-label={`人工管理，恢复自动归列：${session.title}`}
+                        aria-label={`人工管理，恢复自动归列：${sessionTitle(session)}`}
                         disabled={!actions.canAdjust}
                         onClick={() => dependencies.move(session, null)}>
                         人工管理

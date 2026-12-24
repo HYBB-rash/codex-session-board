@@ -1,7 +1,7 @@
 <template>
 <div ref="taskList" :lang="getLocale()" v-show="showEnhancer" class="tasks" :data-touch="touch || undefined" @pointercancel="archive.reset">
     <ResultBubble v-if="showEnhancer && failure && current(failure.card)" :key="failure.key" floating
-                  :title="failure.card.title" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
+                  :title="sessionTitle(failure.card)" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
     <div class="task-tools">
         <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" :label="sidebarText('scope')" :options="projectOptions"
                    :selected="scope" :search="projectSearch()" @choose="scope = $event" />
@@ -13,7 +13,7 @@
         {{ sidebarText("pending") }}
     </p>
     <p v-for="row in summaries" :key="row.id" class="task-hint session-summary">
-        {{ row.title }} · {{ row.hostLabel }}
+        {{ sessionTitle(row) }} · {{ sessionHost(row) }}
     </p>
     <p
         v-for="host in model?.health.unsupportedRemoteHosts"
@@ -51,7 +51,7 @@
                         @dragend="endDrag()"
                         @click="open(card)">
                         <UnreadTurn v-if="card.hasUnreadTurn" />
-                        <span class="task-title-text">{{ card.title }}</span>
+                        <span class="task-title-text">{{ sessionTitle(card) }}</span>
                         <SideChatFailure v-if="card.hasSideChatError" />
                     </button>
                     <small v-if="progress" class="task-progress" role="status">{{ progress }}</small>
@@ -143,7 +143,7 @@ import {
     sessionsInSidebarScope,
 } from "../../browse/sidebar-scope";
 import { saveSessionEdit } from "../../edit/edits";
-import { type BoardSession, canChooseSessionState, canMoveSession, sessionSummaries, sessionVisitKey } from "../../session";
+import { type BoardSession, canChooseSessionState, canMoveSession, cloudProjectName, sessionHost, sessionSummaries, sessionTitle, sessionVisitKey } from "../../session";
 import { matchesSession, matchesSessionMove, type SessionChanges } from "../../session-changes";
 import { SideChatFailure, UnreadTurn } from "../../shared/card/details";
 import SideChatActivity from "../../shared/card/SideChatActivity";
@@ -266,7 +266,7 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
         card,
         state: state ? stateName(state) : columnText("unplaced"),
         project: project === undefined ? scopeText("unknown") : project === null ? common("daily") :
-            card.cloudProject || projectNames.value.get(projectScope(project)) || sidebarText("projectUnavailable"),
+            cloudProjectName(card) || projectNames.value.get(projectScope(project)) || sidebarText("projectUnavailable"),
         blocked: archive.status(card).blocked,
     };
 });

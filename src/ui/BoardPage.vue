@@ -1,7 +1,7 @@
 <template>
 <div class="board-page" ref="page" :lang="getLocale()">
     <Teleport v-if="resultNotice" :to="resultNotice.destination ?? page" :disabled="!resultNotice.destination">
-        <ResultBubble :key="resultNotice.key" floating :title="resultNotice.card?.title ?? ''" :message="resultNotice.message"
+        <ResultBubble :key="resultNotice.key" floating :title="resultNotice.card ? sessionTitle(resultNotice.card) : ''" :message="resultNotice.message"
                       :duration="7000" @dismiss="board?.dismissNotice()" />
     </Teleport>
     <main class="shell">
@@ -86,9 +86,9 @@
             <div class="session-index">
                 <div id="unplaced-cards" class="cards"></div>
                 <div v-for="session in summaries" :key="session.id" class="session-summary">
-                    <strong>{{ session.title }}</strong>
-                    <span>{{ session.hostLabel }}</span>
-                    <span v-if="session.cloudProject">{{ session.cloudProject }}</span>
+                    <strong>{{ sessionTitle(session) }}</strong>
+                    <span>{{ sessionHost(session) }}</span>
+                    <span v-if="session.cloudProject">{{ cloudProjectName(session) }}</span>
                     <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
                             :disabled="!board.summaryArchive.status(session.archiveTarget).canSubmit"
                             :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? common('archive')"
@@ -334,7 +334,7 @@ import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";
 import ProjectManager from "./projects/ProjectManager.vue";
-import { cloudSourceLabels } from "./session";
+import { cloudProjectName, cloudSourceLabels, sessionHost, sessionTitle } from "./session";
 import { Selection } from "./shared/selection";
 
 interface BoardPageProps extends BoardPageOptions {

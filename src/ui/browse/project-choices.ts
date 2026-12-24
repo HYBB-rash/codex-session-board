@@ -1,4 +1,5 @@
 import type { CloudProject } from "../../extensions/cloud-directory.js";
+import { common } from "../../i18n/common.js";
 import { scopeText } from "../../i18n/scope.js";
 import type { Choice } from "../shared/selection";
 import type { CatalogProject } from "./scope";
@@ -8,6 +9,7 @@ export const projectSearch = () => scopeText("search");
 type ProjectFacts = {
     id: string;
     name: string;
+    orderName?: string;
     host: NonNullable<Choice["group"]>;
     description: string;
     source?: string;
@@ -45,8 +47,16 @@ export function localProjectFacts(project: CatalogProject): ProjectFacts {
     };
 }
 
-export function cloudProjectFacts({ id, title }: CloudProject): ProjectFacts {
-    return { id, name: title, host: { id: "cloud", name: "ChatGPT" }, description: "" };
+export function cloudProjectFacts({ id, title, titleMissing }: CloudProject): ProjectFacts {
+    return {
+        id,
+        get name() {
+            return titleMissing ? common("untitledProject") : title;
+        },
+        orderName: title,
+        host: { id: "cloud", name: "ChatGPT" },
+        description: "",
+    };
 }
 
 export function nativeProjectFacts(
@@ -66,7 +76,11 @@ export function projectChoices<Value extends string>(
     value: (project: ProjectFacts) => Value,
 ): Choice<Value>[] {
     const identity = (project: ProjectFacts) =>
-        JSON.stringify([project.host.id, project.name, project.source ?? project.description]);
+        JSON.stringify([
+            project.host.id,
+            project.orderName ?? project.name,
+            project.source ?? project.description,
+        ]);
     const counts = new Map<string, number>();
     for (const project of projects) {
         const key = identity(project);
@@ -76,7 +90,10 @@ export function projectChoices<Value extends string>(
         const duplicate = (counts.get(identity(project)) ?? 0) > 1;
         return {
             id: value(project),
-            name: project.name,
+            get name() {
+                return project.name;
+            },
+            ...(project.orderName !== undefined && { orderName: project.orderName }),
             group: project.host,
             get description() {
                 return [project.description, duplicate && project.id].filter(Boolean).join(" · ");

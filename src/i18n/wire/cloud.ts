@@ -195,3 +195,5 @@ export const cloudDefaultTitle = {
     draft: "新会话",
     project: "未命名项目",
 } as const;
+
+export const cloudSourceWire = { work: "ChatGPT Work", unknown: "来源待确认" } as const;

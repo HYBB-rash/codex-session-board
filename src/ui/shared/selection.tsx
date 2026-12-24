@@ -25,6 +25,7 @@ import { SelectionValidity } from "./selection-validity";
 export interface Choice<Value extends string = string> {
     id: Value;
     name: string;
+    orderName?: string;
     description?: string;
     group?: { id: string; name: string };
     section?: { id: string; name: string };

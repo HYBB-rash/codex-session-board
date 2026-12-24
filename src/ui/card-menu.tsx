@@ -8,6 +8,8 @@ import {
     canChooseSessionState,
     canResumeCloud,
     cloudSourceLabels,
+    sessionHost,
+    sessionTitle,
 } from "./session";
 import { type Command, CommandMenu } from "./shared/command-menu";
 import { cardSortTime, type TimeField, validTime } from "./sorting";
@@ -120,13 +122,13 @@ const SessionInfo = defineComponent(
                         dismiss();
                     }}
                     onClose={dismiss}>
-                    <h2>{session.title}</h2>
+                    <h2>{sessionTitle(session)}</h2>
                     <p>
                         {source}
                         {!session.remote &&
+                            !session.cloudSource &&
                             session.hostLabel &&
-                            session.hostLabel !== source &&
-                            ` · ${session.hostLabel}`}
+                            ` · ${sessionHost(session)}`}
                     </p>
                     <p>{project.info.join("\n")}</p>
                     {session.cloudManaged && <p>{session.cloudStatus ?? "执行状态未确认"}</p>}
@@ -164,7 +166,7 @@ export const CardMenu = defineComponent(
                 <CommandMenu
                     class="quiet card-more"
                     data-action="card-more"
-                    label={`更多操作：${props.session.title}`}
+                    label={`更多操作：${sessionTitle(props.session)}`}
                     disabled={false}
                     commands={commands(props, () => {
                         showing.value = true;

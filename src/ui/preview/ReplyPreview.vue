@@ -11,7 +11,7 @@
         <div class="reply-label">
             <span>{{ replyText("heading") }}</span><button id="reply-close" class="quiet" type="button" @click="close()">{{ common("close") }}</button>
         </div>
-        <h2 id="reply-title" :title="reading?.session.title">{{ reading?.session.title }}</h2>
+        <h2 id="reply-title" :title="title">{{ title }}</h2>
         <p id="reply-meta" :title="metadata">{{ metadata }}</p>
     </header>
     <div id="reply-state" class="wrap-row">
@@ -47,8 +47,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } 
 import type { previewReply } from "../../extensions/preview.js";
 import { common } from "../../i18n/common.js";
 import { replyStatus, replyText } from "../../i18n/preview.js";
-import { scopeText } from "../../i18n/scope.js";
-import { cardSelector, type PreviewSession, sessionDate } from "../session";
+import { cardSelector, type PreviewSession, sessionDate, sessionHost, sessionTitle } from "../session";
 
 import { matchesSession } from "../session-changes";
 
@@ -74,11 +73,11 @@ const body = shallowRef<HTMLElement>();
 const top = shallowRef("0px");
 const lifetime = new AbortController();
 const selectedId = computed(() => reading.value?.session.id);
+const title = computed(() => reading.value ? sessionTitle(reading.value.session) : undefined);
 const metadata = computed(() => {
     const session = reading.value?.session;
     if (!session) return "";
-    const local = session.hostId === "local" && !session.cloudSource;
-    const host = !local && session.hostLabel ? session.hostLabel : scopeText("local");
+    const host=sessionHost(session);
     return replyText("metadata", { host, time: sessionDate(session.updatedAt) });
 });
 type View = { status: keyof typeof replyStatus.catalog; action?: "retry" | "readNew" };

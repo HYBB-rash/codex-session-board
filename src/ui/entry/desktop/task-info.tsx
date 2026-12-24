@@ -5,11 +5,11 @@ import { displayDiagnostic } from "../../../i18n/diagnostics";
 import { scopeText } from "../../../i18n/scope";
 import { sidebarInfo } from "../../../i18n/sidebar";
 import { sidebarDetached } from "../../../sidebar/contract";
-import { type BoardSession, cloudSourceLabels, sessionDate } from "../../session";
+import { type BoardSession, cloudSourceLabels, sessionDate, sessionTitle } from "../../session";
 import { validTime } from "../../sorting";
 
 export function sessionName(card: BoardSession) {
-    return card.titleFromPreview || card.titleMissing ? common("unnamed") : card.title;
+    return card.titleFromPreview ? common("unnamed") : sessionTitle(card);
 }
 
 export function sessionOrigin(card: BoardSession) {

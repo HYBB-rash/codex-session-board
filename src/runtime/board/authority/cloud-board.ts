@@ -70,7 +70,7 @@ import {
 import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { readCloudIntent } from "../../../extensions/session-intent.js";
-import { cloudDefaultTitle, cloudIssue } from "../../../i18n/wire/cloud.js";
+import { cloudDefaultTitle, cloudIssue, cloudSourceWire } from "../../../i18n/wire/cloud.js";
 import { serviceEditIssue } from "../../../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../../../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../../../i18n/wire/serviceHost.js";
@@ -79,7 +79,6 @@ import { sameJsonValue } from "../../../object.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
 import {
     type BoardSession,
-    cloudSourceLabels,
     type SessionRows,
     type sessionRevision,
     withCloudRows,
@@ -169,7 +168,7 @@ function forgetListedDrafts(active: Visit, rows: readonly CloudConversation[]) {
     for (const { id } of rows) active.submittedDrafts.delete(id);
 }
 
-function cloudSource(origin: CloudConversation["origin"]): keyof typeof cloudSourceLabels {
+function cloudSource(origin: CloudConversation["origin"]): keyof typeof cloudSourceWire {
     return origin === "tpp" ? "work" : "unknown";
 }
 
@@ -416,7 +415,7 @@ function projectSnapshot<T extends Snapshot>(
             id,
             threadId: row.id,
             ...projectTitle(row),
-            hostLabel: cloudSourceLabels[cloudSource(row.origin)],
+            hostLabel: cloudSourceWire[cloudSource(row.origin)],
             cloudSource: cloudSource(row.origin),
             projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
             ...projectName(project),

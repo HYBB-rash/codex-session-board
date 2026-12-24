@@ -3,6 +3,9 @@ import type { Card, RecoveringSession } from "../extensions/service.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import { common } from "../i18n/common.js";
 import { formatDateTime } from "../i18n/core.js";
+import { scopeText } from "../i18n/scope.js";
+import { cloudDefaultTitle } from "../i18n/wire/cloud.js";
+import { serviceWire } from "../i18n/wire/serviceDetail.js";
 import type { BoardSnapshot } from "./controller";
 
 export function sessionDate(value?: number | null) {
@@ -69,7 +72,9 @@ export function sessionSummaries(
         const title = row.title.trim();
         visible.push({
             ...row,
-            title: title && title !== row.id && title !== row.threadId ? title : "未命名会话",
+            ...(title && title !== row.id && title !== row.threadId
+                ? { title }
+                : { title: serviceWire.untitled, titleMissing: true as const }),
         });
     }
     return visible;
@@ -91,7 +96,7 @@ export function sessionVisitKey({ id, accessId }: SessionAccess) {
 }
 
 export type PreviewSession = SessionAccess &
-    Pick<Card, "title" | "updatedAt"> &
+    Pick<Card, "title" | "titleMissing" | "updatedAt"> &
     Partial<Pick<Card, "hostLabel" | "canOpen" | "previewTurnId">>;
 
 export interface BoardSession
@@ -119,8 +124,28 @@ export interface BoardSession
 
 export const cloudSourceLabels = {
     work: "ChatGPT Work",
-    unknown: "来源待确认",
+    get unknown() {
+        return common("unknownSource");
+    },
 };
+
+export function sessionTitle(session: Pick<Card, "title" | "titleMissing">) {
+    if (!session.titleMissing) return session.title;
+    return common(session.title === cloudDefaultTitle.draft ? "newSession" : "unnamed");
+}
+
+export function sessionHost(session: Pick<PreviewSession, "hostLabel" | "hostId" | "cloudSource">) {
+    if (session.cloudSource) return cloudSourceLabels[session.cloudSource];
+    return session.hostId === "local" || !session.hostLabel
+        ? scopeText("local")
+        : session.hostLabel;
+}
+
+export function cloudProjectName(
+    session: Pick<BoardSession, "cloudProject" | "cloudProjectMissing">,
+) {
+    return session.cloudProjectMissing ? common("untitledProject") : session.cloudProject;
+}
 
 export function isCurrentBoardSession(card: BoardSession) {
     if (card.presence === "cachedUnknown" || card.catalogCurrent === false) return false;

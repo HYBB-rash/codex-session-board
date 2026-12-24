@@ -95,7 +95,7 @@ function sortedProjects(items: Choice[], visits: readonly string[]): Choice[] {
     remaining.sort(
         (a, b) =>
             order.compare(a.group?.id ?? "", b.group?.id ?? "") ||
-            order.compare(a.name, b.name) ||
+            order.compare(a.orderName ?? a.name, b.orderName ?? b.name) ||
             order.compare(a.id, b.id),
     );
     return [
