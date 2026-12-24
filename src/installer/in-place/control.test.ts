@@ -12,8 +12,26 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { getLocale, setLocale } from "../../i18n/core.js";
 import { outputDir } from "../paths.js";
 import { inPlaceReleaseProtocol, verifyRelease, versionManifest } from "../release/manifest.js";
+import { installInPlace } from "./index.js";
+
+test("administrator requirements reject both languages before inspecting any installation", {
+    skip: process.platform !== "linux" || process.arch !== "x64" || !process.getuid?.(),
+}, (context) => {
+    const previous = getLocale();
+    context.after(() => setLocale(previous));
+    context.mock.method(
+        require("./target.js") as typeof import("./target.js"),
+        "assertSystemPath",
+        () => assert.fail("touched a system path"),
+    );
+    for (const language of ["en-US", "zh-CN"] as const) {
+        setLocale(language);
+        assert.throws(() => installInPlace("fixture"), { issue: "admin" });
+    }
+});
 
 function stage(directory: string, legacy: boolean) {
     const dist = join(directory, "dist");
