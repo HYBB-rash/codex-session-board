@@ -12,7 +12,9 @@
         @input="notice = ''" />
     <div v-if="message" id="sticky-feedback" class="sticky-message" role="alert">{{ message }}</div>
     <div v-if="phase" class="sticky-actions">
-        <span class="voice-state" role="status">{{ phase }}<span v-if="phase === '录音中'" aria-hidden="true"> · {{ elapsed }} 秒</span></span>
+        <span class="voice-state" :class="{ 'voice-recording': phase === '录音中' }" role="status">
+            {{ phase }}<span v-if="phase === '录音中'" aria-hidden="true"> · {{ elapsed }} 秒</span>
+        </span>
         <button type="button" aria-label="取消听写" @click="cancel">取消</button>
         <button v-if="phase === '录音中'" type="button" class="voice-stop" @click="stop">停止</button>
     </div>

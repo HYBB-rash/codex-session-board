@@ -93,7 +93,7 @@
     margin: -18px -5px 12px;
     transform: rotate(-0.65deg);
 }
-#board .sticky-strip button {
+#board :is(.sticky-note, .sticky-mic) {
     background: none;
     color: var(--paper-ink);
     border: 0;
@@ -129,11 +129,6 @@
 #board .card:nth-child(even) .sticky-strip {
     transform: rotate(0.5deg);
 }
-#board .sticky-empty span {
-    font-size: 14px;
-    font-weight: 400;
-    color: color-mix(in srgb, var(--paper-ink) 78%, transparent);
-}
 @media (prefers-color-scheme: dark) {
     #board .sticky-strip {
         filter: brightness(0.92) drop-shadow(0 3px 3px #0003);
@@ -150,6 +145,11 @@
     -webkit-line-clamp: 3;
     text-wrap: pretty;
 }
+#board .sticky-empty span {
+    font-size: 14px;
+    font-weight: 400;
+    color: color-mix(in srgb, var(--paper-ink) 78%, transparent);
+}
 .sticky-strip svg {
     flex: none;
     opacity: 0.74;
@@ -157,7 +157,7 @@
 .sticky-note svg {
     margin-top: 4px;
 }
-.sticky-strip button:enabled:is(:hover, :focus-visible) svg {
+.sticky-strip :where(button:enabled:is(:hover, :focus-visible)) svg {
     opacity: 1;
 }
 .sticky-strip[data-lifted] {
@@ -222,9 +222,6 @@ dialog.sticky-dialog::backdrop {
 .sticky-sheet textarea::placeholder {
     color: color-mix(in srgb, var(--paper-ink) 72%, transparent);
 }
-.sticky-sheet button:focus-visible {
-    outline-color: var(--paper-ink);
-}
 .sticky-message {
     overflow: auto;
     max-height: 30%;
@@ -244,6 +241,9 @@ dialog.sticky-dialog::backdrop {
     border: 0;
     font-size: 14px;
     padding: 6px 14px;
+}
+.sticky-sheet button:focus-visible {
+    outline-color: var(--paper-ink);
 }
 .sticky-actions .voice-start {
     margin-inline-end: auto;
@@ -267,7 +267,24 @@ dialog.sticky-dialog::backdrop {
     height: 8px;
     border-radius: 50%;
     margin-inline-end: 6px;
+    border: 1px solid currentColor;
+    opacity: 0.55;
+}
+.voice-recording::before {
+    border-color: transparent;
     background: #b52628;
+    opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .voice-recording::before {
+        animation: sticky-recording 1.5s ease-in-out infinite;
+    }
+}
+@keyframes sticky-recording {
+    50% {
+        opacity: 0.68;
+        scale: 0.88;
+    }
 }
 .sticky-actions .voice-stop,
 .sticky-actions #save {

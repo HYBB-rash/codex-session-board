@@ -467,6 +467,9 @@ test("Escape during startup and pagehide while stopping both discard late speech
     await run("window.holdStart=true;field.setSelectionRange(1,3);true");
     await tap(".voice-start");
     assert.ok(await wait("inputs.length===1 && !find('.voice-stop') && field.readOnly"));
+    const indicator = () =>
+        run('getComputedStyle(find(".voice-state"),"::before").backgroundColor');
+    const pending = await indicator();
     await key("Escape", 27);
     assert.ok(await wait("latest().signal.aborted && !!find('.voice-start')"));
     await run(`window.holdStart=false;
@@ -479,7 +482,9 @@ test("Escape during startup and pagehide while stopping both discard late speech
         3,
     ]);
     await tap(".voice-start");
+    assert.notEqual(await indicator(), pending);
     await tap(".voice-stop");
+    assert.equal(await indicator(), pending);
     await run("window.dispatchEvent(new PageTransitionEvent('pagehide'));true");
     assert.ok(await wait("latest().signal.aborted"));
     await run("latest().resolve('已经离开');true");
@@ -568,20 +573,24 @@ test("direct speech only appears on currently editable cards in this account", a
     await run(
         "board.sessions[0].readOnly=true;board.sessions[1].accountScope='b'.repeat(64);find('#refresh').click();true",
     );
-    assert.ok(await wait(mics + "===0"));
+    assert.ok(await wait(`${mics}===0`));
     assert.deepEqual(await run("[inputs.length, board.actions]"), [0, []]);
 });
 
 test("a press held across replacement of the deferral cannot dictate into the new one", async (context) => {
     const { run, center, hold, tap, wait } = await voicePage(context);
     for (const key of ["version", "inputVersion", "sectionVersion", "hostId"]) {
-        const reason = "更新" + key;
+        const reason = `更新${key}`;
         await hold(await center(shortcut), async () => {
             const value = key === "version" || key === "inputVersion" ? 2 : "changed";
             await run(
                 `Object.assign(board.sessions[0],${JSON.stringify({ [key]: value, deferReason: reason })});find("#refresh").click();true`,
             );
-            assert.ok(await wait(`find(".sticky-note").textContent===${JSON.stringify(reason)}`));
+            assert.ok(
+                await wait(
+                    `find(".card[draggable=true] .sticky-note")?.textContent===${JSON.stringify(reason)}`,
+                ),
+            );
         });
         assert.deepEqual(await run("[inputs.length,!!field,board.actions]"), [0, false, []], key);
     }
@@ -600,4 +609,62 @@ test("renewing eligibility invalidates an in-flight press on either microphone",
     assert.deepEqual(await run("[inputs.length,field.value,board.actions]"), [0, "等回复", []]);
     await tap(".voice-start");
     assert.ok(await wait("inputs.length===1 && !!find('.voice-stop')"));
+});
+
+test("startup and finalization timeouts restore the draft and ignore late results after retry", async (context) => {
+    const { run, tap, wait } = await voicePage(context);
+    await run(`window.holdStart=true;
+        const schedule = window.setTimeout;
+        window.resetWait = () => { window.setTimeout = schedule; };
+        window.setTimeout = (fn, ms, ...args) =>
+            schedule(fn, [20000,30000].includes(ms) ? 120 : ms, ...args);true`);
+    await tap(shortcut);
+    const timedOut =
+        "latest()?.signal.aborted && find('#sticky-feedback')?.textContent.includes('超时') && !field.readOnly";
+    assert.ok(await wait(timedOut));
+    assert.equal(await run("field.value"), "等回复");
+    await run("window.holdStart=false;field.setSelectionRange(1,3);true");
+    await tap(".voice-start");
+    await tap(".voice-stop");
+    assert.ok(await wait(timedOut));
+    assert.deepEqual(await run("[field.value,field.selectionStart,field.selectionEnd]"), [
+        "等回复",
+        1,
+        3,
+    ]);
+    await run("resetWait();true");
+    await tap(".voice-start");
+    await run("inputs[0].resolve('过时');inputs[1].preview('过时');inputs[1].resolve('过时');true");
+    assert.deepEqual(await run("[inputs.length,field.value,board.actions]"), [3, "等回复", []]);
+    await tap(".voice-stop");
+    await run("latest().resolve('周五');true");
+    assert.ok(await wait("field.value==='等周五' && !field.readOnly"));
+});
+
+test("Work appends to the current deferral without changing its note or manual placement", async (context) => {
+    const { run, tap, wait } = await voicePage(context);
+    await run(`Object.assign(board.sessions[0],{
+        source:"cloud",cloudSource:"work",cloudManaged:true,manual:true,sectionVersion:"work",
+        cloudExecution:"review",deferReason:"等评审"
+    });find("#refresh").click();true`);
+    const id = await run("board.sessions[0].id");
+    const card = `.card[data-id="${id}"]`;
+    assert.ok(await wait(`find('${card} .sticky-note')?.textContent==="等评审"`));
+    await tap(`${card} .sticky-mic`);
+    assert.ok(await wait("!!find('.voice-stop')"));
+    await tap(".voice-stop");
+    await run("latest().resolve('周五再问');true");
+    assert.ok(await wait("field.value==='等评审\\n周五再问' && !field.readOnly"));
+    assert.deepEqual(await run("board.actions"), []);
+    await tap("#save");
+    assert.deepEqual(await run("board.writes"), [
+        {
+            id,
+            intent: "edit-defer-reason",
+            deferReason: "等评审\n周五再问",
+            version: 1,
+            inputVersion: 1,
+            sectionVersion: "work",
+        },
+    ]);
 });
