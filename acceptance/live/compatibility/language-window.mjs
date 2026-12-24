@@ -71,6 +71,7 @@ async function verifyMenu(
         browser: navigator.language,
         intl: Intl.DateTimeFormat().resolvedOptions().locale,
         document: document.documentElement.lang,
+        enhancement: ${menu}.querySelector("[data-codex-enhancer-choice]").lang,
         wordmark: ${button}.textContent.trim(),
         label: ${button}.ariaLabel,
         rows: ${items}.map(x=>x.innerText.split("\\n")),
@@ -81,6 +82,11 @@ async function verifyMenu(
     assert.equal(observation.intl, process.env.SYSTEM_LOCALE);
     assert.equal(observation.document, locale);
     assert.equal(observation.continuity.locale, enhancer);
+    assert.equal(observation.enhancement, enhancer);
+    assert.equal(
+        observation.rows[2][1],
+        enhancer === "zh-CN" ? "按状态浏览会话，打开看板" : "Organize sessions by status",
+    );
     assert.deepEqual(observation.continuity.titles, states[enhancer]);
     const work = locale === "zh-CN" ? "ChatGPT 工作" : "ChatGPT Work";
     assert.deepEqual(
