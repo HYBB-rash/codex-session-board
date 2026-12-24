@@ -1,6 +1,24 @@
 import { messages } from "./core.js";
 
 export const archiveText = messages({
+    recent: { "en-US": "Recent results", "zh-CN": "近期结果" },
+    unread: {
+        "en-US": {
+            one: "Recent results, {count} unread result",
+            other: "Recent results, {count} unread results",
+        },
+        "zh-CN": "近期结果，{count} 条未读",
+    },
+    noResults: { "en-US": "No results yet.", "zh-CN": "暂无操作结果。" },
+    announce: { "en-US": "{label}. {title}", "zh-CN": "{label}。{title}" },
+    announceReason: {
+        "en-US": "{label}. {title}. {reason}",
+        "zh-CN": "{label}。{title}。{reason}",
+    },
+    viewArchive: { "en-US": "View archived session", "zh-CN": "查看归档条目" },
+    viewSession: { "en-US": "View session", "zh-CN": "查看会话" },
+    finishRestore: { "en-US": "Find card to finish restoring", "zh-CN": "定位卡片以完成恢复" },
+    locate: { "en-US": "Find session card", "zh-CN": "定位会话卡片" },
     archiving: { "en-US": "Archiving", "zh-CN": "归档中" },
     pending: { "en-US": "Pending check", "zh-CN": "待核对" },
     lostReceipt: {

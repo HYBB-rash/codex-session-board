@@ -4,7 +4,8 @@ import { getLocale, readText, setLocale } from "../dist/i18n/core.js";
 import { cloudIssue } from "../dist/i18n/wire/cloud.js";
 import { createArchiveActions } from "../dist/ui/archive/controls.js";
 import { bindDesktopResults } from "../dist/ui/archive/pilot.js";
-import { createWindowResults } from "../dist/ui/archive/recent-results.js";
+import { createWindowResults, resultTarget } from "../dist/ui/archive/recent-results.js";
+import { sessionHost, sessionTitle } from "../dist/ui/session.js";
 import { createSessionChanges } from "../dist/ui/session-changes.js";
 
 function fixture() {
@@ -305,4 +306,26 @@ test("restore certainty follows receipts and survives locale changes and similar
     assert.equal(calls, 2);
     assert.equal(account.restoring.size, 0);
     assert.equal(account.entries.value[0].message, detail);
+});
+
+test("archive results keep title provenance and unread state across locale changes", (t) => {
+    const initial = getLocale();
+    t.after(() => setLocale(initial));
+    setLocale("zh-CN");
+    const { card } = fixture();
+    const account = createWindowResults().select(card.accountScope);
+    const literal = { ...card, title: "未命名会话", cloudSource: "unknown" };
+    const target = resultTarget({ ...literal, titleMissing: true });
+    account.record("receipt", target, { kind: "archived" }, true);
+    const entries = account.entries.value;
+    for (const locale of ["en-US", "zh-CN", "en-US"]) {
+        setLocale(locale);
+        assert.equal(account.entries.value, entries);
+        assert.equal(entries[0].unread, true);
+        assert.equal(account.bubble.value, "receipt");
+        assert.equal(sessionTitle(resultTarget(literal)), literal.title);
+        assert.equal(sessionTitle(target), locale === "en-US" ? "Untitled session" : "未命名会话");
+        assert.equal(sessionHost(target), locale === "en-US" ? "Source unconfirmed" : "来源待确认");
+        assert.equal(target.hostLabel, undefined);
+    }
 });

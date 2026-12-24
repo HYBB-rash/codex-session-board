@@ -3592,17 +3592,39 @@ async function pilotRestore(host) {
     find(`${selector} [data-action="finish-restore"]`).click();
     primary.archiveRestorePending = false;
     writes[3].resolve({ restored: true });
-    await until(
-        () => find(".recent-bubble")?.textContent.includes("会话已恢复"),
-        "finish bubble missing",
-    );
+    await until(() => find('.recent-bubble[data-result-kind="restored"]'), "finish bubble missing");
+    await checkArchiveBubbleLanguage(host);
     find(".recent-bubble .quiet").click();
     find("#recent-results-open").click();
     requireInBrowser(
-        !find("#recent-results-list").textContent.includes("尚未归位"),
+        !find('.recent-row[data-result-kind="restore-partial"]'),
         "finishing restore left an obsolete partial result",
     );
     find("#recent-results-list").hidePopover();
+}
+
+async function checkArchiveBubbleLanguage({ find, primary, writes }) {
+    const trigger = find("#recent-results-open");
+    const bubble = find(".recent-bubble");
+    const close = bubble.querySelector(".quiet");
+    close.focus();
+    for (const [lang, heading, aria] of [
+        ["en-US", "Session restored", "Recent results, 1 unread result"],
+        ["zh-CN", "会话已恢复", "近期结果，1 条未读"],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "archive language not applied");
+        requireInBrowser(
+            find(".recent-bubble") === bubble &&
+                bubble.dataset.resultKind === "restored" &&
+                close.matches(":focus") &&
+                trigger.ariaLabel === aria &&
+                bubble.querySelector("strong").textContent === heading &&
+                find(".recent-announcement").textContent.includes(primary.title) &&
+                writes.length === 4,
+            "archive language switch lost feedback, changed focus, reset unread or repeated a write",
+        );
+    }
 }
 
 async function pilotArchiveOrdering(host) {
@@ -3611,7 +3633,7 @@ async function pilotArchiveOrdering(host) {
     receipts.push(receipt(writes[4], "rejected", "出现更新的输入"));
     notify();
     await until(
-        () => find(".recent-bubble")?.textContent.includes("出现更新的输入"),
+        () => find('.recent-bubble[data-result-kind="archive-rejected"]'),
         "read-first rejection missing",
     );
     writes[4].resolve({ item: receipts.at(-1).items[0] });
@@ -3631,7 +3653,8 @@ async function pilotArchiveOrdering(host) {
     await checkBubbleLifetime(host);
     find("#recent-results-open").click();
     requireInBrowser(
-        find("#recent-results-list").textContent.match(/出现更新的输入/gu)?.length === 1,
+        find("#recent-results-list").querySelectorAll('[data-result-kind="archive-rejected"]')
+            .length === 1,
         "read-first receipt and direct response were both recorded",
     );
     find("#recent-results-list").hidePopover();
@@ -3756,6 +3779,7 @@ test("desktop recent results reconcile, deduplicate and stay with the originatin
             recentFixture,
             archivedWhileClosed,
             pilotRestore,
+            checkArchiveBubbleLanguage,
             pilotArchiveOrdering,
             checkBubbleLifetime,
             pilotHistoryLimit,
@@ -5567,9 +5591,11 @@ async function lateWorkArchive(host, card) {
     const unmount = open();
     (await until(() => find("#recent-results-open"), "missing recent results")).click();
     const row = await until(() => find(".recent-row"), "late Work archive missing");
-    const labels = ["ChatGPT Work", card.title, "已归档会话"];
     requireInBrowser(
-        labels.every((label) => row.textContent.includes(label)) && !find(".recent-bubble"),
+        row.dataset.resultKind === "archived" &&
+            row.textContent.includes("ChatGPT Work") &&
+            row.textContent.includes(card.title) &&
+            !find(".recent-bubble"),
         "late archive lost its Work identity or repeated a notification",
     );
     row.querySelector("button").click();
@@ -5629,7 +5655,8 @@ async function recentWorkReceipts(mount, connect) {
     await until(() => find(".recent-rows")?.children.length === 2, "Work receipts did not settle");
     const [latest, prior] = find(".recent-rows").children;
     requireInBrowser(
-        latest.textContent.includes("会话已恢复") &&
+        latest.dataset.resultKind === "restored" &&
+            prior.dataset.resultKind === "archived" &&
             latest.textContent.includes("ChatGPT Work") &&
             latest.textContent.includes(archived.title) &&
             prior.textContent.includes(active.title) &&

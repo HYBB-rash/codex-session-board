@@ -1,7 +1,7 @@
 import { shallowRef } from "vue";
 import { type LiveText, readText } from "../../i18n/core";
 import { displayDiagnostic } from "../../i18n/diagnostics";
-import { type BoardSession, cloudSourceLabels, type SessionAccess } from "../session";
+import type { BoardSession, SessionAccess } from "../session";
 import { matchesSession } from "../session-changes";
 
 export function resultTarget(session: BoardSession) {
@@ -15,7 +15,8 @@ export function resultTarget(session: BoardSession) {
         ...(hostId && { hostId }),
         ...(threadId && { threadId }),
         title,
-        hostLabel: cloudSource ? cloudSourceLabels[cloudSource] : session.hostLabel,
+        ...(session.titleMissing && { titleMissing: true as const }),
+        ...(session.hostLabel && { hostLabel: session.hostLabel }),
     };
 }
 
