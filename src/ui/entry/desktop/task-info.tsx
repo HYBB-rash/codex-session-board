@@ -1,15 +1,19 @@
 import { computed, nextTick, onBeforeUnmount, onUpdated, type Ref, shallowRef } from "vue";
+import { common } from "../../../i18n/common";
+import { scopeText } from "../../../i18n/scope";
 import { sidebarDetached } from "../../../sidebar/contract";
 import { type BoardSession, cloudSourceLabels, sessionDate } from "../../session";
 import { validTime } from "../../sorting";
 
 export function sessionName(card: BoardSession) {
-    return card.titleFromPreview ? "未命名会话" : card.title;
+    return card.titleFromPreview || card.titleMissing ? common("unnamed") : card.title;
 }
 
 export function sessionOrigin(card: BoardSession) {
     if (card.cloudSource) return cloudSourceLabels[card.cloudSource];
-    return ["Codex", card.hostLabel].filter(Boolean).join(" · ");
+    return ["Codex", card.hostId === "local" ? scopeText("local") : card.hostLabel]
+        .filter(Boolean)
+        .join(" · ");
 }
 
 type Details = { card: BoardSession; state: string; project: string; blocked?: string | undefined };

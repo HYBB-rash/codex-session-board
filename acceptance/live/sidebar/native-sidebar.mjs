@@ -422,10 +422,12 @@ async function sidebarDropdown(client) {
         () => client.evaluate(`${taskRoot}.activeElement?.getAttribute('role') === 'combobox'`),
         "sidebar search focus",
     );
-    const { nodes } = await client.send("Accessibility.getFullAXTree");
-    assert.ok(
-        nodes.some(({ role, name }) => role?.value === "option" && name?.value === "全部会话"),
+    const all = await client.evaluate(
+        `${taskRoot}.querySelector('[data-option-id="all"][role="option"]')?.ariaLabel`,
     );
+    assert.ok(all);
+    const { nodes } = await client.send("Accessibility.getFullAXTree");
+    assert.ok(nodes.some(({ role, name }) => role?.value === "option" && name?.value === all));
     await key(client, "Tab", 9);
     await until(
         () =>

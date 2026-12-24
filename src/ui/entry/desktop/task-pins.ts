@@ -1,5 +1,7 @@
 import { nextTick, onBeforeUnmount, shallowRef, triggerRef } from "vue";
 import { isCloudState } from "../../../extensions/session-intent";
+import type { LiveText } from "../../../i18n/core";
+import { sidebarText } from "../../../i18n/sidebar";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import { type BoardSession, isCurrentBoardSession, sessionPreferenceKey } from "../../session";
 import { matchesSession } from "../../session-changes";
@@ -30,7 +32,7 @@ function pinKey(card: BoardSession, snapshot: Snapshot | undefined) {
 export function useTaskPins(
     board: TaskSidebarBoard,
     snapshot: () => Snapshot | undefined,
-    feedback: (card: BoardSession, message: string) => void,
+    feedback: (card: BoardSession, message: LiveText) => void,
 ) {
     const cache = shallowRef(new Map<string, number>());
     let last = 0;
@@ -79,7 +81,7 @@ export function useTaskPins(
             else localStorage.removeItem(key);
             return true;
         });
-        if (!saved) feedback(card, "本机存储不可用，本次置顶设置仅在当前窗口生效。");
+        if (!saved) feedback(card, () => sidebarText("temporaryPin"));
         if (button.matches(":focus-visible"))
             void nextTick(() => {
                 if (button.isConnected && document.activeElement === document.body) button.focus();

@@ -357,6 +357,42 @@ function nativeFixture(acceptArchive) {
     return { ...ui, update, calls };
 }
 
+async function sidebarLanguage(q, language) {
+    document.documentElement.lang = language;
+    await until(() => q(".tasks").lang === language, "sidebar language did not update");
+}
+
+async function dailyScope(q, picker) {
+    picker.click();
+    const input = await until(() => q(".dropdown-search:focus"), "scope search not focused");
+    const search = (value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    search("保留搜索");
+    input.setSelectionRange(1, 3);
+    await sidebarLanguage(q, "en-US");
+    check(
+        input.matches(":focus") &&
+            input.value === "保留搜索" &&
+            input.selectionStart === 1 &&
+            input.selectionEnd === 3 &&
+            picker.dataset.value === "all" &&
+            !q('[data-option-id="unassigned"]'),
+        "scope query, selection or focus reset",
+    );
+    search("");
+    const daily = await until(() => q('[data-option-id="unassigned"]'), "daily sessions missing");
+    check(daily.ariaLabel === "Daily sessions", "untranslated daily option");
+    daily.click();
+    await until(() => picker.dataset.value === "unassigned", "daily scope did not apply");
+    await sidebarLanguage(q, "zh-CN");
+    check(
+        picker.dataset.value === "unassigned" && picker.textContent === "日常会话",
+        "daily scope lost",
+    );
+}
+
 export async function exerciseSidebarGroups() {
     const { q, dispose, update, calls } = nativeFixture();
     try {
@@ -384,15 +420,18 @@ export async function exerciseSidebarGroups() {
         const launcher = q("#board-expand");
         const title = q(".task-title");
         launcher.focus();
-        for (const [language, label] of [
-            ["zh-CN", "待审阅"],
-            ["en-US", "To review"],
-            ["zh-CN", "待审阅"],
+        for (const [language, label, all, expand, countLabel] of [
+            ["zh-CN", "待审阅", "全部会话", "展开完整会话面板", "3 条会话"],
+            ["en-US", "To review", "All sessions", "Open the full session board", "3 sessions"],
+            ["zh-CN", "待审阅", "全部会话", "展开完整会话面板", "3 条会话"],
         ]) {
-            document.documentElement.lang = language;
-            await until(
-                () => review.querySelector("summary span").textContent === label,
-                "language change lost group",
+            await sidebarLanguage(q, language);
+            check(
+                review.querySelector("summary span").textContent === label &&
+                    launcher.ariaLabel === expand &&
+                    picker.textContent === all &&
+                    counter.ariaLabel === countLabel,
+                "untranslated sidebar controls",
             );
             check(
                 !review.open &&
@@ -408,14 +447,7 @@ export async function exerciseSidebarGroups() {
         await until(() => q(".session-unread"), "unread marker lost");
         const titles = [...review.querySelectorAll(".task-title-text")];
         check(titles[0].offsetLeft === titles[1].offsetLeft, "unread marker moved title");
-        check(picker.textContent === "全部会话", "scope title did not describe sessions");
-        picker.click();
-        const daily = await until(
-            () => q('[data-option-id="unassigned"][aria-label="日常会话"]'),
-            "daily sessions option missing",
-        );
-        daily.click();
-        await until(() => picker.textContent === "日常会话", "daily scope did not apply");
+        await dailyScope(q, picker);
         check(
             review.querySelectorAll(".task-title").length === 1 &&
                 q(".session-unread") &&
@@ -511,9 +543,20 @@ export async function exerciseSidebarPins() {
             });
             pin(remote).click();
             await until(() => rows("review")[0] === remote, "storage failure blocked pin");
-            check(
-                ui.q(".recent-bubble")?.textContent.includes("仅在当前窗口生效"),
+            const notice = await until(
+                () => ui.q(".recent-bubble:popover-open"),
                 "storage failure was silent",
+            );
+            await sidebarLanguage(ui.q, "en-US");
+            check(
+                notice === ui.q(".recent-bubble:popover-open") &&
+                    pin(remote).ariaPressed === "true" &&
+                    rows("review")[0] === remote,
+                "language change reset pin or warning",
+            );
+            check(
+                notice.textContent.includes("only in this window") && pin(remote).title === "Unpin",
+                "untranslated pin warning",
             );
             ui.update({ state: "in_progress" });
             await until(() => rows("in_progress")[0] === local, "no change after temporary pin");
@@ -660,6 +703,16 @@ export async function exerciseSidebarTouch() {
             "opening touch actions moved the title or sent a request",
         );
         const archive = popover.querySelector(".task-archive");
+        await sidebarLanguage(q, "en-US");
+        check(
+            archive === q(".task-options:popover-open .task-archive") &&
+                archive.ariaLabel === "Archive Review 同名会话, Codex · This device" &&
+                q(".task-link").title === "Copy session link" &&
+                q(".task-title-text").getBoundingClientRect().width === width &&
+                q(".tasks").scrollWidth <= q(".tasks").clientWidth &&
+                calls.length === count,
+            "language change moved a touch target, closed the menu or lost its accessible label",
+        );
         const touch = (el, type) =>
             el.dispatchEvent(
                 new PointerEvent(type, {
@@ -874,10 +927,23 @@ export async function exerciseSidebar() {
         child.focus();
         child.click();
         await wait(10);
-        check(
-            child.ariaExpanded === "true" && /待批准.*待输入/.test(child.textContent),
-            "side activity lost",
-        );
+        const approvals = q('.side-chat-activity-items [data-tone="waitingApproval"]');
+        const input = q('.side-chat-activity-items [data-tone="waitingInput"]');
+        check(child.ariaExpanded === "true" && approvals && input, "side activity lost");
+        for (const [language, expected] of [
+            ["en-US", "Awaiting input"],
+            ["zh-CN", "待输入"],
+        ]) {
+            await sidebarLanguage(q, language);
+            check(
+                child.ariaExpanded === "true" &&
+                    child.matches(":focus") &&
+                    input.isConnected &&
+                    input.firstElementChild.textContent === "input" &&
+                    input.lastElementChild.textContent === expected,
+                "side chat lost focus, content or its translated state",
+            );
+        }
         child.click();
         remote.querySelector(".task-title").focus();
         point(info("ssh-session"), "pointermove");
@@ -1038,8 +1104,7 @@ export async function exerciseSidebarLink() {
             ["en-US", "Session link"],
             ["zh-CN", "会话链接"],
         ]) {
-            document.documentElement.lang = language;
-            await until(() => q(".tasks").lang === language, "sidebar language did not update");
+            await sidebarLanguage(q, language);
             check(
                 q("dialog[open] textarea") === field &&
                     field.matches(":focus") &&

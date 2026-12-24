@@ -3,14 +3,14 @@
     <ResultBubble v-if="showEnhancer && failure && current(failure.card)" :key="failure.key" floating
                   :title="failure.card.title" :message="failure.message" :duration="7000" @dismiss="failure = undefined" />
     <div class="task-tools">
-        <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
+        <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" :label="sidebarText('scope')" :options="projectOptions"
                    :selected="scope" :search="projectSearch()" @choose="scope = $event" />
-        <button id="board-expand" type="button" popover="manual" class="board-handle" aria-expanded="false" aria-label="展开完整会话面板"
+        <button id="board-expand" type="button" popover="manual" class="board-handle" aria-expanded="false" :aria-label="sidebarText('expand')"
                 @click="closeInfo(); expand($event.currentTarget as HTMLElement)">›</button>
     </div>
-    <p v-if="!model" class="task-hint" role="status">{{ loading }}</p>
+    <p v-if="!model" class="task-hint" role="status">{{ sidebarText(loadFailed ? "failed" : "loading") }}</p>
     <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
-        当前会话的项目待确认，暂显示全部。
+        {{ sidebarText("pending") }}
     </p>
     <p v-for="row in summaries" :key="row.id" class="task-hint session-summary">
         {{ row.title }} · {{ row.hostLabel }}
@@ -20,7 +20,7 @@
         :key="host.hostId"
         class="task-hint"
         role="status">
-        {{ host.hostLabel }} · {{ host.reason }}
+        {{ host.hostLabel }} · {{ displayDiagnostic(host.reason) }}
     </p>
     <component
         v-for="group in groups"
@@ -58,22 +58,22 @@
                     <button v-if="touch && !dragged && !progress" type="button" class="task-action task-more"
                             :popovertarget="`task-options-${card.id}`"
                             @pointerdown="archive.move"
-                            :aria-label="`更多操作，${sessionName(card)}，${sessionOrigin(card)}`">
+                            :aria-label="actionLabel('more', card)">
                         <BoardIcon name="more" />
                     </button>
                     <div class="task-options" :id="touch ? `task-options-${card.id}` : undefined"
                          :popover="touch && showEnhancer && !progress && !dragged ? 'auto' : undefined">
                         <button v-if="!progress && !dragged && taskLinkUrl(card)"
                                 :key="taskLinkUrl(card)" class="task-action task-link" type="button"
-                                title="复制会话链接" :aria-label="`复制会话链接，${sessionName(card)}，${sessionOrigin(card)}`"
+                                :title="shell('copy')" :aria-label="actionLabel('copy', card)"
                                 @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="links.copy(card)">
                             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
                                 <path v-if="links.copied(card)" d="m3 8 3 3 7-7"/>
                                 <path v-else d="M6 5 8 3a3.54 3.54 0 0 1 5 5l-2 2M5 6 3 8a3.54 3.54 0 0 0 5 5l2-2M6 10l4-4"/>
                             </svg>
                         </button>
-                        <button v-if="!progress && !blocked" class="task-action task-archive" type="button" title="归档会话"
-                                :aria-label="`归档会话，${sessionName(card)}，${sessionOrigin(card)}`"
+                        <button v-if="!progress && !blocked" class="task-action task-archive" type="button" :title="common('archive')"
+                                :aria-label="actionLabel('archive', card)"
                                 @focus="archive.enter(card)" @pointerdown.prevent="archive.press(card, $event)"
                                 @keydown.enter="$event.repeat && $event.preventDefault()" @click.stop="archive.click(card, $event)">
                             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
@@ -81,7 +81,7 @@
                             </svg>
                         </button>
                         <button class="task-action task-info" type="button"
-                                :aria-label="`会话信息，${sessionName(card)}，${sessionOrigin(card)}`"
+                                :aria-label="actionLabel('info', card)"
                                 @pointermove="info(card, $event)" @pointerleave="closeInfo"
                                 @focus="info(card, $event)" @blur="closeInfo" @click="info(card, $event)">
                             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
@@ -91,8 +91,8 @@
                     </div>
                     <button v-if="pinnedAt !== undefined && !progress" class="task-action task-pin" type="button"
                             :aria-pressed="!!pinnedAt" :disabled="!!dragged"
-                            :title="pinnedAt ? '取消置顶' : '在当前分组置顶'"
-                            :aria-label="`组内置顶，${sessionName(card)}，${sessionOrigin(card)}`"
+                            :title="sidebarText(pinnedAt ? 'unpin' : 'pin')"
+                            :aria-label="actionLabel('pin', card)"
                             @keydown.enter="$event.repeat && $event.preventDefault()" @pointerdown.prevent
                             @click.stop="pins.toggle(card, $event)">
                         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" :fill="pinnedAt ? 'currentColor' : 'none'"
@@ -119,14 +119,17 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
-import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { activePlacement, type BoardState } from "../../../extensions/placement";
 import { columnText } from "../../../i18n/columns";
 import { common, stateName } from "../../../i18n/common";
-import { formatDateTime, formatNumber, getLocale } from "../../../i18n/core";
+import { formatDateTime, formatNumber, getLocale, type LiveText } from "../../../i18n/core";
+import { diagnosticText, displayDiagnostic, localizedError } from "../../../i18n/diagnostics";
 import { linkText } from "../../../i18n/link";
+import { scopeText } from "../../../i18n/scope";
+import { shell } from "../../../i18n/shell";
+import { sidebarAction, sidebarText } from "../../../i18n/sidebar";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
 import { BoardIcon } from "../../browse/icon";
@@ -173,10 +176,10 @@ const touch = ref(coarsePointer.matches);
 function updatePointer() {
     touch.value = coarsePointer.matches;
 }
-const loading = ref("正在读取会话…");
-const failure = shallowRef<{ key: number; card: BoardSession; message: string }>();
+const loadFailed = ref(false);
+const failure = shallowRef<{ key: number; card: BoardSession; message: LiveText }>();
 let noticeId = 0;
-function feedback(card: BoardSession, message: string) {
+function feedback(card: BoardSession, message: LiveText) {
     failure.value = message && current(card) ? { key: ++noticeId, card, message } : undefined;
 }
 const taskList = useTemplateRef("taskList");
@@ -240,17 +243,18 @@ const projects = computed(() => projectChoices([
 const projectNames = computed(() => new Map(projects.value.map(({ id, name }) => [id, name])));
 const projectOptions = computed<Choice<SidebarScope>[]>(() => {
     const options: Choice<SidebarScope>[] = [
-        { id: "all", name: "全部会话" }, { id: "follow", name: followLabel.value }, { id: "unassigned", name: "日常会话" },
+        { id: "all", name: common("allSessions") }, { id: "follow", name: followLabel.value }, { id: "unassigned", name: common("daily") },
         ...projects.value,
     ];
     if (scope.value.startsWith("project:") && !options.some(({ id }) => id === scope.value))
-        options.push({ id: scope.value, name: "所选项目 · 资料暂不可读", disabled: true });
+        options.push({ id: scope.value, name: scopeText("unavailable", { name: sidebarText("selected") }), disabled: true });
     return options;
 });
 const followLabel = computed(() => {
     const project = followedProject.value;
-    if (project === undefined) return "跟随当前会话";
-    return `跟随 · ${project === null ? "日常会话" : projectNames.value.get(projectScope(project)) || "项目资料读取中"}`;
+    if (project === undefined) return sidebarText("followCurrent");
+    const name = project === null ? common("daily") : projectNames.value.get(projectScope(project)) || sidebarText("projectLoading");
+    return sidebarText("following", { name });
 });
 
 const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef("tip"), (target) => {
@@ -261,11 +265,15 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
     return {
         card,
         state: state ? stateName(state) : columnText("unplaced"),
-        project: project === undefined ? "项目待确认" : project === null ? "日常会话" :
-            card.cloudProject || projectNames.value.get(projectScope(project)) || "项目名称暂不可读",
+        project: project === undefined ? scopeText("unknown") : project === null ? common("daily") :
+            card.cloudProject || projectNames.value.get(projectScope(project)) || sidebarText("projectUnavailable"),
         blocked: archive.status(card).blocked,
     };
 });
+
+function actionLabel(action: keyof typeof sidebarAction.catalog, card: BoardSession) {
+    return sidebarAction(action, { title: sessionName(card), origin: sessionOrigin(card) });
+}
 
 function info(card: BoardSession, event: Event) {
     if (showEnhancer.value && !dragged.value) showInfo(card, event);
@@ -277,9 +285,9 @@ watch(
         if (!visible) { failure.value = undefined; closeInfo(); archive.reset(); endDrag(); }
         setEnhancerVisible(visible);
         if (visible) {
-            loading.value = "正在读取会话…";
+            loadFailed.value = false;
             void board.activate().catch(() => {
-                loading.value = "暂时无法读取会话，请在看板查看连接详情。";
+                loadFailed.value = true;
             });
         }
     },
@@ -310,7 +318,7 @@ async function open(card: BoardSession) {
         await board.open(card.id);
     } catch (error) {
         if (scope && board.accountScope() === scope && attempt === opening && showEnhancer.value)
-            feedback(card, errorText(error));
+            feedback(card, diagnosticText(error));
     }
 }
 
@@ -376,7 +384,7 @@ function drop(state: string, event: DragEvent) {
     if (!accepts(card, state) || !canStart(card)) return;
     void save(card, state).catch((error) => {
         if (!current(card)) return;
-        feedback(card, errorText(error));
+        feedback(card, diagnosticText(error));
         void board.refresh().catch(() => undefined);
     });
 }
@@ -387,7 +395,7 @@ function current(card: BoardSession) {
 }
 
 async function save(card: BoardSession, state: string) {
-    if (!current(card)) throw new Error(columnText("moving"));
+    if (!current(card)) throw localizedError(() => columnText("moving"));
     openByStatus.value[state] = true;
     await saveSessionEdit({
         changes,
