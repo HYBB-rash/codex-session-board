@@ -46,10 +46,8 @@ function pointer({ evaluate, send }) {
             clickCount: 1,
         });
     async function tap(element) {
-        await until(
-            () => evaluate(`!!(${element})?.checkVisibility() && !(${element}).disabled`),
-            element,
-        );
+        const visible = `(${element})?.checkVisibility({opacityProperty:true,visibilityProperty:true})`;
+        await until(() => evaluate(`!!${visible} && !(${element}).disabled`), element);
         await move(element);
         await delay(180);
         await press(element, true);
@@ -82,6 +80,7 @@ function controls(client, { board, ui, id, refresh }) {
     const title = `${card}?.querySelector(".card-title")`;
     const sticky = action("edit-defer-reason");
     const note = action("edit-note");
+    const addNote = `${card}?.querySelector('.dropdown-panel:popover-open [data-command="edit-note"]')`;
     const editor = ui("editor");
     const reason = ui("defer-reason");
     const wait = (condition, label) => until(() => evaluate(`Boolean(${condition})`), label);
@@ -89,7 +88,7 @@ function controls(client, { board, ui, id, refresh }) {
         evaluate(`({
         state:${card}?.closest(".column")?.dataset.state,
         sticky:${sticky}?.textContent,tone:${sticky}?.closest(".sticky-paper")?.dataset.tone,
-        note:${note}?.textContent,dialog:${editor}?.open
+        note:${note}?.textContent ?? null,dialog:${editor}?.open
     })`);
     async function screenshot(name) {
         await delay(330);
@@ -124,11 +123,12 @@ function controls(client, { board, ui, id, refresh }) {
             const card = await info();
             assert.equal(card.state, "deferred");
             assert.match(await evaluate(`${sticky}.ariaLabel`), /补写搁置原因/);
-            assert.ok(card.sticky.trim());
-            assert.notEqual(card.sticky, "＋ 补写搁置原因");
+            assert.equal(await evaluate(`${sticky}.classList.contains("sticky-empty")`), true);
+            assert.equal(card.sticky.trim(), "");
             return card;
         },
-        async lift(tone, placeholder) {
+        async lift(tone) {
+            await move(title);
             await tap(sticky);
             await wait(
                 `${editor}?.classList.contains("sticky-dialog") && ${board}.activeElement===${reason}`,
@@ -138,22 +138,29 @@ function controls(client, { board, ui, id, refresh }) {
                 await evaluate(`${editor}.querySelector(".sticky-sheet").dataset.tone`),
                 tone,
             );
-            if (placeholder !== undefined) {
-                assert.equal(await evaluate(`${reason}.value`), "");
-                assert.equal(await evaluate(`${reason}.placeholder`), placeholder);
-            }
             await delay(300);
+            return evaluate(`({ value:${reason}.value, placeholder:${reason}.placeholder })`);
         },
         change: (text) => put(reason, text),
         async annotate(text) {
             await move(title);
-            await tap(note);
+            assert.equal(await evaluate(`!!${note}`), false);
+            await tap(action("card-more"));
+            await tap(addNote);
             await wait(`${editor}.open && ${board}.activeElement===${ui("note")}`, "note focus");
             assert(!(await evaluate(`!!${reason}`)));
             await put(ui("note"), text);
             await finish();
         },
     };
+}
+
+async function liftBlank(view, tone) {
+    const { value, placeholder } = await view.lift(tone);
+    assert.equal(value, "");
+    assert.ok(placeholder.trim());
+    assert.notEqual(placeholder, "＋ 补写搁置原因");
+    return placeholder;
 }
 
 async function verifyDrop(view) {
@@ -165,19 +172,19 @@ async function verifyDrop(view) {
     assert.equal(before.at(-1).note, "");
     const { tone } = initial;
     assert.match(tone, /^[0-5]$/);
-    await view.refresh();
-    assert.deepEqual(await view.blank(), initial);
-    await view.lift(tone, initial.sticky);
+    const hint = await liftBlank(view, tone);
     await view.screenshot("placeholder");
     await view.finish();
     assert.deepEqual(await view.revisions(), before);
-    await view.lift(tone, initial.sticky);
+    await view.refresh();
+    assert.deepEqual(await view.blank(), initial);
+    assert.equal(await liftBlank(view, tone), hint);
     const first = "等新版客户端发布后再测";
     await view.change(first);
     await view.finish();
     await view.refresh();
     assert.deepEqual(await view.info(), { ...initial, sticky: first });
-    return { initial, before };
+    return { initial, before, hint };
 }
 
 async function verifyEdit(view, { initial, before }) {
@@ -212,10 +219,10 @@ async function verifyClear(view, noted, hint) {
     await view.finish();
     await view.refresh();
     const empty = await view.blank();
-    assert.deepEqual(empty, { ...noted, sticky: hint });
+    assert.deepEqual(empty, { ...noted, sticky: "" });
     assert.equal((await view.revisions()).at(-1).deferred, undefined);
     await view.screenshot("empty");
-    await view.lift(tone, empty.sticky);
+    assert.equal(await liftBlank(view, tone), hint);
     const replacement = "下周再跟进";
     await view.change(replacement);
     await view.finish();
@@ -224,7 +231,7 @@ async function verifyClear(view, noted, hint) {
     await view.screenshot("replaced");
 }
 
-async function verifySidebarDrop(client, { id, ui, board }, view, first, version) {
+async function verifySidebarDrop(client, { id, ui, board }, view, { initial, hint }, version) {
     const sidebar = 'document.querySelector("[data-codex-enhancer-tasks]")?.shadowRoot';
     const group = (state) => `${sidebar}?.querySelector('[data-task-state="${state}"]')`;
     const row = (state) => `${group(state)}?.querySelector('[data-task-id="${id}"]')`;
@@ -249,15 +256,18 @@ async function verifySidebarDrop(client, { id, ui, board }, view, first, version
     await view.refresh();
     const next = await view.blank();
     assert.equal(next.dialog, false);
-    assert.notEqual(next.sticky, first.sticky);
-    assert.equal(next.tone, first.tone);
+    assert.equal(next.tone, initial.tone);
+    assert.equal(next.note, "只改普通备注");
+    const nextHint = await liftBlank(view, next.tone);
+    assert.notEqual(nextHint, hint);
+    await view.finish("cancel");
     const last = (await view.revisions()).at(-1);
     assert.equal(last.version, version + 2);
     assert.equal(last.note, "只改普通备注");
     assert.equal(last.deferred, undefined);
     assert.equal(last.decision, "defer");
     await view.screenshot("second-drop");
-    record("sidebar-drop", next);
+    record("sidebar-drop", { ...next, hint: nextHint });
 }
 
 export async function verifySticky(client, options) {
@@ -267,7 +277,7 @@ export async function verifySticky(client, options) {
     const drop = await verifyDrop(view);
     const { initial, before } = drop;
     const noted = await verifyEdit(view, drop);
-    await verifyClear(view, noted, initial.sticky);
+    await verifyClear(view, noted, drop.hint);
     const after = await view.revisions();
     assert.equal(after.length, before.length + 5);
     for (const row of after.slice(before.length)) {
@@ -276,7 +286,12 @@ export async function verifySticky(client, options) {
         assert.deepEqual(row.execution, before.at(-1).execution);
     }
     assert.equal((await readThread()).turns.length, 1);
-    record("sticky", { initial, final: await view.info(), writes: after.length - before.length });
-    await verifySidebarDrop(client, options, view, initial, after.at(-1).version);
+    record("sticky", {
+        initial,
+        hint: drop.hint,
+        final: await view.info(),
+        writes: after.length - before.length,
+    });
+    await verifySidebarDrop(client, options, view, drop, after.at(-1).version);
     assert.equal((await readThread()).turns.length, 1);
 }

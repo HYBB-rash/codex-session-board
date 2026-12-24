@@ -192,20 +192,32 @@ async function sessionReader(id) {
         }, `native session ${state}`);
 }
 
-async function editNote(client, id, click, text) {
-    const editButton = `${root}?.querySelector('.card[data-id="${id}"] [data-action="edit-note"]:enabled')`;
-    await until(() => client.evaluate(`Boolean(${editButton})`), "editable card");
+async function revealCardAction(client, button) {
     const hover = await client.evaluate(`(() => {
-        const card = ${editButton}.closest(".card");
-        card.scrollIntoView({block: "nearest"});
-        const {x, y, width, height} = card.getBoundingClientRect();
+        const card = ${button}.closest(".card");
+        card.scrollIntoView({block: "nearest", inline: "nearest"});
+        const {x, y, width, height} = card.querySelector(".card-title").getBoundingClientRect();
         return {x: x + width / 2, y: y + height / 2};
     })()`);
     await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...hover });
     await until(
-        () => client.evaluate(`getComputedStyle(${editButton}).opacity === "1"`),
-        "hover reveals note",
+        () =>
+            client.evaluate(
+                `${button}?.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
+                 getComputedStyle(${button}).pointerEvents !== "none"`,
+            ),
+        "hover reveals card action",
     );
+}
+
+async function editNote(client, id, click, text) {
+    const card = `${root}?.querySelector('.card[data-id="${id}"]')`;
+    const more = `${card}?.querySelector('[data-action="card-more"]:enabled')`;
+    const editButton = `${card}?.querySelector('.dropdown-panel:popover-open [data-command="edit-note"]:enabled')`;
+    await until(() => client.evaluate(`Boolean(${more})`), "card menu button");
+    await revealCardAction(client, more);
+    await click(more);
+    await until(() => client.evaluate(`Boolean(${editButton})`), "edit note in card menu");
     await click(editButton);
     const note = control("note");
     await until(
@@ -273,7 +285,7 @@ async function verifyStickyDraft(client, controls, id, mode) {
         () => client.evaluate(`Boolean(${sticky}) && !${board}.getAnimations().length`),
         "empty sticky on the board",
     );
-    await client.evaluate(`${sticky}.scrollIntoView({block:"nearest", inline:"nearest"})`);
+    await revealCardAction(client, sticky);
     const dialog = control("editor");
     const input = control("defer-reason");
     assert.equal(await client.evaluate(`${dialog}.open`), false);

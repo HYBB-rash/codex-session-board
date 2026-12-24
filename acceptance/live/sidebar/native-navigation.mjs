@@ -68,7 +68,10 @@ async function archiveCurrent(client, thread) {
         () =>
             client.evaluate(`(() => {
             const button = ${archive};
-            if (!button || button.disabled || !button.checkVisibility()) return false;
+            if (!button || button.disabled) return false;
+            button.focus();
+            if (!button.matches(':focus') ||
+                !button.checkVisibility({opacityProperty:true, visibilityProperty:true})) return false;
             button.click();
             return true;
         })()`),

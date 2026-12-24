@@ -546,6 +546,27 @@ function readOnlyTask(snapshot, card) {
     return row;
 }
 
+async function verifyDeferredMenu(client, target, editable) {
+    const trigger = `${target}?.querySelector('[data-action="card-more"]:enabled')`;
+    const menu = openDropdown(target);
+    await client.evaluate(`${trigger}.focus(); ${trigger}.click()`);
+    await until(
+        () => client.evaluate(`!!${menu}?.querySelector('[data-command="session-info"]:enabled')`),
+        "deferred card menu",
+    );
+    for (const command of ["edit-note", "edit-defer-reason"]) {
+        assert.equal(
+            await client.evaluate(
+                `!!${menu}?.querySelector('[data-command="${command}"]:enabled')`,
+            ),
+            editable,
+            command,
+        );
+    }
+    await key(client, "Escape", 27);
+    await until(() => client.evaluate(`!${menu}`), "closed deferred card menu");
+}
+
 async function verifyHostRecovery(client, request, card, unaffected) {
     const { accountScope, id, version, inputVersion, sectionVersion } = card;
     assert.match(accountScope, /^[a-f0-9]{64}$/);
@@ -592,6 +613,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
         })()`),
         "verified read-only task remains visible without a recovery area",
     );
+    await verifyDeferredMenu(client, target, false);
     const note = "verified task after recovery";
     await writeFile(
         nextFile,
@@ -611,11 +633,11 @@ async function verifyHostRecovery(client, request, card, unaffected) {
             client.evaluate(`(() => {
             const card = ${target};
             return card?.closest('.column')?.dataset.state === 'deferred' &&
-                !!card.querySelector('[data-action="edit-note"]:enabled') &&
-                card.textContent.includes(${JSON.stringify(note)});
+                card.querySelector('[data-action="edit-note"]:enabled')?.textContent === ${JSON.stringify(note)};
         })()`),
         "refresh restores task editing and the newer note",
     );
+    await verifyDeferredMenu(client, target, true);
     await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
     const refreshed = await request("/api/refresh", {});
     const restored = refreshed.sessions.find((row) => row.id === id);

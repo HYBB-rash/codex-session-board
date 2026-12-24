@@ -9,9 +9,17 @@ import { cloudFixture } from "./cloud-fixture.mjs";
 import { open } from "./compatibility/connection.mjs";
 import { requestIdentity, verifyCompletion } from "./compatibility/held-turn.mjs";
 import { record, trial } from "./compatibility/trial.mjs";
-import { model, modelSeen, openDrawer, until } from "./composer/native-composer-cdp.mjs";
+import {
+    model,
+    modelSeen,
+    openDrawer,
+    scriptModelResponse,
+    until,
+} from "./composer/native-composer-cdp.mjs";
 
 const name = "ComposerProject";
+const stickyExample = process.env.BOARD_STICKY === "1";
+const answer = "已同步会话状态，并保留了你的便签。";
 const root = `/home/tester/ChatGPT/${name}`;
 const {
     version,
@@ -89,7 +97,7 @@ function cards() {
         .shadowRoot;
     return [...root.querySelectorAll(".card[data-id]")].map((el) => ({
         id: el.dataset.id,
-        label: el.querySelector(".project-tag summary")?.textContent.trim(),
+        label: el.querySelector(".project-tag summary")?.textContent.trim() ?? null,
     }));
 }
 
@@ -170,10 +178,17 @@ async function sendDraft(client, nativeId) {
     const { currentDraft: draft } = await state();
     assert.match(draft, /^client-new-thread:/);
     const opened = performance.now();
-    const prompt =
-        process.env.BOARD_STICKY === "1"
-            ? "复查侧栏拖拽后的状态同步"
-            : `draft-${crypto.randomUUID()}`;
+    const prompt = stickyExample ? "复查侧栏拖拽后的状态同步" : `draft-${crypto.randomUUID()}`;
+    if (stickyExample)
+        scriptModelResponse(prompt, [
+            () => ({
+                id: "fixture-final",
+                type: "message",
+                role: "assistant",
+                phase: "final_answer",
+                content: [{ type: "output_text", text: answer }],
+            }),
+        ]);
     await evaluate(`${editor}.focus()`);
     await send("Input.insertText", { text: prompt });
     await delay(pause);
@@ -271,11 +286,12 @@ async function verifyNavigation(client, projectId) {
         "local board",
     );
     await choose(client, "project-filter", `project:${projectId}`);
+    assert.equal(await client.evaluate(`${ui("project-filter")}.textContent.trim()`), name);
     const byProject = await client.call(cards);
     await choose(client, "project-filter", "daily");
     const byDefault = await client.call(cards);
     const reminder = await client.evaluate(`${ui("other-attention")}?.ariaLabel ?? null`);
-    if (process.env.BOARD_STICKY === "1") assert.equal(reminder, null);
+    if (stickyExample) assert.equal(reminder, null);
     else assert.match(reminder ?? "", /待审阅 1 条/u);
     await click(client, ui(reminder ? "other-attention" : "all-sessions"));
     await until(
@@ -300,11 +316,20 @@ async function verifyBoard(client, projectId, threadId, readThread) {
     const initial = await observeProject(client, expected, threadId, readThread);
     await refresh(client);
     const afterRefresh = await client.call(cards);
+    const excerpt = () =>
+        client.evaluate(
+            `${board}.querySelector('.card[data-id="${threadId}"] .card-excerpt')?.textContent ?? null`,
+        );
+    if (stickyExample) {
+        await until(async () => (await excerpt()) === answer, "confirmed final answer");
+        record("review-excerpt", { confirmed: true });
+    } else assert.equal(await excerpt(), null, "unmarked answer shown as a result");
     const { data } = await client.send("Page.captureScreenshot", { format: "png" });
     writeFileSync("/evidence/project.png", Buffer.from(data, "base64"), { flag: "wx" });
-    if (process.env.BOARD_STICKY === "1") {
+    if (stickyExample) {
         const { verifySticky } = await import("./board-sticky.mjs");
         await verifySticky(client, { board, ui, id: threadId, refresh, readThread });
+        assert.equal(await excerpt(), null, "a deferred card kept its review excerpt");
     }
     const navigation = await verifyNavigation(client, projectId);
     const threadProjectId = (await readThread()).projectId;
@@ -319,7 +344,7 @@ async function verifyBoard(client, projectId, threadId, readThread) {
     const matches = [{ id: threadId, label: name }];
     assert.deepEqual(initial.beforeRefresh, matches);
     assert.deepEqual(afterRefresh, matches);
-    assert.deepEqual(navigation.byProject, matches);
+    assert.deepEqual(navigation.byProject, [{ id: threadId, label: null }]);
     assert.deepEqual(navigation.byDefault, []);
     assert.deepEqual(navigation.global, matches);
     assert.equal(initial.initialProjectId, expected);
