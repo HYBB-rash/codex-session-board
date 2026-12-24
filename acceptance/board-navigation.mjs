@@ -91,7 +91,10 @@ export async function projectNavigation(mount) {
         const search = await until(() => find("#search:focus"), "search did not open");
         search.value = "no matches";
         search.dispatchEvent(new Event("input", { bubbles: true }));
-        await until(() => find("#count").textContent.includes("找到 0"), "no scope filter");
+        await until(
+            () => find("#count").dataset.count === "0" && !find("article.card"),
+            "no scope filter",
+        );
         requireInBrowser(
             elsewhere() === "1,1" && find(".filter-chip")?.checkVisibility(),
             "filters changed global attention or became invisible",

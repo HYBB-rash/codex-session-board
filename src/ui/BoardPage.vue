@@ -90,6 +90,7 @@
                     <span>{{ sessionHost(session) }}</span>
                     <span v-if="session.cloudProject">{{ cloudProjectName(session) }}</span>
                     <button v-if="session.archiveTarget && board" type="button" class="quiet" data-action="archive"
+                            :aria-busy="board.summaryArchive.status(session.archiveTarget).progressCode === 'archiving'"
                             :disabled="!board.summaryArchive.status(session.archiveTarget).canSubmit"
                             :title="board.summaryArchive.status(session.archiveTarget).archiveMessage ?? common('archive')"
                             @pointerdown="board.summaryArchive.press(session.archiveTarget)"

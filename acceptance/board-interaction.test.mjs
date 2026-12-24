@@ -883,7 +883,7 @@ async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
     button.click();
     button.click();
     await until(
-        () => button.disabled && button.textContent.includes("归档中") && calls.length,
+        () => button.disabled && button.ariaBusy === "true" && calls.length,
         "missing recovery feedback",
     );
     requireInBrowser(
@@ -894,8 +894,15 @@ async function checkRecoveryArchive({ find }, { calls, holdArchive }) {
     );
     release("rejected");
     await until(
-        () => !button.disabled && find(".recent-bubble:popover-open")?.textContent.includes("拒绝"),
+        () =>
+            !button.disabled &&
+            button.ariaBusy !== "true" &&
+            find(".recent-bubble:popover-open [role=alert]"),
         "missing rejection or retry",
+    );
+    requireInBrowser(
+        find(".recent-bubble").textContent.includes("归档已拒绝"),
+        "lost rejection details",
     );
 }
 
@@ -1931,7 +1938,11 @@ async function visibilityFixture() {
         requireInBrowser(language.dataset.value === "auto", "manual language on first load");
         chooseOption(language, "en-US");
         await until(
-            () => find("#in-progress-visibility").textContent === "Hide In progress",
+            () => find(".board-page").lang === "en-US" && language.dataset.value === "en-US",
+            "English choice ignored",
+        );
+        requireInBrowser(
+            find("#in-progress-visibility").textContent === "Hide In progress",
             "English action missing",
         );
         requireInBrowser(
@@ -1945,8 +1956,9 @@ async function visibilityFixture() {
             "English plural missing",
         );
         chooseOption(language, "zh-CN");
-        await until(
-            () => find("#in-progress-visibility").textContent === "隐藏进行中",
+        await until(() => find(".board-page").lang === "zh-CN", "Chinese choice ignored");
+        requireInBrowser(
+            find("#in-progress-visibility").textContent === "隐藏进行中",
             "Chinese action missing",
         );
         requireInBrowser(
@@ -2153,10 +2165,30 @@ test("a browser board clears sessions when its HTTP listener stops and reopens o
                 165,
             );
             requireInBrowser(!find("#editor[open]"), "stopped listener left the editor visible");
-            requireInBrowser(
-                find("#health-summary").textContent.includes("本地看板服务未连接"),
-                "stopped listener did not report its status",
-            );
+            const summary = find("#health-summary");
+            for (const [locale, message] of [
+                ["en-US", "The local board service is disconnected."],
+                ["zh-CN", "本地看板服务未连接"],
+            ]) {
+                child.localStorage.setItem("codex-enhancer.language", locale);
+                child.dispatchEvent(
+                    new child.StorageEvent("storage", { key: "codex-enhancer.language" }),
+                );
+                await until(
+                    () => find(".board-page").lang === locale,
+                    "offline locale did not change",
+                );
+                requireInBrowser(
+                    find("#health.error") &&
+                        !find("article.card") &&
+                        find("#health-summary") === summary,
+                    "offline status changed",
+                );
+                requireInBrowser(
+                    summary.textContent === message,
+                    "offline notice missing in " + locale,
+                );
+            }
             requireInBrowser((await fetch(`${control}/start`)).ok, "listener did not restart");
             (await until(editNote, "restarted board did not load", 165)).click();
             const reopened = await until(
@@ -3106,7 +3138,7 @@ async function retryRecoveryFixture(mount) {
         await until(
             () =>
                 !button.disabled &&
-                root.querySelector(".recent-bubble:popover-open")?.textContent.includes("失败"),
+                root.querySelector(".recent-bubble:popover-open [role=alert] .recent-reason"),
             "retry failure was silent",
         );
         requireInBrowser(
@@ -3783,8 +3815,12 @@ async function pilotHistoryLimit(host) {
     const lost = writes.at(-1);
     lost.reject(new Error("连接暂不可用"));
     await until(
-        () => find(".recent-bubble:popover-open")?.textContent.includes("可用「刷新」核对"),
+        () => find(".recent-bubble:popover-open [role=alert] .recent-reason"),
         "lost receipt guidance missing",
+    );
+    requireInBrowser(
+        find(".recent-reason").textContent.includes("可用「刷新」核对"),
+        "missing refresh instruction",
     );
     find("#refresh").click();
     const retry = await until(
@@ -3903,8 +3939,14 @@ async function cloudUndoFixture(mount, connect) {
     const first = await until(() => writes[0], "missing archive action");
     first.resolve({ item: { status: "awaiting" } });
     await until(
-        () => find(".recent-bubble:popover-open")?.textContent.includes("待核对"),
+        () =>
+            find(".recent-bubble:popover-open .recent-reason") &&
+            cloudTargets().includes(work.threadId),
         "missing pending notice",
+    );
+    requireInBrowser(
+        find(".recent-reason").textContent.includes("待核对"),
+        "pending notice missing",
     );
     observeCloud(work.id, false);
     requireInBrowser(
@@ -5406,8 +5448,12 @@ async function nativeSettingsFixture(mount) {
         );
         settings.resolve({ ok: true, opened: true });
         await until(
-            () => root.querySelector("#feedback").textContent.includes("已打开 Codex 远程连接设置"),
+            () => root.querySelector("#feedback").textContent,
             "opening settings did not report its effect",
+        );
+        requireInBrowser(
+            root.querySelector("#feedback").textContent.includes("已打开 Codex 远程连接设置"),
+            "wrong remote settings confirmation",
         );
     } finally {
         settings.resolve({ ok: true, opened: true });
