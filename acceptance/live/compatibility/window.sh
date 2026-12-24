@@ -7,8 +7,13 @@ runtime=$(realpath "$2")
 live=$(realpath "$(dirname "$0")/..")
 probe=()
 if [[ $# != 4 ]]; then
-    [[ $# == 5 && $5 == --project-draft ]] || exit 2
+    [[ $# == 5 ]] || exit 2
     probe=(--setenv PROJECT_DRAFT 1)
+    case "$5" in
+        --project-draft) ;;
+        --sticky) probe+=(--setenv BOARD_STICKY 1) ;;
+        *) exit 2 ;;
+    esac
 fi
 [[ $EUID != 0 && -x $app/ChatGPT && -f $runtime/dist/official/inject.js ]]
 mkdir -m700 "$4"

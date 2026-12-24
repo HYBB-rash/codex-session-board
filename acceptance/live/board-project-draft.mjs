@@ -170,7 +170,10 @@ async function sendDraft(client, nativeId) {
     const { currentDraft: draft } = await state();
     assert.match(draft, /^client-new-thread:/);
     const opened = performance.now();
-    const prompt = `draft-${crypto.randomUUID()}`;
+    const prompt =
+        process.env.BOARD_STICKY === "1"
+            ? "复查侧栏拖拽后的状态同步"
+            : `draft-${crypto.randomUUID()}`;
     await evaluate(`${editor}.focus()`);
     await send("Input.insertText", { text: prompt });
     await delay(pause);
@@ -254,6 +257,10 @@ async function verifyBoard(client, projectId, threadId, readThread) {
     const afterRefresh = await client.call(cards);
     const { data } = await client.send("Page.captureScreenshot", { format: "png" });
     writeFileSync("/evidence/project.png", Buffer.from(data, "base64"), { flag: "wx" });
+    if (process.env.BOARD_STICKY === "1") {
+        const { verifySticky } = await import("./board-sticky.mjs");
+        await verifySticky(client, { board, ui, id: threadId, refresh, readThread });
+    }
     await choose(client, "host-filter", "local");
     await choose(client, "project-filter", `project:${projectId}`);
     const byProject = await client.call(cards);
