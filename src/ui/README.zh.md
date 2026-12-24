@@ -6,7 +6,7 @@
 
 [桌面入口](entry/desktop/mount.ts)将看板挂到窗口的 Shadow DOM，并支持打开原生会话。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)点卡片可预览回复。三者共用[挂载代码](mount.tsx)、[页面](BoardPage.vue)和[控制器](controller.ts)。「全部任务」高亮[当前主会话](../../docs/subsystems/desktop-requests.zh.md)。卡片操作和落位见[看板契约](../../docs/subsystems/session-board.zh.md)。
 
-账号变化、看板服务断开或浏览器从往返缓存恢复时[重新挂载](mount.tsx)。网页在网络变化时复核本地服务，快照返回 401 或 403 时撤销页面访问。[桌面订阅](../../acceptance/board-interaction-publishing.mjs)合并同步通知。每四秒检查是否补读，已订阅的健康快照在十二秒内跳过补读。
+账号变化、看板服务断开或浏览器从往返缓存恢复时[重新挂载](mount.tsx)。[切换语言](language.ts)保留挂载。网页在网络变化时复核本地服务，快照返回 401 或 403 时撤销页面访问。[桌面订阅](../../acceptance/board-interaction-publishing.mjs)合并同步通知。每四秒检查是否补读，已订阅的健康快照在十二秒内跳过补读。
 
 [控制器](controller.ts)按未筛选的活动与归档快照核对会话身份和本次访问。撤权或同 ID 换代时，撤下编辑器、预览、归档正文、复制链接与[近期结果](archive/recent-results.ts)，废弃旧读取和提示。保留按身份隔离的草稿。排序预览使用本地副本，新快照取代预览后，旧回执不能回写。
 

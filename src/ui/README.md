@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 [Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). All Tasks highlights the [main conversation](../../docs/subsystems/desktop-requests.md). [Card placement](../../docs/subsystems/session-board.md)
 
-Account changes, service loss and browser history restoration [remount](mount.tsx) the board. Web rechecks network changes and revokes access on snapshot 401/403. [Desktop subscriptions](../../acceptance/board-interaction-publishing.mjs) coalesce notifications. Four-second checks skip reads for twelve seconds after a healthy subscribed snapshot.
+Account changes, disconnection and history restoration [remount](mount.tsx). [Language changes](language.ts) preserve mounts. Web rechecks network changes, revoking access on snapshot 401/403. [Desktop subscriptions](../../acceptance/board-interaction-publishing.mjs) coalesce notifications. Four-second checks skip reads for twelve seconds after healthy subscribed snapshots.
 
 The [controller](controller.ts) uses unfiltered active and archived visits. Revocation or same-ID reconnection clears editors, previews, transcripts, links, [results](archive/recent-results.ts), pending reads and notices. Draft ownership survives. Sorting copies published preferences and ignores superseded receipts.
 

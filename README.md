@@ -86,6 +86,8 @@ Fedora 上若退出官方窗口会中断当前工作，先保存增强层的编�
 
 ## 网页、PWA 和 CLI
 
+在看板的「视图 → 语言」中选「跟随客户端」「简体中文」或「English」。切换即时生效。桌面跟随官方窗口，网页和 PWA 跟随浏览器，MCP 页面优先使用宿主提供的语言。偏好保存在当前来源的本地存储中。存储不可用时，当前页面仍可切换。命令与启动提示跟随系统，也可在[命令环境](src/bin/README.zh.md)指定语言。
+
 已启用兼容转发的本机窗口默认在 `http://127.0.0.1:18767/` 提供网页看板，可从浏览器安装 PWA。网页、MCP 和 CLI 通过已授权的当前实例访问同一账本。断线撤销对应会话和正文，重连后重新确认。安装离线资源不代表取得会话离线访问权。
 
 ```bash
@@ -158,6 +160,8 @@ Loopback CDP has no client authentication. Other local processes can connect. On
 If quitting Fedora’s official window would interrupt work, save pending Enhancer edits and wait for writes to finish. Keep one registered enhanced window. From the verified new package run `node dist/bin/codex-enhancer.js stop`, followed by `node dist/bin/codex-enhancer.js official update . --keep-window`. Only a retired controller and bridge allow a same-protocol runtime change. Keep the original installation and shortcut. Run `node dist/bin/codex-enhancer.js start` and verify with `official check`. If ownership cannot be verified, preserve the installation and use an offline update after quitting. Read the [per-platform checks](acceptance/official-window-phase1-20261214.zh.md) before any deployment.
 
 ### Manage sessions
+
+In **View → Language**, choose **Follow client**, **简体中文** or **English**. The change takes effect immediately. Desktop follows the official window, Web and PWA follow the browser, and the MCP page uses the host locale when available. Each origin remembers its choice in local storage. If storage is blocked, the current page can still switch. Commands and launch prompts use the system language or a [command override](src/bin/README.md).
 
 The owning host holds Codex records. Enable ChatGPT Work per workspace. Start, pause or resume history sync explicitly. Daily browsing reuses the current client directory. Work management stays with this installation. The source label establishes neither execution location nor file or command permissions. Project moves, attachments, editing, approvals, stops, sending and worktrees stay with the official client.
 

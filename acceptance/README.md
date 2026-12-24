@@ -4,6 +4,16 @@
 
 ## Codex 注意力管理验收
 
+### 语言与交互连续性
+
+[产品原则](../docs/product-principles.zh.md)规定语言只影响呈现。先跑[语言、格式与异常回退](../src/i18n/core.test.ts)和[资源与边界检查](../scripts/check-locales.test.mjs)。[浏览器回归](board-interaction.test.mjs)以会话、项目和操作标识、读写次数及原节点验证连续性，再分别断言中英文显示。保留浏览器异常退出记录，即使页面已经显示通过。
+
+在完成 `npm run build:core` 的 Fedora 隔离环境执行 `node acceptance/live/run-languages.mjs [RPM]`。交叉组合系统与官方界面语言，分别读回宿主文档、浏览器与增强界面，验证运行中任务、未发输入和手动覆盖。正常退出重启另用 `node acceptance/live/run-languages.mjs --restart [RPM]`，需要 `xdotool` 与 `gnome-keyring-daemon`。每组用同一隔离资料连续启动三次，分别核对手选与恢复跟随。立即强制终止曾同时丢失手选值与独立存储对照值，正常退出证据不覆盖该场景。
+
+[窗口夹具](live/compatibility/language-fixture.mjs)使用官方资源、隔离身份与回环模型。真实登录、其他平台和新构建另验。原生控件的识别与增强语言分开验收，遇到新旧文字并存时核对操作是否仍可安全执行。
+
+### 会话与执行
+
 [远程会话共享执行服务首轮验证](remote-admission-20261224.zh.md)对照同机独立进程、无头终端和 Fedora 官方窗口，记录已复现的漏提醒及整机管理的未验条件。
 
 [执行覆盖复核](execution-coverage-20261224.zh.md)记录跨进程找回等待请求的条件、丢失通知后的交接延迟和无法证明整机覆盖的反例。
