@@ -1,4 +1,4 @@
-function guidanceBoard(mount, initialRead) {
+function guidanceBoard(mount, initialRead, update) {
     const panel = document.querySelector("main");
     panel.style.cssText = "width:760px;height:540px";
     const local = { hostId: "local", hostLabel: "本机" };
@@ -25,6 +25,7 @@ function guidanceBoard(mount, initialRead) {
     const checks = [];
     const request = async (path, body) => {
         calls.push([path, body]);
+        if (path === "/api/plugin-update" && update) return update(body);
         if (path === "/api/refresh" && checks.length) return checks.shift();
         if (initialRead && path === "/api/sessions") {
             const first = initialRead;
@@ -60,7 +61,73 @@ export const guidanceHelpers = [
     checkFailureLanguage,
     checkSearchLanguage,
     checkEmptyLanguage,
+    checkUpdateLanguage,
 ];
+
+async function checkUpdateLanguage({ calls, find }, messages) {
+    const status = find("#plugin-update-status");
+    const before = calls.length;
+    for (const [lang, expected] of messages) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "language did not update");
+        requireInBrowser(
+            status === find("#plugin-update-status") && calls.length === before,
+            "translating update feedback replaced the status, polled or retried",
+        );
+        requireInBrowser(
+            status.textContent.includes(expected) && !status.textContent.includes("undefined"),
+            "update feedback used the wrong language or an absent version",
+        );
+    }
+}
+
+export async function pluginFeedback(mount) {
+    const pending = Promise.withResolvers();
+    const candidate = {
+        available: true,
+        phase: "awaiting_desktop_reload",
+        version: "2.0.0",
+        runningVersion: "1.0.0",
+    };
+    const scene = guidanceBoard(mount, undefined, (body) => (body ? pending.promise : candidate));
+    const { calls, find, unmount } = scene;
+    const button = find("#plugin-update");
+    const status = find("#plugin-update-status");
+    try {
+        await until(() => !button.hidden && !status.hidden, "update action unavailable");
+        await checkUpdateLanguage(scene, [
+            ["en-US", "Current version: 1.0.0."],
+            ["zh-CN", "当前运行版本 1.0.0。"],
+        ]);
+        requireInBrowser(
+            status.textContent.includes(candidate.version),
+            "missing installed version",
+        );
+        button.click();
+        button.click();
+        await until(() => button.disabled, "update action did not lock");
+        document.documentElement.lang = "en-US";
+        await until(() => find(".board-page").lang === "en-US", "language did not update");
+        requireInBrowser(button.disabled, "language change unlocked the pending update");
+        const error = "E_INSTALL {version} 临时目录";
+        pending.resolve({ available: true, phase: "failed", failedStage: "installing", error });
+        await until(() => !button.disabled, "update action remained locked");
+        await checkUpdateLanguage(scene, [
+            ["en-US", "Couldn’t confirm that the update was installed."],
+            ["zh-CN", "未能确认候选版是否安装成功。"],
+        ]);
+        const updates = calls.filter(([path]) => path === "/api/plugin-update");
+        requireInBrowser(
+            updates.length === 2 &&
+                updates[0][1] === undefined &&
+                JSON.stringify(updates[1][1]) === "{}" &&
+                status.textContent.includes(error),
+            "update request count, payload or raw diagnostic changed",
+        );
+    } finally {
+        unmount();
+    }
+}
 
 function guidanceActions(mount) {
     const scene = guidanceBoard(mount);

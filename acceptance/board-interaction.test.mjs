@@ -38,6 +38,7 @@ import {
     hostDetails,
     incomingMatch,
     lastSync,
+    pluginFeedback,
     scopedConnection,
     summarySearch,
     transientProjects,
@@ -2583,6 +2584,9 @@ test("connection details identify the selected owner and open the relevant faili
 
 test("connection rechecks retain focus and surface failure inside the active dialog without syncing history", (context) =>
     desktopBoardCheck(context, connectionChecks, guidanceHelpers));
+
+test("plugin feedback keeps one in-flight update and translates the same receipt", (context) =>
+    desktopBoardCheck(context, pluginFeedback, guidanceHelpers));
 
 test("board help explains the four states without moving its trigger, fetching or resetting search", (context) =>
     desktopBoardCheck(context, boardHelp, guidanceHelpers));
