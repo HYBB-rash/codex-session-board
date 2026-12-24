@@ -55,7 +55,10 @@ function mount(mountEnhancerBoard, session) {
             actions.push(body.intent);
             writes.push(body);
             if (body.intent !== "edit-defer-reason") return new Promise(() => {});
-            if (window.rejectReason) throw new Error("保存失败");
+            if (window.rejectReason) {
+                await new Promise((resolve) => setTimeout(resolve, 80));
+                throw new Error("保存失败");
+            }
             const target = sessions.find((row) => row.id === body.id);
             target.version++;
             target.sectionVersion = `rev${target.version}`;
@@ -858,4 +861,41 @@ test("a rejected reason write restores the previous sticky and reports the failu
         await wait("!find('#editor[open]') && board.sessions[0].deferReason==='等回复\\n周五再问'"),
     );
     assert.deepEqual(await run("board.actions"), ["edit-defer-reason", "edit-defer-reason"]);
+});
+
+test("an empty sticky preserves speech and shows a retry path after a delayed write failure", async (context) => {
+    const { run, tap, hover, points, wait } = await voicePage(context);
+    await hover(points.neighborTitle);
+    await tap(blank);
+    assert.ok(await wait("!!find('.sticky-stop')"));
+    await hover(points.title);
+    assert.ok(await wait("find('.sticky-wave')?.checkVisibility({checkOpacity:true})"));
+    await tap(".sticky-stop");
+    await run("window.rejectReason=true;latest().resolve('等新版本');true");
+    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('草稿')"));
+    assert.deepEqual(await run("[board.sessions[1].deferReason,editorOpened,board.actions]"), [
+        null,
+        false,
+        ["edit-defer-reason"],
+    ]);
+    await tap(".sticky-empty");
+    assert.ok(await wait("field?.value==='等新版本'"));
+    await tap("#cancel");
+    assert.ok(await wait("!find('#editor[open]') && !find('.sticky-feedback')"));
+});
+
+test("permission feedback on an empty sticky cannot hide the other card actions", async (context) => {
+    const { run, tap, hover, points, wait } = await voicePage(context);
+    await hover(points.neighborTitle);
+    await tap(blank);
+    await run("latest().reject(new DOMException('denied','NotAllowedError'));true");
+    assert.ok(await wait("find('.sticky-feedback')?.textContent.includes('麦克风')"));
+    const card = ".card:not([draggable=true])";
+    assert.ok(
+        await run(`['.card-more','.archive-check','.sticky-mic','.sticky-empty'].every(selector =>
+        find('${card} '+selector)?.checkVisibility({checkOpacity:true,visibilityProperty:true}))`),
+    );
+    await tap(card + " .card-more");
+    assert.ok(await wait("!!find('.card-actions :popover-open')"));
+    assert.deepEqual(await run("[editorOpened,board.actions]"), [false, []]);
 });

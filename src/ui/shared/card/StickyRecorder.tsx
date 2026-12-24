@@ -1,7 +1,7 @@
 import { defineComponent, nextTick, ref, shallowRef, watch } from "vue";
 import type { Dictate } from "../../../extensions/desktop/sticky-dictation";
 import type { BoardControls } from "../../columns";
-import { reasonDraft } from "../../edit/drafts";
+import { reasonDraft, reasonDraftNotice } from "../../edit/drafts";
 import { useVoiceSession } from "../../edit/voice-session";
 import type { BoardSession } from "../../session";
 import { StickyMic } from "./StickyMic";
@@ -42,19 +42,22 @@ function useCardSpeech(props: RecorderProps) {
     async function commit(part: string, stoppedByUser: boolean) {
         const text = [session.deferReason?.trimEnd(), part.trim()].filter(Boolean).join("\n");
         if (!stoppedByUser || text.length > 2000) {
-            reasonDraft(session, text);
-            notice.value =
+            reasonDraft(
+                session,
+                text,
                 text.length > 2000
                     ? "超过 2000 字，已留作草稿。请点铅笔精简。"
-                    : "听写已自动结束，请点铅笔核对草稿。";
+                    : "听写已自动结束，请点铅笔核对草稿。",
+            );
             return;
         }
         try {
             await reason.save(session, text);
         } catch {
             if (!dependencies.currentMove(session)) return;
-            if (reasonDraft(session) === undefined) reasonDraft(session, text);
-            notice.value = "保存失败，已保留草稿。请点铅笔核对。";
+            const draft = reasonDraft(session);
+            if (draft === undefined || draft === text)
+                reasonDraft(session, text, "保存失败，已保留草稿。请点铅笔核对。");
         }
     }
     function start(event: MouseEvent) {
@@ -65,8 +68,9 @@ function useCardSpeech(props: RecorderProps) {
             !dependencies.actions(session).canOpenEditor
         )
             return;
-        if (reasonDraft(session) !== undefined) {
-            notice.value = "有未保存的便签，请先点铅笔核对。";
+        const draft = reasonDraft(session);
+        if (draft !== undefined) {
+            reasonDraft(session, draft, "有未保存的便签，请先点铅笔核对。");
             return;
         }
         notice.value = "";
@@ -89,12 +93,28 @@ export const StickyRecorder = defineComponent(
         const { phase, elapsed, levels, start, stop, cancel, notice } = useCardSpeech(props);
         const mic = ref<HTMLButtonElement>();
         const area = ref<HTMLElement>();
+        watch(notice, (message, _, cleanup) => {
+            if (!message) return;
+            const timer = window.setTimeout(() => {
+                notice.value = "";
+            }, 6500);
+            cleanup(() => window.clearTimeout(timer));
+        });
         watch(area, (element, _, cleanup) => {
             if (!element) return;
             const controller = new AbortController();
             const options = { capture: true, signal: controller.signal };
             const leave = (event: Event) => {
-                if (event.isTrusted && !event.composedPath().includes(element)) cancel();
+                const path = event.composedPath();
+                if (!event.isTrusted || path.includes(element)) return;
+                if (
+                    event.type === "click" ||
+                    path.some(
+                        (node) =>
+                            node instanceof Element && node.matches(":focus-visible, dialog[open]"),
+                    )
+                )
+                    cancel();
             };
             window.addEventListener("click", leave, options);
             window.addEventListener("focusin", leave, options);
@@ -164,6 +184,7 @@ export const StickyRecorder = defineComponent(
                         )}
                     </fieldset>
                 );
+            const feedback = notice.value || reasonDraftNotice(props.session);
             return (
                 <>
                     <button
@@ -177,9 +198,9 @@ export const StickyRecorder = defineComponent(
                         onClick={start}>
                         <StickyMic />
                     </button>
-                    {notice.value && (
+                    {feedback && (
                         <div class="sticky-feedback" role="alert">
-                            {notice.value}
+                            {feedback}
                         </div>
                     )}
                 </>

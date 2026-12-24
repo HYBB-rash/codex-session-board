@@ -1,3 +1,4 @@
+import { shallowReactive } from "vue";
 import { object } from "../../object.js";
 import type { BoardSession } from "../session";
 import { tryBrowserStorage } from "../shared/browser-storage";
@@ -81,20 +82,35 @@ function pendingCloudReason(card: BoardSession, discard: boolean) {
     });
 }
 
-const reasonDrafts = new Map<string, { version: number; inputVersion: number; text: string }>();
+interface ReasonDraft {
+    version: number;
+    inputVersion: number;
+    text: string;
+    notice: string | undefined;
+}
 
-export function reasonDraft(card: BoardSession, text?: string | null) {
+const reasonDrafts = shallowReactive(new Map<string, ReasonDraft>());
+
+function currentDraft(card: BoardSession) {
+    const draft = reasonDrafts.get(draftKey(card));
+    return draft?.version === card.version && draft.inputVersion === card.inputVersion
+        ? draft
+        : undefined;
+}
+
+export function reasonDraftNotice(card: BoardSession) {
+    return currentDraft(card)?.notice;
+}
+
+export function reasonDraft(card: BoardSession, text?: string | null, notice?: string) {
     const key = draftKey(card);
     const { version, inputVersion } = card;
     if (text === null) {
         reasonDrafts.delete(key);
         return pendingCloudReason(card, true);
     }
-    if (text !== undefined) reasonDrafts.set(key, { version, inputVersion, text });
-    const draft = reasonDrafts.get(key);
-    return draft?.version === version && draft.inputVersion === inputVersion
-        ? draft.text
-        : pendingCloudReason(card, false);
+    if (text !== undefined) reasonDrafts.set(key, { version, inputVersion, text, notice });
+    return currentDraft(card)?.text ?? pendingCloudReason(card, false);
 }
 
 const titles = new Map<string, { original: string; text: string }>();

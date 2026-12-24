@@ -227,16 +227,23 @@
 }
 .card-title-row:has(.sticky-recorder, .sticky-feedback) {
     display: flex;
-    flex-direction: column-reverse;
+    flex-wrap: wrap;
+    justify-content: flex-end;
 }
 #board .card-actions:has(.sticky-recorder, .sticky-feedback) {
     display: contents;
     pointer-events: auto;
+    opacity: 1;
 }
-.card-actions:has(.sticky-recorder, .sticky-feedback) > :not(.sticky-tools) {
+.card:has(.sticky-strip .sticky-recorder) .card-actions {
+    visibility: hidden;
+}
+.card-actions:has(.sticky-recorder) > :not(.sticky-tools) {
     display: none;
 }
 .sticky-tools:has(.sticky-recorder, .sticky-feedback) {
+    order: -1;
+    flex: none;
     min-height: 54px;
     color: var(--paper-ink);
     align-items: center;
