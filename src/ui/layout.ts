@@ -150,7 +150,7 @@ export function createBoardLayout({ viewport, unplaced, plain, jump, filters }: 
     const motion = boardMotion();
     const columnCards = (column: HTMLElement) => requiredElement(column, ".cards");
     const fallback = () =>
-        unplaced.hidden ? requiredElement(filters, "#host-filter") : unplacedSummary;
+        unplaced.hidden ? requiredElement(filters, "#project-filter") : unplacedSummary;
     let unplacedBeforeSearch: boolean | undefined;
 
     function revealUnplacedSearch(searching: boolean) {

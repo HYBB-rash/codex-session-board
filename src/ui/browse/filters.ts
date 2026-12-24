@@ -1,18 +1,13 @@
-import { computed, nextTick, shallowReactive, shallowRef, type VNode } from "vue";
+import { computed, nextTick, shallowReactive, shallowRef } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
 import type { RecoveringSession } from "../../extensions/service.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import type { MenuGroup } from "../shared/command-menu";
-import { type Choice, Selection } from "../shared/selection";
+import type { Choice } from "../shared/selection";
 import { boardAttention, dailyProject } from "./attention";
 import { cloudProjectFilter, isCloudProjectFilter } from "./cloud-projects";
-import {
-    cloudProjectFacts,
-    localProjectFacts,
-    projectChoices,
-    projectSearch,
-} from "./project-choices";
+import { cloudProjectFacts, localProjectFacts, projectChoices } from "./project-choices";
 import { type BoardCatalog, type BrowsePorts, type HostCatalog, hostValue } from "./scope";
 
 const overview = {
@@ -290,6 +285,7 @@ export function createBoardFilters(
         const choice = view.projects.find((item) => item.id === id && !item.disabled);
         if (!choice) return;
         if (id === "all") return showActiveSession();
+        if (id === state.project) return;
         state.project = id;
         if (choice.group) visitProject(id, choice.group.id);
         else Object.assign(state, { host: "all", source: "all" });
@@ -383,86 +379,6 @@ export function createBoardFilters(
         }
     }
 
-    const menus = {
-        host: { name: "主机", label: "选择主机", options: () => view.hosts },
-        project: { name: "项目", label: "选择项目", options: () => view.projects },
-        history: { name: "会话", label: "选择会话范围", options: () => histories },
-        source: { name: "来源", label: "选择会话来源", options: () => sources },
-    };
-
-    function FilterMenu({ field }: { field: keyof typeof menus }): VNode {
-        const project = field === "project";
-        const id = `${field}-filter`;
-        const { name, label, options } = menus[field];
-        return (
-            <label class="filter-field" for={id}>
-                {name}
-                <Selection
-                    id={id}
-                    label={label}
-                    options={options()}
-                    selected={state[field]}
-                    {...(project && { search: projectSearch })}
-                    disabled={view.locked}
-                    onChoose={(value) =>
-                        field === "project" ? selectProject(value) : selectField(field, value)
-                    }
-                />
-            </label>
-        );
-    }
-
-    function BoardFilters() {
-        const partial =
-            cloudSearch() && view.cloudActiveStatus && view.cloudActiveStatus !== "complete";
-        return (
-            <>
-                <FilterMenu field="host" />
-                <FilterMenu field="project" />
-                <FilterMenu field="history" />
-                {view.cloudEnabled && <FilterMenu field="source" />}
-                <input
-                    id="search"
-                    type="search"
-                    placeholder={`搜索${view.hostLabel}上的会话…`}
-                    aria-label="搜索会话、项目名称或路径"
-                    ref={searchInput}
-                    value={state.query}
-                    hidden={!state.search}
-                    disabled={view.locked}
-                    onInput={(event) => {
-                        state.query = (event.currentTarget as HTMLInputElement).value;
-                        ports.changed();
-                    }}
-                />
-                <button
-                    id="filter-toggle"
-                    class="quiet"
-                    type="button"
-                    aria-controls="project-filter search"
-                    aria-pressed={state.search}
-                    disabled={view.locked}
-                    onClick={toggle}>
-                    {state.search ? "关闭搜索" : "搜索会话"}
-                </button>
-                {cloudSearch() && view.cloudActiveStatus === "more" && (
-                    <button
-                        id="cloud-active-more"
-                        class="quiet"
-                        type="button"
-                        disabled={view.locked || loadingCloud.value}
-                        onClick={loadOlderCloudPage}>
-                        {loadingCloud.value ? "正在读取 ChatGPT 会话…" : "加载更多 ChatGPT 会话"}
-                    </button>
-                )}
-                <span
-                    id="count"
-                    hidden={!searching()}
-                    class="count">{`匹配 ${view.matching.length} / ${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}</span>
-            </>
-        );
-    }
-
     function showActiveSession() {
         if (ports.locked()) return;
         Object.assign(state, overview);
@@ -471,7 +387,6 @@ export function createBoardFilters(
     }
 
     return {
-        component: BoardFilters,
         selectProject,
         selectedHost() {
             const group = selected.value?.group;

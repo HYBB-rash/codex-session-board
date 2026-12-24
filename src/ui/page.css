@@ -202,26 +202,19 @@ button.primary:hover {
 .wrap-row {
     align-items: center;
 }
-.page-header,
-.toolbar {
-    gap: 12px;
-}
-:is(.header-actions, .filters, .filter-field),
 .project-manager-bar label {
     gap: 8px;
     min-width: 0;
 }
-.health,
-.toolbar {
+.health {
     margin: 0 0 8px;
 }
-:is(.muted-caption, .filter-field, .count, .column-count, .empty-column, .board-help, .reason),
+:is(.muted-caption, .count, .column-count, .empty-column, .board-help, .reason),
 dialog label {
     color: var(--muted);
     font-size: 12px;
 }
 :is(.dropdown-group-label, .foot),
-#filter-scope,
 .health-host .diagnostics,
 .card-footer time {
     color: var(--muted);
@@ -229,13 +222,8 @@ dialog label {
 }
 :is(.muted-caption, .project-manager-info, .side-chat-activity-value, .project-info, .task-hint),
 .archive-entries > li,
-.archive-transcript section,
-#filter-scope {
+.archive-transcript section {
     overflow-wrap: anywhere;
-}
-.page-header .health {
-    flex: 1 1 220px;
-    margin: 0;
 }
 textarea {
     resize: vertical;
@@ -262,9 +250,14 @@ dialog textarea,
     width: min(680px, calc(100% - 32px));
 }
 #recent-results-open {
+    position: relative;
     anchor-name: --recent-results-trigger;
 }
 .recent-count {
+    position: absolute;
+    top: -4px;
+    right: -1px;
+    font-size: 11px;
     min-width: 16px;
     padding: 0 4px;
     border-radius: 10px;
@@ -648,23 +641,6 @@ dialog textarea,
 }
 .health-host p {
     margin: 8px 0;
-}
-.filters {
-    flex: 1;
-}
-.filter-field {
-    display: grid;
-    grid-template-columns: auto minmax(0, 180px);
-    align-items: center;
-    max-width: 100%;
-}
-.filter-field > .dropdown-trigger {
-    min-width: 0;
-    width: 100%;
-}
-.scope-row {
-    gap: 4px 12px;
-    margin-bottom: 8px;
 }
 input[type="search"] {
     width: 180px;
@@ -1414,25 +1390,8 @@ dialog label {
         padding: calc(14px + var(--host-inset-top, 0px)) calc(12px + var(--host-inset-right, 0px))
             calc(10px + var(--host-inset-bottom, 0px)) calc(12px + var(--host-inset-left, 0px));
     }
-    .toolbar {
-        align-items: stretch;
-    }
-    .page-header .health {
-        order: 3;
-        flex-basis: 100%;
-    }
-    .header-actions {
-        margin-left: auto;
-    }
-    .filters {
-        flex: 1 1 280px;
-    }
     .jump {
         flex: 1 1 220px;
-    }
-    .filter-field {
-        width: 100%;
-        grid-template-columns: auto minmax(0, 1fr);
     }
     input[type="search"] {
         flex: 1 1 140px;
@@ -1443,7 +1402,6 @@ dialog label {
         flex-basis: 270px;
     }
 }
-.filter-field[hidden],
 :is([hidden], #reply-reader[hidden], #reply-scrim[hidden]) {
     display: none;
 }

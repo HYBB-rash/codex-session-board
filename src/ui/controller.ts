@@ -170,26 +170,6 @@ export function startBoardPage(
         return result;
     };
 
-    function booleanPreference(
-        name: string,
-        id: string,
-        display: (button: HTMLButtonElement, enabled: boolean) => void,
-    ) {
-        const button = root.querySelector<HTMLButtonElement>(`#${id}`);
-        const key = `codex-enhancer:${name}`;
-        let enabled =
-            Boolean(button) && tryBrowserStorage(() => localStorage.getItem(key)) === "true";
-        if (button) display(button, enabled);
-        function toggle(persist = true) {
-            if (!button || filtersLocked()) return;
-            enabled = !enabled;
-            display(button, enabled);
-            render();
-            if (persist) tryBrowserStorage(() => localStorage.setItem(key, String(enabled)));
-        }
-        return { enabled: () => enabled, toggle };
-    }
-
     async function openSession(
         id: string,
         native?: () => Promise<boolean>,
@@ -347,7 +327,7 @@ export function startBoardPage(
 
     const render = (resetState: string | null = null, withdrawn = false) => {
         if ((!visible && !withdrawn) || lifetime.signal.aborted || dragActive()) return;
-        browse.filters.update(displaySnapshot(), snapshot());
+        browse.filters.update(displaySnapshot(), snapshot(), readError.value !== null);
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
         health.render(reading);
@@ -548,13 +528,20 @@ export function startBoardPage(
         board.unmount();
     };
 
-    const inProgressHidden = booleanPreference(
-        "hide-in-progress",
-        "in-progress-visibility",
-        (button, hidden) => {
-            button.textContent = hidden ? "显示进行中" : "隐藏进行中";
-        },
+    const hideKey = "codex-enhancer:hide-in-progress";
+    const hidden = ref(
+        entry !== "mcp" && tryBrowserStorage(() => localStorage.getItem(hideKey)) === "true",
     );
+    const inProgressHidden = {
+        enabled: () => hidden.value,
+        toggle(persist = true) {
+            if (entry === "mcp" || filtersLocked()) return;
+            hidden.value = !hidden.value;
+            render();
+            if (persist)
+                tryBrowserStorage(() => localStorage.setItem(hideKey, String(hidden.value)));
+        },
+    };
     const browse = createBoardBrowse(
         rootNode,
         {
@@ -678,7 +665,7 @@ export function startBoardPage(
         };
     }
 
-    const edits = createBoardEdits(root, () => byId("host-filter"), openEditor, {
+    const edits = createBoardEdits(root, () => byId("project-filter"), openEditor, {
         ...page,
         changes,
         accept,
@@ -731,7 +718,7 @@ export function startBoardPage(
         if (!lifetime.signal.aborted) void reload();
     });
     const pluginUpdate = createPluginUpdate(request);
-    browse.filters.update(displaySnapshot(), snapshot());
+    browse.filters.update(displaySnapshot(), snapshot(), readError.value !== null);
     function checkSnapshot() {
         const data = accepted.value;
         if (
@@ -852,7 +839,7 @@ export function startBoardPage(
         },
         projects: {
             request,
-            selectedHost: () => browse.filters.state.host,
+            selectedHost: browse.filters.selectedHost,
             locked: filtersLocked,
             refreshed: reload,
             showProjection(projection?: ProjectProjection) {

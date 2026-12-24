@@ -15,7 +15,7 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
         field.value = "";
         const card = root.querySelector(cardSelector(dialogCard));
         const target = card?.querySelector<HTMLButtonElement>(".session-link-icon:enabled");
-        (target ?? root.querySelector<HTMLElement>("#host-filter"))?.focus();
+        (target ?? root.querySelector<HTMLElement>("#project-filter"))?.focus();
         dialogCard = undefined;
     });
     lifetime.addEventListener("abort", () => window.clearTimeout(timer), { once: true });

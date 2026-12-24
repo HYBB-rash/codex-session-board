@@ -159,7 +159,7 @@ function close(restoreFocus = false, withdrawn = false) {
     const target =
         !withdrawn && title && !title.disabled && title.checkVisibility()
             ? title
-            : props.root.getElementById("host-filter");
+            : props.root.getElementById("project-filter");
     target?.focus({ preventScroll: true });
 }
 async function enterSession() {

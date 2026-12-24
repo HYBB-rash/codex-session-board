@@ -1,25 +1,34 @@
 <template>
 <div class="board-page" ref="page">
     <main class="shell">
-        <header class="page-header wrap-row">
-            <h1>会话</h1>
-            <div id="health" class="health muted-caption" :class="board?.health.view.tone">
-                <button id="health-more" type="button" class="quiet" aria-haspopup="dialog"
-                        aria-controls="health-details" @click="board?.health.openDetails()">
-                    {{ conversation ? "连接与同步" : "连接详情" }}
-                    <span v-if="notice" class="connection-notice" role="status">{{ notice }}</span>
+        <header class="page-header">
+            <div id="board-filters">
+                <button v-if="board && board.filters.state.project !== 'all'" class="quiet" type="button"
+                        id="all-sessions" title="返回全部会话" aria-label="返回全部会话"
+                        :disabled="board.filters.view.locked" @click="board.filters.showActiveSession">
+                    <BoardIcon name="back" />
                 </button>
+                <h1>
+                    <ProjectSwitcher v-if="board" :filters="board.filters" :manage="manageProjects" />
+                    <template v-else>全部会话</template>
+                </h1>
+                <GlobalAttention v-if="board" :filters="board.filters" />
             </div>
             <div class="header-actions wrap-row">
+                <div id="health" class="health muted-caption" :class="board?.health.view.tone">
+                    <button id="health-more" type="button" class="quiet" aria-haspopup="dialog"
+                            :aria-label="connectionTitle" :title="connectionTitle"
+                            aria-controls="health-details" @click="board?.health.openDetails()">
+                        <BoardIcon name="connection" />
+                        <span v-if="notice" class="connection-notice" role="status">{{ notice }}</span>
+                    </button>
+                </div>
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
                 <button id="refresh" class="quiet" type="button" title="刷新会话" aria-label="刷新会话"
                         :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" />
-                    </svg>
+                    <BoardIcon name="refresh" />
                 </button>
                 <button
                     id="plugin-update"
@@ -44,6 +53,8 @@
                     @click="install.prompt">
                     安装应用
                 </button>
+                <span class="action-divider" aria-hidden="true"></span>
+                <BoardControls v-if="board" :filters="board.filters" :visibility="entry === 'mcp' ? undefined : board.inProgressHidden" />
                 <button
                     id="new-session" class="primary" type="button" title="打开新建会话页，不发送输入"
                     :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
@@ -54,29 +65,7 @@
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
             {{ board?.pluginUpdate.view.message }}
         </div>
-        <div class="toolbar wrap-row">
-            <div class="filters wrap-row" id="board-filters">
-                <component v-if="board" :is="board.filters.component" />
-            </div>
-            <button
-                id="manage-projects"
-                class="quiet"
-                type="button"
-                aria-haspopup="dialog"
-                aria-controls="project-manager"
-                @click="projectManager?.open()">
-                管理项目
-            </button>
-            <button
-                v-if="entry !== 'mcp'"
-                id="in-progress-visibility"
-                class="quiet"
-                type="button"
-                aria-controls="board-viewport"
-                @click="board?.inProgressHidden.toggle()">
-                隐藏进行中
-            </button>
-        </div>
+        <ActiveFilters v-if="board" :filters="board.filters" />
         <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
         <div class="session-index">
@@ -288,7 +277,10 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import type { RecentResult } from "./archive/recent-results";
+import { ActiveFilters, BoardControls } from "./browse/board-controls";
+import { BoardIcon } from "./browse/icon";
 import { projectSearch } from "./browse/project-choices";
+import { GlobalAttention, ProjectSwitcher } from "./browse/project-switcher";
 import { type BoardRequest, type BoardSnapshot, startBoardPage } from "./controller";
 import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
@@ -327,6 +319,10 @@ const notice = computed(() => {
     const activity = sync || (current.cloudLoading() ? "正在加载 Work 会话" : "");
     return [issue, activity].filter(Boolean).join(" · ");
 });
+const connectionTitle = computed(() => [props.conversation ? "连接与同步" : "连接详情", notice.value].filter(Boolean).join(" · "));
+function manageProjects() {
+    projectManager.value?.open();
+}
 const recent = computed(() => board.value?.recent());
 const summaries = computed(() => board.value?.summaries() ?? []);
 
@@ -370,30 +366,19 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     margin: 0 0 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
 }
 h1 {
+    min-width: 0;
     font-size: 20px;
     font-weight: 600;
     margin: 0;
-}
-.page-header .health button {
-    color: var(--muted);
-    padding-inline: 6px;
-    white-space: normal;
-}
-.connection-notice {
-    color: var(--warning);
-}
-.toolbar {
-    gap: 6px;
-    align-items: center;
-}
-.toolbar :deep(.filter-field) {
-    grid-template-columns: auto minmax(0, 128px);
-}
-.toolbar :deep(.filter-field:has(#project-filter)) {
-    grid-template-columns: auto minmax(0, 220px);
 }
 .jump {
     flex: none;
@@ -403,16 +388,10 @@ h1 {
         display: none;
     }
 }
-@container (max-width: 1150px) {
-    .toolbar .filters {
-        flex-basis: 100%;
-    }
-}
-@container (max-width: 800px) {
-    .toolbar :deep(.filter-field),
-    .toolbar :deep(.filter-field:has(#project-filter)) {
-        flex: 1 1 145px;
-        grid-template-columns: auto minmax(0, 1fr);
+@container (max-width: 740px) {
+    .page-header {
+        flex-direction: column;
+        align-items: stretch;
     }
 }
 </style>

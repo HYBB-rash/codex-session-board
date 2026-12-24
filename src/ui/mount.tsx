@@ -2,6 +2,7 @@ import { type Ref, render } from "vue";
 import type { DesktopResults } from "./archive/pilot";
 import BoardPage from "./BoardPage.vue";
 import type { BoardFilterMemory } from "./browse/filters";
+import navigationStyles from "./browse/navigation.css?inline";
 import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
 import type { BoardInstall } from "./install";
@@ -15,6 +16,7 @@ function componentStyles(component: object) {
 
 const boardStyles = [
     sharedStyles,
+    navigationStyles,
     stickyStyles,
     ...componentStyles(BoardPage),
     ...componentStyles(ColumnSort),
@@ -37,6 +39,7 @@ export function mountBoardPage(
     request: BoardRequest,
     options: BoardPageOptions = {},
 ) {
+    const filterMemory: BoardFilterMemory = options.filterMemory ?? new Map();
     const stylesElement = document.createElement("style");
     stylesElement.textContent = boardStyles;
     const container = document.createElement("div");
@@ -47,6 +50,7 @@ export function mountBoardPage(
         render(
             <BoardPage
                 {...options}
+                filterMemory={filterMemory}
                 key={snapshot?.offline ? "offline" : (snapshot?.accountScope ?? 0)}
                 request={request}
                 replaceAccount={mount}
