@@ -84,16 +84,13 @@
         0 100%
     );
 }
-#column-deferred .card:has(.sticky-note) {
-    margin-top: 13px;
-}
 #board .sticky-strip {
     --fold: 15px;
     width: calc(100% + 10px);
-    margin: -18px -5px 12px;
+    margin: -22px -5px 24px;
     transform: rotate(-0.65deg);
 }
-#board :is(.sticky-note, .sticky-mic) {
+#board .sticky-strip :is(.sticky-note, .sticky-mic) {
     background: none;
     color: var(--paper-ink);
     border: 0;
@@ -103,7 +100,7 @@
     user-select: none;
     opacity: 1;
 }
-#board .sticky-note {
+#board .sticky-strip .sticky-note {
     width: 100%;
     padding: 16px 12px 13px;
     text-align: start;
@@ -115,16 +112,21 @@
     justify-content: space-between;
     align-items: flex-start;
 }
-#board .sticky-note:has(+ .sticky-mic) {
-    padding-right: 40px;
+#board .sticky-strip .sticky-note:has(+ .sticky-mic) {
+    padding-right: calc(9px + var(--mic-size, 31px));
 }
-#board .sticky-mic {
+#board .sticky-strip .sticky-mic {
     position: absolute;
-    top: 12px;
+    top: calc(27px - var(--mic-size, 31px) / 2);
     right: 4px;
-    width: 31px;
-    height: 31px;
+    width: var(--mic-size, 31px);
+    height: var(--mic-size, 31px);
     padding: 0;
+}
+@media (any-pointer: coarse) {
+    .sticky-strip {
+        --mic-size: 40px;
+    }
 }
 #board .card:nth-child(even) .sticky-strip {
     transform: rotate(0.5deg);
@@ -145,22 +147,35 @@
     -webkit-line-clamp: 3;
     text-wrap: pretty;
 }
-#board .sticky-empty span {
-    font-size: 14px;
-    font-weight: 400;
-    color: color-mix(in srgb, var(--paper-ink) 78%, transparent);
+.sticky-tools {
+    display: flex;
+    filter: none;
+    color: var(--muted);
+    color-scheme: inherit;
+}
+.sticky-tools::after,
+.sticky-tools .sticky-note::before {
+    content: none;
+}
+.sticky-tools button {
+    background: transparent;
+    border: 0;
+}
+.sticky-tools button:hover {
+    color: var(--ink);
+    background: var(--subtle);
 }
 .sticky-strip svg {
     flex: none;
     opacity: 0.74;
 }
-.sticky-note svg {
+.sticky-strip .sticky-note svg {
     margin-top: 4px;
 }
 .sticky-strip :where(button:enabled:is(:hover, :focus-visible)) svg {
     opacity: 1;
 }
-.sticky-strip[data-lifted] {
+.sticky-paper[data-lifted] {
     visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -309,11 +324,6 @@ dialog.sticky-dialog::backdrop {
     background: var(--subtle);
     color: var(--ink);
 }
-.card .rename-title {
-    flex: 0 0 22px;
-    padding: 0;
-    height: 26px;
-}
 .card .manual-state {
     color: var(--purple);
     background: color-mix(in srgb, var(--purple) 9%, var(--bg));
@@ -324,10 +334,4 @@ dialog.sticky-dialog::backdrop {
 }
 .card .manual-state:enabled:hover {
     border-color: currentColor;
-}
-@media (hover: hover) {
-    .card:not(:hover, :focus-within) :is(.note-add, .rename-title) {
-        opacity: 0;
-        pointer-events: none;
-    }
 }

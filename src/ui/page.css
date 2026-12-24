@@ -72,7 +72,8 @@ button.primary:enabled:active {
     opacity: 0.8;
 }
 @media (prefers-reduced-motion: no-preference) {
-    :is(.board-page, .tasks) button:not(.board-handle, .side-chat-activity-toggle):enabled:active {
+    :is(.board-page, .tasks)
+        button:not(.board-handle, .side-chat-activity-toggle, .card-title):enabled:active {
         scale: 0.96;
         transition: scale 65ms ease-out;
     }
@@ -215,8 +216,7 @@ dialog label {
     font-size: 12px;
 }
 :is(.dropdown-group-label, .foot),
-.health-host .diagnostics,
-.card-footer time {
+.health-host .diagnostics {
     color: var(--muted);
     font-size: 11px;
 }
@@ -382,20 +382,58 @@ dialog textarea,
     align-self: center;
 }
 .card-title-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
+    position: relative;
 }
-.card-title-row .card-title {
-    flex: 1;
+.card-actions {
+    --action-size: 28px;
+    align-items: center;
+    width: fit-content;
+    cursor: default;
+    border-radius: 9px;
+    background: var(--bg);
+}
+.card-actions > button,
+.card-actions .sticky-tools button {
+    width: var(--action-size);
+    height: var(--action-size);
     min-width: 0;
-}
-.archive-check,
-.card .card-more,
-.session-link-icon {
-    flex: 0 0 28px;
-    height: 28px;
     padding: 0;
+    justify-content: center;
+}
+.archive-check span {
+    display: inline-flex;
+}
+@media (hover: hover) and (pointer: fine) {
+    .card-actions {
+        position: absolute;
+        top: -32px;
+        right: -7px;
+        border: 1px solid var(--line);
+        box-shadow: 0 2px 6px #0000000d;
+    }
+    :where(
+            .card:not(
+                :hover,
+                :focus-within,
+                :has(.spinning, .session-link-feedback, :popover-open, dialog[open])
+            )
+        )
+        .card-actions {
+        opacity: 0;
+        pointer-events: none;
+    }
+}
+@media (hover: none), (any-pointer: coarse) {
+    .card .card-actions {
+        --action-size: 40px;
+        position: static;
+        margin: 6px 0 -8px auto;
+        max-width: 100%;
+        opacity: 1;
+        pointer-events: auto;
+        border: 0;
+        box-shadow: none;
+    }
 }
 .card:has(.archive-check:enabled:active),
 .task-row:has(.task-archive:enabled:active) {
@@ -853,15 +891,15 @@ dialog {
     overflow-anchor: none;
     flex: 1;
     min-height: 0;
-    gap: 10px;
+    gap: 16px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 4px;
+    padding: 15px 4px 4px;
     scrollbar-width: thin;
 }
 .card {
     flex: none;
-    padding: 14px;
+    padding: 18px 14px 14px;
     cursor: grab;
     user-select: none;
 }
@@ -873,8 +911,7 @@ dialog {
     cursor: default;
 }
 .card:focus-within {
-    outline: 2px solid var(--ink);
-    outline-offset: 1px;
+    border-color: var(--hover);
 }
 .note-preview,
 .title,
@@ -1015,17 +1052,6 @@ dialog {
 }
 .follow {
     margin-top: 6px;
-}
-.card-footer {
-    gap: 4px 8px;
-    margin-top: 12px;
-}
-.card-footer time {
-    white-space: nowrap;
-}
-.card-actions {
-    gap: 2px;
-    margin-left: auto;
 }
 .row-action {
     min-height: 28px;
@@ -1213,9 +1239,9 @@ button.quiet:hover,
     max-height: none;
 }
 .session-index .card {
-    padding: 8px 10px;
+    padding: 18px 10px 10px;
 }
-.session-index .card :is(.card-properties, .card-note, .card-footer) {
+.session-index .card :is(.card-properties, .card-note) {
     margin-top: 4px;
 }
 .session-index .cards:not(:has(.card)) {

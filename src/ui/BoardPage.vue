@@ -100,7 +100,7 @@
         <details class="board-help">
             <summary>使用说明与连接帮助</summary>
             <p class="foot" id="foot">
-                Codex 和 Work 会话按执行情况归列，可在允许时搁置或恢复自动管理。点标题右侧的对钩归档会话。新建只打开输入页。
+                Codex 和 Work 会话按执行情况归列，可在允许时搁置或恢复自动管理。在卡片的操作栏中可复制链接、归档或查看更多操作。新建只打开输入页。
             </p>
             <button id="connection-help" class="quiet" type="button" @click="recovery?.showModal()">
                 连接帮助
