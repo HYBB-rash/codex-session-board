@@ -1,6 +1,7 @@
 import { errorText } from "../error-text.js";
 import { compatIssue } from "../i18n/wire/compat.js";
 import { serviceArchiveIssue } from "../i18n/wire/serviceArchive.js";
+import { serviceDetailWire, serviceWire } from "../i18n/wire/serviceDetail.js";
 import { serviceEditIssue } from "../i18n/wire/serviceEdit.js";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
 import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
@@ -287,7 +288,7 @@ function sameTurn(a?: Turn, b?: Turn) {
 }
 
 function historyReason(read?: HistoryRead) {
-    if (read?.gap) return `${read.gap.reason}。等待会话变化，或点击「重新核对」。`;
+    if (read?.gap) return serviceDetailWire.wait(read.gap.reason);
     if (read?.indexResult) return indexReasons[read.indexResult];
     if (read?.identityConflict) return serviceHistoryIssue.identity;
     return serviceHistoryIssue.phase;
@@ -1023,7 +1024,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     });
 
     function hostLabel(host: HostId): string {
-        if (host === localHostId) return "本机";
+        if (host === localHostId) return serviceWire.local;
         return runtime.context?.remoteHostNames?.[host] ?? host.slice(host.lastIndexOf(":") + 1);
     }
 
@@ -1536,7 +1537,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             serviceHostIssue.cursor,
             {
                 pages: () => runtime.settings.maxPages,
-                exhausted: () => `会话列表达到分页上限（${runtime.settings.maxPages} 页）`,
+                exhausted: () => serviceDetailWire.pages(runtime.settings.maxPages),
             },
         );
     }
@@ -2304,7 +2305,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const errors = [...host.currentActive].filter(
             (threadId) => runtime.historyReads.get(encodeCardId(hostId, threadId))?.error,
         ).length;
-        if (errors) host.historyError = `${errors} 个会话的历史暂不可读`;
+        if (errors) host.historyError = serviceDetailWire.history(errors);
     }
 
     const rechecking = new Map<string, Promise<void>>();
@@ -2824,7 +2825,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             accountScope: requiredScope(),
             hostId,
             threadId,
-            title: title || "未命名会话",
+            title: title || serviceWire.untitled,
             ...(!title && { titleMissing: true as const }),
             version: record.version,
             inputVersion: visibleInputVersion(record, currentHistoryRead(hostId, id)),
@@ -2895,7 +2896,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archiveChecking,
             ...(!archiveChecking && {
                 archiveMessage: reason
-                    ? `归档结果仍无法核对：${reason}`
+                    ? serviceDetailWire.archive(reason)
                     : serviceArchiveIssue.pending,
             }),
         };
@@ -5028,7 +5029,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             requireAccountVisit(owner);
             return {
                 restored: true,
-                message: `会话已恢复，当前位置 ${restored.section?.name ?? "未归列"}。${errorText(error)}`,
+                message: serviceDetailWire.restored(restored.section?.name, errorText(error)),
             };
         }
     }
