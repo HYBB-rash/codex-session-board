@@ -11,7 +11,7 @@ export function dependency(modules: DesktopModules, id: keyof typeof fedora51550
     return JSON.stringify(modules.ids?.[id] ?? id);
 }
 
-function loadedExports(modules: DesktopModules, id: string) {
+export function loadedExports(modules: DesktopModules, id: string) {
     const cache = modules.c;
     if (!cache || !Object.hasOwn(cache, id)) return;
     const entry = cache[id];

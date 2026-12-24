@@ -40,10 +40,18 @@ export const fedora51550 = {
 export interface FedoraWindowApi {
     readonly ids: Readonly<Partial<Record<keyof typeof fedora51550, string>>>;
     readonly countedSchedules: boolean;
+    readonly dictation?: { recorder: string; capability: string; services: string };
 }
 
 export const fedoraWindowApis = new Map<string, FedoraWindowApi>([
     ["26.1212.42035", { ids: {}, countedSchedules: false }],
-    ["26.1215.41732", { ids: { Y0tG: "wS3P" }, countedSchedules: false }],
+    [
+        "26.1215.41732",
+        {
+            ids: { Y0tG: "wS3P" },
+            countedSchedules: false,
+            dictation: { recorder: "k7mz", capability: "ChYf", services: "GaA7" },
+        },
+    ],
     ["26.1218.51550", { ids: fedora51550, countedSchedules: true }],
 ]);

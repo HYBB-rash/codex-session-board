@@ -1,4 +1,5 @@
-import type { DesktopModules } from "./native-modules.js";
+import { type FedoraWindowApi, fedoraWindowApis } from "./fedora-modules.js";
+import { type DesktopModules, loadedExports } from "./native-modules.js";
 import { recognizedEntry, sidebarBuild } from "./renderer.js";
 
 interface Reader {
@@ -44,75 +45,160 @@ interface VoiceInput {
 
 export type Dictate = (input: VoiceInput) => Promise<string>;
 
-function cached(loader: DesktopModules, id: string, marker: string) {
-    const item = loader.c?.[id];
-    if (
-        !item?.exports ||
-        Object.getOwnPropertyDescriptor(item, "id")?.value !== id ||
-        !Object.hasOwn(loader.m, id) ||
-        !loader.m[id]?.toString().includes(marker)
-    )
-        throw new Error("原生听写尚未就绪");
-    return item.exports;
+type LoginState = {
+    authMethod?: string;
+    authLoading?: boolean;
+    accountLoading?: boolean;
+    hasChatGptToken?: boolean;
+    authenticatedAccountId?: string;
+    accountId?: string;
+    userId?: string;
+};
+
+function signedIn(login: LoginState | undefined, user: unknown, account: unknown) {
+    return (
+        login?.authMethod === "chatgpt" &&
+        !login.authLoading &&
+        !login.accountLoading &&
+        login.hasChatGptToken !== false &&
+        login.userId === user &&
+        login.authenticatedAccountId === account &&
+        login.accountId === account
+    );
 }
 
-function access(loader: DesktopModules, current: () => boolean) {
-    const { l } = cached(loader, "iDH4", "getManagerForHost");
-    const getBinding = l as () => Binding;
-    const binding = getBinding();
-    const { scope, abortController } = binding;
-    const { chatGptAuthenticatedUserId$: user, chatGptAuthenticatedAccountId$: workspace } = cached(
-        loader,
-        "SPnB",
+function modules(loader: DesktopModules, profile: FedoraWindowApi) {
+    const checks: (() => boolean)[] = [];
+    function cached(id: string, names: string[], ...markers: string[]) {
+        const factory = loader.m[id];
+        const item = loadedExports(loader, id);
+        if (!Object.hasOwn(loader.m, id) || !factory || !item) return;
+        const source = factory.toString();
+        if (!markers.every((marker) => source.includes(marker))) return;
+        const exports = Object.fromEntries(names.map((key) => [key, item[key]]));
+        const intact = () =>
+            names.every((key) => Object.hasOwn(item, key) && item[key] === exports[key]);
+        checks.push(
+            () => loader.m[id] === factory && loadedExports(loader, id) === item && intact(),
+        );
+        return exports;
+    }
+    const { dictation, ids } = profile;
+    if (!dictation) return;
+    const environment = cached(ids.iDH4 ?? "iDH4", ["l"], "getManagerForHost");
+    const identity = cached(
+        ids.SPnB ?? "SPnB",
+        ["P", "chatGptAuthenticatedUserId$", "chatGptAuthenticatedAccountId$"],
         "chatGptAuthenticatedAccountId$",
+        "chatGptAuthenticatedUserId$",
     );
-    const { G: capability } = cached(loader, "ChYf", "dictation.composer");
-    const { appServices } = cached(loader, "GaA7", "setAppServices");
-    const services = appServices as {
-        dictationStreaming?: object;
-        realtimeVoice?: object;
-    };
-    const { X } = cached(loader, "k7mz", "acquireBeforeActivation");
-    const Capture = X as Recorder;
+    const permission = cached(dictation.capability, ["G"], "dictation.composer");
+    const host = cached(dictation.services, ["appServices"], "setAppServices");
+    const recorder = cached(
+        dictation.recorder,
+        ["X"],
+        "acquireBeforeActivation",
+        "prepareStreaming(",
+        "streamingStart",
+    );
+    if (!environment || !identity || !permission || !host || !recorder) return;
+    const { l: getBinding } = environment;
+    const {
+        P: auth,
+        chatGptAuthenticatedUserId$: user,
+        chatGptAuthenticatedAccountId$: workspace,
+    } = identity;
+    const { G: capability } = permission;
+    const { appServices } = host;
+    const { X } = recorder;
     if (
+        !auth ||
         !user ||
         !workspace ||
         !capability ||
-        !services?.dictationStreaming ||
-        !services.realtimeVoice ||
-        typeof Capture !== "function"
+        typeof getBinding !== "function" ||
+        !compatible(X, appServices)
     )
         return;
-    const owner = scope.get(user);
+    const bound = () => checks.every((check) => check());
+    return {
+        auth,
+        user,
+        workspace,
+        capability,
+        getBinding: getBinding as () => Binding,
+        Capture: X,
+        bound,
+    };
+}
+
+function compatible(recorder: unknown, appServices: unknown): recorder is Recorder {
+    const services = appServices as {
+        dictationStreaming?: { connect?: unknown };
+        realtimeVoice?: { acquireMicrophone?: unknown };
+    };
+    return (
+        typeof services?.dictationStreaming?.connect === "function" &&
+        typeof services.realtimeVoice?.acquireMicrophone === "function" &&
+        typeof recorder === "function" &&
+        ["start", "finish", "prepareStreaming", "takeOver", "dispose"].every(
+            (key) => typeof recorder.prototype?.[key] === "function",
+        )
+    );
+}
+
+function access(loader: DesktopModules, build: string, current: () => boolean) {
+    const api = fedoraWindowApis.get(build);
+    if (!api?.dictation || !current()) return;
+    const parts = modules(loader, api);
+    if (!parts) return;
+    const { auth, user, workspace, capability, getBinding, Capture, bound } = parts;
+    const binding = getBinding();
+    const { scope, abortController } = binding;
+    const userId = scope.get(user);
     const accountId = scope.get(workspace);
+    if (typeof userId !== "string" || !userId || typeof accountId !== "string" || !accountId)
+        return;
     function eligible(reader: Reader) {
+        const login = reader.get(auth) as LoginState | undefined;
+        if (
+            !signedIn(login, userId, accountId) ||
+            reader.get(user) !== userId ||
+            reader.get(workspace) !== accountId
+        )
+            return false;
         const permission = reader.get(capability, { name: "dictation.composer" }) as {
             isCapable?: boolean;
         };
-        return (
-            permission?.isCapable === true &&
-            reader.get(user) === owner &&
-            reader.get(workspace) === accountId
-        );
+        return permission?.isCapable === true;
     }
     const valid = () =>
-        current() && getBinding() === binding && !abortController.signal.aborted && eligible(scope);
-    if (!owner || !accountId || !valid()) return;
-    return { binding, Capture, eligible, valid };
+        current() &&
+        bound() &&
+        getBinding() === binding &&
+        !abortController.signal.aborted &&
+        eligible(scope);
+    if (!valid()) return;
+    return { binding, Capture, eligible, valid, account: { userId, accountId } };
 }
 
 export async function desktopDictation(): Promise<Dictate | undefined> {
     const entry = recognizedEntry();
-    if (!entry || sidebarBuild() !== "26.1215.41732") return;
+    const build = sidebarBuild();
+    if (!entry || !fedoraWindowApis.get(build)?.dictation) return;
     const src = entry.src;
     const current = () =>
-        recognizedEntry() === entry && entry.src === src && sidebarBuild() === "26.1215.41732";
+        recognizedEntry() === entry && entry.src === src && sidebarBuild() === build;
     const loader: DesktopModules = (await import(src)).__webpack_require__;
-    return bindDictation(loader, current);
+    return bindDictation(loader, build, current);
 }
 
-export function bindDictation(loader: DesktopModules, current: () => boolean): Dictate | undefined {
-    const native = access(loader, current);
+export function bindDictation(
+    loader: DesktopModules,
+    build: string,
+    current: () => boolean,
+): Dictate | undefined {
+    const native = access(loader, build, current);
     if (native) return (input) => record(native, input);
     return;
 }

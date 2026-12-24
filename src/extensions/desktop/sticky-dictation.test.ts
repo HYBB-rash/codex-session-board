@@ -3,9 +3,21 @@ import { test } from "node:test";
 import type { DesktopModules } from "./native-modules.js";
 import { bindDictation } from "./sticky-dictation.js";
 
+const build = "26.1215.41732";
+const signedIn = {
+    authMethod: "chatgpt",
+    authLoading: false,
+    accountLoading: false,
+    hasChatGptToken: true,
+    userId: "u",
+    authenticatedAccountId: "workspace",
+    accountId: "workspace",
+};
+
 function fixture() {
     const values = new Map<string, unknown>([
         ["user", "u"],
+        ["auth", signedIn],
         ["account", "workspace"],
         ["voice", { isCapable: true }],
     ]);
@@ -34,46 +46,58 @@ function fixture() {
     };
     let requestStop: () => void;
 
-    function Recorder() {
-        return {
-            streamingStart: state.firstFrame,
-            async takeOver(ifFree: boolean) {
-                assert.equal(ifFree, true);
-                calls.push("claim");
-                return state.free;
-            },
-            prepareStreaming(
-                surface: string,
-                context: unknown,
-                update: typeof preview,
-                options: { onStopRequested(): void },
-            ) {
-                assert.equal(surface, "composer");
-                assert.equal(context, undefined);
-                preview = update;
-                requestStop = options.onStopRequested;
-            },
-            async start() {
-                calls.push("start");
-                return { getTracks: () => [] };
-            },
-            async finish(options?: { finalizePendingCapture?: boolean }) {
-                calls.push(options?.finalizePendingCapture ? "flush" : "finish");
-                return "等周五";
-            },
-            dispose() {
-                calls.push("dispose");
-            },
-        };
+    function Recorder(this: { streamingStart: Promise<void> }) {
+        this.streamingStart = state.firstFrame;
     }
+    Object.assign(Recorder.prototype, {
+        async takeOver(ifFree: boolean) {
+            assert.equal(ifFree, true);
+            calls.push("claim");
+            return state.free;
+        },
+        prepareStreaming(
+            surface: string,
+            context: unknown,
+            update: typeof preview,
+            options: { onStopRequested(): void },
+        ) {
+            assert.equal(surface, "composer");
+            assert.equal(context, undefined);
+            preview = update;
+            requestStop = options.onStopRequested;
+        },
+        async start() {
+            calls.push("start");
+            return { getTracks: () => [] };
+        },
+        async finish(options?: { finalizePendingCapture?: boolean }) {
+            calls.push(options?.finalizePendingCapture ? "flush" : "finish");
+            return "等周五";
+        },
+        dispose() {
+            calls.push("dispose");
+        },
+    });
     const entries = {
-        k7mz: ["acquireBeforeActivation", { X: Recorder }],
+        k7mz: ["acquireBeforeActivation prepareStreaming( streamingStart", { X: Recorder }],
         iDH4: ["getManagerForHost", { l: () => binding }],
         ChYf: ["dictation.composer", { G: "voice" }],
-        GaA7: ["setAppServices", { appServices: { dictationStreaming: {}, realtimeVoice: {} } }],
+        GaA7: [
+            "setAppServices",
+            {
+                appServices: {
+                    dictationStreaming: { connect() {} },
+                    realtimeVoice: { acquireMicrophone() {} },
+                },
+            },
+        ],
         SPnB: [
-            "chatGptAuthenticatedAccountId$",
-            { chatGptAuthenticatedUserId$: "user", chatGptAuthenticatedAccountId$: "account" },
+            "chatGptAuthenticatedAccountId$ chatGptAuthenticatedUserId$",
+            {
+                P: "auth",
+                chatGptAuthenticatedUserId$: "user",
+                chatGptAuthenticatedAccountId$: "account",
+            },
         ],
     } as const;
     const loader = Object.assign(() => assert.fail("unexpected module initialization"), {
@@ -85,8 +109,8 @@ function fixture() {
         ),
     }) satisfies DesktopModules;
     const controller = new AbortController();
-    const open = () =>
-        bindDictation(loader, () => {
+    const open = (version = build) =>
+        bindDictation(loader, version, () => {
             if (state.ambiguous) throw new Error("ambiguous renderer");
             return state.bound;
         });
@@ -112,6 +136,7 @@ function fixture() {
         watchers,
         controller,
         binding,
+        loader,
         state,
         open,
         begin() {
@@ -231,4 +256,37 @@ test("two sticky editors cannot record concurrently even before the native claim
     await second;
     a.controller.abort();
     await assert.rejects(first);
+});
+
+test("only reviewed dictation profiles with intact cached modules expose capture", async () => {
+    const f = fixture();
+    assert.equal(f.open("26.1212.42035"), undefined);
+    assert.equal(f.open("26.1218.51550"), undefined);
+    assert.equal(f.open("unknown"), undefined);
+    const listen = f.open();
+    assert.ok(listen);
+    Reflect.deleteProperty(f.loader.c, "k7mz");
+    assert.equal(f.open(), undefined);
+    await assert.rejects(listen(f.input));
+    assert.deepEqual(f.calls, []);
+});
+
+test("native sign-in and selected workspace must agree until the result arrives", async () => {
+    for (const delta of [
+        { authLoading: true },
+        { accountLoading: true },
+        { userId: "changed" },
+        { accountId: "changing" },
+        { authenticatedAccountId: null },
+        { authMethod: "apikey" },
+        { hasChatGptToken: false },
+    ]) {
+        const f = fixture();
+        const result = f.begin();
+        await turn();
+        f.change("auth", { ...signedIn, ...delta });
+        assert.equal(f.open(), undefined);
+        await assert.rejects(result);
+        assert.deepEqual(f.calls, ["claim", "start", "ready", "dispose"]);
+    }
 });
