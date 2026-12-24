@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { hostCheckIssue } from "../../i18n/command/hostCheck.js";
 import { commandCause } from "../../i18n/command/issues.js";
 import { sha256 } from "../file-hash.js";
 import { rejectedVersion, safeFault } from "../official/proof.js";
@@ -24,7 +25,7 @@ function unitPath(value: string): string {
         value !== value.trim() ||
         [...value].some((character) => character.charCodeAt(0) < 32)
     ) {
-        throw new Error("systemd watcher paths must be absolute single-line paths");
+        throw hostCheckIssue("absolute");
     }
     return value.replaceAll("%", "%%");
 }
@@ -37,8 +38,7 @@ export function systemWatcherFiles(commands: {
     const node = JSON.stringify(unitPath(commands.node));
     const cli = JSON.stringify(unitPath(commands.cli));
     const directory = unitPath(commands.watch);
-    if (directory.endsWith("\\"))
-        throw new Error("the watched directory cannot end with a systemd line continuation");
+    if (directory.endsWith("\\")) throw hostCheckIssue("continuation");
     return new Map([
         watcherUnit(serviceName, [
             "[Unit]",
@@ -77,7 +77,7 @@ export function assertSystemRegistrationClear(): void {
     const files = Object.keys(targets).map((unit) => join(systemUserUnits, unit));
     for (const file of [...files, ...systemWatcherLinks().keys()]) {
         if (lstatSync(file, { throwIfNoEntry: false }))
-            throw new Error(`已有同名的升级检查器登记：${file}`);
+            throw hostCheckIssue("watcher", { path: file });
     }
 }
 

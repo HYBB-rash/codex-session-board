@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { hostCheckIssue, hostCheckText } from "../i18n/command/hostCheck.js";
 import { object } from "../object.js";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
 import { bundlePlist, extractPlist } from "./mac/plist.js";
@@ -86,7 +87,7 @@ export function assertLinuxSource(app: string) {
         process.platform === "linux" &&
         [".codex-linux", "start.sh"].some((name) => fs.existsSync(path.join(app, name)))
     )
-        throw new Error("检测到社区版客户端，请在独立目录中从官方 chatgpt RPM 创建副本");
+        throw hostCheckIssue("community");
 }
 
 export function findSystemApp(): SystemApp {
@@ -97,8 +98,8 @@ export function findSystemApp(): SystemApp {
         return locateApp(app);
     }
     if (process.platform === "darwin") return findMacApp();
-    if (process.platform !== "linux") throw new Error("unsupported Codex Desktop platform");
-    if (!rpmOwner(officialLauncher)) throw new Error("未找到 OpenAI 官方 chatgpt x86_64 RPM");
+    if (process.platform !== "linux") throw hostCheckIssue("unsupported");
+    if (!rpmOwner(officialLauncher)) throw hostCheckIssue("rpm");
     return locateApp(officialApp);
 }
 
@@ -113,7 +114,7 @@ function findMacApp(): SystemApp {
             }
         }
     }
-    throw new Error("Codex Desktop application was not found in Applications");
+    throw hostCheckIssue("app");
 }
 
 export function locateApp(appDir: string): SystemApp {
@@ -121,7 +122,7 @@ export function locateApp(appDir: string): SystemApp {
         const contents = path.join(appDir, "Contents");
         const name = extractPlist(bundlePlist(appDir), "CFBundleExecutable").trim();
         if (!name || name !== path.basename(name) || name === "..")
-            throw new Error("invalid app bundle executable");
+            throw hostCheckIssue("executable");
         const binary = path.join(contents, "MacOS", name);
         return {
             appDir,
@@ -192,7 +193,7 @@ export function findStartupArchive(
     }
     const startup = matches[0];
     if (matches.length !== 1 || startup === undefined) {
-        throw new Error(`expected one app archive with a main entry, found ${matches.length}`);
+        throw hostCheckIssue("main", { count: matches.length });
     }
     return startup;
 }
@@ -204,12 +205,12 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
     const owlPath = path.join(located.appDir, "resources", "owl-electron-app.json");
     const versionPath = path.join(located.appDir, "version");
     if (!fs.existsSync(metadataPath) || !fs.existsSync(owlPath) || !fs.existsSync(versionPath)) {
-        throw new Error(`Codex metadata is incomplete in ${located.appDir}`);
+        throw hostCheckIssue("metadata", { path: located.appDir });
     }
     const codexVersion = readAppMetadata(metadataPath, "version");
     const runtimeType = readAppMetadata(owlPath, "runtimeName");
     const startup = findStartupArchive(located.appDir, located.resourcesDir);
-    if (codexVersion === null) throw new Error(`version is missing in ${metadataPath}`);
+    if (codexVersion === null) throw hostCheckIssue("metadataVersion", { path: metadataPath });
     return {
         appDir: located.appDir,
         platform: "linux",
@@ -246,15 +247,15 @@ export function formatDetection(info: Detection): string {
         ? Object.entries(info.fuses.flags)
               .map(([name, enabled]) => `${name}=${enabled ? "on" : "off"}`)
               .join(", ")
-        : "not found";
-    return [
-        `path: ${info.appDir}`,
-        `codex version: ${info.codexVersion}`,
-        `runtime: ${info.runtimeType}`,
-        `chromium: ${info.chromiumVersion}`,
-        `package: ${info.rpm ?? "not an rpm"}`,
-        `archive: ${info.archive.relativeArchive}`,
-        `entry: ${info.archive.main}`,
-        `fuses: ${fuseLine}`,
-    ].join("\n");
+        : hostCheckText("none");
+    return hostCheckText("summary", {
+        path: info.appDir,
+        version: info.codexVersion,
+        runtime: info.runtimeType ?? hostCheckText("none"),
+        chromium: info.chromiumVersion,
+        package: info.rpm ?? hostCheckText("noRpm"),
+        archive: info.archive.relativeArchive,
+        entry: info.archive.main,
+        fuses: fuseLine,
+    });
 }

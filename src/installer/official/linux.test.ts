@@ -332,7 +332,7 @@ test("a previous community copy cannot be launched with the new RPM adapter", {
     writeFileSync(join(dir, "codex-launcher"), "");
     assertLinuxSource(dir);
     mkdirSync(join(dir, ".codex-linux"));
-    assert.throws(() => assertLinuxSource(dir), /社区版/);
+    assert.throws(() => assertLinuxSource(dir), { issue: "community" });
 });
 
 test("the stock RPM uses the XDG profile even when the old launcher override is set", {

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { hostCheckIssue } from "../../i18n/command/hostCheck.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
 import { type Detection, detect, findStartupArchive } from "../detect.js";
 import { isSha256, sha256File } from "../file-hash.js";
@@ -42,7 +43,7 @@ export function assertSystemPath(item: string, directory: boolean): fs.Stats {
             (info.mode & 0o022) !== 0 ||
             (!expectedDirectory && info.nlink !== 1)
         ) {
-            throw new Error(`系统路径的所有者、权限或文件类型异常：${inspected}`);
+            throw hostCheckIssue("owner", { path: inspected });
         }
         const parent = path.dirname(inspected);
         if (parent === inspected) break;
@@ -77,14 +78,14 @@ function rpmFile(file: string): RpmFile {
         !mode ||
         !/^\d+$/.test(mode)
     ) {
-        throw new Error(`RPM 没有可核对的系统文件记录：${file}`);
+        throw hostCheckIssue("record", { path: file });
     }
     return { package: identity.name, sha256: digest, mode: Number(mode) & 0o7777 };
 }
 
 export function fileProof(file: string) {
     const info = fs.lstatSync(file, { bigint: true });
-    if (!info.isFile() || info.nlink !== 1n) throw new Error(`预期为独立的常规文件：${file}`);
+    if (!info.isFile() || info.nlink !== 1n) throw hostCheckIssue("links", { path: file });
     const attributes = execFileSync(
         "/usr/bin/getfattr",
         ["-h", "-d", "-m", "-", "-e", "hex", "--", file],
@@ -118,7 +119,7 @@ export function sameFileProof(left: FileProof, right: FileProof): boolean {
 function assertRpmFile(file: string, rpm: RpmFile, sha256: string): void {
     const info = assertSystemPath(file, false);
     if (sha256 !== rpm.sha256 || info.gid !== 0 || (info.mode & 0o7777) !== rpm.mode)
-        throw new Error(`文件与 RPM 记录不同：${file}`);
+        throw hostCheckIssue("changed", { path: file });
 }
 
 export function assertCompatibleExecutables(binary: string, version: string): void {
@@ -126,18 +127,15 @@ export function assertCompatibleExecutables(binary: string, version: string): vo
     const backend = path.join(path.dirname(binary), "resources/codex");
     assertSystemPath(binary, false);
     assertSystemPath(backend, false);
-    if (sha256File(binary) !== compatibleBuild.binarySha256)
-        throw new Error("Codex 可执行文件与经过验收的构建不同");
-    if (sha256File(backend) !== compatibleBuild.backendSha256)
-        throw new Error("Codex App Server 与经过验收的构建不同");
+    if (sha256File(binary) !== compatibleBuild.binarySha256) throw hostCheckIssue("binary");
+    if (sha256File(backend) !== compatibleBuild.backendSha256) throw hostCheckIssue("backend");
 }
 
 export function readInPlaceBuildVersion(): string {
     const metadata = path.join(IN_PLACE_APP, "resources/linux-package-metadata.json");
     assertSystemPath(metadata, false);
     const { version } = JSON.parse(fs.readFileSync(metadata, "utf8")) as { version?: unknown };
-    if (typeof version !== "string" || !/^[\w.-]+$/.test(version))
-        throw new Error("无法读取 Codex 的当前构建版本");
+    if (typeof version !== "string" || !/^[\w.-]+$/.test(version)) throw hostCheckIssue("version");
     return version;
 }
 
@@ -152,7 +150,7 @@ export function assertOriginalRpmRecorded(
         rpm.sha256 !== original.sha256 ||
         rpm.mode !== original.mode
     )
-        throw new Error("RPM 已换包但旧补丁仍在，已保留恢复材料");
+        throw hostCheckIssue("patch");
 }
 
 export function inspectStockArchive(app = IN_PLACE_APP): InstalledArchive {
@@ -164,8 +162,7 @@ export function inspectStockArchive(app = IN_PLACE_APP): InstalledArchive {
         const rpm = rpmFile(archive.archivePath);
         const sha256 = sha256File(archive.archivePath);
         assertRpmFile(archive.archivePath, rpm, sha256);
-        if (hasStartupLoader(archive.archivePath, archive.main))
-            throw new Error("RPM 启动入口仍包含看板 Loader");
+        if (hasStartupLoader(archive.archivePath, archive.main)) throw hostCheckIssue("loader");
         const build = detect(app);
         return {
             kind: "stock",
@@ -186,8 +183,7 @@ export function requireCompatibleRpm(): {
     archive: FileProof;
 } {
     const app = IN_PLACE_APP;
-    if (process.platform !== "linux" || process.arch !== "x64")
-        throw new Error("仅支持已核对的官方 chatgpt x86_64 RPM");
+    if (process.platform !== "linux" || process.arch !== "x64") throw hostCheckIssue("linux");
     assertSystemPath(path.join(app, "resources"), true);
     assertSystemPath(path.join(app, IN_PLACE_ARCHIVE), false);
     assertSystemPath(path.join(app, "ChatGPT"), false);
@@ -198,7 +194,7 @@ export function requireCompatibleRpm(): {
         build.archive.main !== ".vite/build/early-bootstrap.js" ||
         build.archive.relativeArchive !== IN_PLACE_ARCHIVE
     ) {
-        throw new Error(`Codex ${build.codexVersion} 尚未通过官方 RPM 兼容性验证`);
+        throw hostCheckIssue("incompatible", { version: build.codexVersion });
     }
     const archive = fileProof(build.archive.archivePath);
     const owner = rpmFile(build.archive.archivePath);
@@ -206,7 +202,7 @@ export function requireCompatibleRpm(): {
         owner.package !== officialPackage(build.codexVersion) ||
         archive.sha256 !== compatibleBuild.archiveSha256
     )
-        throw new Error("Codex RPM 的构建指纹尚未通过兼容性验证");
+        throw hostCheckIssue("fingerprint");
     assertRpmFile(build.archive.archivePath, owner, archive.sha256);
     assertRpmComponents(build.binary, owner.package, compatibleBuild);
     return { build, package: owner.package, archive };
@@ -228,7 +224,7 @@ function assertRpmComponents(
         assertSystemPath(file, false);
         const record = rpmFile(file);
         if (record.package !== owner || record.sha256 !== expected)
-            throw new Error(`文件与官方 RPM 构建不同：${file}`);
+            throw hostCheckIssue("mismatch", { path: file });
         assertRpmFile(file, record, sha256File(file));
     }
 }
@@ -244,7 +240,7 @@ export function assertRpmUpgrade(
         original.sha256 !== compatible.archiveSha256 ||
         entry !== ".vite/build/early-bootstrap.js"
     )
-        throw new Error("Codex 构建与原地安装记录不同");
+        throw hostCheckIssue("installation");
     assertOriginalRpmRecorded(archive, installation.package, original);
     assertRpmComponents(path.join(IN_PLACE_APP, "ChatGPT"), installation.package, compatible);
 }

@@ -54,12 +54,13 @@ test("unit generation rejects relative paths and line continuations", () => {
         cli: "/opt/enhancer/cli.js",
         watch: "/opt/codex/resources",
     };
-    assert.throws(() => systemWatcherFiles({ ...commands, node: "node" }), /absolute/);
-    assert.throws(
-        () => systemWatcherFiles({ ...commands, cli: "/opt/enhancer\n/cli.js" }),
-        /single-line/,
-    );
-    assert.throws(() => systemWatcherFiles({ ...commands, watch: "/opt/codex\\" }), /continuation/);
+    assert.throws(() => systemWatcherFiles({ ...commands, node: "node" }), { issue: "absolute" });
+    assert.throws(() => systemWatcherFiles({ ...commands, cli: "/opt/enhancer\n/cli.js" }), {
+        issue: "absolute",
+    });
+    assert.throws(() => systemWatcherFiles({ ...commands, watch: "/opt/codex\\" }), {
+        issue: "continuation",
+    });
 });
 
 test("language changes do not produce a new upgrade notice or overwrite a receipt", async (context) => {
