@@ -1,3 +1,4 @@
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import { serialQueue } from "../runtime/requests.js";
 import type { ArchiveBatch, ArchiveMove, ArchiveRestore } from "./archive.js";
 import type { SortPreference } from "./column-sort.js";
@@ -30,7 +31,7 @@ export interface LedgerReceipt {
 const visitExpiredAfterCommit = Symbol("visit expired after ledger commit");
 
 export function expiredLedgerReceipt() {
-    return Object.assign(new Error("Codex 账号已变更"), { [visitExpiredAfterCommit]: true });
+    return Object.assign(new Error(serviceHostIssue.account), { [visitExpiredAfterCommit]: true });
 }
 
 export function isExpiredLedgerReceipt(error: unknown): boolean {
@@ -46,7 +47,7 @@ export function createLedgerTransactions(
     function captureScope() {
         const expected = scope();
         return () => {
-            if (expected !== scope()) throw new Error("归档期间 Codex 账号已变更");
+            if (expected !== scope()) throw new Error(serviceHostIssue.archiveAccount);
         };
     }
 

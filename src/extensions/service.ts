@@ -1,5 +1,6 @@
 import { errorText } from "../error-text.js";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
@@ -323,7 +324,7 @@ function projectSubmission(body: object | undefined): ProjectSubmission {
         typeof input?.operationId !== "string" ||
         !projectActions.some((action) => action === input.action)
     )
-        throw new Error("项目操作参数无效");
+        throw new Error(serviceHostIssue.projectInput);
     return input as ProjectSubmission;
 }
 
@@ -383,13 +384,13 @@ export interface Card extends CardRevision, ReturnType<typeof cardObservation> {
 function threadProjectFields(host: HostId, id: unknown): Pick<Card, "projectId" | "projectIssue"> {
     if (typeof id === "string" && id.length > 0) return { projectId: projectKey(host, id) };
     if (id === null) return { projectId: null };
-    return { projectId: null, projectIssue: "项目归属待确认" };
+    return { projectId: null, projectIssue: serviceHostIssue.projectPending };
 }
 
 const offlineCardAccess = {
     ...cachedCardAccess,
     sectionVersion: null,
-    archiveReason: "主机离线或会话目录暂不可核对",
+    archiveReason: serviceHostIssue.offline,
     ...cachedCardPresence,
 };
 export type ScanningSession = Pick<
@@ -414,7 +415,7 @@ const tailReviewMs = 30000;
 const catalogIntervalMs = 12000;
 const activeReviewMs = 4000;
 const taskReadBackoffMs = 30000;
-const unsupportedOperation = "当前看板尚未接入这项操作";
+const unsupportedOperation = serviceHostIssue.unsupported;
 const accountVisit = Symbol("account visit");
 type BoardAccountContext = SidebarContext & { [accountVisit]: string };
 
@@ -603,12 +604,12 @@ function confirmedDraftId(host: HostId, result: unknown): string | undefined {
         const { draftId } = result as { draftId?: unknown };
         if (typeof draftId === "string" && draftId) return draftId;
     }
-    throw new Error("Codex 未确认输入页");
+    throw new Error(serviceHostIssue.composer);
 }
 
 function validateProjectAssignment(card: Card, hostId: HostId, project: HostProject): void {
     if (hostId !== card.hostId || card.readOnly || !projectMatchesDirectory(project, card.cwd)) {
-        throw new Error("目标项目与会话主机或工作目录不一致");
+        throw new Error(serviceHostIssue.projectMismatch);
     }
 }
 
@@ -768,7 +769,7 @@ function cardObservation(observed: HistoryRead | undefined) {
 
 function draftHost(desktop: DesktopConnection, requested?: string, selected?: HostId): HostId {
     const host = selected ?? desktop.knownHosts().find((hostId) => hostId === localHostId);
-    if (!host || (requested && requested !== host)) throw new Error("选定的 Codex 连接不可用");
+    if (!host || (requested && requested !== host)) throw new Error(serviceHostIssue.connection);
     return host;
 }
 
@@ -779,9 +780,9 @@ function requireRequestedHost(value: string | undefined): void {
 
 function unavailableCard(id: string): string {
     try {
-        return hostManagementError(cardThread(id).hostId) ?? "看板找不到该会话";
+        return hostManagementError(cardThread(id).hostId) ?? serviceHostIssue.missing;
     } catch {
-        return "看板找不到该会话";
+        return serviceHostIssue.missing;
     }
 }
 
@@ -975,12 +976,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     runtime.hosts.get(peer.hostId)?.taskError,
             )
         )
-            return "共享账本的连接已变更，请重新核对";
+            return serviceHostIssue.changed;
         return undefined;
     }
 
     function taskTargetError(taskCheck: TaskCheckFailure) {
-        return Object.assign(new Error("目标主机的任务记录尚未确认"), { taskCheck });
+        return Object.assign(new Error(serviceHostIssue.unconfirmed), { taskCheck });
     }
 
     function checkTaskRecord(issue: TaskReadIssue | undefined) {
@@ -1028,12 +1029,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function readProjectJournal(account: string): Promise<ProjectJournal> {
-        if (!ports.projectJournal) throw new Error("项目记录存储不可用");
+        if (!ports.projectJournal) throw new Error(serviceHostIssue.journal);
         return ports.projectJournal(account) as Promise<ProjectJournal>;
     }
 
     async function writeProjectJournal(account: string, journal: ProjectJournal) {
-        if (!ports.projectJournal) throw new Error("项目记录存储不可用");
+        if (!ports.projectJournal) throw new Error(serviceHostIssue.journal);
         requireAccount(account);
         await ports.projectJournal(account, journal);
         requireAccount(account);
@@ -1073,7 +1074,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function captureProjectRoute(value: string) {
         const host = nativeHostId(value);
-        if (!host) throw new Error("无效的项目主机");
+        if (!host) throw new Error(serviceHostIssue.invalidHost);
         return desktop.capture(host);
     }
 
@@ -1296,7 +1297,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     );
                     host.taskPeers = matches.flat();
                 } catch {
-                    host.taskError = "远程控制未能读回宿主账本";
+                    host.taskError = serviceHostIssue.remoteRead;
                 }
             }),
         );
@@ -1313,7 +1314,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ports.loadTaskCache?.(account).catch(taskCacheFailed),
             ],
         );
-        if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
+        if (account !== accountKey(await desktop.context()))
+            throw new Error(serviceHostIssue.account);
         runtime.hosts.clear();
         runtime.editing = new Set();
         runtime.projectAliases = [];
@@ -1454,7 +1456,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             desktop.assertCurrent(store.connection);
             const confirmed = runtime.records[id];
             if (confirmed?.version === version && !sameJsonValue(record, confirmed))
-                throw new Error("同版本的宿主任务读回已变更");
+                throw new Error(serviceHostIssue.readback);
             rememberRecord(account, id, record, true);
             return undefined;
         } catch {
@@ -1472,7 +1474,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const anchor = local?.tasks?.store;
         if (anchor?.id !== store.id) return;
         if (!isLive(local) || local?.taskError || !(await taskStore.sharesLedger(anchor, store)))
-            throw new Error("SSH 账本标识与本机相同，共享记录尚未核实");
+            throw new Error(serviceHostIssue.ssh);
         desktop.assertCurrent(anchor.connection);
         if (runtime.settings.taskState === "host") host.taskPeers = [anchor.connection];
     }
@@ -1528,7 +1530,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return cursorPages(
             (cursor) =>
                 desktop.list(connection, archived, cursor, runtime.settings.pageSize, threadId),
-            "Codex 返回了重复的分页游标",
+            serviceHostIssue.cursor,
             {
                 pages: () => runtime.settings.maxPages,
                 exhausted: () => `会话列表达到分页上限（${runtime.settings.maxPages} 页）`,
@@ -1554,7 +1556,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         archived: boolean,
         rows = new Map<ThreadId, Thread>(),
         invalid: (thread?: Thread) => void = () => {
-            throw new Error("Codex 会话目录记录无效");
+            throw new Error(serviceHostIssue.directory);
         },
     ) {
         for await (const { data } of threadPages(connection, archived))
@@ -1652,8 +1654,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
     ) {
-        if (!supportsTaskWrites(connection.hostId))
-            host.taskError = "远程控制尚未核实宿主账本，仅可查看";
+        if (!supportsTaskWrites(connection.hostId)) host.taskError = serviceHostIssue.viewOnly;
         else if (isSshHost(connection.hostId)) host.checkingRoute = true;
         await refreshArchives(connection, host);
         const projects = refreshProjects(connection, host);
@@ -1700,7 +1701,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function readActive(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
             await listedThreads(connection, false, host.active, (thread) => {
-                host.error = "Codex 会话目录含无效记录，等待重新核对";
+                host.error = serviceHostIssue.activeDirectory;
                 if (thread)
                     host.incomplete.set(
                         thread.id,
@@ -1717,7 +1718,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function refreshArchives(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
             const archived = await listedThreads(connection, true, new Map(), () => {
-                host.archiveError = "Codex 归档目录含无效记录，等待重新核对";
+                host.archiveError = serviceHostIssue.archives;
             });
             await verifyConnection(connection);
             acceptArchiveDirectory(host, archived);
@@ -1803,7 +1804,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const projects = new Map<string, HostProject>();
         const pages = cursorPages(
             (cursor) => desktop.projects(connection, cursor),
-            "项目分页游标重复",
+            serviceHostIssue.projectCursor,
         );
         for await (const { data } of pages)
             for (const project of data) projects.set(project.id, project);
@@ -2910,7 +2911,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function requiredContext(): BoardAccountContext {
         signal?.throwIfAborted();
-        if (!runtime.context) throw new Error("看板尚未读取当前账号");
+        if (!runtime.context) throw new Error(serviceHostIssue.accountPending);
         return runtime.context;
     }
 
@@ -2968,7 +2969,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     title,
                     hostId,
                     hostLabel: hostLabel(hostId),
-                    reason: "会话目录记录无效，等待重新核对",
+                    reason: serviceHostIssue.incomplete,
                     lastState: null,
                 });
             }
@@ -3212,7 +3213,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (membership && membership.kind !== "projectless" && !projectId);
         if (!pending && !projectId) return card;
         const { projectAssignmentRevision: _revision, ...view } = card;
-        return { ...view, projectId, ...(pending && { projectIssue: "项目归属待确认" }) };
+        return {
+            ...view,
+            projectId,
+            ...(pending && { projectIssue: serviceHostIssue.projectPending }),
+        };
     }
 
     function sessionView(session: Card): Card {
@@ -3300,16 +3305,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const error = taskRouteError(host);
         if (error) return error;
         if (!host.tasks || host.tasks.store.connection.epoch !== host.connection?.epoch)
-            return "宿主账本待核对";
+            return serviceHostIssue.ledger;
         const issue = host.tasks.unverified.get(threadId);
-        if (issue) return issue.reading ? "宿主任务记录待核对" : "宿主任务记录暂不可读取";
+        if (issue)
+            return issue.reading
+                ? serviceHostIssue.checkingTasks
+                : serviceHostIssue.unreadableTasks;
         return undefined;
     }
 
     function activeRecoveryReason(hostId: HostId, threadId: ThreadId): string | undefined {
         if (runtime.settings.taskState !== "host") return;
         const host = runtime.hosts.get(hostId);
-        if (!host || !confirmedThreads(host)?.has(threadId)) return host?.error ?? "会话目录待核对";
+        if (!host || !confirmedThreads(host)?.has(threadId))
+            return host?.error ?? serviceHostIssue.list;
         const issue = unverifiedTaskReason(host, threadId);
         if (issue) return issue;
         const thread = host.active.get(threadId);
@@ -3322,13 +3331,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function recoveryReason(card: Card) {
         if (!card.archived) return activeRecoveryReason(card.hostId, card.threadId);
-        return !card.canOpen ? "归档目录待核对" : undefined;
+        return !card.canOpen ? serviceHostIssue.archive : undefined;
     }
 
     function target(id: string) {
         const card = visibleSessions().find((row) => row.id === id);
         if (!card) throw new Error(unavailableCard(id));
-        if (!card.canOpen) throw new Error("当前无法确认会话来源，请在官方客户端打开");
+        if (!card.canOpen) throw new Error(serviceHostIssue.origin);
         return { card, connection: captureCardRoute(card) };
     }
 
@@ -3340,23 +3349,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 confirmedThreads(runtime.hosts.get(route), card.archived)?.has(card.threadId)
             )
                 return desktop.capture(route);
-        throw new Error("会话目前只显示缓存，请重新发现");
+        throw new Error(serviceHostIssue.cache);
     }
 
     function requireAccount(account: string): void {
         if (!runtime.context || account !== accountKey(runtime.context))
-            throw new Error("Codex 账号已变更");
+            throw new Error(serviceHostIssue.account);
     }
 
     function requireAccountVisit(owner: SidebarContext): string {
         const visit = runtime.context?.[accountVisit];
         if (!visit || !(accountVisit in owner) || owner[accountVisit] !== visit)
-            throw new Error("Codex 账号已变更");
+            throw new Error(serviceHostIssue.account);
         return visit;
     }
 
     function requiredScope(): string {
-        if (runtime.accountScope === null) throw new Error("看板尚未读取当前账号");
+        if (runtime.accountScope === null) throw new Error(serviceHostIssue.accountPending);
         return runtime.accountScope;
     }
 
@@ -3379,7 +3388,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const visit = requireAccountVisit(expected);
         if (account !== accountKey(context)) {
             withdrawAccount(runtime.context);
-            throw new Error("Codex 账号已变更");
+            throw new Error(serviceHostIssue.account);
         }
         return bindAccountVisit(context, visit);
     }
@@ -3475,7 +3484,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         observedOn: NonNullable<Phase["observedOn"]>,
     ) {
         desktop.assertCurrent(connection);
-        if (observedOn.visit !== activeVisit()) throw new Error("Codex 账号已变更");
+        if (observedOn.visit !== activeVisit()) throw new Error(serviceHostIssue.account);
         if (currentTaskTarget(connection, thread.id).id !== observedOn.ledger)
             throw new Error("会话所属主机已变化，请重试");
         requirePersistentIdentity(connection, thread);
@@ -3610,7 +3619,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function editRoute(edit: Edit) {
         const { hostId, threadId: thread } = cardThread(edit.id);
-        if (!supportsTaskWrites(hostId)) throw new Error("此路由尚未核对宿主账本");
+        if (!supportsTaskWrites(hostId)) throw new Error(serviceHostIssue.route);
         const id = encodeCardId(canonicalSessionHost(hostId, thread), thread);
         const { card, connection } = activeTarget(id);
         requireEditableCard(card);
@@ -3624,7 +3633,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 currentTaskTarget(origin.connection, thread) !== origin ||
                 currentTaskTarget(connection, thread) !== target
             )
-                throw new Error("会话路由已变更，请重新核对");
+                throw new Error(serviceHostIssue.routeChanged);
         }
         return { id, thread, connection, target, origin, verifyRoute };
     }
@@ -3833,7 +3842,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         if (pendingDecision(hostId, threadId)) throw new Error("上一项变更尚未保存，请稍后重试");
         if (canonicalSessionHost(hostId, threadId) !== hostId)
-            throw new Error("会话路由已变更，请重新核对");
+            throw new Error(serviceHostIssue.routeChanged);
         if (
             (operation.intent === "defer" || operation.intent === "edit-defer-reason") &&
             sharedTurnBusy({ hostId, threadId })
@@ -3851,7 +3860,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const { hostId, threadId } = cardThread(id);
         const connection = source ?? desktop.capture(hostId);
-        if (connection.hostId !== hostId) throw new Error("会话写入连接不属于当前宿主");
+        if (connection.hostId !== hostId) throw new Error(serviceHostIssue.writeRoute);
         desktop.assertCurrent(connection);
         const target = currentTaskTarget(connection, threadId);
         const account = accountKey(owner);
@@ -4155,7 +4164,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return { ...pending, error: "请先在 Codex 核对这个旧新建请求的结果" };
         }
         const { hostId } = findProject(draft.project);
-        if (input.hostId && input.hostId !== hostId) throw new Error("选定的 Codex 连接不可用");
+        if (input.hostId && input.hostId !== hostId) throw new Error(serviceHostIssue.connection);
         const card = visibleSessions().find(
             (row) => row.hostId === hostId && row.threadId === draft.threadId,
         );
@@ -4289,7 +4298,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!projectId || !/^[0-9a-f-]{36}$/i.test(operationId))
             throw new Error("新建操作 ID 无效");
         if (input.hostId && projectKeyHost(projectId) !== input.hostId)
-            throw new Error("选定的 Codex 连接不可用");
+            throw new Error(serviceHostIssue.connection);
         return trackDraft(input, owner, projectId, operationId, presenter);
     }
 
@@ -4396,7 +4405,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (runtime.context?.[accountVisit] !== context[accountVisit]) {
             await reloadCurrentLedger(account).catch(reportFailure("board-ledger-reload-failed"));
             if (receipt.committed && update.next !== update.expected) throw expiredLedgerReceipt();
-            throw new Error("Codex 账号已变更");
+            throw new Error(serviceHostIssue.account);
         }
         runtime.ledger = receipt.ledger;
         if (!receipt.committed) throw new Error("看板账本已变更，请重试");
@@ -5033,7 +5042,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (path === "/api/archive") throw new ArchivePreconditionError(errorText(error));
             throw error;
         });
-        if (scope !== undefined && scope !== requiredScope()) throw new Error("Codex 账号已变更");
+        if (scope !== undefined && scope !== requiredScope())
+            throw new Error(serviceHostIssue.account);
         const args = body as
             | (Partial<ArchiveTarget> & { attemptId?: string; batchId?: unknown })
             | undefined;
@@ -5335,7 +5345,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hosts: previews.map((host) =>
                 !host.available || desktop.connected(host.hostId)
                     ? host
-                    : { hostId: host.hostId, available: false, error: "会话主机当前离线" },
+                    : {
+                          hostId: host.hostId,
+                          available: false,
+                          error: serviceHostIssue.offlineHost,
+                      },
             ),
             completed: Object.entries(runtime.ledger.archiveMoves ?? {})
                 .filter(([id]) => cardHostOnline(id))
@@ -5648,14 +5662,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function setReplySortScope(body?: object) {
         const { client, ids, accountScope } = (body ?? {}) as Record<string, unknown>;
         if (accountScope !== runtime.accountScope || typeof client !== "string" || !client)
-            throw new Error("看板账号已变更");
+            throw new Error(serviceHostIssue.boardAccount);
         const values: unknown = typeof ids === "string" ? JSON.parse(ids) : null;
         if (
             !Array.isArray(values) ||
             values.length > 20000 ||
             !values.every((id) => typeof id === "string")
         )
-            throw new Error("看板会话范围无效");
+            throw new Error(serviceHostIssue.scope);
         if (runtime.settings.recentReplySort) runtime.replySort.scope(client, values);
         return { ok: true };
     }
@@ -5909,7 +5923,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 result = { restored: false, message: error.message };
             }
             await freshContext(context);
-            if (scope !== requiredScope()) throw new Error("Codex 账号已变更");
+            if (scope !== requiredScope()) throw new Error(serviceHostIssue.account);
             return result;
         },
         update: updateSession,

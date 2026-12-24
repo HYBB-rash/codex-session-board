@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
 import { serviceHistoryIssue } from "../i18n/wire/serviceHistory.js";
+import { serviceHostIssue } from "../i18n/wire/serviceHost.js";
 import { settleArchiveOperation } from "./archive.js";
 import type { ArchiveOperation, ArchiveReply } from "./desktop/archive-operation.js";
 import {
@@ -359,16 +360,16 @@ test("the desktop board can display its verified workspace while native thread d
         assert.equal(service.cloudAccount()?.accountScope, accountScope);
         assert.deepEqual(visible, [0]);
         native.accountId = "another-account";
-        await assert.rejects(service.desktopSnapshot(), /Codex 账号已变更/);
+        await assert.rejects(service.desktopSnapshot(), { message: serviceHostIssue.account });
         native.accountId = "account";
         listing.resolve({ data: [row(first)], nextCursor: null });
-        await assert.rejects(refresh, /账号已变更/);
+        await assert.rejects(refresh, { message: serviceHostIssue.account });
         assert.equal(visible.at(-1), 0);
         await service.refresh();
         assert.equal(visible.at(-1), 1);
 
         native.accountId = "another-account";
-        await assert.rejects(service.desktopSnapshot(), /Codex 账号已变更/);
+        await assert.rejects(service.desktopSnapshot(), { message: serviceHostIssue.account });
         await service.refresh();
         assert.notEqual((await service.desktopSnapshot()).accountScope, accountScope);
         assert.equal(service.cloudAccount(), undefined);
@@ -3048,7 +3049,8 @@ for (const change of ["new turn", "new connection", "new account", "failed read"
         if (change === "new connection") reconnectLocal(attempt.desktop);
         if (change === "new account") attempt.native.accountId = "replacement";
         if (change === "failed read") attempt.failRead();
-        if (change === "new account") await assert.rejects(resume(), /账号已变更/);
+        if (change === "new account")
+            await assert.rejects(resume(), { message: serviceHostIssue.account });
         else await resume();
         assert.ok(["newInput", "rejected"].includes(await outcome));
         assert.deepEqual(attempt.writes, []);
@@ -3133,7 +3135,7 @@ for (const result of ["same turn", "unavailable", "new connection", "new account
             assert.deepEqual(opened, []);
         }
         if (result === "new account") {
-            await assert.rejects(scan, /账号已变更/);
+            await assert.rejects(scan, { message: serviceHostIssue.account });
             assert.equal(service.snapshot().offline, true);
         } else await scan;
     });
@@ -3217,7 +3219,7 @@ test("an in-flight same-column edit cannot persist after the active Codex accoun
             intent: "save-note",
             note: "旧账号",
         }),
-        /Codex 账号已变更/,
+        { message: serviceHostIssue.account },
     );
     await paused.started;
     native.accountId = "next-account";
@@ -3232,7 +3234,7 @@ test("an in-flight same-column edit cannot persist after the active Codex accoun
             { id, version, inputVersion, sectionVersion, intent: "save-note", note: "旧账号" },
             '["account","user"]',
         ),
-        /Codex 账号已变更/,
+        { message: serviceHostIssue.account },
     );
     assert.equal(records[first], undefined);
 });
@@ -3254,10 +3256,9 @@ test("a delayed native preview cannot return the previous account's reply after 
     ];
     await service.refresh();
     const paused = pauseRead(native);
-    const pending = assert.rejects(
-        service.request("/api/preview-reply", { id: first }),
-        /Codex 账号已变更/,
-    );
+    const pending = assert.rejects(service.request("/api/preview-reply", { id: first }), {
+        message: serviceHostIssue.account,
+    });
     await paused.started;
     native.accountId = "next-account";
     await service.refresh();
@@ -3368,7 +3369,7 @@ test("an in-flight note waiting for native readback cannot write after returning
         intent: "save-note",
         note: "in flight",
     });
-    const rejected = assert.rejects(note, /Codex 账号已变更/);
+    const rejected = assert.rejects(note, { message: serviceHostIssue.account });
     await paused.started;
     try {
         await switchAwayAndBack(board);
@@ -3412,7 +3413,7 @@ test("a prepared host record cannot publish after returning to the same account"
         intent: "save-note",
         note: value,
     });
-    const rejected = assert.rejects(note, /Codex 账号已变更/);
+    const rejected = assert.rejects(note, { message: serviceHostIssue.account });
     await written.promise;
     try {
         await switchAwayAndBack(board);
@@ -3451,8 +3452,8 @@ test("returning to a Codex account does not admit a write from its previous ledg
     await started.promise;
     const queued = sort(queuedState);
     const stale = Promise.all([
-        assert.rejects(writing, /Codex 账号已变更/),
-        assert.rejects(queued, /Codex 账号已变更/),
+        assert.rejects(writing, { message: serviceHostIssue.account }),
+        assert.rejects(queued, { message: serviceHostIssue.archiveAccount }),
     ]);
     try {
         await switchAwayAndBack(board);
@@ -3573,7 +3574,9 @@ for (const mode of ["host", "compat"] as const) {
             return read(host, id);
         };
         const oldClick = archiveClick(card());
-        const stopped = assert.rejects(service.request("/api/archive", oldClick), /账号已变更/);
+        const stopped = assert.rejects(service.request("/api/archive", oldClick), {
+            message: serviceHostIssue.archiveAccount,
+        });
         await preflight.promise;
         try {
             native.accountId = "other-account";
@@ -3628,7 +3631,9 @@ test("a committed archive reservation with an expired visit can be retried witho
         await release.promise;
     };
     const click = archiveClick(card);
-    const stopped = assert.rejects(service.request("/api/archive", click), /账号已变更/);
+    const stopped = assert.rejects(service.request("/api/archive", click), {
+        message: serviceHostIssue.account,
+    });
     await reserved.promise;
     try {
         await switchAwayAndBack(board);
@@ -3662,7 +3667,9 @@ test("an archive sent before switching accounts waits for native readback after 
         throw new Error("native reply lost");
     };
     const click = archiveClick(card);
-    const stopped = assert.rejects(service.request("/api/archive", click), /账号已变更/);
+    const stopped = assert.rejects(service.request("/api/archive", click), {
+        message: serviceHostIssue.archiveAccount,
+    });
     await sent.promise;
     try {
         await switchAwayAndBack(board);
@@ -4537,7 +4544,7 @@ for (const boundary of ["preflight", "reservation"] as const) {
             };
         }
         const restore = () => service.request("/api/archive-restore", { id: first });
-        const stopped = assert.rejects(restore(), /账号已变更/);
+        const stopped = assert.rejects(restore(), { message: serviceHostIssue.account });
         await held.promise;
         try {
             await switchAwayAndBack(board);
@@ -4565,7 +4572,7 @@ test("a definite restore rejection after leaving the account releases only its o
         throw Object.assign(new Error("restore was refused"), { code: -32600 });
     };
     const restore = () => service.request("/api/archive-restore", { id: first });
-    const refused = assert.rejects(restore(), /账号已变更/);
+    const refused = assert.rejects(restore(), { message: serviceHostIssue.account });
     await sent.promise;
     try {
         native.accountId = "other-account";
@@ -4605,7 +4612,7 @@ test("a restore that might have been sent across an account switch is recovered 
     });
     native.unarchive = unarchive;
     const restore = () => service.request("/api/archive-restore", { id: first });
-    const interrupted = assert.rejects(restore(), /账号已变更/);
+    const interrupted = assert.rejects(restore(), { message: serviceHostIssue.account });
     await sent.promise;
     try {
         await switchAwayAndBack(board);
@@ -5318,7 +5325,7 @@ test("a late second Codex page cannot publish either page after an account switc
     const initial = service.snapshot().accountScope;
     native.accountId = "next";
     release.resolve();
-    await assert.rejects(pending, /账号已变更/);
+    await assert.rejects(pending, { message: serviceHostIssue.account });
     const discarded = service.snapshot();
     assert.equal(discarded.offline, true);
     assert.equal(discarded.health.scanComplete, false);
@@ -5350,7 +5357,7 @@ test("a repeated discovery cursor preserves read cards and reports the scan as i
     );
     assert.equal(health.scanComplete, false);
     assert.equal(health.runtimeVerified, false);
-    assert.match(health.error ?? "", /重复的分页游标/);
+    assert.equal(health.error, serviceHostIssue.cursor);
 });
 
 test("historical read failures rotate and old interrupted turns do not change native placement", async (testContext) => {
