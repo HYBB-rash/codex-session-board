@@ -150,7 +150,7 @@ $shortcut.Arguments = $arguments
 $shortcut.Description = ${powershellString(launcherText("shortcutDescription"))}
 $shortcut.Save()
 $check = $shell.CreateShortcut($file)
-if ($check.TargetPath -ne $program -or $check.Arguments -cne $arguments) { throw 'Shortcut mismatch' }
+if ($check.TargetPath -ne $program -or $check.Arguments -cne $arguments) { throw ${powershellString(launcherText("shortcutMismatch"))} }
 '{}'`);
     });
 }

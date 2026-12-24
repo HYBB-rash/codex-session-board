@@ -2,6 +2,10 @@ import { messages } from "../core.js";
 import { commandIssues } from "./issues.js";
 
 export const launcherText = messages({
+    shortcutMismatch: {
+        "en-US": "The shortcut target or its arguments don’t match this launcher.",
+        "zh-CN": "快捷方式的目标或参数与此启动器不符。",
+    },
     shortcutConflict: {
         "en-US": "The shortcut or receipt does not match this installation. The original was kept.",
         "zh-CN": "快捷方式或回执与本次安装不符，已保留原件。",
