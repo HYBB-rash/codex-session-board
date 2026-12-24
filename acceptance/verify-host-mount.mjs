@@ -63,14 +63,11 @@ function startupSurface(native) {
 }
 
 function verifyChoice(popup, selected, choice) {
-    const expected = navigator.language.startsWith("zh")
-        ? "按状态浏览会话，打开看板"
-        : "Organize sessions by status";
     const [name, description] = choice?.querySelectorAll("span > span") ?? [];
     if (
         popup.children.length !== 3 ||
         name?.textContent !== "Enhancer" ||
-        description?.textContent !== expected ||
+        description?.textContent !== "Organize sessions by status" ||
         description.getBoundingClientRect().top < name.getBoundingClientRect().bottom ||
         choice.offsetHeight !== selected.offsetHeight
     )
@@ -164,7 +161,7 @@ function verifyModeDecoy({ nativeModeControl }, { createModeMenu }) {
     surface.remove();
 }
 
-function verifyMenuIntegration({ createModeMenu }, reselectMode) {
+function verifyMenuIntegration({ createModeMenu }, reselectMode, setLocale) {
     const surface = document.createElement("div");
     const nav = document.createElement("nav");
     nav.setAttribute("data-sidebar-navigation-root", "true");
@@ -197,6 +194,20 @@ function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     menu.children[1].focus();
     press("ArrowDown");
     if (document.activeElement !== choice()) throw Error("third mode unreachable");
+    const focused = choice();
+    for (const [locale, text] of [
+        ["zh-CN", "按状态浏览会话，打开看板"],
+        ["en-US", "Organize sessions by status"],
+    ]) {
+        setLocale(locale);
+        observe("work");
+        if (choice() !== focused || document.activeElement !== focused || toggles.length)
+            throw Error("translating the menu changed its selection or focus");
+        if (focused.lang !== locale || !focused.textContent.endsWith(text))
+            throw Error("the focused menu did not follow the enhanced UI language");
+        if (button.ariaLabel !== "Switch mode ChatGPT Work")
+            throw Error("the UI language changed the native mode caption");
+    }
     press("Enter");
     choice().click();
     allowed = false;
@@ -216,6 +227,9 @@ function verifyMenuIntegration({ createModeMenu }, reselectMode) {
     observe("codex");
     const retired = choice();
     mode.stop();
+    setLocale("zh-CN");
+    if (retired.lang !== "en-US") throw Error("a retired menu retained its language listener");
+    setLocale("en-US");
     retired.click();
     if (
         toggles.join() !== "true,false,true,false" ||
@@ -524,7 +538,8 @@ const fixture = `<!doctype html>
     document.head.append(popupBuild);
     const controls = requireFrom("./host.js")("./sidebar-tasks.js");
     const menus = requireFrom("./host.js")("./mode-menu.js");
-    (${verifyMenuIntegration})(menus, ${verifyReselection});
+    const { setLocale } = requireFrom("./host.js")("../i18n/core.js");
+    (${verifyMenuIntegration})(menus, ${verifyReselection}, setLocale);
     (${verifyModeDecoy})(controls, menus);
     (${verifyModeStartup})(controls, menus, ${startupSurface}, ${verifyChoice});
     (${verifyPopupOwnership})(controls, menus, ${verifyPopupLifetime});
@@ -1963,6 +1978,8 @@ const fixture = `<!doctype html>
 
 const modules = [
     "../object.js",
+    "../i18n/core.js",
+    "../i18n/shell.js",
     "./host.js",
     "../extensions/desktop/product-mode.js",
     "../extensions/desktop/fedora-modules.js",

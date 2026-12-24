@@ -16,6 +16,8 @@ import {
     type WindowMode,
     type WindowModeSelection,
 } from "../extensions/desktop/product-mode.js";
+import { getLocale, onLocale } from "../i18n/core.js";
+import { shell } from "../i18n/shell.js";
 
 function selectionLabel(button: HTMLButtonElement, mode: WindowMode, reselect: () => void) {
     const label = button.ariaLabel;
@@ -61,21 +63,24 @@ function handleMenuKey(event: KeyboardEvent, rows: HTMLElement[], item: HTMLElem
     else target?.focus({ preventScroll: true });
 }
 
-function enhancement(selected: HTMLElement, current: WindowMode) {
+function enhancement(selected: HTMLElement, current: WindowMode, signal: AbortSignal) {
     const item = selected.cloneNode(true) as HTMLElement;
     const [title, description] = rowLabels(item);
     if (!title) return;
     title.textContent = "Enhancer";
-    const detail = navigator.language.startsWith("zh")
-        ? "按状态浏览会话，打开看板"
-        : "Organize sessions by status";
-    if (description) description.textContent = detail;
-    else {
+    const detail = description ?? document.createTextNode("");
+    if (!description) {
         const line = document.createElement("small");
         line.style.display = "block";
-        line.textContent = detail;
+        line.append(detail);
         title.parentNode?.insertBefore(line, title.nextSibling);
     }
+    const refresh = () => {
+        item.lang = getLocale();
+        detail.textContent = shell("menu");
+    };
+    refresh();
+    onLocale(refresh, signal);
     item.removeAttribute("id");
     item.removeAttribute("aria-label");
     item.removeAttribute("aria-labelledby");
@@ -95,7 +100,9 @@ function appendChoice(
     read: () => ModePopup | undefined,
     choose: (enhancer: boolean) => void,
 ) {
-    const item = enhancement(selected, current);
+    const events = new AbortController();
+    const { signal } = events;
+    const item = enhancement(selected, current, signal);
     if (!item) return;
     selected.parentElement?.append(item);
     const matches = (next?: ModePopup) =>
@@ -105,8 +112,6 @@ function appendChoice(
         next.rows.length === rows.length &&
         rows.every((row, i) => row === next.rows[i]);
     const live = () => matches(read());
-    const events = new AbortController();
-    const { signal } = events;
     item.addEventListener(
         "click",
         (event) => {
