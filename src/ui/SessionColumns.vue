@@ -7,7 +7,7 @@
         :model="model"
         :dependencies="dependencies"/>
 </Teleport>
-<Teleport :to="layout.jump">
+<Teleport v-if="!onlyPlain" :to="layout.jump">
     <template v-for="column in model.columns" :key="column.state">
         <span v-if="hidden(column)" class="state-count" :data-state="column.state">
             {{ column.label }} {{ column.sessions.length }}
@@ -20,6 +20,7 @@
 <section
     id="board"
     class="board"
+    :data-only-plain="onlyPlain || undefined"
     aria-label="会话状态看板"
     @dragover="dependencies.drag.track"
     @dragleave="dependencies.drag.leaveBoard">
@@ -89,9 +90,12 @@ const props = defineProps<{
     layout: ReturnType<typeof createBoardLayout>;
 }>();
 
+const onlyPlain = computed(() => props.model.unplaced.length > 0 &&
+    props.model.unplaced.every((row) => !row.cloudSource) &&
+    props.model.columns.every((column) => !column.sessions.length));
 type Column = BoardModel["columns"][number];
 const hidden = (column: Column) => column.state === props.model.hiddenColumn;
-const visibleColumns = computed(() => props.model.columns.filter((column) => !hidden(column)));
+const visibleColumns = computed(() => onlyPlain.value ? [] : props.model.columns.filter((column) => !hidden(column)));
 
 function rows({ state, sessions }: Column) {
     const fold = props.model.runningFold;
