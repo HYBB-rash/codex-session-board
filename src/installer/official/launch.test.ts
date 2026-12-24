@@ -710,6 +710,8 @@ test("the rejected port sample keeps its cause without a second ownership probe"
     const file = path.join(app.stored.dataDir, "DevToolsActivePort");
     assert.equal(app.inspectPort(app.stored).fault?.reason, "port-missing");
     fs.writeFileSync(file, "malformed");
+    const later = new Date(Date.now() + 10000).toISOString();
+    assert.equal(app.inspectPort({ ...app.stored, startedAt: later }).fault?.reason, "port-stale");
     assert.equal(app.inspectPort(app.stored).fault?.reason, "port-invalid");
     fs.writeFileSync(file, String(port));
     assert.equal(

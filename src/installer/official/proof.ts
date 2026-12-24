@@ -41,7 +41,35 @@ export function refused(report: ReportRejection | undefined, reason: OwnerReject
     return false;
 }
 
+type LauncherReason = "package" | "port-stale";
+const marker = Symbol("launcher fault");
+
+export function launcherFault(reason: LauncherReason, message: string) {
+    return Object.assign(new Error(message), { [marker]: true, reason });
+}
+
+export function rejectedBuild(version: string, message: string) {
+    return Object.assign(launcherFault("package", message), { version });
+}
+
+function isLauncherFault(error: unknown): error is ReturnType<typeof launcherFault> {
+    return error instanceof Error && marker in error;
+}
+
+export function rejectedVersion(error: unknown) {
+    if (
+        isLauncherFault(error) &&
+        error.reason === "package" &&
+        "version" in error &&
+        typeof error.version === "string" &&
+        /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(error.version)
+    )
+        return error.version;
+    return undefined;
+}
+
 export function safeFault(error: unknown) {
+    if (isLauncherFault(error)) return error.reason;
     if (!(error instanceof Error)) return "other";
     const code = (error as NodeJS.ErrnoException).code;
     if (
@@ -58,8 +86,6 @@ export function safeFault(error: unknown) {
     if (/进程归属已变更/.test(error.message)) return "ownership";
     if (/主文档|主执行上下文|调试目标已更换/.test(error.message)) return "document";
     if (/已断开/.test(error.message)) return "disconnected";
-    if (/注册、签名或版本不匹配|指纹不匹配|完整性或兼容性|官方文件正在更新/.test(error.message))
-        return "package";
     return "other";
 }
 

@@ -10,6 +10,19 @@ import {
     requireAdmission,
     verifyAssets,
 } from "../../../scripts/compatibility/official.mjs";
+import { unknownRpm } from "../../../scripts/compatibility/rpm-namespace.mjs";
+
+test("only the exact legacy RPM refusal or a matching typed rejection identifies a blocked release", () => {
+    const version = "26.1.3";
+    const old = new Error(`官方 chatgpt RPM ${version} 尚未通过兼容性验证，请从原版入口打开。`);
+    const failure = new Error("changed wording");
+    const isUnknownRpm = (error, value) => error === failure && value === version;
+    assert.equal(unknownRpm({}, old, version), true);
+    assert.equal(unknownRpm({}, old, "26.1.2"), false);
+    assert.equal(unknownRpm({ isUnknownRpm }, old, version), false);
+    assert.equal(unknownRpm({ isUnknownRpm }, failure, "26.1.2"), false);
+    assert.equal(unknownRpm({ isUnknownRpm }, failure, version), true);
+});
 
 const proof =
     "file.rpm:\nHeader OpenPGP V4 RSA/SHA512 signature, key fingerprint: 3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4: OK\nHeader SHA256 digest: OK\nPayload SHA256 digest: OK";
@@ -59,7 +72,7 @@ test("a vendor-signed target alone cannot authorize a renderer, a different payl
         );
     const unknown = admission(process.cwd(), { version: "99.9999.99999" });
     assert.equal(unknown.status, "launcher-blocked");
-    assert.match(unknown.reason, /尚未通过兼容性验证/);
+    assert.ok(unknown.reason.includes("99.9999.99999"));
 });
 
 test("verify actual binaries and archives rather than trusting package names", (t) => {

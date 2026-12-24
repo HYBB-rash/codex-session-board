@@ -1,5 +1,6 @@
 import { fedoraProfiles } from "../extensions/desktop/fedora-profiles.js";
 import { consistentRenderer, fedoraBase } from "../extensions/desktop/fedora-renderers.js";
+import { rejectedBuild, rejectedVersion } from "./official/proof.js";
 
 export const officialApp = "/usr/lib/chatgpt";
 export const officialLauncher = `${officialApp}/codex-launcher`;
@@ -75,6 +76,12 @@ const builds = [
 
 export const fedoraVersions = [...builds, ...fedoraProfiles].map(({ version }) => version);
 
+const unknownRpm = Symbol("unknown rpm");
+
+export function isUnknownRpm(error: unknown, version: string) {
+    return error instanceof Error && unknownRpm in error && rejectedVersion(error) === version;
+}
+
 export function requireCompatibleBuild(version: string) {
     const build = builds.find((candidate) => candidate.version === version);
     const profiles = fedoraProfiles.filter((entry) => entry.version === version);
@@ -94,7 +101,13 @@ export function requireCompatibleBuild(version: string) {
         };
     }
     if (!build)
-        throw new Error(`官方 chatgpt RPM ${version} 尚未通过兼容性验证，请从原版入口打开。`);
+        throw Object.assign(
+            rejectedBuild(
+                version,
+                `官方 chatgpt RPM ${version} 尚未通过兼容性验证，请从原版入口打开。`,
+            ),
+            { [unknownRpm]: true },
+        );
     return {
         ...build,
         launcherSha256: "8f983245c6c07070e2cdc480be50ec239e0f18ee36069126649d0692595c86ad",

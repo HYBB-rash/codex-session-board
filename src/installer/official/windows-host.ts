@@ -1,6 +1,7 @@
 import { win32 } from "node:path";
 import { sha256File } from "../file-hash.js";
 import { buildVerifier } from "./host-integrity.js";
+import { launcherFault, rejectedBuild } from "./proof.js";
 
 export interface WindowsRegistration {
     name: string;
@@ -126,7 +127,10 @@ export function windowsBuild(registration: WindowsRegistration | null) {
     if (!registration || !release) {
         const version = registration?.version ?? "";
         const label = /^[0-9.]{1,30}$/.test(version) ? version : "";
-        throw new Error(`Windows 官方 Codex ${label} 注册、签名或版本不匹配，请从官方图标启动。`);
+        throw rejectedBuild(
+            label,
+            `Windows 官方 Codex ${label} 注册、签名或版本不匹配，请从官方图标启动。`,
+        );
     }
     const { appDir, dataDir, alias } = registration;
     const { packageName, fingerprints } = release;
@@ -134,7 +138,7 @@ export function windowsBuild(registration: WindowsRegistration | null) {
     const build = verify(files, () => {
         for (const [name, digest] of fingerprints) {
             if (sha256File(win32.join(appDir, name)) !== digest)
-                throw new Error(`Windows 官方文件指纹不匹配：${name}`);
+                throw launcherFault("package", `Windows 官方文件指纹不匹配：${name}`);
         }
         return registration.name;
     });

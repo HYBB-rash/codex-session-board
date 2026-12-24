@@ -37,6 +37,11 @@ export function transactionArgs(root, file) {
     ];
 }
 
+export function unknownRpm(rpm, error, version) {
+    if ("isUnknownRpm" in rpm) return rpm.isUnknownRpm(error, version);
+    return error.message === `官方 chatgpt RPM ${version} 尚未通过兼容性验证，请从原版入口打开。`;
+}
+
 const inspect = `
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -54,7 +59,7 @@ try {
     assert.equal(proof.package, stock.package);
     assert.equal(proof.archive.sha256, stock.sha256);
 } catch (error) {
-    if(error.message !== "官方 chatgpt RPM "+stock.version+" 尚未通过兼容性验证，请从原版入口打开。") throw error;
+    if(!(${unknownRpm})(require("/dist/installer/official-rpm.js"),error,stock.version)) throw error;
     status = "launcher-blocked";
 }
 console.log(JSON.stringify({status,stock}));
@@ -116,15 +121,16 @@ export function verifyLauncher({ official, access, lab }, phase, receipt) {
 }
 
 const admit = `
-const {requireCompatibleBuild}=require("/dist/installer/official-rpm.js");
+const rpm=require("/dist/installer/official-rpm.js");
 const version=process.argv[1];
-let expected;
-try { expected=requireCompatibleBuild(version); }
+let expected,reason;
+try { expected=rpm.requireCompatibleBuild(version); }
 catch(error) {
-    if(error.message !== "官方 chatgpt RPM "+version+" 尚未通过兼容性验证，请从原版入口打开。") throw error;
+    if(!(${unknownRpm})(rpm,error,version)) throw error;
+    reason=error.message;
 }
 console.log(JSON.stringify(expected ? {status:"admitted",expected} :
-    {status:"launcher-blocked",reason:"官方 chatgpt RPM "+version+" 尚未通过兼容性验证，请从原版入口打开。"}));
+    {status:"launcher-blocked",reason}));
 `;
 
 export function isolatedAdmission(runtime, version) {

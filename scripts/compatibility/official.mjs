@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { isolatedAdmission } from "./rpm-namespace.mjs";
+import { isolatedAdmission, unknownRpm } from "./rpm-namespace.mjs";
 import { regular } from "./workspace.mjs";
 
 const key = "3bfa0e4ae8b8cc16a2d9ba684a3b4a566c4660e4";
@@ -83,17 +83,14 @@ function launcher(dir) {
 }
 
 export function admission(runtime, candidate) {
-    const { requireCompatibleBuild } = launcher(runtime)("./official-rpm.js");
+    const rpm = launcher(runtime)("./official-rpm.js");
+    const { requireCompatibleBuild } = rpm;
     assert.equal(typeof requireCompatibleBuild, "function");
     try {
         const expected = requireCompatibleBuild(candidate.version);
         return { status: "admitted", expected };
     } catch (error) {
-        if (
-            error.message !==
-            `官方 chatgpt RPM ${candidate.version} 尚未通过兼容性验证，请从原版入口打开。`
-        )
-            throw error;
+        if (!unknownRpm(rpm, error, candidate.version)) throw error;
         return { status: "launcher-blocked", reason: error.message };
     }
 }

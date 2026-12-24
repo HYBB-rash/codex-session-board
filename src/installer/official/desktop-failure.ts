@@ -1,6 +1,7 @@
 import { errorText } from "../../error-text.js";
 import type { DesktopPrompt } from "./desktop-dialog.js";
 import { supportedVersions } from "./desktop-setup.js";
+import { rejectedVersion } from "./proof.js";
 
 const unavailable = Symbol("board unavailable");
 export function boardUnavailable(detail: string) {
@@ -24,15 +25,13 @@ export function desktopFailure(
                 reason,
             ].join("\n\n"),
         };
-    if (/ENOENT.*\/usr\/lib\/chatgpt/.test(reason))
+    const source = error instanceof Error ? (error as NodeJS.ErrnoException) : undefined;
+    if (source?.code === "ENOENT" && /^\/usr\/lib\/chatgpt(?:\/|$)/.test(source.path ?? ""))
         return {
             title: "需要先安装官方客户端",
             text: "请从官方渠道安装 chatgpt RPM，用原版登录并完全退出，再打开「Codex 增强版」。",
         };
-    const candidate =
-        /(?:官方 chatgpt RPM |此 macOS 构建 |Windows 官方 Codex )(\d+\.\d+\.\d+(?:\.\d+)?)(?:\s|$)/.exec(
-            reason,
-        )?.[1];
+    const candidate = rejectedVersion(error);
     const unknown = candidate && !targets.includes(candidate);
     return {
         title: unknown ? "该官方版本暂未适配" : "未启动 Codex 增强版",

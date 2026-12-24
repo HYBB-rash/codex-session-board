@@ -9,6 +9,7 @@ import { withFileDescriptor } from "../system-files.js";
 import { buildVerifier } from "./host-integrity.js";
 import type { OfficialLaunch } from "./launch.js";
 import { macCreated, macHasDesktop } from "./mac-process.js";
+import { rejectedBuild } from "./proof.js";
 
 const verify = buildVerifier();
 const arm64 = 0x0100000c;
@@ -93,7 +94,10 @@ function macBuild(appDir: string, binary: string) {
             )
         ) {
             const label = /^[0-9.]{1,30}$/.test(version) ? version : "";
-            throw new Error(`此 macOS 构建 ${label} 未通过完整性或兼容性检查，请从官方图标启动。`);
+            throw rejectedBuild(
+                label,
+                `此 macOS 构建 ${label} 未通过完整性或兼容性检查，请从官方图标启动。`,
+            );
         }
         return version;
     });

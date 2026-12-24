@@ -33,6 +33,7 @@ import {
     requireMacNetworkEvidence,
 } from "./mac-process.js";
 import {
+    launcherFault,
     type PortCheck,
     type PortFault,
     type ProbeStage,
@@ -72,7 +73,7 @@ function controlFile(file: string, startedAt?: string) {
     if (process.platform !== "win32" && (seen.uid !== process.getuid?.() || seen.mode & 0o022))
         throw new Error("控制文件权限异常");
     if (startedAt !== undefined && !(seen.mtimeMs >= Date.parse(startedAt)))
-        throw new Error("调试端口记录已过期");
+        throw launcherFault("port-stale", "调试端口记录已过期");
     const flags =
         process.platform === "win32"
             ? constants.O_RDONLY
@@ -362,8 +363,7 @@ function failedCheck(stage: ProbeStage, error: unknown): PortCheck {
     const code = safeFault(error);
     if (stage === "port-file" || stage === "port-reread") {
         if (code === "ENOENT") return { port: null, fault: { reason: "port-missing" } };
-        if (error instanceof Error && error.message === "调试端口记录已过期")
-            return { port: null, fault: { reason: "port-stale" } };
+        if (code === "port-stale") return { port: null, fault: { reason: "port-stale" } };
     }
     if (stage === "owner" && code === "package")
         return { port: null, fault: { reason: "package-identity" } };

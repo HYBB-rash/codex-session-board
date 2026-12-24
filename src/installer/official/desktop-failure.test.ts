@@ -1,31 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { requireCompatibleBuild } from "../official-rpm.js";
 import { boardUnavailable, desktopFailure } from "./desktop-failure.js";
+import { rejectedBuild, safeFault } from "./proof.js";
 
-function failure(message: string) {
-    return desktopFailure(new Error(message), "start", "1.0.0", ["26.1.2"]);
+function failure(error: Error) {
+    return desktopFailure(error, "start", "1.0.0", ["26.1.2"]);
 }
 
 test("unlisted client versions are distinct from known versions with invalid registration or signatures", () => {
-    for (const message of [
-        "官方 chatgpt RPM 26.1.3 尚未通过兼容性验证，请从原版入口打开。",
-        "Windows 官方 Codex 26.1.3.0 注册、签名或版本不匹配，请从官方图标启动。",
-        "此 macOS 构建 26.1.3 未通过完整性或兼容性检查，请从官方图标启动。",
-    ]) {
-        const { title, text, confirm } = failure(message);
-        assert.match(title, /暂未适配/);
-        assert.match(text, /26\.1\.3/);
+    for (const message of ["Unknown official client version", "未识别此版本"]) {
+        const rejected = rejectedBuild("26.1.3.0", message);
+        assert.equal(safeFault(rejected), "package");
+        const { text, confirm } = failure(rejected);
+        assert.match(text, /26\.1\.3\.0/);
         assert.match(text, /26\.1\.2/);
-        assert.match(text, /继续使用原版/);
+        assert.ok(!text.includes(message));
         assert.equal(confirm, undefined);
+        assert.ok(failure(rejectedBuild("26.1.2", message)).text.includes(message));
     }
-    const known = failure("此 macOS 构建 26.1.2 未通过完整性或兼容性检查，请从官方图标启动。");
-    assert.doesNotMatch(known.title, /暂未适配/);
-    assert.match(known.text, /完整性/);
+    const extra = new Error("此 macOS 构建 26.1.3 未通过完整性或兼容性检查，请从官方图标启动。");
+    assert.equal(safeFault(extra), "other");
+    assert.ok(failure(extra).text.includes(extra.message));
+    assert.throws(() => requireCompatibleBuild("26.1.3"), {
+        reason: "package",
+        version: "26.1.3",
+    });
 });
 
 test("a missing client and an unavailable workspace give different recovery steps", () => {
-    assert.match(failure("ENOENT: lstat '/usr/lib/chatgpt/resources'").title, /安装/);
+    const missing = Object.assign(new Error("missing file"), {
+        code: "ENOENT",
+        path: "/usr/lib/chatgpt/resources",
+    });
+    assert.ok(!failure(missing).text.includes(missing.message));
+    assert.ok(failure(new Error("ENOENT: /usr/lib/chatgpt")).text.includes("ENOENT"));
     const { title, text } = desktopFailure(boardUnavailable("trace"), "start", "1.0.0", []);
     assert.match(title, /尚未连接/);
     assert.match(text, /原版登录/);

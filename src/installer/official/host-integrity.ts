@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { sha256 } from "../file-hash.js";
 import { allowErrno } from "../system-files.js";
+import { launcherFault } from "./proof.js";
 
 function identity(file: string): string {
     const info = lstatSync(file, { bigint: true });
@@ -18,7 +19,8 @@ export function buildVerifier() {
         if (checked?.fingerprint !== fingerprint) {
             checked = undefined;
             const version = verify();
-            if (inspect() !== fingerprint) throw new Error("官方文件正在更新，请稍后重新启动。");
+            if (inspect() !== fingerprint)
+                throw launcherFault("package", "官方文件正在更新，请稍后重新启动。");
             checked = { version, fingerprint };
         }
         return `${checked.version}:${fingerprint}`;
