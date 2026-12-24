@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { compatIssue } from "../i18n/wire/compat.js";
 import { object } from "../object.js";
 import { operationMetadata, operationRegistry, type Schema } from "./operation-registry.js";
 
@@ -16,9 +17,8 @@ export function loadOperations(assets = assetsDirectory): Operation[] {
     const registry: unknown = JSON.parse(
         readFileSync(join(assets, "board-operations.json"), "utf8"),
     );
-    if (!Array.isArray(registry)) throw new Error("看板操作登记格式无效");
-    if (!isDeepStrictEqual(registry, operationMetadata))
-        throw new Error("看板操作登记与运行时定义不一致");
+    if (!Array.isArray(registry)) throw new Error(compatIssue.registry);
+    if (!isDeepStrictEqual(registry, operationMetadata)) throw new Error(compatIssue.mismatch);
     return operationRegistry.map((operation) => ({ ...operation }));
 }
 
@@ -57,8 +57,7 @@ export function argumentsFor(operation: Operation, payload: unknown): object | u
     if (operation.action === "Sort" && object<"state">(payload)?.state === "todo")
         throw new Error(retiredRequest);
     if (!matches(operation.schema, payload)) {
-        if (operation.action === "SshSetup")
-            throw new Error("旧版连接操作已停用，请更新客户端后打开 Codex 远程连接设置");
+        if (operation.action === "SshSetup") throw new Error(compatIssue.connect);
         throw new Error(`看板参数无效 ${operation.tool}`);
     }
     return operation.method === "POST" ? (payload as object) : undefined;

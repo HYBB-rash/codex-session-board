@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { compatIssue } from "../../i18n/wire/compat.js";
 import { allowErrno, writePrivateFile } from "../../installer/system-files.js";
 import { readServiceIdentity, type ServiceIdentity } from "./identity.js";
 import { readPrivateJson } from "./private-file.js";
@@ -30,7 +31,7 @@ function validLoopbackUrl(url: string): boolean {
 }
 
 function readReceiptFile(stateDir: string): ReceiptFile | null {
-    const file = readPrivateJson(pathFor(stateDir), 4096, "看板服务凭据的所有者或权限不符合要求");
+    const file = readPrivateJson(pathFor(stateDir), 4096, compatIssue.permissions);
     if (!file) return null;
     const receipt = file.value as Partial<Receipt> | null;
     if (
@@ -48,7 +49,7 @@ function readReceiptFile(stateDir: string): ReceiptFile | null {
                 !processStartFormat.test(receipt.processStart))) ||
         (receipt.service !== undefined && !readServiceIdentity(receipt.service))
     ) {
-        throw new Error("看板服务凭据格式无效");
+        throw new Error(compatIssue.format);
     }
     return { receipt: receipt as Receipt, modifiedAt: file.modifiedAt };
 }
@@ -79,7 +80,7 @@ export function readActiveReceipt(stateDir: string): Receipt | null {
 
 export function requireInactiveReceipt(stateDir: string): Receipt | null {
     const previous = readReceiptFile(stateDir);
-    if (previous && hasLiveOwner(previous)) throw new Error("已有看板服务实例");
+    if (previous && hasLiveOwner(previous)) throw new Error(compatIssue.running);
     return previous?.receipt ?? null;
 }
 

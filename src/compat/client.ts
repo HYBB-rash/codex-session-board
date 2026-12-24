@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { compatIssue } from "../i18n/wire/compat.js";
 import { hostUnavailableError } from "./board-availability.js";
 import { jsonRequest } from "./http-request.js";
 import type { BoardRequest } from "./operations.js";
@@ -27,7 +28,7 @@ export interface BoardClient {
 }
 
 async function fetchLocal(path: string, receipt: Receipt, body?: object): Promise<unknown> {
-    if (!/^\/api\/[a-z/-]+$/.test(path)) throw new Error("本地看板接口无效");
+    if (!/^\/api\/[a-z/-]+$/.test(path)) throw new Error(compatIssue.invalidPath);
     const headers = { Authorization: `Bearer ${receipt.clientToken}` };
     const url = new URL(path, receipt.url);
     let response: Response;
@@ -41,12 +42,12 @@ async function fetchLocal(path: string, receipt: Receipt, body?: object): Promis
         throw error;
     }
     if (response.headers.get("X-Board-Instance") !== receipt.instance)
-        throw new Error("看板服务实例已变更");
+        throw new Error(compatIssue.replaced);
     const result: unknown = await response.json();
     if (!response.ok) {
         if (response.status === 503) throw hostUnavailableError();
         const message = object<"error">(result)?.error;
-        throw new Error(typeof message === "string" ? message : "看板操作失败");
+        throw new Error(typeof message === "string" ? message : compatIssue.failed);
     }
     return publicResult(path, result);
 }
@@ -59,7 +60,7 @@ async function discoverBoard(stateDir: string) {
     if (!receipt) throw hostUnavailableError();
     const directory = realpathSync(receiptDirectory);
     if (receipt.service && receipt.service.directory !== directory) {
-        throw new Error("看板服务属于其他数据目录");
+        throw new Error(compatIssue.state);
     }
     const information = object<"app" | "instance" | "url" | "pid" | "service">(
         await fetchLocal("/api/info", receipt),
@@ -69,7 +70,7 @@ async function discoverBoard(stateDir: string) {
         information.instance !== receipt.instance ||
         information.url !== receipt.url
     )
-        throw new Error("看板服务身份不一致");
+        throw new Error(compatIssue.identity);
     if (receipt.service) {
         const identity = readServiceIdentity(information.service);
         if (
@@ -77,7 +78,7 @@ async function discoverBoard(stateDir: string) {
             information.pid !== receipt.pid ||
             !sameServiceIdentity(receipt.service, identity)
         )
-            throw new Error("看板服务身份不一致");
+            throw new Error(compatIssue.identity);
     }
     const stateRoot = nestedReceipt
         ? realpathSync(stateDir)
@@ -98,7 +99,7 @@ async function stopReceipt(directory: string, receipt: Receipt): Promise<StopRes
         accepted?.instance !== receipt.instance ||
         (accepted.stopping !== true && accepted.stopped !== true)
     ) {
-        throw new Error("看板服务没有确认停止请求");
+        throw new Error(compatIssue.stop);
     }
     const deadline = performance.now() + 45000;
     while (performance.now() < deadline) {
@@ -106,7 +107,7 @@ async function stopReceipt(directory: string, receipt: Receipt): Promise<StopRes
             return { running: false, stopped: true, instance: receipt.instance };
         await delay(50);
     }
-    throw new Error("尚未确认看板服务退出");
+    throw new Error(compatIssue.exit);
 }
 
 export async function stopBoard(stateDir: string): Promise<StopResult> {
@@ -118,13 +119,12 @@ export async function connectBoard(stateDir: string): Promise<BoardClient> {
     const { directory, stateRoot, receipt } = await discoverBoard(stateDir);
     const { service } = receipt;
     if (!service || service.build !== expectedServiceBuild(stateRoot))
-        throw new Error("已有其他版本看板服务，请先停止并重新启动 Enhancer");
+        throw new Error(compatIssue.version);
     const config = serviceConfiguration(directory);
     const actualPort = Number(new URL(receipt.url).port || 80);
     if (service.port !== 0 && (service.port !== config.port || actualPort !== config.port))
-        throw new Error("运行服务的端口已变化，请先停止并重新启动 Enhancer");
-    if (service.config !== config.digest)
-        throw new Error("运行服务的配置已变化，请先停止并重新启动 Enhancer");
+        throw new Error(compatIssue.port);
+    if (service.config !== config.digest) throw new Error(compatIssue.config);
     return {
         url: receipt.url,
         request: (path, body) => fetchLocal(path, receipt, body),

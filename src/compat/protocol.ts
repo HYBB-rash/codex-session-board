@@ -1,8 +1,9 @@
 import { activePlacement } from "../extensions/placement.js";
+import { compatIssue } from "../i18n/wire/compat.js";
 import { hasRetiredMetadata } from "../migration/session-placement.js";
 import { object } from "../object.js";
 
-export const retiredRequest = "独立待办已退役，请更新客户端后使用会话操作";
+export const retiredRequest = compatIssue.retired;
 
 function legacyCard(value: unknown) {
     const state = object<"state">(value)?.state;
@@ -37,6 +38,6 @@ export function publicResult(path: string, value: unknown) {
         (path === "/api/state" && legacyCard(object<"session">(value)?.session)) ||
         (path === "/api/ssh-setup" && object<"state">(value)?.state !== undefined)
     )
-        throw new Error("看板版本不兼容，请更新并重新打开增强窗口");
+        throw new Error(compatIssue.unsupported);
     return value;
 }

@@ -1,9 +1,9 @@
-import { wireDiagnostic } from "../i18n/diagnostics.js";
+import { compatIssue } from "../i18n/wire/compat.js";
 
 const unavailableHost = Symbol("unavailable board host");
 
 export function hostUnavailableError() {
-    return Object.assign(new Error(wireDiagnostic("open")), {
+    return Object.assign(new Error(compatIssue.open), {
         [unavailableHost]: true,
     });
 }

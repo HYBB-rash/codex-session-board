@@ -1,44 +1,10 @@
 import { errorText } from "../error-text.js";
-import { type LiveText, messages } from "./core.js";
+import type { LiveText } from "./core.js";
+import { compatDiagnostics } from "./issues/compat.js";
 
-const diagnostics = messages({
-    discovery: {
-        "en-US": "This version can discover remote sessions over SSH or Remote Control.",
-        "zh-CN": "本版本支持通过 SSH 或 Remote Control 发现远程会话。",
-    },
-    disconnected: {
-        "en-US": "The local board service is disconnected.",
-        "zh-CN": "本地看板服务未连接",
-    },
-    expired: { "en-US": "Local board access has expired.", "zh-CN": "本地看板访问权限已失效" },
-    open: {
-        "en-US": "Open a Codex window with Enhancer installed.",
-        "zh-CN": "请打开装有 Enhancer 的 Codex 窗口",
-    },
-    reconnected: {
-        "en-US": "The Codex board reconnected. Try again.",
-        "zh-CN": "Codex 看板已重新连接，请重试",
-    },
-});
-
-const wire = {
-    discovery: "本版本支持通过 SSH 或 Remote Control 发现远程会话。",
-    disconnected: "本地看板服务未连接",
-    expired: "本地看板访问权限已失效",
-    open: "请打开装有 Enhancer 的 Codex 窗口",
-    reconnected: "Codex 看板已重新连接，请重试",
-} satisfies Record<keyof typeof diagnostics.catalog, string>;
-
-export function wireDiagnostic(id: keyof typeof wire) {
-    return wire[id];
-}
-
-const known = new Map<string, keyof typeof wire>();
-for (const key of Object.keys(wire) as (keyof typeof wire)[]) known.set(wire[key], key);
-
+const known = new Map([...compatDiagnostics]);
 export function displayDiagnostic(source: string) {
-    const key = known.get(source);
-    return key ? diagnostics(key) : source;
+    return known.get(source)?.() ?? source;
 }
 
 const localized = Symbol("localized error");

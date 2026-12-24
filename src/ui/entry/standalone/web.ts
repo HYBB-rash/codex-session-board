@@ -1,7 +1,7 @@
 import { offlineSnapshot } from "../../../compat/board-availability.js";
 import { jsonRequest } from "../../../compat/http-request";
-import { wireDiagnostic } from "../../../i18n/diagnostics.js";
 import { standalone } from "../../../i18n/standalone";
+import { compatIssue } from "../../../i18n/wire/compat.js";
 import type { BoardRequest } from "../../controller";
 import { setupPwa } from "../../install";
 import { mountBoardPage } from "../../mount";
@@ -10,7 +10,7 @@ const browserRequest = { ...jsonRequest(), cache: "no-store" } as const;
 
 async function requestToken(signal?: AbortSignal): Promise<string> {
     const response = await fetch("/api/info", { ...browserRequest, ...(signal && { signal }) });
-    if (!response.ok) throw new Error(wireDiagnostic("disconnected"));
+    if (!response.ok) throw new Error(compatIssue.disconnected);
     const result = await response.json();
     if (typeof result.requestToken !== "string") throw new Error(standalone("token"));
     return result.requestToken;
@@ -28,9 +28,9 @@ const transport: BoardRequest = async (path, body, _origin, signal) => {
         throw error;
     });
     if (!response || (snapshot && response.status === 503))
-        return offlineSnapshot(wireDiagnostic("disconnected"));
+        return offlineSnapshot(compatIssue.disconnected);
     if (snapshot && (response.status === 401 || response.status === 403))
-        return offlineSnapshot(wireDiagnostic("expired"));
+        return offlineSnapshot(compatIssue.expired);
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || standalone("local"));
     return value;

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { compatIssue } from "../../i18n/wire/compat.js";
 import { isSha256, sha256 } from "../../installer/file-hash.js";
 import {
     bundledDesktop,
@@ -42,7 +43,7 @@ function readBoardConfig(directory: string) {
     const result = allowErrno(() => {
         const value: unknown = JSON.parse(readFileSync(join(directory, "config.json"), "utf8"));
         const config = object<"port">(value);
-        if (!config) throw new Error("看板配置必须为 JSON 对象");
+        if (!config) throw new Error(compatIssue.object);
         return config;
     }, "ENOENT");
     return result?.value ?? {};
@@ -54,7 +55,7 @@ export function serviceConfiguration(directory: string): { port: number; digest:
         directory === join(inPlaceUserDirectory(), "session-board") ? inPlacePort : defaultPort;
     const port = config.port === undefined ? fallback : config.port;
     if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error("看板配置中的 port 必须为 1 到 65535 的整数");
+        throw new Error(compatIssue.invalidPort);
     }
     return {
         port,

@@ -6,6 +6,7 @@ import { errorText } from "../error-text.js";
 import { migrationRequest } from "../extensions/migration-requests.js";
 import { isLocale } from "../i18n/core.js";
 import { manifestLabels } from "../i18n/standalone.js";
+import { compatIssue } from "../i18n/wire/compat.js";
 import { isHostUnavailableError, offlineSnapshot } from "./board-availability.js";
 import {
     argumentsFor,
@@ -101,7 +102,7 @@ function enforceOrigin(request: IncomingMessage, runtime: Runtime): boolean {
         (incoming.origin !== undefined && incoming.origin !== runtime.url.origin) ||
         incoming["sec-fetch-site"] === "cross-site"
     ) {
-        throw new RequestError(403, "请从本地看板入口访问");
+        throw new RequestError(403, compatIssue.local);
     }
     return tokenMatches(incoming.authorization, `Bearer ${runtime.receipt.clientToken}`);
 }
@@ -114,19 +115,19 @@ async function body(request: IncomingMessage, max: number): Promise<unknown> {
         size < 1 ||
         size > max
     ) {
-        throw new RequestError(400, "请求格式或长度无效");
+        throw new RequestError(400, compatIssue.request);
     }
     const chunks: Buffer[] = [];
     let length = 0;
     for await (const chunk of request as AsyncIterable<Buffer>) {
         length += chunk.length;
-        if (length > max) throw new RequestError(413, "请求太长");
+        if (length > max) throw new RequestError(413, compatIssue.length);
         chunks.push(chunk);
     }
     try {
         return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
     } catch {
-        throw new RequestError(400, "JSON 请求无效");
+        throw new RequestError(400, compatIssue.json);
     }
 }
 
@@ -146,7 +147,7 @@ async function dispatch(
         offline = error;
     }
     if (account !== runtime.options.activeAccount?.())
-        throw new RequestError(409, "Codex 账号已变更，请重新读取看板");
+        throw new RequestError(409, compatIssue.account);
     if (offline) {
         if (operation.action !== "Snapshot") throw new RequestError(503, offline.message);
         return offlineSnapshot(offline.message);
@@ -188,7 +189,7 @@ async function respondStop(runtime: Runtime, request: IncomingMessage, response:
         match?.instance !== runtime.receipt.instance ||
         (match.pid !== undefined && match.pid !== runtime.receipt.pid)
     ) {
-        throw new RequestError(409, "看板服务实例已变更");
+        throw new RequestError(409, compatIssue.replaced);
     }
     response.once("finish", () => {
         void runtime.stop().catch(runtime.options.stopError ?? console.error);
@@ -211,7 +212,7 @@ async function respondControl(
     const input = migration.method === "POST" ? await body(request, 1024) : null;
     const confirm = (input as { confirm?: unknown } | null)?.confirm;
     if (migration.method === "POST" && typeof confirm !== "string")
-        throw new RequestError(400, "缺少已核对的迁移确认值");
+        throw new RequestError(400, compatIssue.missing);
     const args: [input?: { confirm: string }] = typeof confirm === "string" ? [{ confirm }] : [];
     json(response, 200, await runtime.options.request(path, ...args));
     return true;
@@ -221,7 +222,8 @@ async function respond(runtime: Runtime, request: IncomingMessage, response: Ser
     headers(response, runtime.receipt.instance);
     const client = enforceOrigin(request, runtime);
     const [path = "", query] = (request.url ?? "").split("?", 2);
-    if (!path.startsWith("/") || path.startsWith("//")) throw new RequestError(404, "接口不存在");
+    if (!path.startsWith("/") || path.startsWith("//"))
+        throw new RequestError(404, compatIssue.notFound);
     if (request.method === "GET" && (await respondAsset(runtime, path, response, client, query)))
         return;
     if (
@@ -229,14 +231,14 @@ async function respond(runtime: Runtime, request: IncomingMessage, response: Ser
         !client &&
         !tokenMatches(request.headers["x-csrf-token"], runtime.nonce)
     ) {
-        throw new RequestError(403, "看板请求令牌已失效，请重新打开页面");
+        throw new RequestError(403, compatIssue.token);
     }
     if (path.startsWith("/api/todo/")) throw new RequestError(410, retiredRequest);
     if (client && (await respondControl(runtime, path, request, response))) return;
     const operation = runtime.operations.find(
         (item) => item.path === path && item.method === request.method,
     );
-    if (!operation) throw new RequestError(404, "接口不存在");
+    if (!operation) throw new RequestError(404, compatIssue.notFound);
     const limit = operation.action === "ReplySortScope" ? 2000000 : 12000;
     const payload = operation.method === "POST" ? await body(request, limit) : {};
     json(
@@ -253,7 +255,7 @@ function listen(server: Server, port: number): Promise<URL> {
             server.removeListener("error", reject);
             const address = server.address();
             if (typeof address !== "object" || address === null)
-                reject(new Error("看板未能取得本机监听地址"));
+                reject(new Error(compatIssue.address));
             else resolve(new URL(`http://127.0.0.1:${address.port}/`));
         });
     });
@@ -300,7 +302,7 @@ export async function startBoardServer(options: BoardServerOptions): Promise<Boa
     const server = createServer(
         { requestTimeout: 20000, maxHeaderSize: 8192 },
         (request, response) => {
-            if (!runtime) return json(response, 503, { error: "看板服务正在准备" });
+            if (!runtime) return json(response, 503, { error: compatIssue.loading });
             void respond(runtime, request, response).catch((error: unknown) => {
                 const status = error instanceof RequestError ? error.status : 400;
                 json(response, status, { error: errorText(error) });
