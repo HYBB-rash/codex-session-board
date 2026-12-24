@@ -15,6 +15,7 @@ import {
     type CloudInterruption,
     resolvesCloudInterruption,
 } from "../../../extensions/lifecycle.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { object, sameJsonValue } from "../../../object.js";
 
 type Evidence = {
@@ -207,7 +208,7 @@ export function createCloudRecordEvidence() {
         const { record } = update;
         const origin = object<"cloudOrigin">(record)?.cloudOrigin;
         if (origin !== undefined && evidence.origin !== undefined && origin !== evidence.origin)
-            throw new Error("原生会话来源已变更，请重新核对");
+            throw new Error(cloudIssue.nativeOrigin);
         const result = save({ ...update, lifecycle: verifiedLifecycle(input, evidence) });
         delete thread.evidence;
         return result;
@@ -217,8 +218,8 @@ export function createCloudRecordEvidence() {
         const owner = visit(scope, document);
         const started = ++sequence;
         function assertCurrent() {
-            if (!currentVisit(scope, document, owner)) throw new Error("App 工作区已变更");
-            if (owner.directorySequence > started) throw new Error("云端会话目录已变更");
+            if (!currentVisit(scope, document, owner)) throw new Error(cloudIssue.workspaceChanged);
+            if (owner.directorySequence > started) throw new Error(cloudIssue.directoryChanged);
         }
         return {
             assertCurrent,
@@ -292,7 +293,7 @@ function verifiedLifecycle(input: unknown, { activity, running, token }: Evidenc
             running,
             at: token.at,
         };
-    throw new Error("此原生轮次证据无法用于当前操作");
+    throw new Error(cloudIssue.evidenceUnavailable);
 }
 
 function retireMissing(owner: Visit, byId: Map<ThreadId, CloudConversation>, started: number) {

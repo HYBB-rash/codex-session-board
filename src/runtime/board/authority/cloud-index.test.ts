@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { cloudConversation } from "../../../extensions/cloud-directory.js";
 import { addClientRow } from "../../../extensions/desktop/cloud-client-catalog.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 
 const workRow = () =>
@@ -64,7 +65,7 @@ test("directory batches preserve legacy and missing identities without replaying
     const mismatched = { ...row, origin: "unsupported" };
     assert.throws(
         () => reopened.merge(scope, { conversations: [mismatched], projects: [], checkedAt: 5 }),
-        /缺少来源/,
+        { message: cloudIssue.originEvidence },
     );
     reopened.merge(scope, conflictingDirectory(5));
     assert.deepEqual(reopened.snapshot(scope)?.conflicts, [row.id]);
@@ -85,7 +86,7 @@ test("a damaged installation catalog cannot be silently replaced by a partial pa
     store.merge(scope, batch);
     const file = join(root, "cloud-catalogues", `${scope}.json`);
     writeFileSync(file, "{");
-    assert.throws(() => store.merge(scope, batch), /损坏/);
+    assert.throws(() => store.merge(scope, batch), { message: cloudIssue.damagedCatalog });
     assert.equal(readFileSync(file, "utf8"), "{");
     store.merge("b".repeat(64), batch);
     assert.equal(store.snapshot("b".repeat(64))?.conversations.length, 1);
@@ -136,7 +137,7 @@ test("archive receipts and observations never cross a Work origin conflict for t
     assert.throws(
         () =>
             store.confirm(scope, row.id, { id: row.id, title: row.title, archived: true }, change),
-        /缺少来源/,
+        { message: cloudIssue.originEvidence },
     );
     assert.deepEqual(store.snapshot(scope), prior);
     const opposite = { ...archived, origin: "unsupported" };
@@ -148,8 +149,10 @@ test("archive receipts and observations never cross a Work origin conflict for t
     assert.equal(store.includeArchiveConfirmation(scope)(opposite).archiveConfirmedAt, undefined);
     const observe = store.observe(scope, row.id);
     assert(observe);
-    assert.throws(() => observe(opposite), /缺少来源/);
-    assert.throws(() => store.confirm(scope, row.id, opposite, change), /缺少来源/);
+    assert.throws(() => observe(opposite), { message: cloudIssue.originEvidence });
+    assert.throws(() => store.confirm(scope, row.id, opposite, change), {
+        message: cloudIssue.originEvidence,
+    });
     assert.deepEqual(store.snapshot(scope), prior);
     store.merge(scope, conflictingDirectory(Date.now() + 1));
     const blocked = store.snapshot(scope);

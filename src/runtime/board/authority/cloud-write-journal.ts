@@ -14,6 +14,7 @@ import {
     type DesktopAccount,
     type ThreadId,
 } from "../../../extensions/desktop/identity.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { cloudWriteOwner, cloudWriterActive } from "./cloud-write-owner.js";
 import { cloudWriteStore, type JournalWrite } from "./cloud-write-store.js";
 
@@ -67,7 +68,7 @@ export function cloudWriteJournal(directory: string, clock = Date.now, clientSta
             if (!supportedCloudChange(change))
                 return { status: "rejected", message: nativeProjectOnly };
             if (!allowed(accountKey(command), scope))
-                return { status: "rejected", message: "此工作区的云端看板已停用" };
+                return { status: "rejected", message: cloudIssue.disabled };
             const pending = find(scope, id);
             if (pending && !canRetry(command, pending, clock()))
                 return concurrentCloudWrite(change, pending.change);

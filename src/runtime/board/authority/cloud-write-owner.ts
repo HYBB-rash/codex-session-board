@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { linuxProcess } from "../../../installer/official/linux-process.js";
 import { windowsProcessCreated } from "../../../installer/official/windows.js";
 import { allowErrno } from "../../../installer/system-files.js";
@@ -30,7 +31,7 @@ function processCreated(pid: number): string | undefined {
 export function cloudWriteOwner(): Writer {
     if (localWriter) return localWriter;
     const created = processCreated(process.pid);
-    if (!created) throw new Error("无法验证云端写入进程身份");
+    if (!created) throw new Error(cloudIssue.writeOwner);
     localWriter = { pid: process.pid, created };
     return localWriter;
 }

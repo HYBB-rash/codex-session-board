@@ -14,6 +14,7 @@ import {
 } from "../../../extensions/desktop/cloud-mutation.js";
 import { isThreadId, isUuid, type ThreadId } from "../../../extensions/desktop/identity.js";
 import { createCardCache } from "../../../extensions/records.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { withRecordLock } from "../../../installer/system-files.js";
 import { runBoardStorageWrite } from "./storage-worker.js";
 
@@ -129,7 +130,7 @@ export function cloudWriteStore(directory: string) {
 if (require.main === module) {
     const directory = process.argv[2];
     if (!directory || !process.getBuiltinModule("node:sqlite"))
-        throw new Error("Invalid cloud write storage worker");
+        throw new Error(cloudIssue.writeWorker);
     const args = JSON.parse(readFileSync(0, "utf8")) as Replacement;
     process.stdout.write(JSON.stringify(cloudWriteStore(directory).replace(...args)));
 }

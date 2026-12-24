@@ -20,6 +20,7 @@ import {
 import { boardDesktopAccount, boardDesktopRequest } from "../../../extensions/desktop/main.js";
 import { desktopWorldSource } from "../../../extensions/desktop/world-source.js";
 import { readSettings } from "../../../extensions/settings.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { isRecord, object } from "../../../object.js";
 import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
@@ -153,8 +154,9 @@ export function createCloudHost(
     }
 
     async function checkedOwner(scope: string, execute: Execute) {
-        const owner = await boardDesktopAccount(execute, "App 工作区不可用");
-        if (cloudWorkspaceScope(accountKey(owner)) !== scope) throw new Error("App 工作区已变更");
+        const owner = await boardDesktopAccount(execute, cloudIssue.workspaceMissing);
+        if (cloudWorkspaceScope(accountKey(owner)) !== scope)
+            throw new Error(cloudIssue.workspaceChanged);
         return owner;
     }
 
@@ -171,7 +173,7 @@ export function createCloudHost(
                 const account = accountKey(owner);
                 const actual = cloudWorkspaceScope(account);
                 if (check?.(actual) === false || actual !== scope)
-                    throw new Error("App 工作区已变更");
+                    throw new Error(cloudIssue.workspaceChanged);
                 requireEnabled(account, scope);
                 if (document) observations.visit(scope, document);
             },
@@ -183,7 +185,7 @@ export function createCloudHost(
     }
 
     function requireEnabled(account: string, scope: string) {
-        if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
+        if (!allowed(account, scope)) throw new Error(cloudIssue.disabled);
     }
 
     function checkArchiveRead(
@@ -196,9 +198,9 @@ export function createCloudHost(
             row.storedOnly ||
             (cloud.expectedOrigin !== undefined && row.origin !== cloud.expectedOrigin)
         )
-            throw Error("客户端会话已变更");
+            throw Error(cloudIssue.rowChanged);
         if (cloud.observe && (!undoReceipt || row.archived || row.nativeReadOnly))
-            throw Error("客户端撤销仍待核对");
+            throw Error(cloudIssue.undoUnconfirmed);
     }
 
     function projectRead(
@@ -215,7 +217,7 @@ export function createCloudHost(
         }
         checkArchiveRead(cloud, row, undoReceipt);
         const saved = apply?.(row, undoReceipt);
-        if (cloud.observe && !saved) throw Error("客户端撤销仍待核对");
+        if (cloud.observe && !saved) throw Error(cloudIssue.undoUnconfirmed);
     }
 
     async function readConversation(
@@ -236,7 +238,7 @@ export function createCloudHost(
         function checkVisit() {
             current();
             if (sender && visit && !observations.currentVisit(scope, sender, visit))
-                throw Error("工作区访问已变更");
+                throw Error(cloudIssue.accessChanged);
         }
         try {
             const reply: CloudConversation & { undoReceipt?: string } = await (shared
@@ -255,19 +257,19 @@ export function createCloudHost(
 
     function storedIdentity(scope: string, id: ThreadId) {
         const stored = catalogue.snapshot(scope);
-        if (stored?.withdrawn?.includes(id)) throw new Error("当前会话访问已撤回");
-        if (stored?.conflicts?.includes(id)) throw new Error("会话身份待核对");
+        if (stored?.withdrawn?.includes(id)) throw new Error(cloudIssue.withdrawn);
+        if (stored?.conflicts?.includes(id)) throw new Error(cloudIssue.identityPending);
         return stored?.conversations.find((row) => row.id === id);
     }
 
     function requireActiveIdentity(scope: string, id: ThreadId, update: unknown) {
         const identity = storedIdentity(scope, id);
-        if (identity?.archived) throw new Error("会话已归档，请刷新后重试");
+        if (identity?.archived) throw new Error(cloudIssue.archived);
         const origin = object<"cloudOrigin">(object<"record">(update)?.record)?.cloudOrigin;
         if (identity && origin !== undefined && identity.origin !== origin)
-            throw new Error("会话来源已变更");
+            throw new Error(cloudIssue.sessionOrigin);
         if (pendingWrite(scope, id)?.change.kind === "archive")
-            throw new Error("云端会话归档待核对，请刷新后重试");
+            throw new Error(cloudIssue.archivePending);
     }
 
     function saved(command: CloudCommand) {
@@ -278,7 +280,7 @@ export function createCloudHost(
         requireEnabled(accountKey(command), scope);
         const row = storedIdentity(scope, command.id);
         if (!row) return;
-        if (row.origin !== command.expectedOrigin) throw new Error("客户端会话来源已变更");
+        if (row.origin !== command.expectedOrigin) throw new Error(cloudIssue.clientOrigin);
         if (command.action === "read" && pendingWrite(scope, command.id)) return;
         return { ...row, storedOnly: true as const };
     }
@@ -395,12 +397,12 @@ export function createCloudHost(
         observe(scope, [{ ...row, recordEvidence }]);
     }
     function archiveIssue(scope: string, owner: DesktopAccount, id: ThreadId, version?: number) {
-        if (!allowed(accountKey(owner), scope)) return "此工作区的云端看板已停用";
+        if (!allowed(accountKey(owner), scope)) return cloudIssue.disabled;
         const record = object<"version" | "cloudRecordInvalid">(
             object(records(scope))?.[encodeCloudCardId(scope, id)],
         );
         if (record?.cloudRecordInvalid || version !== (record?.version ?? 0))
-            return "会话已变更，请刷新后重新确认归档";
+            return cloudIssue.archiveRecheck;
         return;
     }
     async function desktop(command: unknown, execute: Execute, sender?: object) {
@@ -457,7 +459,7 @@ export function createCloudHost(
                 current();
                 switch (cloud.action) {
                     case "observed-blocker":
-                        if (!sender) throw new Error("缺少当前客户端窗口");
+                        if (!sender) throw new Error(cloudIssue.windowMissing);
                         return blockers.track(
                             scope,
                             cloud.id,
@@ -493,7 +495,7 @@ export function createCloudHost(
     async function synchronize(input: unknown, execute: Execute, document: object) {
         const { accountScope: scope, mode } = object(input) ?? {};
         if (typeof scope !== "string" || (mode !== "start" && mode !== "stop" && mode !== "resume"))
-            throw new Error("同步请求无效");
+            throw new Error(cloudIssue.invalidSync);
         const check = accountCheck(document, scope);
         const owner = await checkedOwner(scope, execute).catch(check.failed);
         check.requireAccess(scope, owner);
@@ -510,7 +512,7 @@ export function createCloudHost(
                 ...(merged && { merged }),
                 current() {
                     if (!observations.currentVisit(scope, document, visit))
-                        throw new Error("工作区访问已变更");
+                        throw new Error(cloudIssue.accessChanged);
                     requireEnabled(accountKey(owner), scope);
                 },
                 async read(page, run) {
@@ -531,7 +533,7 @@ export function createCloudHost(
         desktop,
         synchronize,
         async pending(scope: unknown, execute: Execute): Promise<PendingCloudWrite[]> {
-            if (typeof scope !== "string") throw new Error("无效的云端工作区");
+            if (typeof scope !== "string") throw new Error(cloudIssue.invalidWorkspace);
             const owner = await checkedOwner(scope, execute);
             requireEnabled(accountKey(owner), scope);
             return journal
@@ -548,16 +550,16 @@ export function createCloudHost(
         ) {
             const update = object<"account" | "id">(input);
             const scope = typeof input === "string" ? input : update?.account;
-            if (typeof scope !== "string") throw new Error("无效的云端工作区");
+            if (typeof scope !== "string") throw new Error(cloudIssue.invalidWorkspace);
             const check = accountCheck(document, scope);
-            const owner = await boardDesktopAccount(execute, "App 工作区不可用").catch(
+            const owner = await boardDesktopAccount(execute, cloudIssue.workspaceMissing).catch(
                 check.failed,
             );
             for (const read of blockers.pending(scope)) await read;
             check.requireAccess(scope, owner);
             if (typeof input === "string") return store(input);
             const id = typeof update?.id === "string" && cloudThreadId(scope, update.id);
-            if (!document || !update || !id) throw new Error("云端会话缺少当前原生轮次证据");
+            if (!document || !update || !id) throw new Error(cloudIssue.turnEvidence);
             requireActiveIdentity(scope, id, update);
             return observations.commit(scope, id, document, update, store);
         },
@@ -570,10 +572,10 @@ export function createCloudHost(
             return confirmations.get(revision) === event ? event.value : undefined;
         },
         async setWorkspace(input: unknown, execute: Execute) {
-            if (!isRecord(input)) throw new Error("云端工作区设置无效");
+            if (!isRecord(input)) throw new Error(cloudIssue.workspaceSettings);
             const { accountScope, enabled } = input;
             if (typeof accountScope !== "string" || typeof enabled !== "boolean")
-                throw new Error("云端工作区设置无效");
+                throw new Error(cloudIssue.workspaceSettings);
             const owner = await checkedOwner(accountScope, execute);
             if (allowed(accountKey(owner), accountScope) !== enabled) {
                 sync.stop(accountScope);

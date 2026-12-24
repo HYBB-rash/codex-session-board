@@ -17,6 +17,7 @@ import {
     matchesCloudChange,
 } from "../../../extensions/desktop/cloud-mutation.js";
 import { isThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
+import { cloudIssue } from "../../../i18n/wire/cloud.js";
 import { allowErrno, atomicWrite, withRecordLock } from "../../../installer/system-files.js";
 import { object } from "../../../object.js";
 import { runBoardStorageWrite } from "./storage-worker.js";
@@ -53,7 +54,7 @@ type CatalogueWrite =
 
 function cachedConversation(value: unknown, persisted = false) {
     const row = object<keyof CloudConversation>(value);
-    if (!validCloudOrigin(row?.origin)) throw new Error("客户端会话缺少来源依据");
+    if (!validCloudOrigin(row?.origin)) throw new Error(cloudIssue.originEvidence);
     const summary = cloudConversation({
         id: row?.id,
         title: row?.title,
@@ -88,23 +89,23 @@ function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
         !Array.isArray(conversations) ||
         !Array.isArray(projects)
     )
-        throw new Error("云端目录快照无效");
+        throw new Error(cloudIssue.catalogSnapshot);
     const cards = conversations.map((row) => cachedConversation(row, persisted));
     const directories = projects.map((entry: unknown) => {
         const { id, title } = object(entry) ?? {};
         if (!isCloudProjectId(id) || typeof title !== "string")
-            throw new Error("云端目录快照的项目无效");
+            throw new Error(cloudIssue.snapshotProject);
         return { id, title };
     });
     if (
         new Set(cards.map(({ id }) => id)).size !== cards.length ||
         new Set(directories.map(({ id }) => id)).size !== directories.length
     )
-        throw new Error("云端目录快照含重复 ID");
+        throw new Error(cloudIssue.snapshotDuplicate);
     const { conflicts, withdrawn } = object(value) ?? {};
     const revoked = checkedWithdrawals(withdrawn);
     if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(isThreadId)))
-        throw new Error("云端目录冲突记录无效");
+        throw new Error(cloudIssue.invalidConflict);
     return {
         checkedAt,
         conversations: cards.filter(({ id }) => !revoked.has(id)),
@@ -116,12 +117,12 @@ function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
 
 function storedCatalogue(input: unknown): Omit<CatalogueState, "confirmedAt"> {
     const source = object<"conversations">(input);
-    if (!Array.isArray(source?.conversations)) throw new Error("客户端目录快照无效");
+    if (!Array.isArray(source?.conversations)) throw new Error(cloudIssue.clientSnapshot);
     const unbound: UnboundRow[] = [];
     const conversations = source.conversations.filter((raw: unknown) => {
         const row = object<"id" | "origin">(raw);
         if (validCloudOrigin(row?.origin)) return true;
-        if (!isThreadId(row?.id)) throw new Error("客户端目录身份无效");
+        if (!isThreadId(row?.id)) throw new Error(cloudIssue.clientIdentity);
         unbound.push({ id: row.id, raw });
         return false;
     });
@@ -141,7 +142,7 @@ function saveCatalogue(file: string, { unbound, ...snapshot }: CatalogueState) {
 
 function checkedWithdrawals(value: unknown) {
     if (value === undefined) return new Set<ThreadId>();
-    if (!Array.isArray(value) || !value.every(isThreadId)) throw new Error("目录撤回记录无效");
+    if (!Array.isArray(value) || !value.every(isThreadId)) throw new Error(cloudIssue.withdrawals);
     return new Set<ThreadId>(value);
 }
 
@@ -327,7 +328,7 @@ function saveObservation(
 
 function catalogueStorage(directory: string) {
     function fileFor(scope: string) {
-        if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
+        if (!/^[\da-f]{64}$/.test(scope)) throw new Error(cloudIssue.invalidWorkspace);
         return join(directory, "cloud-catalogues", `${scope}.json`);
     }
 
@@ -348,7 +349,7 @@ function catalogueStorage(directory: string) {
             );
             return { ...snapshot, confirmedAt };
         } catch {
-            throw new Error("当前工作区的本机目录损坏，请从备份恢复");
+            throw new Error(cloudIssue.damagedCatalog);
         }
     }
 
@@ -451,7 +452,7 @@ export function cloudCatalogueStore(directory: string) {
 if (require.main === module) {
     const directory = process.argv[2];
     if (!directory || !process.getBuiltinModule("node:sqlite"))
-        throw new Error("Invalid cloud catalogue storage worker");
+        throw new Error(cloudIssue.catalogWorker);
     const [scope, update] = JSON.parse(readFileSync(0, "utf8")) as [string, CatalogueWrite];
     process.stdout.write(JSON.stringify(catalogueStorage(directory).write(scope, update)));
 }

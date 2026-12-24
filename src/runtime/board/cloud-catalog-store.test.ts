@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { isThreadId } from "../../extensions/desktop/identity.js";
+import { cloudIssue } from "../../i18n/wire/cloud.js";
 import { cloudCatalogueStore } from "./authority/cloud-catalog-store.js";
 
 const scope = "a".repeat(64);
@@ -99,7 +100,12 @@ test("the catalogue storage worker preserves confirmations without in-process SQ
     assert.deepEqual(store.snapshot(scope), saved);
     assert.throws(
         () => store.confirm(scope, id, { ...work, origin: "unsupported" }, change),
-        /缺少来源/,
+        (error: unknown) =>
+            error instanceof Error &&
+            "status" in error &&
+            error.status === 1 &&
+            "stderr" in error &&
+            String(error.stderr).includes(cloudIssue.originEvidence),
     );
     assert.deepEqual(store.snapshot(scope), saved);
     store.merge(scope, {

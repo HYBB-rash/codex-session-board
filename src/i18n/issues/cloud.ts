@@ -268,6 +268,110 @@ const cloudReason = messages({
         "en-US": "The cloud session catalog changed.",
         "zh-CN": "云端会话目录已变更",
     },
+    originEvidence: {
+        "en-US": "The client didn’t provide the session source.",
+        "zh-CN": "客户端会话缺少来源依据",
+    },
+    catalogSnapshot: { "en-US": "Invalid cloud catalog snapshot.", "zh-CN": "云端目录快照无效" },
+    snapshotProject: {
+        "en-US": "Invalid project in the cloud catalog snapshot.",
+        "zh-CN": "云端目录快照的项目无效",
+    },
+    snapshotDuplicate: {
+        "en-US": "The cloud catalog snapshot contains duplicate IDs.",
+        "zh-CN": "云端目录快照含重复 ID",
+    },
+    invalidConflict: {
+        "en-US": "Invalid conflict record in the cloud catalog.",
+        "zh-CN": "云端目录冲突记录无效",
+    },
+    clientSnapshot: { "en-US": "Invalid client catalog snapshot.", "zh-CN": "客户端目录快照无效" },
+    clientIdentity: {
+        "en-US": "Invalid entry ID in the client catalog.",
+        "zh-CN": "客户端目录身份无效",
+    },
+    withdrawals: {
+        "en-US": "Invalid access revocation record in the catalog.",
+        "zh-CN": "目录撤回记录无效",
+    },
+    invalidWorkspace: { "en-US": "Invalid cloud workspace.", "zh-CN": "无效的云端工作区" },
+    damagedCatalog: {
+        "en-US": "This workspace’s local catalog is damaged. Restore it from a backup.",
+        "zh-CN": "当前工作区的本机目录损坏，请从备份恢复",
+    },
+    catalogWorker: {
+        "en-US": "Invalid cloud catalogue storage worker",
+        "zh-CN": "无效的云端目录存储进程",
+    },
+    writeWorker: {
+        "en-US": "Invalid cloud write storage worker",
+        "zh-CN": "无效的云端写入存储进程",
+    },
+    writeOwner: {
+        "en-US": "Can’t verify the identity of the cloud write process.",
+        "zh-CN": "无法验证云端写入进程身份",
+    },
+    disabled: {
+        "en-US": "The cloud board is disabled for this workspace.",
+        "zh-CN": "此工作区的云端看板已停用",
+    },
+    workspaceMissing: {
+        "en-US": "The app’s workspace is unavailable.",
+        "zh-CN": "App 工作区不可用",
+    },
+    workspaceChanged: { "en-US": "The app’s workspace changed.", "zh-CN": "App 工作区已变更" },
+    rowChanged: { "en-US": "The session changed in the client.", "zh-CN": "客户端会话已变更" },
+    undoUnconfirmed: {
+        "en-US": "The client’s undo action hasn’t been verified yet.",
+        "zh-CN": "客户端撤销仍待核对",
+    },
+    accessChanged: { "en-US": "Workspace access changed.", "zh-CN": "工作区访问已变更" },
+    withdrawn: {
+        "en-US": "Access to this session has been revoked.",
+        "zh-CN": "当前会话访问已撤回",
+    },
+    identityPending: {
+        "en-US": "Session identity is awaiting verification.",
+        "zh-CN": "会话身份待核对",
+    },
+    archived: {
+        "en-US": "The session has been archived. Refresh and try again.",
+        "zh-CN": "会话已归档，请刷新后重试",
+    },
+    sessionOrigin: { "en-US": "The session source changed.", "zh-CN": "会话来源已变更" },
+    archivePending: {
+        "en-US": "Cloud session archiving needs verification. Refresh and try again.",
+        "zh-CN": "云端会话归档待核对，请刷新后重试",
+    },
+    clientOrigin: {
+        "en-US": "The session source changed in the client.",
+        "zh-CN": "客户端会话来源已变更",
+    },
+    archiveRecheck: {
+        "en-US": "The session changed. Refresh and confirm archiving again.",
+        "zh-CN": "会话已变更，请刷新后重新确认归档",
+    },
+    windowMissing: {
+        "en-US": "The current client window is unavailable.",
+        "zh-CN": "缺少当前客户端窗口",
+    },
+    invalidSync: { "en-US": "Invalid sync request.", "zh-CN": "同步请求无效" },
+    turnEvidence: {
+        "en-US": "The client hasn’t provided evidence of the current cloud session turn.",
+        "zh-CN": "云端会话缺少当前原生轮次证据",
+    },
+    workspaceSettings: {
+        "en-US": "Invalid cloud workspace settings.",
+        "zh-CN": "云端工作区设置无效",
+    },
+    nativeOrigin: {
+        "en-US": "The session source changed in the client. Check again.",
+        "zh-CN": "原生会话来源已变更，请重新核对",
+    },
+    evidenceUnavailable: {
+        "en-US": "The client’s turn evidence can’t be used for this action.",
+        "zh-CN": "此原生轮次证据无法用于当前操作",
+    },
 });
 
 export const cloudDiagnostics = pairDiagnostics(cloudIssue, (key) => cloudReason(key));
