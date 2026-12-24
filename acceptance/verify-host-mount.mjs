@@ -473,6 +473,14 @@ const fixture = `<!doctype html>
   const item = '[data-codex-enhancer-item="session-board"]';
   const page = '[data-codex-enhancer-page="session-board"]';
   const scrim = "[data-codex-enhancer-conversation-scrim]";
+  function checkDismissBackdrop(panel) {
+    const backdrop = panel.querySelector(scrim);
+    if (!backdrop || backdrop.tabIndex !== 0 || !backdrop.getAttribute("aria-label"))
+      throw new Error("the conversation backdrop lost keyboard dismissal or its accessible name");
+    if (backdrop.textContent.trim())
+      throw new Error("the conversation backdrop displayed a text control");
+    return backdrop;
+  }
   const loading = "[data-codex-enhancer-conversation-loading]";
   const settle = () => new Promise(resolve => setTimeout(resolve, 30));
   async function check(parent, label) {
@@ -705,6 +713,7 @@ const fixture = `<!doctype html>
     const cardRect = card.getBoundingClientRect();
     card.focus();
     const opened = openConversation(() => Promise.resolve(), card);
+    checkDismissBackdrop(openPage);
     const shell = openPage.querySelector(loading);
     if (!shell || !input.parentElement.inert || openPage.style.clipPath)
       throw new Error("loading did not keep the native conversation covered");
@@ -1137,6 +1146,7 @@ const fixture = `<!doctype html>
       }),
     }, card);
     await settle();
+    checkDismissBackdrop(openPage);
     if (!openPage.querySelector(loading) || watchedCloudPage)
       throw new Error("the cloud card opened with the previous conversation still displayed");
     const skeleton = document.createElement("div");
@@ -1519,8 +1529,8 @@ const fixture = `<!doctype html>
     workspace.removeAttribute("data-app-shell-workspace-row");
     await openWideConversation({openCard: async () => ({hostId: "local", threadId: "unverifiable"})}, origin);
     await new Promise(resolve => setTimeout(resolve, 450));
-    const safeClose = covered.querySelector(scrim);
-    if (covered.inert || !safeClose || !isClickable(safeClose.firstElementChild) ||
+    const safeClose = checkDismissBackdrop(covered);
+    if (covered.inert || !isClickable(safeClose) ||
         document.querySelector("[data-codex-enhancer-conversation-actions]"))
       throw new Error("an unverified destination gained a native return action or lost its close control");
     safeClose.click();

@@ -435,10 +435,7 @@ function placeOverlay(
     if (floating && !overlay.loading && actions) {
         frame.check(panel, viewport, firstVisible(`${ACTIVE_MAIN} ${TIMELINE_SCROLL}`));
     } else frame.cancel();
-    const label = scrim.firstElementChild;
-    const mounted = !!actions && !!viewport;
-    if (isHtmlElement(label)) label.hidden = mounted;
-    scrim.tabIndex = mounted ? -1 : 0;
+    scrim.tabIndex = actions && viewport ? -1 : 0;
     if (viewport) return;
     if (overlay.style.textContent) overlay.style.textContent = "";
     panel.style.clipPath = "";
@@ -692,11 +689,6 @@ function mountConversation(
     scrim.setAttribute("aria-label", "关闭会话");
     scrim.style.cssText =
         "position:absolute;inset:0;z-index:1;border:0;cursor:pointer;background:light-dark(#262d431b,#0b0c1070);color:inherit;font:inherit;-webkit-app-region:no-drag;";
-    const label = document.createElement("span");
-    label.textContent = "关闭会话";
-    label.style.cssText =
-        "position:absolute;top:6px;right:16px;padding:3px 10px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;background:Canvas;";
-    scrim.append(label);
     for (const edge of ["left", "right", "top", "bottom"]) {
         const region = document.createElement("span");
         region.setAttribute("data-edge", edge);
