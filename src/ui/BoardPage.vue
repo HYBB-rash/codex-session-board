@@ -72,17 +72,17 @@
             {{ board?.pluginUpdate.view.message }}
         </div>
         <ActiveFilters v-if="board" :filters="board.filters" :visibility="board.inProgressHidden" />
-        <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
+        <nav class="jump" id="jump" :aria-label="columnText('jump')"></nav>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
         <div id="board-workspace" @focusin="revealBoardControl">
             <EmptyBoard v-if="board" :board="board" />
             <section
                 class="board-viewport"
                 id="board-viewport"
-                aria-label="横向滚动查看状态列"></section>
+                :aria-label="columnText('scroll')"></section>
         </div>
         <details class="unplaced" id="unplaced" hidden>
-            <summary id="unplaced-summary">未归列会话</summary>
+            <summary id="unplaced-summary"></summary>
             <div class="session-index">
                 <div id="unplaced-cards" class="cards"></div>
                 <div v-for="session in summaries" :key="session.id" class="session-summary">
@@ -310,6 +310,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
+import { columnText } from "../i18n/columns";
 import { getLocale } from "../i18n/core";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";

@@ -1,17 +1,14 @@
 import type { CloudArchiveSelection } from "../extensions/desktop/cloud-mutation.js";
 import type { Card, RecoveringSession } from "../extensions/service.js";
 import { isCloudState } from "../extensions/session-intent.js";
+import { common } from "../i18n/common.js";
+import { formatDateTime } from "../i18n/core.js";
 import type { BoardSnapshot } from "./controller";
 
 export function sessionDate(value?: number | null) {
-    return value
-        ? new Date(value * 1000).toLocaleString("zh-CN", {
-              month: "numeric",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-          })
-        : "尚未读取";
+    return value && Number.isFinite(value) && Math.abs(value) <= 8640000000000
+        ? formatDateTime(value * 1000)
+        : common("notRead");
 }
 
 type CardRevision = Pick<Card, "version" | "inputVersion" | "sectionVersion" | "note">;

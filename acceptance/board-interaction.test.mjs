@@ -1267,7 +1267,7 @@ function replySortControls(find) {
         find('#column-review article.card button[data-action="preview"]').textContent.trim();
     const date = () => {
         requireInBrowser(!find("#column-review article.card time"), "date leaked into card");
-        return trigger().title.split("按").at(-1);
+        return trigger().dataset.sortField;
     };
     const refresh = async () => {
         const button = find("#refresh");
@@ -1279,12 +1279,10 @@ function replySortControls(find) {
             "refresh did not settle",
         );
     };
-    async function choose(label) {
+    async function choose(id) {
         await until(() => !trigger().disabled, "sort save did not settle");
         trigger().click();
-        const option = Array.from(find("#sort-review").querySelectorAll("button")).find(
-            (button) => button.textContent.trim() === label,
-        );
+        const option = find(`#sort-review [data-option-id="${id}"]`);
         option.click();
     }
     return { trigger, first, date, refresh, choose };
@@ -1292,9 +1290,9 @@ function replySortControls(find) {
 
 async function checkReplySort({ find }, { calls, setReplyTimes }) {
     const { trigger, first, date, refresh, choose } = replySortControls(find);
-    await choose("旧的在前");
+    await choose("asc");
     await until(() => first() === "较早更新", "creation order did not update");
-    await choose("最近对话更新");
+    await choose("recent_reply_at");
     const scope = await until(
         () => calls.find(({ name }) => name === "board_reply_sort_scope"),
         "history scope was not reported",
@@ -1302,19 +1300,19 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
     requireInBrowser(JSON.parse(scope.args.ids).length === 2, "history scope is incomplete");
     requireInBrowser(trigger().value === "asc", "changing basis reset the direction");
     requireInBrowser(
-        first() === "较早更新" && date().startsWith("创建时间"),
+        first() === "较早更新" && date() === "created_at",
         "partial history moved a card",
     );
     setReplyTimes([70, 90]);
     await refresh();
     await until(
-        () => first() === "验收会话" && date().startsWith("最近对话更新"),
+        () => first() === "验收会话" && date() === "recent_reply_at",
         "confirmed history did not take over",
     );
     setReplyTimes([undefined, 40]);
     await refresh();
     requireInBrowser(
-        first() === "验收会话" && date().startsWith("最近对话更新"),
+        first() === "验收会话" && date() === "recent_reply_at",
         "partial refresh discarded confirmed order",
     );
     const reports = () => calls.filter(({ name }) => name === "board_reply_sort_scope");
@@ -1322,7 +1320,7 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
     setReplyTimes([undefined, 40], "reconnected");
     await refresh();
     requireInBrowser(
-        first() === "较早更新" && date().startsWith("创建时间"),
+        first() === "较早更新" && date() === "created_at",
         "an old client visit leaked reply timing into its replacement",
     );
     await until(() => reports().length === 2, "replacement client did not renew reply scope");
@@ -1333,16 +1331,16 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
     setReplyTimes([null, 90]);
     await refresh();
     await until(
-        () => first() === "较早更新" && date().startsWith("最近对话更新"),
+        () => first() === "较早更新" && date() === "recent_reply_at",
         "missing reply did not sort last",
     );
-    await choose("新的在前");
+    await choose("desc");
     await until(() => trigger().value === "desc", "descending reply order did not settle");
     requireInBrowser(first() === "较早更新", "descending order moved a missing date first");
     setReplyTimes([110, 90]);
     await refresh();
     await until(() => first() === "验收会话", "completed reply did not move to the front");
-    await choose("创建时间");
+    await choose("created_at");
     setReplyTimes([110, 130]);
     await refresh();
     requireInBrowser(first() === "验收会话", "completed reply moved a creation-ordered card");
@@ -1621,11 +1619,16 @@ function visibilitySnapshot(stage) {
 }
 
 function requireStatusCounts(find, expected) {
-    const counts = [...find("#jump").querySelectorAll("[data-state]")].map((item) =>
-        item.textContent.trim().replace(/\s+/gu, " "),
+    const counts = [...find("#jump").querySelectorAll("[data-state]")].map((item) => [
+        item.dataset.state,
+        Number(item.dataset.count),
+    ]);
+    const states = ["in_progress", "review", "deferred", "blocked"];
+    requireInBrowser(
+        counts.length === states.length &&
+            counts.every(([id, count], index) => id === states[index] && count === expected[index]),
+        `expected status counts ${expected}, got ${counts}`,
     );
-    const actual = counts.join(" · ");
-    requireInBrowser(actual === expected, `expected status counts ${expected}, got ${actual}`);
 }
 
 async function checkHiddenActivity({ find }, hidden) {
@@ -1634,7 +1637,7 @@ async function checkHiddenActivity({ find }, hidden) {
         find("#count").title === "当前主机范围共 4 条";
     await fetch("/stage/1");
     await until(fourSessions, "new sessions were not read", 160);
-    requireStatusCounts(find, "进行中 3 · 待审阅 1 · 待处理 0 · 已阻塞 0");
+    requireStatusCounts(find, [3, 1, 0, 0]);
     requireInBrowser(hidden() && !find("#unplaced .card"), "new running sessions became visible");
     await fetch("/stage/2");
     await until(
@@ -1644,7 +1647,7 @@ async function checkHiddenActivity({ find }, hidden) {
         "transitioned sessions did not reach visible columns",
         160,
     );
-    requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireStatusCounts(find, [1, 2, 0, 1]);
     requireInBrowser(hidden() && fourSessions(), "poll reset hidden state or count");
 }
 
@@ -1683,18 +1686,18 @@ async function checkFilteredCounts({ child, find }) {
         await Promise.resolve();
     };
     await select("host", "local");
-    requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 0");
+    requireStatusCounts(find, [1, 2, 0, 0]);
     await select("project", "project:fixture");
-    requireStatusCounts(find, "进行中 0 · 待审阅 2 · 待处理 0 · 已阻塞 0");
+    requireStatusCounts(find, [0, 2, 0, 0]);
     find("#filter-toggle").click();
     const search = find("#search");
     await until(() => child.document.activeElement === search, "search did not receive focus");
     search.value = "夹具会话 4";
     search.dispatchEvent(new child.Event("input", { bubbles: true }));
-    requireStatusCounts(find, "进行中 0 · 待审阅 0 · 待处理 0 · 已阻塞 0");
+    requireStatusCounts(find, [0, 0, 0, 0]);
     find("#search-all-projects").click();
     requireInBrowser(search.value === "夹具会话 4", "widening search lost the query");
-    requireStatusCounts(find, "进行中 1 · 待审阅 0 · 待处理 0 · 已阻塞 0");
+    requireStatusCounts(find, [1, 0, 0, 0]);
     await until(
         () =>
             find("#count").textContent === "找到 1 条" &&
@@ -1703,12 +1706,12 @@ async function checkFilteredCounts({ child, find }) {
     );
     find("#filter-toggle").click();
     await select("host", "host:remote-ssh:fixture");
-    requireStatusCounts(find, "进行中 0 · 待审阅 0 · 待处理 0 · 已阻塞 1");
+    requireStatusCounts(find, [0, 0, 0, 1]);
     await select("history", "cached");
-    requireStatusCounts(find, "进行中 1 · 待审阅 0 · 待处理 0 · 已阻塞 0");
+    requireStatusCounts(find, [1, 0, 0, 0]);
     await select("history", "active");
     await select("host", "all");
-    requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireStatusCounts(find, [1, 2, 0, 1]);
     requireInBrowser(!find("#column-in_progress"), "a filter restored the hidden column");
 }
 
@@ -1736,7 +1739,7 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
     await until(() => toggle.textContent === "Show In progress", "English hidden action missing");
     chooseOption(reopened("#language-filter"), "auto");
     await until(() => reopened("#language-filter").dataset.value === "auto", "follow failed");
-    requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireStatusCounts(reopened, [1, 2, 0, 1]);
     reopened("#view-open").click();
     toggle.focus();
     toggle.click();
@@ -1752,7 +1755,7 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
             !reopened(".column:not(.in_progress) .running-ring"),
         "restoring the column lost the running status or marked completed work",
     );
-    requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireStatusCounts(reopened, [1, 2, 0, 1]);
     requireInBrowser(
         reopened('#jump button[data-state="in_progress"]'),
         "restored jump is missing",
@@ -1797,7 +1800,7 @@ async function visibilityFixture() {
         const running = await until(() => find("#column-in_progress"), "default column missing");
         requireInBrowser(running.querySelector(".running-ring"), "running status missing");
         checkScopedBoardStyles(controls);
-        requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
+        requireStatusCounts(find, [1, 1, 0, 0]);
         requireInBrowser(!find("#jump").offsetHeight, "redundant wide status counts");
         requireInBrowser(!find("#count").offsetHeight, "search total outside search");
         const language = find("#language-filter");
@@ -1807,6 +1810,16 @@ async function visibilityFixture() {
             () => find("#in-progress-visibility").textContent === "Hide In progress",
             "English action missing",
         );
+        requireInBrowser(
+            [...find("#jump").children].map((item) => item.textContent.trim()).join("|") ===
+                "In progress 1|To review 1|Deferred 0|Blocked 0",
+            "English counts missing",
+        );
+        requireInBrowser(
+            find("#column-review .column-count").ariaLabel === "1 session" &&
+                find("#column-blocked .column-count").ariaLabel === "0 sessions",
+            "English plural missing",
+        );
         chooseOption(language, "zh-CN");
         await until(
             () => find("#in-progress-visibility").textContent === "隐藏进行中",
@@ -1815,6 +1828,11 @@ async function visibilityFixture() {
         requireInBrowser(
             find("#column-in_progress") === running && find("#language-filter") === language,
             "changing language remounted the board or the menu",
+        );
+        requireInBrowser(
+            [...find("#jump").children].map((item) => item.textContent.trim()).join("|") ===
+                "进行中 1|待审阅 1|待处理 0|已阻塞 0",
+            "Chinese counts missing",
         );
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
@@ -1834,7 +1852,7 @@ async function visibilityFixture() {
                 find("#column-review").offsetWidth > width,
             "hiding did not remove the column and jump or free space",
         );
-        requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
+        requireStatusCounts(find, [1, 1, 0, 0]);
         await until(
             () =>
                 find("#count").textContent === "找到 2 条" &&

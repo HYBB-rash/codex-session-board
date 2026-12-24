@@ -7,7 +7,7 @@
     @keydown.enter="$event.repeat && $event.preventDefault()"
     :aria-label="description"
     :title="description"
-    :value="preference.direction"
+    :data-sort-field="activeField" :value="preference.direction"
     :disabled="disabled || submitting">
     <span v-if="custom" class="sort-label" aria-hidden="true">{{ shortLabel }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span>
     <BoardIcon name="more"/>
@@ -15,14 +15,14 @@
 <RadioMenu
     :bindings="menuBindings"
     :id="`sort-${state}`"
-    :label="`${label}排序`"
-    :title="recentReplySort ? '时间方向' : `按${timeLabel}`"
+    :label="columnText('menu', {state: label})"
+    :title="recentReplySort ? columnText('direction') : columnText('by', {field: timeLabel})"
     :options="directions"
     :selected="preference.direction"
     :choose="choose">
     <RadioOptions
         v-if="recentReplySort"
-        title="排序依据"
+        :title="columnText('field')"
         :options="fields"
         :selected="preference.field"
         :choose="chooseField"/>
@@ -32,25 +32,25 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 import { defaultSessionSort } from "../extensions/column-sort.js";
+import { columnText } from "../i18n/columns";
 import { BoardIcon } from "./browse/icon";
 import { RadioMenu, RadioOptions, usePositionedMenu } from "./shared/positioned-menu";
-import { type Direction, type SortMenuProps, type TimeField, timeLabels } from "./sorting";
+import type { Direction, SortMenuProps, TimeField } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
-const timeLabel = computed(() => timeLabels[props.preference.field]);
+const timeLabel = computed(() => columnText(props.preference.field));
 const custom = computed(() => props.preference.field !== defaultSessionSort.field ||
     props.preference.direction !== defaultSessionSort.direction);
 const activeField = computed(() => props.effectiveField ?? props.preference.field);
-const shortLabel = computed(() => ({ updated_at: "更新", created_at: "创建", recent_reply_at: "最近回复" })[activeField.value]);
+const shortLabel = computed(() => columnText(`${activeField.value}_short`));
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");
-const labels = { desc: "新的在前", asc: "旧的在前" };
 const description = computed(() => {
-    const order = `按${timeLabels[activeField.value]}排序，${labels[props.preference.direction]}`;
-    const pending = activeField.value !== props.preference.field ? `正在读取${timeLabel.value}，当前` : "";
-    return `${props.label}列更多操作，${pending}${order}`;
+    const args = {state: props.label, field: columnText(activeField.value), order: columnText(props.preference.direction)};
+    return activeField.value === props.preference.field ? columnText("order", args)
+        : columnText("pending", {...args, pending: timeLabel.value});
 });
-const directions = (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: labels[id] }));
-const fields = (["created_at", "recent_reply_at"] as const).map((id) => ({ id, name: timeLabels[id] }));
+const directions = computed(() => (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: columnText(id) })));
+const fields = computed(() => (["created_at", "recent_reply_at"] as const).map((id) => ({ id, name: columnText(id) })));
 const { expanded, show, close, menuBindings, triggerBindings } =
     usePositionedMenu(trigger);
 const submitting = ref(false);

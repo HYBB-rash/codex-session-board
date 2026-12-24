@@ -9,11 +9,11 @@
 </Teleport>
 <Teleport v-if="!onlyPlain" :to="layout.jump">
     <template v-for="column in model.columns" :key="column.state">
-        <span v-if="hidden(column)" class="state-count" :data-state="column.state">
-            {{ column.label }} {{ column.sessions.length }}
+        <span v-if="hidden(column)" class="state-count" :data-count="column.sessions.length" :data-state="column.state">
+            {{ stateName(column.state) }} {{ formatNumber(column.sessions.length) }}
         </span>
-        <button v-else type="button" :data-state="column.state" @click="layout.jumpTo(column.state)">
-            {{ column.label }} {{ column.sessions.length }}
+        <button v-else type="button" :data-count="column.sessions.length" :data-state="column.state" @click="layout.jumpTo(column.state)">
+            {{ stateName(column.state) }} {{ formatNumber(column.sessions.length) }}
         </button>
     </template>
 </Teleport>
@@ -21,7 +21,7 @@
     id="board"
     class="board"
     :data-only-plain="onlyPlain || undefined"
-    aria-label="会话状态看板"
+    :aria-label="columnText('board')"
     @dragover="dependencies.drag.track"
     @dragleave="dependencies.drag.leaveBoard">
     <section
@@ -37,16 +37,16 @@
             },
         ]"
         :data-state="column.state"
-        :aria-label="column.label"
+        :aria-label="stateName(column.state)"
         v-on="columnDrag(column.state)">
         <div class="column-heading">
-            <h2>{{ column.label }}</h2>
-            <span class="column-count" :aria-label="`${column.sessions.length} 条会话`">
-                {{ column.sessions.length }}
+            <h2>{{ stateName(column.state) }}</h2>
+            <span class="column-count" :aria-label="common('count', {count: column.sessions.length})">
+                {{ formatNumber(column.sessions.length) }}
             </span>
             <ColumnSort
                 :state="column.state"
-                :label="column.label"
+                :label="stateName(column.state)"
                 :preference="column.preference"
                 :effective-field="column.effectiveField"
                 :recent-reply-sort="column.recentReplySort"
@@ -64,10 +64,10 @@
                     :dependencies="dependencies"/>
                 <button v-else type="button" class="quiet running-fold"
                         :class="{ single: row.remaining === 1 }"
-                        :aria-expanded="row.expanded" aria-description="进行中"
+                        :aria-expanded="row.expanded" :aria-description="stateName('in_progress')" :data-remaining="row.remaining"
                         @keydown.enter="$event.repeat && $event.preventDefault()"
                         @click="row.toggle">
-                    {{ row.expanded ? "收起" : `展开其余 ${row.remaining} 个` }}
+                    {{ row.expanded ? columnText("collapse") : columnText("expand", {count: row.remaining}) }}
                     <span class="dropdown-arrow" aria-hidden="true"></span>
                 </button>
             </template>
@@ -78,6 +78,9 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { columnText } from "../i18n/columns";
+import { common, stateName } from "../i18n/common";
+import { formatNumber } from "../i18n/core";
 import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";

@@ -1,4 +1,6 @@
 import { defineComponent, onMounted, ref } from "vue";
+import { columnText } from "../i18n/columns";
+import { stateName } from "../i18n/common";
 import { BoardIcon } from "./browse/icon";
 import type { BoardControls, BoardModel } from "./columns";
 import {
@@ -8,7 +10,7 @@ import {
     cloudSourceLabels,
 } from "./session";
 import { type Command, CommandMenu } from "./shared/command-menu";
-import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
+import { cardSortTime, type TimeField, validTime } from "./sorting";
 
 export interface SessionCardProps {
     session: BoardSession;
@@ -34,12 +36,14 @@ function placementCommands(props: SessionCardActions) {
         session.cloudExecution === props.session.cloudExecution &&
         !dependencies.editorOpen() &&
         !dependencies.drag.source;
-    for (const { state, label } of model.columns) {
+    for (const { state } of model.columns) {
         if (session.state === state || !canChooseSessionState(session, state)) continue;
         const move = {
             id: `move-${state}`,
             name:
-                !session.cloudManaged && session.state === "deferred" ? "取消搁置" : `移到${label}`,
+                !session.cloudManaged && session.state === "deferred"
+                    ? columnText("reverse")
+                    : columnText("move", { state: stateName(state) }),
             valid,
             run: () => dependencies.move(session, state),
         };
@@ -133,7 +137,7 @@ const SessionInfo = defineComponent(
                         const date = dependencies.date(value);
                         return (
                             <div key={field}>
-                                {timeLabels[field]}　
+                                {columnText(field)}　
                                 <time datetime={new Date(value * 1000).toISOString()}>{date}</time>
                                 {field === timeField && session.state && " · 当前排序"}
                             </div>

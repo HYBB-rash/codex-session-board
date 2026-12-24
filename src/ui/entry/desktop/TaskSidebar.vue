@@ -24,20 +24,20 @@
     </p>
     <component
         v-for="group in groups"
-        :key="group.label || 'sessions'"
-        :is="group.label ? 'details' : 'div'"
+        :key="group.id" :data-task-group="group.id"
+        :is="group.id !== 'plain' ? 'details' : 'div'"
         class="task-group"
-        :open="group.label ? (openByStatus[group.state] ?? group.state !== '') : undefined"
-        :data-task-state="group.label ? group.state : undefined"
+        :open="group.id !== 'plain' ? (openByStatus[group.id] ?? group.state !== '') : undefined"
+        :data-task-state="group.id !== 'plain' ? group.state : undefined"
         :data-drop-target="destination === group.state || undefined"
         @pointerdown.capture="layout.hold"
-        v-on="group.label ? groupListeners(group.state) : {}">
-        <summary v-if="group.label" class="task-disclosure">
-            <span>{{ group.label }}</span><small v-if="group.sessions.length" class="task-count">{{ group.sessions.length }}</small>
+        v-on="group.id !== 'plain' ? groupListeners(group.id, group.state) : {}">
+        <summary v-if="group.id !== 'plain'" class="task-disclosure">
+            <span>{{ group.state ? stateName(group.state) : common("unplaced") }}</span><small v-if="group.sessions.length" class="task-count" :aria-label="common('count', {count: group.sessions.length})">{{ formatNumber(group.sessions.length) }}</small>
         </summary>
-        <ul v-if="group.sessions.length || layout.tracks(group.label)" class="task-list" :style="layout.tracks(group.label)">
+        <ul v-if="group.sessions.length || layout.tracks(group.id)" class="task-list" :style="layout.tracks(group.id)">
             <li v-for="{ card, progress, blocked, pinnedAt } in group.sessions" :key="sessionVisitKey(card)"
-                :style="layout.row(group.label, card)" data-side-chat-host>
+                :style="layout.row(group.id, card)" data-side-chat-host>
                 <div class="task-row" @pointerenter="archive.enter(card)" @pointerleave="archive.leave">
                     <button
                         class="task-title"
@@ -122,8 +122,10 @@ import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplat
 import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
-import type { BoardState } from "../../../extensions/placement";
-import { getLocale } from "../../../i18n/core";
+import { activePlacement, type BoardState } from "../../../extensions/placement";
+import { columnText } from "../../../i18n/columns";
+import { common, stateName } from "../../../i18n/common";
+import { formatDateTime, formatNumber, getLocale } from "../../../i18n/core";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import ResultBubble from "../../archive/ResultBubble.vue";
 import { BoardIcon } from "../../browse/icon";
@@ -212,10 +214,10 @@ const groups = computed(() => {
     const other = unplaced.filter((card) => !card.cloudSource);
     const work = unplaced.filter((card) => card.cloudSource);
     const onlyPlain = other.length && !work.length && columns.every((column) => !column.sessions.length);
-    const ordered = [
-        ...(other.length ? [{ state: "", label: "", sessions: other }] : []),
-        ...(onlyPlain ? [] : columns.sort((a, b) => sidebarOrder.indexOf(a.state) - sidebarOrder.indexOf(b.state))),
-        ...(work.length ? [{ state: "", label: "未归列会话", sessions: work }] : []),
+    const ordered: {id: BoardState | "plain" | "unplaced-work"; state: BoardState | ""; sessions: BoardSession[]}[] = [
+        ...(other.length ? [{ id: "plain", state: "", sessions: other } as const] : []),
+        ...(onlyPlain ? [] : columns.sort((a, b) => sidebarOrder.indexOf(a.state) - sidebarOrder.indexOf(b.state)).map((column) => ({ ...column, id: column.state }))),
+        ...(work.length ? [{ id: "unplaced-work", state: "", sessions: work } as const] : []),
     ];
     return ordered.map((group) => ({
         ...group,
@@ -254,9 +256,10 @@ const { Info, request: showInfo, close: closeInfo } = useTaskInfo(useTemplateRef
     const card = projected.value?.sessions.find((row) => !row.archived && matchesSession(target, row));
     if (!card) return;
     const project = confirmedSidebarProject(card);
+    const state = activePlacement(card.state);
     return {
         card,
-        state: (card.state && taskStates.value[card.state]) || "未归列",
+        state: state ? stateName(state) : columnText("unplaced"),
         project: project === undefined ? "项目待确认" : project === null ? "日常会话" :
             card.cloudProject || projectNames.value.get(projectScope(project)) || "项目名称暂不可读",
         blocked: archive.status(card).blocked,
@@ -282,9 +285,9 @@ watch(
     { immediate: true, flush: "post" },
 );
 
-function groupListeners(state: string) {
+function groupListeners(id: string, state: string) {
     return {
-        toggle: (event: Event) => rememberGroup(state, event),
+        toggle: (event: Event) => rememberGroup(id, event),
         dragover: (event: DragEvent) => dragOver(state, event),
         dragleave: (event: DragEvent) => dragLeave(state, event),
         drop: (event: DragEvent) => drop(state, event),
@@ -383,7 +386,7 @@ function current(card: BoardSession) {
 }
 
 async function save(card: BoardSession, state: string) {
-    if (!current(card)) throw new Error("当前无法保存，请刷新后重试。");
+    if (!current(card)) throw new Error(columnText("moving"));
     openByStatus.value[state] = true;
     await saveSessionEdit({
         changes,
@@ -407,10 +410,10 @@ async function save(card: BoardSession, state: string) {
 }
 
 function cachedLabel(card: BoardSession) {
-    if (card.cloudSource) return "上次确认，客户端待核对";
+    if (card.cloudSource) return columnText("cached");
     return card.taskStateConfirmedAt
-        ? `离线，确认于 ${new Date(card.taskStateConfirmedAt * 1000).toLocaleString()}`
-        : "离线，尚未确认";
+        ? columnText("offline", {time: formatDateTime(card.taskStateConfirmedAt * 1000)})
+        : columnText("unknown");
 }
 
 onMounted(() => {

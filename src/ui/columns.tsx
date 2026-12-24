@@ -63,7 +63,7 @@ export function mountBoard(elements: BoardElements, dependencies: BoardDependenc
     const { viewport } = elements;
     const moving = new WeakSet<Element>();
     const reading = createReadingOrder(viewport, dependencies);
-    const layout = createBoardLayout(elements, moving);
+    const layout = createBoardLayout(elements, moving, dependencies.signal);
     const drag = createCardDrag(viewport, dependencies);
     const controls: BoardControls = {
         ...dependencies,

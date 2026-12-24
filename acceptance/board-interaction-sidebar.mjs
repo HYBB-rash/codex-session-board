@@ -381,6 +381,28 @@ export async function exerciseSidebarGroups() {
         );
         review.querySelector("summary").click();
         check(!review.open && !q(".task-title").checkVisibility(), "group did not collapse");
+        const launcher = q("#board-expand");
+        const title = q(".task-title");
+        launcher.focus();
+        for (const [language, label] of [
+            ["zh-CN", "待审阅"],
+            ["en-US", "To review"],
+            ["zh-CN", "待审阅"],
+        ]) {
+            document.documentElement.lang = language;
+            await until(
+                () => review.querySelector("summary span").textContent === label,
+                "language change lost group",
+            );
+            check(
+                !review.open &&
+                    q(".task-title") === title &&
+                    launcher.getRootNode().activeElement === launcher &&
+                    calls.length === count &&
+                    review.querySelector(".task-count") === counter,
+                "language change lost identity/focus or requested native work",
+            );
+        }
         review.querySelector("summary").click();
         update({ hasUnreadTurn: true });
         await until(() => q(".session-unread"), "unread marker lost");

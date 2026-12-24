@@ -394,7 +394,7 @@ async function checkRunningToggle({ root, count, rows, runs, fold, calls }) {
         first.length === 5 &&
             first.every((node, i) => node.dataset.id === runs[i].id) &&
             root.querySelectorAll(".running-ring").length === 5 &&
-            fold()?.textContent.trim() === "展开其余 10 个" &&
+            fold()?.dataset.remaining === "10" &&
             fold().ariaExpanded === "false",
         "default running stack did not retain the first five sorted cards",
     );
@@ -407,7 +407,7 @@ async function checkRunningToggle({ root, count, rows, runs, fold, calls }) {
     requireInBrowser(
         rows().every((node, i) => node.dataset.id === runs[i].id) &&
             button.ariaExpanded === "true" &&
-            button.textContent.trim() === "收起" &&
+            button.getAttribute("aria-expanded") === "true" &&
             root.activeElement === button &&
             Math.abs(button.getBoundingClientRect().top - top) < 1,
         "expansion moved the control or changed order",
@@ -451,14 +451,14 @@ async function checkRunningTransitions({ root, find, count, rows, runs, sessions
     requireInBrowser(
         find(`#column-review [data-id="${runs[11].id}"]`) &&
             find(`#column-blocked [data-id="${runs[14].id}"]`) &&
-            fold().textContent.trim() === "展开其余 8 个" &&
+            fold().dataset.remaining === "8" &&
             root.activeElement === review,
         "a hidden completion or blocker went missing or stole focus",
     );
     sessions.splice(1, 9);
     refresh();
     await until(() => count() === "6", "six sessions missing");
-    requireInBrowser(fold()?.textContent.trim() === "展开其余 1 个", "sixth card not folded");
+    requireInBrowser(fold()?.dataset.remaining === "1", "sixth card not folded");
     fold().focus();
     sessions.splice(1, 1);
     refresh();

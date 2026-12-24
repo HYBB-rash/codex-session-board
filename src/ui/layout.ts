@@ -1,3 +1,5 @@
+import { columnText } from "../i18n/columns";
+import { onLocale } from "../i18n/core";
 import { createColumnViewport } from "./column-viewport";
 import { type BoardFrame, focusedCard, sameVisit } from "./reading-order";
 import { cardSelector } from "./session";
@@ -182,6 +184,7 @@ function captureExpanded(cards: HTMLElement[], frame: BoardFrame) {
 export function createBoardLayout(
     { viewport, unplaced, jump, filters }: BoardElements,
     moving: WeakSet<Element>,
+    signal: AbortSignal,
 ) {
     viewport.tabIndex = 0;
     const root = viewport.getRootNode() as ShadowRoot | Document;
@@ -199,6 +202,11 @@ export function createBoardLayout(
     const columnCards = (column: HTMLElement) => requiredElement(column, ".cards");
     const fallback = () =>
         unplaced.hidden ? requiredElement(filters, "#project-filter") : unplacedSummary;
+    let count = 0;
+    function updateCount() {
+        unplacedSummary.textContent = columnText("unplacedCount", { count });
+    }
+    onLocale(updateCount, signal);
     let unplacedBeforeSearch: boolean | undefined;
 
     function revealUnplacedSearch(searching: boolean) {
@@ -231,9 +239,9 @@ export function createBoardLayout(
         const restoreUnplacedScroll = captureScroll(index);
         const restoreFocus = captureCardFocus(root, fallback, frame, moving);
         const restoreExpanded = captureExpanded(previous, frame);
-        const count = model.unplaced.length + model.summaryCount;
+        count = model.unplaced.length + model.summaryCount;
         unplaced.hidden = !count;
-        unplacedSummary.textContent = `未归列会话 ${count}`;
+        updateCount();
         revealUnplacedSearch(model.searching);
         const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
         const focusedFold = viewport.querySelector(".running-fold:focus");

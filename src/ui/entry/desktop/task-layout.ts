@@ -2,7 +2,7 @@ import { onBeforeUnmount, type Ref, shallowRef, watch } from "vue";
 import { sidebarDetached } from "../../../sidebar/contract";
 import { type BoardSession, sessionVisitKey } from "../../session";
 
-type Group = { label: string; sessions: { card: BoardSession }[] };
+type Group = { id: string; sessions: { card: BoardSession }[] };
 type Slots = { tracks: string; positions: Map<string, number> };
 
 export function useTaskLayout(
@@ -23,7 +23,7 @@ export function useTaskLayout(
             const positions = new Map(
                 group.sessions.map(({ card }, i) => [sessionVisitKey(card), i + 1]),
             );
-            layout.set(group.label, { tracks, positions });
+            layout.set(group.id, { tracks, positions });
         }
         slots.value = layout;
     });
@@ -63,14 +63,14 @@ export function useTaskLayout(
     );
     onBeforeUnmount(release);
 
-    function tracks(label: string) {
-        const rows = slots.value?.get(label)?.tracks;
+    function tracks(id: string) {
+        const rows = slots.value?.get(id)?.tracks;
         return rows && rows !== "none" ? { gridTemplateRows: rows } : undefined;
     }
 
-    function row(label: string, card: BoardSession) {
+    function row(id: string, card: BoardSession) {
         if (!slots.value) return;
-        const gridRow = slots.value.get(label)?.positions.get(sessionVisitKey(card));
+        const gridRow = slots.value.get(id)?.positions.get(sessionVisitKey(card));
         return gridRow ? { gridRow } : { display: "none" };
     }
 

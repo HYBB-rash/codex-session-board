@@ -1,17 +1,13 @@
 import { errorText } from "../error-text.js";
 import { type SortPreference, sessionColumnSort } from "../extensions/column-sort.js";
 import { isCloudState } from "../extensions/session-intent.js";
+import { columnText } from "../i18n/columns";
+import { stateName } from "../i18n/common";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import { type BoardSession, sessionVisitKey } from "./session";
 
 export type Direction = SortPreference["direction"];
 export type TimeField = SortPreference["field"];
-export const timeLabels: Record<TimeField, string> = {
-    updated_at: "更新时间",
-    created_at: "创建时间",
-    recent_reply_at: "最近对话更新",
-};
-
 const timeProperties = {
     updated_at: "updatedAt",
     created_at: "createdAt",
@@ -82,11 +78,10 @@ export function groupSessionColumns(
         } as const;
     }
     return {
-        columns: Object.entries(states)
-            .filter(([state]) => isCloudState(state))
-            .map(([state, label]) => ({
+        columns: Object.keys(states)
+            .filter(isCloudState)
+            .map((state) => ({
                 state,
-                label,
                 ...ordered(state),
             })),
         unplaced: ordered(null).sessions,
@@ -141,7 +136,7 @@ function confirmedSort(result: SortResult | null, state: string, preference: Sor
         !Number.isSafeInteger(saved.version) ||
         saved.version < preference.version
     )
-        throw new Error("排序回执无法确认，请刷新核对。");
+        throw new Error(columnText("invalid"));
     return saved;
 }
 
@@ -162,9 +157,14 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             if (ports.snapshot().columnSorts !== staged) return;
             const saved = confirmedSort(result, state, preference);
             ports.showSorts({ ...previous, [state]: saved });
-            const order = saved.direction === "asc" ? "旧的在前" : "新的在前";
-            const label = ports.snapshot().states[state];
-            ports.announce(`${label}已选择${timeLabels[saved.field]}，${order}。`);
+            if (isCloudState(state))
+                ports.announce(
+                    columnText("selected", {
+                        state: stateName(state),
+                        field: columnText(saved.field),
+                        order: columnText(saved.direction),
+                    }),
+                );
         } catch (error) {
             if (ports.snapshot().columnSorts !== staged) return;
             ports.showSorts(previous);
