@@ -1,4 +1,5 @@
 import type { BoardService } from "../../extensions/service.js";
+import type { diagnosticLabel } from "../../i18n/health.js";
 import type { BoardCatalog, HostCatalog, HostIdentity, HostOption } from "../browse/scope";
 import type { BoardSnapshot } from "../controller";
 
@@ -33,8 +34,9 @@ export interface BoardHealth extends HostHealth {
     unsupportedRemoteHosts?: { hostId: string; hostLabel: string; reason: string }[];
 }
 
-type Diagnostic = [label: string, error: string];
-type PossibleDiagnostic = [label: string, error: string | false | null | undefined];
+type DiagnosticKind = keyof typeof diagnosticLabel.catalog | "deferred";
+type Diagnostic = [kind: DiagnosticKind, error: string];
+type PossibleDiagnostic = [kind: DiagnosticKind, error: string | false | null | undefined];
 function diagnosticsFrom(entries: PossibleDiagnostic[]) {
     return entries.filter((entry): entry is Diagnostic => Boolean(entry[1]));
 }
@@ -109,24 +111,24 @@ function summarizeDiagnostics(reading: HostReading) {
         .join("\n");
     const observedRuntime = current.lastScanAt || current.lastSuccessAt || current.runtimeLastAt;
     const diagnostics = diagnosticsFrom([
-        ["会话列表", listError],
-        ["自动状态", current.runtimeError],
-        ["状态分组", current.nativeError],
-        ["任务记录", current.taskStateError],
-        ["待处理", current.deferredSectionError],
-        ["状态更新", current.nativeStageError],
-        ["修改权限", current.writeError],
-        ["项目列表", projectError],
-        ["目录归属", catalogIssues],
-        ["轮次历史", current.historyError],
-        ["归档历史", current.archiveReadError],
-        ["旧待归档迁移", current.archiveMigrationError],
+        ["sessions", listError],
+        ["runtime", current.runtimeError],
+        ["native", current.nativeError],
+        ["records", current.taskStateError],
+        ["deferred", current.deferredSectionError],
+        ["updates", current.nativeStageError],
+        ["writes", current.writeError],
+        ["projects", projectError],
+        ["ownership", catalogIssues],
+        ["history", current.historyError],
+        ["archives", current.archiveReadError],
+        ["migration", current.archiveMigrationError],
     ]);
-    if (catalog?.coverage) diagnostics.push(["目录覆盖", JSON.stringify(catalog.coverage)]);
+    if (catalog?.coverage) diagnostics.push(["coverage", JSON.stringify(catalog.coverage)]);
     const incomplete = current.lastScanAt && !current.scanComplete && !current.refreshing;
     const faults = diagnostics.some(
-        ([label]) =>
-            label !== "目录覆盖" && label !== "待处理" && (label !== "自动状态" || observedRuntime),
+        ([kind]) =>
+            kind !== "coverage" && kind !== "deferred" && (kind !== "runtime" || observedRuntime),
     );
     const pendingProject = rows.some((row) => row.projectIssue);
     const attention =
@@ -342,9 +344,9 @@ export function healthReports(
         });
     }
     const global = diagnosticsFrom([
-        ["远程项目读取", remoteError],
-        ["远程缓存读取", remoteCacheErrors?.length ? JSON.stringify(remoteCacheErrors) : null],
-        ["看板服务", readError],
+        ["remote", remoteError],
+        ["cache", remoteCacheErrors?.length ? JSON.stringify(remoteCacheErrors) : null],
+        ["service", readError],
     ]);
     if (global.length)
         reports.push({

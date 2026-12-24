@@ -55,6 +55,7 @@ export const guidanceHelpers = [
     checkEmptyEntry,
     healthyRemote,
     checkAlert,
+    checkDiagnosticLanguage,
 ];
 
 function guidanceActions(mount) {
@@ -240,7 +241,7 @@ export async function incomingMatch(mount) {
 async function healthyRemote({ data, find, refresh }) {
     const host = { hostId: "remote-ssh:mac", hostLabel: "工作电脑", remote: true };
     await until(() => find("#column-review"), "not ready");
-    const remote = { ...host, ...data.health, catalog: { complete: true } };
+    const remote = { ...host, ...data.health, catalog: { complete: true, coverage: { read: 1 } } };
     Object.assign(data.health, { remoteRegistry: [host], remoteConnections: [remote] });
     data.projectCatalog.items.push({
         ...host,
@@ -259,7 +260,8 @@ async function healthyRemote({ data, find, refresh }) {
 function checkAlert({ find, root }, remote, row) {
     requireInBrowser(
         row.open &&
-            row.textContent.includes(remote.hostLabel) &&
+            row.dataset.key === "host:" + remote.hostId &&
+            row.hasAttribute("data-affected") &&
             root.activeElement === find("#health-details-title") &&
             !find(".diagnostics").open,
         "reopening did not prioritize the problem or focused a setting",
@@ -272,6 +274,37 @@ function checkAlert({ find, root }, remote, row) {
     );
 }
 
+async function checkDiagnosticLanguage(scene, remote, row) {
+    const { root, calls, find } = scene;
+    const diagnostic = row.querySelector(".diagnostics summary");
+    diagnostic.click();
+    diagnostic.focus();
+    const before = calls.length;
+    const detail = row.querySelector('[data-diagnostic="sessions"]');
+    for (const [lang, label] of [
+        ["en-US", "Session list: "],
+        ["zh-CN", "会话列表："],
+    ]) {
+        document.documentElement.lang = lang;
+        await until(() => find(".board-page").lang === lang, "language did not update");
+        requireInBrowser(
+            row === find(".health-host") &&
+                row.open &&
+                row.hasAttribute("data-affected") &&
+                root.activeElement === diagnostic &&
+                row.querySelector(".diagnostics").open &&
+                calls.length === before,
+            "translating diagnostics disturbed the host, focus, disclosure or requests",
+        );
+        requireInBrowser(
+            detail?.textContent === label + remote.error &&
+                row.querySelector("strong").textContent === remote.hostLabel,
+            "the diagnostic label did not update in place or changed raw host data",
+        );
+    }
+    return diagnostic;
+}
+
 export async function hostDetails(mount) {
     const scene = guidanceBoard(mount);
     const { data, find, root, refresh, calls, unmount } = scene;
@@ -281,16 +314,19 @@ export async function hostDetails(mount) {
         const remote = await healthyRemote(scene);
         find("#health-more").click();
         requireInBrowser(first().dataset.key === "local" && !first().open, "normal host expanded");
+        const coverage = find('[data-diagnostic="coverage"]');
+        requireInBrowser(
+            coverage && !coverage.closest(".health-host").hasAttribute("data-affected"),
+            "catalog coverage alone raised an alert",
+        );
         find("#health-close").click();
-        remote.error = "远程会话列表读取失败";
+        remote.error = "E_REMOTE {host} 远程会话列表读取失败";
         refresh();
-        await until(() => find("#health-more").title.includes("需检查"), "missing host alert");
+        await until(() => find("#health.error"), "missing host alert");
         find("#health-more").click();
         const row = first();
         checkAlert(scene, remote, row);
-        const diagnostic = find(".diagnostics summary");
-        diagnostic.click();
-        diagnostic.focus();
+        const diagnostic = await checkDiagnosticLanguage(scene, remote, row);
         remote.error = undefined;
         data.health.error = "本机会话列表读取失败";
         refresh();

@@ -1,4 +1,6 @@
-import { Fragment, render as renderVue, shallowReactive } from "vue";
+import { Fragment, onScopeDispose, render as renderVue, shallowReactive } from "vue";
+import { stateName } from "../../i18n/common.js";
+import { diagnosticLabel, healthText } from "../../i18n/health.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type HealthReport, type HealthSources, healthReports } from "./report";
 
@@ -109,7 +111,15 @@ export function createBoardHealth(
         const { hostId, key } = host;
         const diagnostic = `diagnostics:${key}`;
         const action = host.canConnect && hostId;
-        const details = host.diagnostics.map(([label, reason]) => `${label}：${reason}`);
+        const details = host.diagnostics.map(([kind, reason], index) => {
+            const label = kind === "deferred" ? stateName(kind) : diagnosticLabel(kind);
+            return (
+                <span key={kind} data-diagnostic={kind}>
+                    {index > 0 && "\n"}
+                    {healthText("detail", { label, reason })}
+                </span>
+            );
+        });
         return (
             <details class="health-host" data-key={key} data-affected={host.attention || undefined}>
                 <summary data-focus={key}>
@@ -136,7 +146,7 @@ export function createBoardHealth(
                         </summary>
                         <p>{host.effects.join("\n")}</p>
                         {host.lastRead ? <p>上次成功读取：{ports.date(host.lastRead)}</p> : null}
-                        {details.length > 0 && <p>{details.join("\n")}</p>}
+                        {details.length > 0 && <p>{details}</p>}
                     </details>
                 )}
             </details>
@@ -214,5 +224,6 @@ export function createBoardHealth(
         if (body) body.scrollTop = 0;
     }
 
+    onScopeDispose(() => renderVue(null, list));
     return { render, view, openDetails, recheck };
 }
