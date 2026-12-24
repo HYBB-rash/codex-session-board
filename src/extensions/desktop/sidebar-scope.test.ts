@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getLocale, setLocale } from "../../i18n/core.js";
 import { localProjectFacts, projectChoices } from "../../ui/browse/project-choices.js";
 import {
     confirmedSidebarProject,
@@ -113,7 +114,9 @@ test("following a cached Work session keeps the current highlight while project 
     }
 });
 
-test("same-name projects retain their host, directory and stable selection ID", () => {
+test("same-name projects retain their host, directory and stable selection ID", (context) => {
+    const locale = getLocale();
+    context.after(() => setLocale(locale));
     const projects = [
         { id: "id", hostId: local, hostLabel: "本机", label: "同名项目", paths: ["/local"] },
         {
@@ -129,11 +132,27 @@ test("same-name projects retain their host, directory and stable selection ID", 
         projects.map((item) => localProjectFacts(item)),
         ({ id }) => projectScope(id),
     );
-    assert.deepEqual(
-        options.map(({ id, name, description, group }) => [id, name, description, group?.name]),
-        [
-            ["project:id", "同名项目", "/local", "本机"],
-            ["project:ssh-id", "同名项目", "/remote", "macbook"],
-        ],
-    );
+    const search = options.map(({ keywords }) => keywords);
+    for (const [next, device] of [
+        ["zh-CN", "本机"],
+        ["en-US", "This device"],
+    ] as const) {
+        setLocale(next);
+        assert.deepEqual(
+            options.map(({ id, name, description, group }) => [id, name, description, group?.id]),
+            [
+                ["project:id", "同名项目", "/local", local],
+                ["project:ssh-id", "同名项目", "/remote", ssh],
+            ],
+        );
+        assert.deepEqual(
+            options.map(({ group }) => group?.name),
+            [device, "macbook"],
+        );
+        assert.deepEqual(
+            options.map(({ keywords }) => keywords),
+            search,
+        );
+        assert.ok(search[0]?.includes(device));
+    }
 });
