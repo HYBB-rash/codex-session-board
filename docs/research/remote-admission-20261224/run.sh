@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-case ${2:-mixed} in mixed|disconnect) scenario=${2:-mixed};; *) exit 2;; esac
+case ${2:-mixed} in mixed|disconnect|pair|writers) scenario=${2:-mixed};; *) exit 2;; esac
 case ${1:-} in input|approval) kind=$1;; *) echo "Supply input or approval" >&2; exit 2;; esac
 lab=$(cd "$(dirname "$0")" && pwd)
 root=$(realpath "${BUILD_ROOT:?path to isolated build:core}")
@@ -14,6 +14,9 @@ temp=$(mktemp -d /tmp/codex-events.XXXXXXXX)
 trap 'rm -rf -- "$temp"' EXIT
 cp -a "$root/dist" "$root/package.json" "$temp/"
 cp "$base"/{client,service}.mjs "$lab"/{lab,"$scenario"}.mjs "$temp/"
+if [[ $scenario == pair ]]; then
+    sed -i '/const service = createBoardService(desktop, {/a\        controlObservation: options.controlObservation,' "$temp/service.mjs"
+fi
 cp -L "$(command -v node)" "$temp/node"
 mkdir "$temp/standalone"
 if [[ $pkg == desktop ]]; then
@@ -29,6 +32,7 @@ sed -e 's/const steps = \[...scripts\]/const steps = body.tools?.length \&\& [..
     "$root/acceptance/live/composer/native-composer-cdp.mjs" >"$temp/native-composer-cdp.mjs"
 cd "$temp"
 timeout 120 env -i HOME="$home" PATH="$temp:/usr/bin:/bin" LANG=C.UTF-8 KIND="$kind" SCENARIO="$scenario" \
+    EXTRA_UNLOAD_SAMPLE="${EXTRA_UNLOAD_SAMPLE:-0}" WITHHOLD_HANDOFF="${WITHHOLD_HANDOFF:-0}" \
     unshare -cmnfp --mount-proc --keep-caps /bin/bash -seu <<'ISOLATED'
 ip link set lo up
 mount -t tmpfs -o mode=0700 tmpfs "$HOME"

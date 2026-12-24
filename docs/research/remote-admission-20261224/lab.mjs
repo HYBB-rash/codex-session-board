@@ -34,9 +34,9 @@ let closing = false;
 export const procs = new Map();
 const clients = new Set(),
     links = new Set();
-export async function relay(remote) {
+export async function relay(remote, address) {
     const server = createServer((stream) => {
-        const args = [cli, "app-server", "proxy"];
+        const args = [cli, "app-server", "proxy", ...(address ? ["--sock", address] : [])];
         const child = remote
             ? spawn("ssh", ["-F", "ssh.conf", "route-test", ...args])
             : spawn(cli, args.slice(1));
