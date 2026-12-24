@@ -57,6 +57,8 @@ function thread(hostId) {
 }
 
 function read(hostId, { method, params }) {
+    if (method.startsWith("fs/") || method === "command/exec")
+        return ipcRenderer.invoke("fixture:files", { method, params });
     switch (method) {
         case "thread/list":
             return { data: params.archived ? [] : [thread(hostId)], nextCursor: null };
@@ -87,6 +89,10 @@ function desktop(command) {
     switch (command.kind) {
         case "context":
             return { accountId: "account", userId: "user", sections: [] };
+        case "data-home":
+            return `/fixture/${command.hostId}`;
+        case "local-project-memberships":
+            return {};
         case "side-chat-links":
             return { kind: "available", links: [] };
         case "project-registry":
@@ -166,7 +172,7 @@ const ipc = {
                 return deliver({
                     type: "mcp-response",
                     hostId,
-                    message: { id: request.id, result: read(hostId, request) },
+                    message: { id: request.id, result: await read(hostId, request) },
                 });
             }
             case "codex-enhancer:board-config":
@@ -463,6 +469,16 @@ function fixtureMenu() {
     };
 }
 
+function selectNativeMode(tasks, mode) {
+    const button = document.getElementById("mode");
+    const title = mode === "work" ? "ChatGPT Work" : "Codex";
+    button.firstElementChild.textContent = title;
+    button.ariaLabel = `Mode ${title}`;
+    const choices = document.getElementById("choices");
+    choices.children[mode === "work" ? 0 : 1].append(choices.querySelector("svg"));
+    tasks.setAttribute("data-codex-enhancer-product-mode", mode);
+}
+
 async function repeatDrawer(opener, enter, intervals) {
     const tasks = document.querySelector("[data-codex-enhancer-tasks]");
     const watch = tasks.getAttribute("data-codex-enhancer-main-watch");
@@ -485,11 +501,11 @@ async function repeatDrawer(opener, enter, intervals) {
             document.querySelector("[data-codex-enhancer-workspace-watch]")
         )
             throw Error(`retained drawer polling or route ${i}: ${intervals()}`);
-        tasks.setAttribute("data-codex-enhancer-product-mode", i % 2 ? "work" : "codex");
+        selectNativeMode(tasks, i % 2 ? "work" : "codex");
         await until(() => !opener.checkVisibility(), "native mode restored");
         await enter();
-        if (panel() || !opener.checkVisibility() || !hot.host.isConnected)
-            throw Error("mode re-entry lost the hidden board");
+        await until(() => opener.checkVisibility(), "Enhancer handle visible");
+        if (panel() || !hot.host.isConnected) throw Error("mode re-entry lost the hidden board");
         opener.click();
         await until(
             () => root()?.activeElement === field,
@@ -513,8 +529,8 @@ async function repeatDrawer(opener, enter, intervals) {
 async function run(entry) {
     const intervals = observeIntervals();
     document.body.innerHTML = `<script type="module" src="/assets/348410.72fffc68ce.js"></script>
-        <div data-sidebar-navigation-root="true"><nav><button id="mode" aria-label="Mode Work" aria-haspopup="menu" data-size="lg" data-optically-align="start" aria-controls="choices"><span class="sr-only">Work</span></button></nav></div>
-        <div role="menu" id="choices"><div role="menuitem"><div><span><span>Work</span><span>Work description</span></span><svg></svg></div></div><div role="menuitem">Codex</div></div>
+        <div data-sidebar-navigation-root="true"><nav><button id="mode" aria-label="Mode ChatGPT Work" aria-expanded="false" aria-haspopup="menu" data-size="lg" data-optically-align="start" aria-controls="choices"><span class="sr-only">ChatGPT Work</span></button></nav></div>
+        <div role="menu" id="choices" aria-labelledby="mode"><div role="menuitem"><div><span><span>ChatGPT Work</span><span>Work description</span></span><svg></svg></div></div><div role="menuitem">Codex</div></div>
         <nav><button data-sidebar-destination>Chats</button></nav>
         <div data-app-shell-frame><header data-app-shell-titlebar style="height:36px">
         <div data-app-shell-header-slot="end"><div><div></div></div></div></header>

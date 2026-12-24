@@ -43,8 +43,13 @@ app.whenReady()
                 sandbox: true,
                 contextIsolation: true,
                 backgroundThrottling: false,
+                offscreen: disconnect,
             },
         });
+        if (disconnect) {
+            const { files } = require("../dist/extensions/fixture-host.js").fixtureHost();
+            ipcMain.handle("fixture:files", (_event, { method, params }) => files(method, params));
+        }
         ipcMain.handle("fixture:deliver", (event, channel, payload) => {
             event.sender.send(channel, payload);
         });
