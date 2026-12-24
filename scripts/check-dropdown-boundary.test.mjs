@@ -33,3 +33,10 @@ test("independent dialogs and content popovers can coexist with shared selection
         [],
     );
 });
+
+test("shared selection text accepts its own catalog and rejects business copy", () => {
+    const check = (name) =>
+        dropdownBoundary("src/ui/shared/selection.tsx", `import {copy} from "../../i18n/${name}";`);
+    assert.deepEqual(check("dropdown"), []);
+    assert.match(check("browse")[0], /business modules/);
+});

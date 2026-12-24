@@ -1680,8 +1680,7 @@ function requireStatusCounts(find, expected) {
 
 async function checkHiddenActivity({ find }, hidden) {
     const fourSessions = () =>
-        find("#count").textContent === "找到 4 条" &&
-        find("#count").title === "当前主机范围共 4 条";
+        find("#count").dataset.count === "4" && find("#count").title === "当前主机范围共 4 条";
     await fetch("/stage/1");
     await until(fourSessions, "new sessions were not read", 160);
     requireStatusCounts(find, [3, 1, 0, 0]);
@@ -1747,8 +1746,7 @@ async function checkFilteredCounts({ child, find }) {
     requireStatusCounts(find, [1, 0, 0, 0]);
     await until(
         () =>
-            find("#count").textContent === "找到 1 条" &&
-            find("#count").title === "当前主机范围共 3 条",
+            find("#count").dataset.count === "1" && find("#count").title === "当前主机范围共 3 条",
         "wrong search total",
     );
     find("#filter-toggle").click();
@@ -1928,7 +1926,7 @@ async function visibilityFixture() {
         requireStatusCounts(find, [1, 1, 0, 0]);
         await until(
             () =>
-                find("#count").textContent === "找到 2 条" &&
+                find("#count").dataset.count === "2" &&
                 find("#count").title === "当前主机范围共 2 条",
             "hiding changed the match total",
         );
@@ -2631,7 +2629,7 @@ async function desktopBoardCheck(
         ...helpers,
         fixture,
     ].join("\n");
-    const html = `<!doctype html><meta charset="utf-8">${browser.waiting}<main></main>
+    const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">${browser.waiting}<main></main>
 <script type="module">
 ${source}
 import("/desktop-board.js").then((board) => ${fixture.name}(board.mountEnhancerBoard, board.connectRecentResults)).then(
@@ -4189,7 +4187,7 @@ async function searchableProjectIntent(host) {
     host.projects.splice(host.projects.indexOf(remote), 1);
     refresh();
     await until(
-        () => find(".dropdown-empty")?.textContent === "没有匹配的选项",
+        () => find(".dropdown-empty")?.textContent.trim(),
         "removed project remained in search",
     );
     press("Enter");

@@ -1,3 +1,4 @@
+import { browse } from "../../i18n/browse";
 import { common } from "../../i18n/common";
 import { languageGroup } from "../language";
 import { type MenuGroup, OptionsMenu } from "../shared/command-menu";
@@ -22,8 +23,8 @@ export function BoardControls({
                 id="filter-toggle"
                 class="quiet"
                 type="button"
-                aria-label="搜索会话"
-                title={state.search ? "关闭搜索" : "搜索会话"}
+                aria-label={browse("search")}
+                title={state.search ? browse("close") : browse("search")}
                 aria-controls="search"
                 aria-pressed={state.search}
                 disabled={view.locked}
@@ -32,11 +33,11 @@ export function BoardControls({
             </button>
             <OptionsMenu
                 id="filters-open"
-                label="筛选"
+                label={browse("filter")}
                 disabled={view.locked}
                 data-active={filtered || undefined}
                 groups={filters.filterGroups()}>
-                <BoardIcon name="filter" /> <span class="action-label">筛选</span>
+                <BoardIcon name="filter" /> <span class="action-label">{browse("filter")}</span>
             </OptionsMenu>
             <OptionsMenu
                 id="view-open"
@@ -73,7 +74,7 @@ function FilterChip({ group, locked }: { group: MenuGroup; locked: boolean }) {
             type="button"
             class="filter-chip"
             disabled={locked}
-            aria-label={`清除${group.label}筛选，${current.name}`}
+            aria-label={browse("clear", { label: group.label, name: current.name })}
             title={`${group.label} · ${current.name}`}
             onClick={clear}>
             <span>{current.name}</span>
@@ -108,10 +109,8 @@ export function ActiveFilters({
                 <input
                     id="search"
                     type="search"
-                    placeholder={
-                        state.project === "all" ? "搜索会话、项目或路径…" : "在当前范围搜索…"
-                    }
-                    aria-label="搜索会话、项目名称或路径"
+                    placeholder={state.project === "all" ? browse("everywhere") : browse("within")}
+                    aria-label={browse("describe")}
                     ref={filters.searchInput}
                     value={state.query}
                     disabled={view.locked}
@@ -127,7 +126,7 @@ export function ActiveFilters({
                     disabled={view.locked}
                     id="search-all-projects"
                     onClick={filters.searchAllProjects}>
-                    搜索所有项目
+                    {browse("searchAll")}
                 </button>
             )}
             {[...filters.filterGroups(), ...filters.viewGroups()].map((group) => (
@@ -140,26 +139,28 @@ export function ActiveFilters({
                     type="button"
                     disabled={view.locked || filters.loadingCloud.value}
                     onClick={filters.loadOlderCloudPage}>
-                    {filters.loadingCloud.value
-                        ? "正在读取 ChatGPT 会话…"
-                        : "加载更多 ChatGPT 会话"}
+                    {filters.loadingCloud.value ? browse("loading") : browse("more")}
                 </button>
             )}
             <span
                 id="count"
+                data-count={count}
                 hidden={!filters.searching() || !count}
-                title={`${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}
-                class="count">{`${partial ? "已读取的会话中" : ""}找到 ${count} 条`}</span>
+                title={browse(partial ? "read" : "total", { count: view.total })}
+                class="count">
+                {browse(partial ? "partial" : "found", { count })}
+            </span>
             {hiddenMatches > 0 && (
                 <button
                     class="filter-chip"
                     id="reveal-running"
-                    title="仅在本次搜索中显示进行中会话"
+                    title={browse("reveal")}
                     type="button"
                     disabled={view.locked}
                     onClick={visibility.revealMatches}>
-                    临时显示进行中
-                    {hiddenMatches < count ? `（${hiddenMatches}）` : ""}
+                    {hiddenMatches < count
+                        ? browse("showCount", { count: hiddenMatches })
+                        : browse("show")}
                 </button>
             )}
         </div>

@@ -1,4 +1,5 @@
 import { defineComponent, nextTick, onBeforeUnmount, shallowRef } from "vue";
+import { emptyText } from "../../i18n/browse";
 import type { startBoardPage } from "../controller";
 import { dailyProject } from "./attention";
 import { BoardIcon } from "./icon";
@@ -19,8 +20,8 @@ function connectionGap({ health, filters, cloudIssues }: Board) {
     const codex =
         filters.includesCodex() && filters.state.history === "active" && health.view.incomplete;
     const work = filters.includesWork() && cloudIssues()?.length;
-    if (work && !codex && filters.state.source !== "unknown") return "部分 Work 会话尚未读取";
-    if (work || codex) return "会话列表可能不完整";
+    if (work && !codex && filters.state.source !== "unknown") return emptyText("workGap");
+    if (work || codex) return emptyText("gap");
     return "";
 }
 
@@ -29,35 +30,38 @@ function emptyScope(board: Board) {
     const { state, searching, clearRestriction } = filters;
     if (filters.view.projectUnavailable)
         return {
+            reason: "project-unavailable",
             icon: "project",
             trigger: "project-filter",
-            title: "暂时无法确认这个项目的会话",
-            label: "返回全部会话",
+            title: emptyText("unknown"),
+            label: emptyText("back"),
             run: filters.showActiveSession,
         } as const;
     if (searching())
         return {
+            reason: "search",
             icon: "search",
             trigger: "search",
-            title:
-                state.project === "all" ? "已读取的会话中没有匹配项" : "当前范围内没有匹配的会话",
-            label: "清空搜索",
+            title: state.project === "all" ? emptyText("noMatches") : emptyText("noMatchesHere"),
+            label: emptyText("clear"),
             run: () => clearRestriction("search"),
         } as const;
     if (state.host !== "all" || state.source !== "all")
         return {
+            reason: "filters",
             icon: "filter",
             trigger: "filters-open",
-            title: "没有符合筛选条件的会话",
-            label: "清除筛选",
+            title: emptyText("filtered"),
+            label: emptyText("reset"),
             run: () => clearRestriction("filters"),
         } as const;
     if (state.history === "cached")
         return {
+            reason: "history",
             icon: "recent",
             trigger: "view-open",
-            title: "当前范围内没有历史缓存",
-            label: "查看活动会话",
+            title: emptyText("history"),
+            label: emptyText("active"),
             run: () => clearRestriction("history"),
         } as const;
     return emptyDestination(board);
@@ -66,27 +70,30 @@ function emptyScope(board: Board) {
 function emptyDestination({ filters, newTarget, busy }: Board) {
     if (filters.state.project === dailyProject)
         return {
+            reason: "daily",
             icon: "daily",
             trigger: "project-filter",
-            title: "这里暂时没有日常会话",
-            hint: "不属于任何项目的会话会出现在这里。",
-            label: "返回全部会话",
+            title: emptyText("daily"),
+            hint: emptyText("explain"),
+            label: emptyText("back"),
             run: filters.showActiveSession,
         } as const;
     if (filters.state.project !== "all")
         return {
+            reason: "project",
             icon: "project",
             trigger: "project-filter",
-            title: "这个项目暂时没有活动会话",
-            label: "返回全部会话",
+            title: emptyText("project"),
+            label: emptyText("back"),
             run: filters.showActiveSession,
         } as const;
     return {
+        reason: "empty",
         icon: "all",
         trigger: "new-session",
-        title: "暂时没有可显示的会话",
-        hint: "发送第一条消息后，在这里查看会话。",
-        label: "＋ 新建会话",
+        title: emptyText("none"),
+        hint: emptyText("first"),
+        label: emptyText("start"),
         run: newTarget.open,
         disabled: busy(),
     } as const;
@@ -103,23 +110,24 @@ function emptyContent(board: Board) {
             view.matching.some((row) => row.state !== "in_progress")
         )
             return;
-        return { title: "进行中的会话已隐藏" };
+        return { reason: "hidden", title: emptyText("hidden") };
     }
-    if (health.view.reading) return { title: "正在读取会话…" };
+    if (health.view.reading) return { reason: "reading", title: emptyText("reading") };
     const gap = connectionGap(board);
     if (gap)
         return {
+            reason: "connection",
             icon: "disconnected",
             trigger: "health-more",
             title: gap,
-            label: "查看连接详情",
+            label: emptyText("details"),
             run: health.openDetails,
         } as const;
     if (
         filters.includesWork() &&
         (board.cloudLoading() || view.cloudActiveStatus === "loading" || filters.loadingCloud.value)
     )
-        return { title: "正在读取 Work 会话…" };
+        return { reason: "work-loading", title: emptyText("work") };
     return emptyScope(board);
 }
 
@@ -169,7 +177,7 @@ export function EmptyBoard({ board }: { board: Board }) {
     const content = emptyContent(board);
     if (!content) return null;
     return (
-        <div class="board-empty">
+        <div class="board-empty" data-reason={content.reason}>
             {"icon" in content && <BoardIcon name={content.icon} />}
             <div role="status">
                 {content.title}

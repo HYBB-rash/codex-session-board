@@ -11,6 +11,7 @@ import {
     useId,
     watch,
 } from "vue";
+import { dropdown } from "../../i18n/dropdown";
 import {
     DropdownArrow,
     DropdownPanel,
@@ -180,7 +181,7 @@ export const Selection = defineComponent(
                         type="button"
                         disabled={Boolean(props.disabled)}
                         data-value={props.selected ?? ""}
-                        aria-label={`${props.label}，${value}`}
+                        aria-label={dropdown("selection", { label: props.label, value })}
                         title={title.value}
                         aria-invalid={invalid.value || undefined}
                         aria-describedby={invalid.value ? `${id}-error` : undefined}>
@@ -221,7 +222,7 @@ export const Selection = defineComponent(
                         {list}
                         {!visible.value.length && (
                             <p class="dropdown-empty" role="status">
-                                {query.value.trim() ? "没有匹配的选项" : "没有可选项"}
+                                {query.value.trim() ? dropdown("noMatch") : dropdown("noChoices")}
                             </p>
                         )}
                         {props.footer && (
@@ -265,7 +266,7 @@ export const Selection = defineComponent(
     },
 );
 
-function selectionLabel(option: Choice | undefined, placeholder = "请选择") {
+function selectionLabel(option: Choice | undefined, placeholder = dropdown("choose")) {
     return option ? [option.name, option.group?.name].filter(Boolean).join(" · ") : placeholder;
 }
 

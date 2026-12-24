@@ -1,3 +1,4 @@
+import { dropdown } from "../../i18n/dropdown";
 export function SelectionValidity(props: {
     id: string;
     label: string;
@@ -26,7 +27,7 @@ export function SelectionValidity(props: {
             )}
             {props.invalid && (
                 <span class="dropdown-error" id={`${props.id}-error`} role="alert">
-                    请选择{props.label}
+                    {dropdown("required", { label: props.label })}
                 </span>
             )}
         </>

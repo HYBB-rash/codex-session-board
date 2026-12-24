@@ -65,7 +65,7 @@ export function dropdownBoundary(path, source) {
             const target = posix
                 .normalize(posix.join(posix.dirname(path), specifier.text))
                 .replace(/\.[cm]?[jt]sx?$/, "");
-            if (dropdown && !dropdownModules.has(target))
+            if (dropdown && !dropdownModules.has(target) && target !== "src/i18n/dropdown")
                 issue("shared dropdowns cannot depend on business modules");
             if (target === primitive && !dropdown && !usesRadioMenu.has(path))
                 issue("use a shared selection or command menu");
