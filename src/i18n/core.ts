@@ -156,3 +156,9 @@ export function messages<const C extends Record<string, Entry>>(catalog: C) {
     }
     return Object.assign(translate, { catalog });
 }
+
+export type LiveText = string | (() => string);
+
+export function readText(text: LiveText) {
+    return typeof text === "function" ? text() : text;
+}

@@ -1,5 +1,7 @@
 import { shallowRef } from "vue";
+import type { LiveText } from "../i18n/core.js";
 import { standalone } from "../i18n/standalone";
+import { setFeedback } from "./feedback";
 
 interface InstallPromptEvent extends Event {
     prompt(): Promise<unknown>;
@@ -18,11 +20,11 @@ export interface BoardInstall {
     dispose(): void;
 }
 
-function reportInstallError(signal: AbortSignal, message: string) {
+function reportInstallError(signal: AbortSignal, message: LiveText) {
     if (signal.aborted) return;
     const feedback = document.getElementById("feedback");
     if (!feedback) return;
-    feedback.textContent = message;
+    setFeedback(feedback, message);
     feedback.className = "feedback error";
 }
 
@@ -31,7 +33,7 @@ function registerWorker(signal: AbortSignal) {
         navigator.serviceWorker
             .register("/sw.js", { scope: "/", updateViaCache: "none" })
             .catch(() => {
-                reportInstallError(signal, standalone("register"));
+                reportInstallError(signal, () => standalone("register"));
             });
     }
 }
@@ -53,7 +55,7 @@ export function setupPwa(): BoardInstall | undefined {
             await prompt.prompt();
             await prompt.userChoice;
         } catch {
-            reportInstallError(lifetime.signal, standalone("install"));
+            reportInstallError(lifetime.signal, () => standalone("install"));
         }
     }
     window.addEventListener(

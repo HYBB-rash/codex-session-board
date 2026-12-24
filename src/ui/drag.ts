@@ -1,4 +1,5 @@
 import { ref, shallowRef } from "vue";
+import { feedbackText } from "../i18n/feedback.js";
 import type { BoardDependencies } from "./columns";
 import { type BoardSession, canChooseSessionState } from "./session";
 
@@ -134,7 +135,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         event.dataTransfer.setData("text/plain", session.id);
         track(event);
         frame = requestAnimationFrame(scroll);
-        dependencies.announce("拖到目标状态列后松开鼠标。");
+        dependencies.announce(() => feedbackText("drop"));
     }
 
     function over(state: string, event: DragEvent) {
@@ -167,12 +168,12 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
             !dependencies.currentMove(session) ||
             !canChooseSessionState(session, state)
         ) {
-            dependencies.announce("当前不能移入此状态列。", true);
+            dependencies.announce(() => feedbackText("blocked"), true);
             dependencies.refresh();
             return;
         }
         if (session.state === state) {
-            dependencies.announce("状态未改变。");
+            dependencies.announce(() => feedbackText("same"));
             dependencies.refresh();
             return;
         }

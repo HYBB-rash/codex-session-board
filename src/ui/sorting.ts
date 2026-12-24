@@ -158,7 +158,7 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             const saved = confirmedSort(result, state, preference);
             ports.showSorts({ ...previous, [state]: saved });
             if (isCloudState(state))
-                ports.announce(
+                ports.announce(() =>
                     columnText("selected", {
                         state: stateName(state),
                         field: columnText(saved.field),

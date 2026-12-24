@@ -1,5 +1,6 @@
 import { offlineSnapshot } from "../../../compat/board-availability.js";
 import { jsonRequest } from "../../../compat/http-request";
+import { wireDiagnostic } from "../../../i18n/diagnostics.js";
 import { standalone } from "../../../i18n/standalone";
 import type { BoardRequest } from "../../controller";
 import { setupPwa } from "../../install";
@@ -9,7 +10,7 @@ const browserRequest = { ...jsonRequest(), cache: "no-store" } as const;
 
 async function requestToken(signal?: AbortSignal): Promise<string> {
     const response = await fetch("/api/info", { ...browserRequest, ...(signal && { signal }) });
-    if (!response.ok) throw new Error("本地看板服务未连接");
+    if (!response.ok) throw new Error(wireDiagnostic("disconnected"));
     const result = await response.json();
     if (typeof result.requestToken !== "string") throw new Error(standalone("token"));
     return result.requestToken;
@@ -27,9 +28,9 @@ const transport: BoardRequest = async (path, body, _origin, signal) => {
         throw error;
     });
     if (!response || (snapshot && response.status === 503))
-        return offlineSnapshot("本地看板服务未连接");
+        return offlineSnapshot(wireDiagnostic("disconnected"));
     if (snapshot && (response.status === 401 || response.status === 403))
-        return offlineSnapshot("本地看板访问权限已失效");
+        return offlineSnapshot(wireDiagnostic("expired"));
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || standalone("local"));
     return value;

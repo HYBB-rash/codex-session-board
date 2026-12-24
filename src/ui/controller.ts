@@ -3,6 +3,9 @@ import { errorText } from "../error-text.js";
 import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { RecoveringSession, ScanningSession } from "../extensions/service.js";
+import type { LiveText } from "../i18n/core.js";
+import { diagnosticText, displayDiagnostic } from "../i18n/diagnostics.js";
+import { feedbackText } from "../i18n/feedback.js";
 import type { ConversationTools } from "../navigation/contract";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
@@ -14,6 +17,7 @@ import { createProjectAssignment } from "./connection/project-assignment";
 import { createBoardDictation, type OpenDictation } from "./edit/board-voice";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { createTitleEdits } from "./edit/title-edits";
+import { bindFeedback } from "./feedback";
 import { createBoardHealth } from "./health/banner";
 import type { BoardHealth } from "./health/report";
 import type { BoardPageOptions } from "./mount";
@@ -78,7 +82,7 @@ export interface BoardRequest {
 
 export interface BoardWritePorts {
     snapshot(): BoardSnapshot;
-    announce(message: string, error?: boolean, card?: BoardSession): void;
+    announce(message: LiveText, error?: boolean, card?: BoardSession): void;
     busy(): boolean;
     render(resetState?: string | null): void;
     invalidateSnapshot(): void;
@@ -155,7 +159,7 @@ export function startBoardPage(
 
     function byId<Element extends HTMLElement>(id: string): Element {
         const element = root.querySelector(`#${id}`);
-        if (!element) throw new Error(`缺少看板元素 ${id}`);
+        if (!element) throw new Error(feedbackText("missing", { id }));
         return element as Element;
     }
 
@@ -192,7 +196,7 @@ export function startBoardPage(
         if (sessionActionBlocked(id) || openingSession) return;
         const current = sessionById(id);
         if (!current || current.canOpen === false) {
-            announce("主机暂不可用，无法打开会话。", true);
+            announce(() => feedbackText("offline"), true);
             return;
         }
         openingSession = true;
@@ -200,7 +204,7 @@ export function startBoardPage(
             if (native) return (await native()) || undefined;
             return await navigate(current);
         } catch (error) {
-            if (matchesSession(current, sessionById(id))) announce(errorText(error), true);
+            if (matchesSession(current, sessionById(id))) announce(diagnosticText(error), true);
             return;
         } finally {
             openingSession = false;
@@ -208,16 +212,16 @@ export function startBoardPage(
     }
 
     async function navigate(current: BoardSession) {
-        announce("正在打开 Codex 会话…");
+        announce(() => feedbackText("opening"));
         await request("/api/open", { id: current.id });
         if (!matchesSession(current, sessionById(current.id))) return;
-        announce("已发送会话跳转请求。");
+        announce(() => feedbackText("sent"));
         return true as const;
     }
 
     function openLink(url: string) {
         if (window.boardOpenLink)
-            window.boardOpenLink(url).catch(() => announce("无法打开回复中的链接。", true));
+            window.boardOpenLink(url).catch(() => announce(() => feedbackText("link"), true));
         else window.open(url, "_blank", "noopener,noreferrer");
     }
 
@@ -292,8 +296,9 @@ export function startBoardPage(
         );
     }
 
+    const feedback = bindFeedback(byId("feedback"), lifetime.signal);
     let noticeId = 0;
-    const notice = shallowRef<{ key: number; message: string; card?: BoardSession }>();
+    const notice = shallowRef<{ key: number; message: LiveText; card?: BoardSession }>();
     function dismissNotice() {
         notice.value = undefined;
     }
@@ -306,9 +311,9 @@ export function startBoardPage(
             ? notice.value
             : undefined;
     }
-    function announce(message: string, error = false, card?: BoardSession) {
+    function announce(message: LiveText, error = false, card?: BoardSession) {
         if (lifetime.signal.aborted) return;
-        byId("feedback").textContent = error ? "" : message;
+        feedback(error ? "" : message);
         if (!error || !message || !visible.value) return dismissNotice();
         const account = desktopResults?.active.value;
         if (account && account.scope === snapshot().accountScope) account.bubble.value = undefined;
@@ -538,11 +543,11 @@ export function startBoardPage(
             await request("/api/refresh", {});
             await reload();
             if (lifetime.signal.aborted) return;
-            if (readError.value) announce("刷新失败，请稍后再试。", true);
+            if (readError.value) announce(() => feedbackText("refresh"), true);
             await desktopResults?.retryLost();
         } catch (cause) {
             reportReadError(cause);
-            announce("刷新失败，请稍后再试。", true);
+            announce(() => feedbackText("refresh"), true);
         } finally {
             refreshing.value = false;
         }
@@ -639,7 +644,7 @@ export function startBoardPage(
                     if (snapshot().accountScope === accountScope) await reload();
                 } catch (error) {
                     if (!lifetime.signal.aborted && snapshot().accountScope === accountScope)
-                        announce(errorText(error), true);
+                        announce(diagnosticText(error), true);
                 }
             },
         },
@@ -662,9 +667,9 @@ export function startBoardPage(
         openingConnectionSettings = true;
         try {
             const result = (await request("/api/ssh-setup", {})) as { opened?: boolean };
-            if (result.opened === true) announce("已打开 Codex 远程连接设置");
+            if (result.opened === true) announce(() => feedbackText("remote"));
         } catch (error) {
-            if (!lifetime.signal.aborted) announce(errorText(error), true);
+            if (!lifetime.signal.aborted) announce(diagnosticText(error), true);
         } finally {
             openingConnectionSettings = false;
             void load();
@@ -915,7 +920,7 @@ export function startBoardPage(
         cloudWorkspace: {
             enabled: () => snapshot().cloudEnabled,
             pending: () => cloudSettingPending.value,
-            error: () => cloudSettingError.value,
+            error: () => displayDiagnostic(cloudSettingError.value),
             toggle: toggleCloudWorkspace,
             syncHistory,
             syncPending: () => syncPending.value,

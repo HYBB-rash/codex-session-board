@@ -1,4 +1,5 @@
 import { render } from "vue";
+import type { LiveText } from "../i18n/core";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import type { CardField, EditorPorts } from "./edit/edits";
@@ -53,7 +54,7 @@ export interface BoardDependencies {
     restorePlacement: (id: string) => void;
     editorOpen: () => boolean;
     refresh: () => void;
-    announce: (message: string, error?: boolean) => void;
+    announce: (message: LiveText, error?: boolean) => void;
     move: (session: BoardSession, state: string | null) => Promise<void>;
 }
 

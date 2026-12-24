@@ -1,7 +1,9 @@
+import { wireDiagnostic } from "../i18n/diagnostics.js";
+
 const unavailableHost = Symbol("unavailable board host");
 
 export function hostUnavailableError() {
-    return Object.assign(new Error("请打开装有 Enhancer 的 Codex 窗口"), {
+    return Object.assign(new Error(wireDiagnostic("open")), {
         [unavailableHost]: true,
     });
 }

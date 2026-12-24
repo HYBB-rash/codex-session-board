@@ -6,22 +6,25 @@
     <div :role="floating ? 'alert' : undefined">
         <strong v-if="heading">{{ heading }}</strong>
         <p v-if="title">{{ title }}</p>
-        <p v-if="message" class="recent-reason">{{ message }}</p>
+        <p v-if="message" class="recent-reason">{{ displayDiagnostic(readText(message)) }}</p>
     </div>
     <div class="recent-heading">
         <slot />
-        <button type="button" class="quiet" @click="dismiss">关闭</button>
+        <button type="button" class="quiet" @click="dismiss">{{ common("close") }}</button>
     </div>
 </aside>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { common } from "../../i18n/common";
+import { type LiveText, readText} from "../../i18n/core";
+import { displayDiagnostic } from "../../i18n/diagnostics";
 
 const { heading, title, message, duration, floating } = defineProps<{
     heading?: string;
     title?: string;
-    message: string;
+    message: LiveText;
     duration: number;
     floating?: boolean;
 }>();
